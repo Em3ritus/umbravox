@@ -33,6 +33,7 @@
 #include "themelayout.h"   // MAX_JSON for layout.json
 #include "fontpack.h"
 #include "artpack.h"
+#include "../ui/v2/limits.h"   // format-2 file caps and name rules
 
 namespace sdcmd {
 
@@ -58,8 +59,9 @@ inline bool pollAgain(bool uploading, uint32_t sliceStartMs, uint32_t lastByteMs
     return uploading && (int32_t)(nowMs - sliceStartMs) < (int32_t)POLL_SLICE_MS && (int32_t)(nowMs - lastByteMs) < (int32_t)POLL_QUIET_MS;
 }
 inline uint32_t totalMsFor(uint32_t size) { return size <= 9728 ? TOTAL_MS : TOTAL_MS + (size >> 10) * 300u; }
-// "/themes/" + 31 + "/" + "theme.json" + ".tmp" + NUL = 55.
-constexpr size_t   PATH_CAP  = 64;
+// The longest path held: a format-2 file, "/themes/" + 31 + "/fonts/" + 19 + ".fnt" = 69
+// (screens: 68), + ".tmp" + NUL = 74.
+constexpr size_t   PATH_CAP  = 76;
 constexpr size_t   REPLY_CAP = 112;
 // A diag-log note: the path, a reason and the frame around them, untruncated.
 constexpr size_t   NOTE_CAP  = PATH_CAP + 128;
@@ -177,14 +179,30 @@ struct LineBuf {
 
 // --- path policy ----------------------------------------------------------------
 // The only files these commands may touch:
-//   SDPUT  /themes/<folder>/theme.json   (<= themepack::MAX_JSON bytes)
+//   SDPUT  /themes/<folder>/theme.json   (<= v2lim::MAX_MANIFEST bytes: a format-2
+//                                         manifest; the v1 loader skips one over 4096)
 //          /themes/<folder>/emblem.bin   (<= themepack::MAX_EMBLEM bytes)
 //          /themes/<folder>/radar.vid    (<= themepack::MAX_CLIP bytes)
 //          /themes/<folder>/alert.snd    (<= themepack::MAX_SOUND bytes)
-//   SDDEL  the two above, and their .tmp/.old leftovers (an interrupted
+//          /themes/<folder>/layout.json, f0-f7.fnt, a0-a15.art (v1 pack media)
+//          format 2 (docs/v2/format.md), the loader's own name rules:
+//          /themes/<folder>/screens/<id>.json  (<= v2lim::MAX_SCREEN_FILE)
+//          /themes/<folder>/sets/<id>.json     (<= v2lim::MAX_SET_FILE)
+//            <id> = [a-z0-9_]{1,15} (ui/v2/loader.cpp idOk)
+//          /themes/<folder>/art/<name>.art     (<= artpack::MAX_ART)
+//          /themes/<folder>/fonts/<name>.fnt   (<= fontpack::MAX_FONT)
+//            <name> = [a-z0-9_-]{1,19} (loader fileNameOk: MAX_FILE - 4)
+//          /themes/v2.txt                      (<= V2TXT_MAX: the selector)
+//          SDPUT creates a missing subdir; a failed upload removes the subdir and
+//          the pack folder it created, when empty.
+//   SDDEL  all of the above, and their .tmp/.old leftovers (an interrupted
 //          upload's), and recognized legacy/organized capture files.
 //          Every active or draining writer is protected.
-//   SDRMDIR /themes/<folder>, only if empty (FAT refuses a non-empty one).
+//   SDRMDIR /themes/<folder> or /themes/<folder>/<screens|sets|art|fonts>, given as
+//          "<folder>" or "<folder>/<sub>", only if empty (FAT refuses a non-empty one).
+// <id> and <name> must already be lower case (the loader compares exactly) and are
+// not a DOS device name (as for <folder>); the subdir name and the extension compare
+// any case and are lower case in the canon.
 // <folder> passes themepack::folderNameOk (1-31 of A-Z a-z 0-9 _ -, so no
 // '.', '/' or '\\', and thus no "..") and is not a DOS device name (CON, NUL,
 // COM1...), which a Windows host could not open. The "themes" component and
@@ -192,7 +210,10 @@ struct LineBuf {
 // path uses lower case for both; the folder keeps the case it was given (FAT
 // finds an existing folder in any case). Nothing else: no diag.log, perf.csv,
 // prefs, or any file in the root but a session log.
-enum Kind : uint8_t { K_NONE, K_THEME_JSON, K_EMBLEM, K_CLIP, K_SOUND, K_SESSION, K_LAYOUT, K_FONT, K_ART };
+enum Kind : uint8_t { K_NONE, K_THEME_JSON, K_EMBLEM, K_CLIP, K_SOUND, K_SESSION, K_LAYOUT, K_FONT, K_ART,
+                     K_SCREEN, K_SET, K_V2ART, K_V2FONT, K_V2TXT };
+// /themes/v2.txt: one folder name line (device/v2dev.cpp reads at most 64 bytes).
+constexpr uint32_t V2TXT_MAX = 64;
 struct Path {
     Kind kind = K_NONE;
     bool temp = false;                 // a .tmp / .old leftover (delete only)
@@ -216,11 +237,35 @@ inline bool dosReserved(const char* f) {
 }
 inline bool themeFolderOk(const char* f) { return themepack::folderNameOk(f) && !dosReserved(f); }
 
+// A format-2 subdir: "screens", "sets", "art" or "fonts" in any case -> its lower-case
+// name, or nullptr.
+inline const char* v2Sub(const char* s, size_t n) {
+    static const char* const SUBS[] = {"screens", "sets", "art", "fonts"};
+    for (const char* w : SUBS) if (ieq(s, n, w)) return w;
+    return nullptr;
+}
+// The loader's rules, exactly: ids [a-z0-9_]{1,MAX_ID}; art/font names [a-z0-9_-]{1,MAX_FILE-4}
+// (fileNameOk takes 19 characters, though limits.h's comment says 18).
+inline bool v2NameOk(const char* s, size_t n, bool id) {
+    const size_t max = id ? (size_t)v2lim::MAX_ID : (size_t)v2lim::MAX_FILE - 4;
+    if (n < 1 || n > max) return false;
+    for (size_t i = 0; i < n; i++) {
+        const char c = s[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || (!id && c == '-'))) return false;
+    }
+    return true;
+}
+
 // Upper bound on any path this module reads. Longer is refused before parsing.
 constexpr size_t PATH_IN_MAX = 120;
 
 inline uint32_t capOf(Kind k) {
-    return k == K_THEME_JSON ? (uint32_t)themepack::MAX_JSON
+    return k == K_THEME_JSON ? (uint32_t)(themepack::MAX_JSON > v2lim::MAX_MANIFEST ? themepack::MAX_JSON : v2lim::MAX_MANIFEST)
+         : k == K_SCREEN     ? (uint32_t)v2lim::MAX_SCREEN_FILE
+         : k == K_SET        ? (uint32_t)v2lim::MAX_SET_FILE
+         : k == K_V2ART      ? (uint32_t)artpack::MAX_ART
+         : k == K_V2FONT     ? (uint32_t)fontpack::MAX_FONT
+         : k == K_V2TXT      ? V2TXT_MAX
          : k == K_EMBLEM     ? (uint32_t)themepack::MAX_EMBLEM
          : k == K_CLIP       ? (uint32_t)themepack::MAX_CLIP
          : k == K_SOUND      ? (uint32_t)themepack::MAX_SOUND
@@ -229,7 +274,39 @@ inline uint32_t capOf(Kind k) {
          : k == K_ART        ? (uint32_t)artpack::MAX_ART : 0;
 }
 
-// "/themes/<folder>/<file>" where <file> is theme.json or emblem.bin, plus
+// A ".tmp"/".old" ending on file[0..n) when allowTemp: the suffix and the base length.
+inline const char* tempSuffix(const char* file, size_t n, bool allowTemp, size_t& base) {
+    base = n;
+    if (!allowTemp || n <= 4 || !(ieq(file + n - 4, 4, ".tmp") || ieq(file + n - 4, 4, ".old"))) return "";
+    base = n - 4;
+    return lc(file[n - 3]) == 't' ? ".tmp" : ".old";
+}
+
+// "/themes/<folder>/<sub>/<file>" for a format-2 subdir (see the policy above).
+// file has no '/'; sub is the canonical subdir name.
+inline bool v2File(const char* sub, const char* file, Path& out, bool allowTemp) {
+    const size_t n = strlen(file);
+    if (strchr(file, '/')) return false;
+    size_t base;
+    const char* suffix = tempSuffix(file, n, allowTemp, base);
+    const bool json = sub[0] == 's';                         // screens, sets
+    const char* ext = json ? ".json" : sub[0] == 'a' ? ".art" : ".fnt";
+    const size_t en = strlen(ext);
+    if (base <= en || !ieq(file + base - en, en, ext)) return false;
+    const size_t nn = base - en;
+    if (!v2NameOk(file, nn, json)) return false;
+    char nm[24];                                             // nn <= 19 (v2NameOk)
+    memcpy(nm, file, nn);
+    nm[nn] = 0;
+    if (dosReserved(nm)) return false;                       // as for folders: a Windows host could not open it
+    out.kind = sub[1] == 'c' ? K_SCREEN : sub[1] == 'e' ? K_SET : json ? K_NONE : sub[0] == 'a' ? K_V2ART : K_V2FONT;
+    out.temp = suffix[0] != 0;
+    const int w = snprintf(out.canon, sizeof out.canon, "/themes/%s/%s/%.*s%s%s", out.folder, sub, (int)nn, file, ext, suffix);
+    return out.kind != K_NONE && w > 0 && (size_t)w < sizeof out.canon;
+}
+
+// "/themes/<folder>/<file>" where <file> is a pack file (see the policy above),
+// "/themes/<folder>/<sub>/<file>" for format 2, or "/themes/v2.txt"; plus
 // ".tmp"/".old" when allowTemp.
 inline bool themeFile(const char* path, Path& out, bool allowTemp) {
     out = Path();
@@ -239,22 +316,30 @@ inline bool themeFile(const char* path, Path& out, bool allowTemp) {
     if (len < 8 || !ieq(path, 8, "/themes/")) return false;
     const char* f = path + 8;
     const char* slash = strchr(f, '/');
-    if (!slash) return false;
+    if (!slash) {                                            // /themes/v2.txt, the only file directly in /themes
+        size_t base;
+        const char* suffix = tempSuffix(f, strlen(f), allowTemp, base);
+        if (!ieq(f, base, "v2.txt")) return false;
+        out.kind = K_V2TXT;
+        out.temp = suffix[0] != 0;
+        snprintf(out.canon, sizeof out.canon, "/themes/v2.txt%s", suffix);
+        return true;
+    }
     const size_t fn = (size_t)(slash - f);
     if (fn == 0 || fn > 31) return false;
     memcpy(out.folder, f, fn);
     out.folder[fn] = 0;
     if (!themeFolderOk(out.folder)) return false;
     const char* file = slash + 1;
-    const size_t n = strlen(file);           // contains no '/' unless refused below
-    if (strchr(file, '/')) return false;
-    const char* suffix = "";
-    size_t base = n;
-    if (allowTemp && n > 4 && (ieq(file + n - 4, 4, ".tmp") || ieq(file + n - 4, 4, ".old"))) {
-        suffix = lc(file[n - 3]) == 't' ? ".tmp" : ".old";
-        base = n - 4;
-        out.temp = true;
+    if (const char* s2 = strchr(file, '/')) {                // one subdir level, format 2 only
+        const char* sub = v2Sub(file, (size_t)(s2 - file));
+        if (!sub || !v2File(sub, s2 + 1, out, allowTemp)) { out = Path(); return false; }
+        return true;
     }
+    const size_t n = strlen(file);
+    size_t base;
+    const char* suffix = tempSuffix(file, n, allowTemp, base);
+    out.temp = suffix[0] != 0;
     char media[8] = "";                      // "f0.fnt".."f7.fnt", "a0.art".."a15.art" (canonical lower case)
     if (ieq(file, base, "theme.json"))       out.kind = K_THEME_JSON;
     else if (ieq(file, base, "emblem.bin"))  out.kind = K_EMBLEM;
@@ -294,7 +379,12 @@ inline const char* putPolicy(const char* path, uint32_t size, Path& out) {
     if (!themeFile(path, out, false)) { out = Path(); return NOT_ALLOWED; }
     if (size == 0) return "empty file";
     if (size > capOf(out.kind))
-        return out.kind == K_THEME_JSON ? "too large (theme.json max 4096 bytes)"
+        return out.kind == K_THEME_JSON ? "too large (theme.json max 8192 bytes)"
+             : out.kind == K_SCREEN     ? "too large (a screen max 16384 bytes)"
+             : out.kind == K_SET        ? "too large (a set max 16384 bytes)"
+             : out.kind == K_V2ART      ? "too large (a picture max 196608 bytes)"
+             : out.kind == K_V2FONT     ? "too large (a font max 12800 bytes)"
+             : out.kind == K_V2TXT      ? "too large (v2.txt max 64 bytes)"
              : out.kind == K_EMBLEM     ? "too large (emblem.bin max 9728 bytes)"
              : out.kind == K_SOUND      ? "too large (alert.snd max 576020 bytes)"
              : out.kind == K_LAYOUT     ? "too large (layout.json max 16384 bytes)"
@@ -325,13 +415,20 @@ inline const char* delPolicy(const char* path,const capturepaths::ActiveFiles& a
     return active.contains(path)?"file is active or draining":nullptr;
 }
 
+// "<folder>" -> /themes/<folder>; "<folder>/<sub>" -> /themes/<folder>/<sub> for a
+// format-2 subdir (screens, sets, art, fonts; canonical lower case).
 inline const char* rmdirPolicy(const char* folder, Path& out) {
     out = Path();
-    const size_t n = folder ? strnlen(folder, 32) : 32;
-    if (n > 31 || !themeFolderOk(folder)) return NOT_ALLOWED;
+    if (!folder) return NOT_ALLOWED;
+    const char* slash = strchr(folder, '/');
+    const size_t n = slash ? (size_t)(slash - folder) : strnlen(folder, 32);
+    if (n > 31) return NOT_ALLOWED;
     memcpy(out.folder, folder, n);
     out.folder[n] = 0;
-    snprintf(out.canon, sizeof out.canon, "/themes/%s", out.folder);
+    if (!themeFolderOk(out.folder)) { out = Path(); return NOT_ALLOWED; }
+    const char* sub = nullptr;
+    if (slash && !(sub = v2Sub(slash + 1, strlen(slash + 1)))) { out = Path(); return NOT_ALLOWED; }
+    snprintf(out.canon, sizeof out.canon, sub ? "/themes/%s/%s" : "/themes/%s", out.folder, sub ? sub : "");
     return nullptr;
 }
 
@@ -428,16 +525,27 @@ private:
     bool     up_ = false;
     uint32_t size_ = 0, crc_ = 0, written_ = 0, run_ = 0, lastMs_ = 0, startMs_ = 0;
     char     target_[PATH_CAP] = "", tmp_[PATH_CAP + 4] = "", old_[PATH_CAP + 4] = "";
-    // The pack folder, and whether THIS upload created it. A failed upload
-    // removes a folder it created if it is empty (FAT refuses otherwise), so
-    // a host looping SDPUT+ABORT cannot fill /themes with empty folders that
-    // push real packs out of the loader's 32-folder scan.
-    char     dir_[PATH_CAP] = "";
-    bool     newDir_ = false;
+    // Whether THIS upload created the pack folder (newDir_) and the format-2
+    // subdir (newSub_). A failed upload removes what it created if it is empty
+    // (FAT refuses otherwise), the subdir first, so a host looping SDPUT+ABORT
+    // cannot fill /themes with empty folders that push real packs out of the
+    // loader's 32-folder scan. Both paths are cut from target_ (no buffer of
+    // their own: this object is a static in internal RAM).
+    bool     newDir_ = false, newSub_ = false;
 
+    // target_ cut after its n-th '/' (n = 2: "/themes/<folder>", 3: the subdir).
+    bool dirOf(int n, char (&d)[PATH_CAP]) const {
+        const char* p = target_;
+        for (int i = 0; i <= n; i++) { p = strchr(p + (i ? 1 : 0), '/'); if (!p) return false; }
+        memcpy(d, target_, (size_t)(p - target_));
+        d[p - target_] = 0;
+        return true;
+    }
     void dropNewDir() {
-        if (newDir_ && io_.isDir(dir_)) io_.rmdir(dir_);
-        newDir_ = false;
+        char d[PATH_CAP];
+        if (newSub_ && dirOf(3, d) && io_.isDir(d)) io_.rmdir(d);
+        if (newDir_ && dirOf(2, d) && io_.isDir(d)) io_.rmdir(d);
+        newDir_ = newSub_ = false;
     }
 
     static bool firstIs(const char* line, const char* w) {
@@ -470,15 +578,20 @@ private:
         Path p;
         if (const char* why = putPolicy(path, size, p)) { out(reply, cap, "ERR %s", why); return; }
         if (!io_.present()) { out(reply, cap, "ERR no card"); return; }
-        snprintf(dir_, sizeof dir_, "/themes/%s", p.folder);
-        newDir_ = false;
-        if (!ensureDir("/themes")) { out(reply, cap, "ERR cannot create /themes"); return; }
-        const bool hadDir = io_.isDir(dir_);
-        if (!ensureDir(dir_)) { out(reply, cap, "ERR cannot create %s", dir_); return; }
-        newDir_ = !hadDir;
-        snprintf(target_, sizeof target_, "%s", p.canon);
+        snprintf(target_, sizeof target_, "%s", p.canon);   // canon < PATH_CAP (themeFile checks); tmp_/old_ hold 4 more
         snprintf(tmp_, sizeof tmp_, "%s.tmp", p.canon);
         snprintf(old_, sizeof old_, "%s.old", p.canon);
+        newDir_ = newSub_ = false;
+        if (!ensureDir("/themes")) { out(reply, cap, "ERR cannot create /themes"); return; }
+        // The pack folder (none for /themes/v2.txt), then a format-2 subdir.
+        const bool sub = p.kind == K_SCREEN || p.kind == K_SET || p.kind == K_V2ART || p.kind == K_V2FONT;
+        for (int level = 2; p.kind != K_V2TXT && level <= (sub ? 3 : 2); level++) {
+            char d[PATH_CAP];
+            dirOf(level, d);
+            const bool had = io_.isDir(d);
+            if (!ensureDir(d)) { dropNewDir(); out(reply, cap, "ERR cannot create %s", d); return; }
+            (level == 2 ? newDir_ : newSub_) = !had;
+        }
         // Power-cut recovery: a cut between "target -> .old" and "temp ->
         // target" (or a swap whose restore failed) leaves no target and the
         // previous file as .old. Put it back before anything else, so an
@@ -609,8 +722,8 @@ private:
 
     void rmdir(const Tokens& t, char* reply, size_t cap) {
         if (t.count != 2) { out(reply, cap, "ERR usage: SDRMDIR <folder>"); return; }
-        char f[33];
-        if (t.n[1] > 31) { out(reply, cap, "ERR %s", NOT_ALLOWED); return; }
+        char f[40];                                    // "<folder>/<sub>": 31 + 1 + 7
+        if (t.n[1] > sizeof f - 1) { out(reply, cap, "ERR %s", NOT_ALLOWED); return; }
         memcpy(f, t.p[1], t.n[1]);
         f[t.n[1]] = 0;
         Path p;

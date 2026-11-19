@@ -2,9 +2,12 @@
 """Install theme packs and delete files on the UMBRAVOX SD card over the wired
 USB console, without pulling the card.
 
-    sdput.py PORT put   <folder>    upload <folder>/radar.vid, alert.snd, a*.art, f*.fnt, emblem.bin and layout.json (if present), then theme.json
+    sdput.py PORT put   <folder>    upload <folder>/radar.vid, alert.snd, a*.art, f*.fnt, emblem.bin and layout.json (if present), then theme.json;
+                                    a format-2 theme ("format": 2) also sends art/*.art, fonts/*.fnt, screens/*.json, sets/*.json first
+    sdput.py PORT select <folder>   write /themes/v2.txt so the next boot loads that installed format-2 theme
+    sdput.py PORT select -          delete /themes/v2.txt (back to the built-in theme)
     sdput.py PORT del   <path>      delete one file (theme files and old WD-*.csv logs only)
-    sdput.py PORT rmdir <folder>    remove an EMPTY /themes/<folder>
+    sdput.py PORT rmdir <folder>    remove an EMPTY /themes/<folder> (or <folder>/screens, sets, art, fonts)
     sdput.py PORT ls    [dir]       list the card's root (or a directory)
     sdput.py PORT reboot            restart the board (packs load at boot)
     sdput.py selftest               check the CRC-32, hex and folder-name rules offline
@@ -40,6 +43,14 @@ MAX_LAYOUT = 16384       # layout.json (ui/themelayout.h MAX_JSON)
 MAX_FONT = 12800         # f0..f7.fnt (ui/fontpack.h)
 MAX_ART = 196608         # a0..a15.art (ui/artpack.h)
 MEDIA = ["a%d.art" % i for i in range(16)] + ["f%d.fnt" % i for i in range(8)]
+# Format 2 (docs/v2/format.md; ui/v2/limits.h, loader.cpp): a theme.json with "format": 2 also sends these subdirs.
+MAX_MANIFEST = 8192      # format-2 theme.json
+MAX_SCREEN = 16384       # screens/<id>.json
+MAX_SET = 16384          # sets/<id>.json
+V2_SUBS = (("art", r"[a-z0-9_-]{1,19}\.art", MAX_ART), ("fonts", r"[a-z0-9_-]{1,19}\.fnt", MAX_FONT),
+           ("screens", r"[a-z0-9_]{1,15}\.json", MAX_SCREEN), ("sets", r"[a-z0-9_]{1,15}\.json", MAX_SET))
+V2_EXT = {"art": ".art", "fonts": ".fnt", "screens": ".json", "sets": ".json"}
+MAX_V2TXT = 64           # /themes/v2.txt (device/v2dev.cpp V2TXT_CAP)
 RETRIES = 3              # a failed chunk is resent up to this many times
 DOS_NAMES = {"con", "prn", "aux", "nul"} | {p + str(d) for p in ("com", "lpt") for d in range(10)}
 
@@ -118,6 +129,51 @@ def read_pack_file(folder_real, fname, cap):
     return data
 
 
+def is_format2(theme):
+    """theme.json bytes declare "format": 2 (anything unparsable is a v1 pack: the device decides)."""
+    import json
+    try:
+        return json.loads(theme.decode("utf-8")).get("format") == 2
+    except (ValueError, UnicodeDecodeError, AttributeError):
+        return False
+
+
+def v2_files(real, name):
+    """[(device path, bytes)] of a format-2 folder's art/, fonts/, screens/ and sets/ (each sorted). A file with the
+    subdir's extension must carry a name the device and the loader accept (lower case; device/sdcmd.h, the DOS
+    device names too); other files are ignored. A subdir must be a real folder, not a symlink."""
+    out = []
+    for sub, rule, cap in V2_SUBS:
+        d = os.path.join(real, sub)
+        try:
+            st = os.lstat(d)
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(st.st_mode):
+            raise ValueError("%s is not a folder (a symlink or a file): refused" % d)
+        sreal = os.path.realpath(d)
+        if os.path.dirname(sreal) != real:
+            raise ValueError("%s resolves outside the pack folder: refused" % d)
+        for n in sorted(os.listdir(d)):
+            if not n.lower().endswith(V2_EXT[sub]):
+                continue
+            if not re.fullmatch(rule, n) or n.rsplit(".", 1)[0] in DOS_NAMES:
+                raise ValueError("%s/%s is not a name the device accepts (%s)" % (sub, n, rule))
+            data = read_pack_file(sreal, n, cap)
+            if data is not None:
+                out.append(("/themes/%s/%s/%s" % (name, sub, n), data))
+    return out
+
+
+def select_file(folder):
+    """(device path, bytes) of /themes/v2.txt choosing the installed folder `folder`."""
+    if not folder_ok(folder):
+        raise ValueError("folder name %r is not usable on the device" % folder)
+    data = (folder + "\n").encode("ascii")
+    assert len(data) <= MAX_V2TXT
+    return "/themes/v2.txt", data
+
+
 def pack_files(folder):
     """[(device path, bytes)] for a pack folder: emblem.bin first, so a
     theme.json that needs it never lands on the card without it.
@@ -137,9 +193,12 @@ def pack_files(folder):
     emblem = read_pack_file(real, "emblem.bin", MAX_EMBLEM)
     layout = read_pack_file(real, "layout.json", MAX_LAYOUT)
     media = [(n, read_pack_file(real, n, MAX_ART if n.endswith(".art") else MAX_FONT)) for n in sorted(MEDIA)]
-    theme = read_pack_file(real, "theme.json", MAX_JSON)
+    theme = read_pack_file(real, "theme.json", MAX_MANIFEST)
     if theme is None:
         raise ValueError("%s has no theme.json" % folder)
+    v2 = is_format2(theme)
+    if not v2 and len(theme) > MAX_JSON:
+        raise ValueError("%s is over %d bytes" % (os.path.join(real, "theme.json"), MAX_JSON))
     files = []
     if clip is not None:
         files.append(("/themes/%s/radar.vid" % name, clip))
@@ -152,6 +211,8 @@ def pack_files(folder):
         files.append(("/themes/%s/emblem.bin" % name, emblem))
     if layout is not None:
         files.append(("/themes/%s/layout.json" % name, layout))
+    if v2:
+        files += v2_files(real, name)
     files.append(("/themes/%s/theme.json" % name, theme))
     return name, files
 
@@ -218,6 +279,14 @@ def selftest():
     selftest_files(check)
     selftest_link(check)
     selftest_ready(check)
+    check("select: v2.txt holds the folder and a newline", select_file("my-pack") == ("/themes/v2.txt", b"my-pack\n"))
+    for f in ("..", "a/b", "CON", "", "a" * 32, "x y"):
+        try:
+            select_file(f)
+            ok = False
+        except ValueError:
+            ok = True
+        check("select: %r refused" % f, ok)
     for a, ok in (("/WD-0001.csv", True), ("/themes/x/theme.json", True), ("/thèmes/x", False),
                   ("caf\u00e9", False), ("a b", False), ("a\tb", False), ("", False), ("x" * 121, False)):
         check("arg_ok(%r) is %s" % (a, ok), arg_ok(a) == ok)
@@ -402,6 +471,49 @@ def selftest_files(check):
         d = pack("sym-emblem")
         os.symlink(secret, os.path.join(d, "emblem.bin"))
         check("symlinked emblem.bin refused", refused(d, "not a regular file"))
+
+        v2 = pack("v2-pack", theme=b'{ "format": 2, "name": "X" }\n')
+        for sub, n, body in (("screens", "scan.json", b"{}"), ("screens", "about.json", b"{}"), ("sets", "bars.json", b"{}"),
+                             ("art", "logo.art", b"A"), ("art", "my-pic_2.art", b"A"), ("fonts", "big.fnt", b"F"),
+                             ("screens", "notes.txt", b"X"), ("other", "x.json", b"X")):
+            os.makedirs(os.path.join(v2, sub), exist_ok=True)
+            with open(os.path.join(v2, sub, n), "wb") as fh:
+                fh.write(body)
+        name, files = pack_files(v2)
+        check("format 2: art, fonts, screens, sets (each sorted), then theme.json last; nothing else",
+              [f[0] for f in files] == ["/themes/v2-pack/art/logo.art", "/themes/v2-pack/art/my-pic_2.art",
+                                        "/themes/v2-pack/fonts/big.fnt", "/themes/v2-pack/screens/about.json",
+                                        "/themes/v2-pack/screens/scan.json", "/themes/v2-pack/sets/bars.json",
+                                        "/themes/v2-pack/theme.json"])
+        d = pack("v1-subdirs")                                  # no "format": 2: subdirs are not sent
+        os.mkdir(os.path.join(d, "screens"))
+        with open(os.path.join(d, "screens", "scan.json"), "wb") as fh:
+            fh.write(b"{}")
+        check("a v1 pack's screens/ is not sent", [f[0] for f in pack_files(d)[1]] == ["/themes/v1-subdirs/theme.json"])
+        for sub, n, what in (("screens", "Scan.json", "upper-case id"), ("screens", "a" * 16 + ".json", "16-char id"),
+                             ("sets", "bad-id.json", "'-' in an id"), ("art", "a" * 20 + ".art", "20-char name"),
+                             ("fonts", "con.fnt", "DOS device name")):
+            d = pack("v2-bad-%s" % what.replace(" ", "-").replace("'", ""), theme=b'{"format": 2}')
+            os.mkdir(os.path.join(d, sub))
+            with open(os.path.join(d, sub, n), "wb") as fh:
+                fh.write(b"x")
+            check("format 2: %s/%s (%s) refused before sending" % (sub, n, what), refused(d, "not a name"))
+        d = pack("v2-symsub", theme=b'{"format": 2}')
+        os.symlink(td, os.path.join(d, "screens"))
+        check("format 2: a symlinked screens/ refused", refused(d, "not a folder"))
+        d = pack("v2-symfile", theme=b'{"format": 2}')
+        os.mkdir(os.path.join(d, "art"))
+        os.symlink(secret, os.path.join(d, "art", "logo.art"))
+        check("format 2: a symlinked art file refused", refused(d, "not a regular file"))
+        d = pack("v2-big", theme=b'{"format": 2}')
+        os.mkdir(os.path.join(d, "screens"))
+        with open(os.path.join(d, "screens", "scan.json"), "wb") as fh:
+            fh.write(b" " * (MAX_SCREEN + 1))
+        check("format 2: a screen over 16384 bytes refused before sending", refused(d, "over 16384"))
+        d = pack("v2-manifest", theme=b'{"format": 2}' + b" " * 6000)
+        check("format 2: theme.json up to 8192 bytes is sent", pack_files(d)[1][-1][0] == "/themes/v2-manifest/theme.json")
+        d = pack("v2-manifest-big", theme=b'{"format": 2}' + b" " * 8200)
+        check("format 2: theme.json over 8192 bytes refused", refused(d, "over 8192"))
 
         d = pack("sym-inside")
         os.symlink("theme.json", os.path.join(d, "emblem.bin"))   # even to a file in the pack
@@ -644,7 +756,7 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 1
     port, cmd, args = argv[0], argv[1], argv[2:]
-    want_args = {"put": 1, "del": 1, "rmdir": 1, "reboot": 0}
+    want_args = {"put": 1, "del": 1, "rmdir": 1, "reboot": 0, "select": 1}
     if cmd == "ls" and len(args) <= 1:
         pass
     elif want_args.get(cmd) != len(args):
@@ -662,6 +774,12 @@ def main(argv):
             return 1
         if name != os.path.basename(os.path.normpath(args[0])):
             print("note: installing as /themes/%s (the designer's folder rule)" % name)
+    if cmd == "select" and args[0] != "-":
+        try:
+            files = [select_file(args[0])]
+        except ValueError as e:
+            print("select: %s" % e, file=sys.stderr)
+            return 1
     try:
         link = Link(port, verbose=v)
     except OSError as e:          # serial.SerialException is an OSError
@@ -675,6 +793,19 @@ def main(argv):
             if not put_all(link, files):
                 return 1
             print("installed /themes/%s -- packs load at boot: sdput.py %s reboot" % (name, port))
+            return 0
+        if cmd == "select":
+            if args[0] == "-":
+                link.send("SDDEL /themes/v2.txt")
+                r = link.expect("OK", 5.0)
+                if r in ("OK", "ERR no such file"):
+                    print("no /themes/v2.txt: the next boot uses the built-in theme")
+                    return 0
+                print(r or "no reply", file=sys.stderr)
+                return 1
+            if not put_all(link, files):
+                return 1
+            print("selected /themes/%s -- it loads at boot: sdput.py %s reboot" % (args[0], port))
             return 0
         if cmd == "del":
             p = args[0] if args[0].startswith("/") else "/" + args[0]

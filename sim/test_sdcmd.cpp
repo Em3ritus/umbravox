@@ -81,7 +81,7 @@ static void testPutPolicy() {
         {"/themes/My_Pack-2/THEME.JSON",      100,  true,  "/themes/My_Pack-2/theme.json"},
         {"/THEMES/x/Emblem.Bin",              100,  true,  "/themes/x/emblem.bin"},
         {"/themes/x/theme.json",              4096, true,  "/themes/x/theme.json"},
-        {"/themes/x/theme.json",              4097, false, nullptr},          // over MAX_JSON
+        {"/themes/x/theme.json",              4097, true,  "/themes/x/theme.json"}, // a format-2 manifest (v2lim::MAX_MANIFEST)
         {"/themes/x/emblem.bin",              9729, false, nullptr},          // over MAX_EMBLEM
         {"/themes/x/theme.json",              0,    false, nullptr},          // empty
         {"/themes/x/theme.json",              4294967295u, false, nullptr},
@@ -154,7 +154,7 @@ static void testPutPolicy() {
     memset(longp, 'a', sizeof longp); longp[0] = '/'; longp[299] = 0;
     check("300-char path refused", sdcmd::putPolicy(longp, 10, p) != nullptr);
     check("over-cap reason names the size",
-          has(sdcmd::putPolicy("/themes/x/theme.json", 5000, p), "too large"));
+          has(sdcmd::putPolicy("/themes/x/theme.json", 9000, p), "too large"));
     check("bad path reason is 'path not allowed'",
           eq(sdcmd::putPolicy("/diag.log", 10, p), "path not allowed"));
 }
@@ -749,6 +749,205 @@ static void testDelete() {
     check("no card: ERR", r.send("SDDEL /WD-0002.csv").rfind("ERR no card", 0) == 0);
 }
 
+// --- format-2 (UMBRAVOX 2.0) theme files ------------------------------------
+// screens/<id>.json and sets/<id>.json (id = [a-z0-9_]{1,15}, ui/v2/loader.cpp idOk),
+// art/<name>.art and fonts/<name>.fnt (name = [a-z0-9_-]{1,19}: loader fileNameOk allows
+// MAX_FILE - 4 = 19, though its comment and limits.h say 18),
+// and the selector /themes/v2.txt. Ruling: ids and names must already be lower case
+// (the loader is case-sensitive); the subdir and the extension compare any case.
+static void testV2Policy() {
+    printf("format-2 put policy:\n");
+    struct Row { const char* path; uint32_t size; bool ok; const char* canon; };
+    const Row rows[] = {
+        {"/themes/x/screens/scan.json",        100,   true,  "/themes/x/screens/scan.json"},
+        {"/themes/x/SCREENS/scan.JSON",        100,   true,  "/themes/x/screens/scan.json"},
+        {"/themes/x/screens/a.json",           1,     true,  "/themes/x/screens/a.json"},
+        {"/themes/x/screens/abc_def_123_xyz.json", 16384, true, "/themes/x/screens/abc_def_123_xyz.json"}, // 15
+        {"/themes/x/screens/abc_def_123_xyzw.json", 10, false, nullptr},      // 16-char id
+        {"/themes/x/screens/scan.json",        16385, false, nullptr},        // over MAX_SCREEN_FILE
+        {"/themes/x/screens/Scan.json",        10,    false, nullptr},        // upper-case id
+        {"/themes/x/screens/sc-an.json",       10,    false, nullptr},        // '-' is not an id char
+        {"/themes/x/screens/.json",            10,    false, nullptr},        // empty id
+        {"/themes/x/screens/scan.jso",         10,    false, nullptr},        // bad ext
+        {"/themes/x/screens/scan.art",         10,    false, nullptr},
+        {"/themes/x/screens/scan",             10,    false, nullptr},
+        {"/themes/x/screens/scan.json.tmp",    10,    false, nullptr},        // temp is ours
+        {"/themes/x/screens/..",               10,    false, nullptr},
+        {"/themes/x/screens/../theme.json",    10,    false, nullptr},
+        {"/themes/x/../screens/scan.json",     10,    false, nullptr},
+        {"/themes/x/screens/a/scan.json",      10,    false, nullptr},        // nested
+        {"/themes/x/screens//scan.json",       10,    false, nullptr},
+        {"/themes/x/screens/",                 10,    false, nullptr},
+        {"/themes/x/screen/scan.json",         10,    false, nullptr},        // wrong subdir
+        {"/themes/x/other/scan.json",          10,    false, nullptr},
+        {"/themes/x/screens/scan.json/",       10,    false, nullptr},
+        {"/themes/CON/screens/scan.json",      10,    false, nullptr},        // DOS name
+        {"/themes/x/screens/con.json",         10,    false, nullptr},        // DOS device names, as for folders
+        {"/themes/x/art/nul.art",              10,    false, nullptr},
+        {"/themes/x/fonts/com1.fnt",           10,    false, nullptr},
+        {"/themes/x/screens/console.json",     10,    true,  "/themes/x/screens/console.json"},
+        {"/themes/x/sets/bars.json",           16384, true,  "/themes/x/sets/bars.json"},
+        {"/themes/x/Sets/bars.Json",           10,    true,  "/themes/x/sets/bars.json"},
+        {"/themes/x/sets/bars.json",           16385, false, nullptr},        // over MAX_SET_FILE
+        {"/themes/x/sets/Bars.json",           10,    false, nullptr},
+        {"/themes/x/art/logo.art",             196608, true, "/themes/x/art/logo.art"},
+        {"/themes/x/ART/my-pic_2.ART",         10,    true,  "/themes/x/art/my-pic_2.art"},
+        {"/themes/x/art/abcdefghijklmnopqrs.art", 10, true,  "/themes/x/art/abcdefghijklmnopqrs.art"}, // 19 = MAX_FILE - 4, as fileNameOk
+        {"/themes/x/art/abcdefghijklmnopqrst.art", 10, false, nullptr},       // 20
+        {"/themes/x/art/logo.art",             196609, false, nullptr},
+        {"/themes/x/art/Logo.art",             10,    false, nullptr},
+        {"/themes/x/art/lo.go.art",            10,    false, nullptr},
+        {"/themes/x/art/logo.fnt",             10,    false, nullptr},
+        {"/themes/x/art/.art",                 10,    false, nullptr},
+        {"/themes/x/fonts/big.fnt",            12800, true,  "/themes/x/fonts/big.fnt"},
+        {"/themes/x/FONTS/big-2.FNT",          10,    true,  "/themes/x/fonts/big-2.fnt"},
+        {"/themes/x/fonts/big.fnt",            12801, false, nullptr},
+        {"/themes/x/fonts/big.art",            10,    false, nullptr},
+        {"/themes/x/fonts/big.json",           10,    false, nullptr},
+        {"/themes/0123456789012345678901234567890/fonts/abcdefghijklmnopqrs.fnt", 10, true,
+         "/themes/0123456789012345678901234567890/fonts/abcdefghijklmnopqrs.fnt"},   // the longest canon
+        {"/themes/0123456789012345678901234567890/screens/abc_def_123_xyz.json", 10, true,
+         "/themes/0123456789012345678901234567890/screens/abc_def_123_xyz.json"},
+        {"/themes/v2.txt",                     64,    true,  "/themes/v2.txt"},
+        {"/THEMES/V2.TXT",                     5,     true,  "/themes/v2.txt"},
+        {"/themes/v2.txt",                     65,    false, nullptr},
+        {"/themes/v2.txt.tmp",                 5,     false, nullptr},
+        {"/themes/v3.txt",                     5,     false, nullptr},
+        {"/themes/x/v2.txt",                   5,     false, nullptr},
+        {"/v2.txt",                            5,     false, nullptr},
+        // theme.json: a format-2 manifest may be up to v2lim::MAX_MANIFEST
+        {"/themes/x/theme.json",               8192,  true,  "/themes/x/theme.json"},
+        {"/themes/x/theme.json",               8193,  false, nullptr},
+    };
+    for (const Row& r : rows) {
+        sdcmd::Path p;
+        const char* why = sdcmd::putPolicy(r.path, r.size, p);
+        char what[200];
+        snprintf(what, sizeof what, "%s %u -> %s", r.path, (unsigned)r.size, r.ok ? "allowed" : "refused");
+        check(what, r.ok ? (why == nullptr && eq(p.canon, r.canon)) : (why != nullptr));
+    }
+    sdcmd::Path p;
+    check("v2 too-large reason names the cap", has(sdcmd::putPolicy("/themes/x/screens/a.json", 20000, p), "16384"));
+
+    printf("format-2 delete policy:\n");
+    const Row del[] = {
+        {"/themes/x/screens/scan.json",        0, true,  "/themes/x/screens/scan.json"},
+        {"/themes/x/screens/scan.json.tmp",    0, true,  "/themes/x/screens/scan.json.tmp"},
+        {"/themes/x/SETS/bars.json.OLD",       0, true,  "/themes/x/sets/bars.json.old"},
+        {"/themes/x/art/logo.art.tmp",         0, true,  "/themes/x/art/logo.art.tmp"},
+        {"/themes/x/fonts/big.fnt",            0, true,  "/themes/x/fonts/big.fnt"},
+        {"/themes/v2.txt",                     0, true,  "/themes/v2.txt"},
+        {"/themes/v2.txt.tmp",                 0, true,  "/themes/v2.txt.tmp"},
+        {"/themes/V2.txt.old",                 0, true,  "/themes/v2.txt.old"},
+        {"/themes/0123456789012345678901234567890/fonts/abcdefghijklmnopqrs.fnt.tmp", 0, true,
+         "/themes/0123456789012345678901234567890/fonts/abcdefghijklmnopqrs.fnt.tmp"},
+        {"/themes/x/screens",                  0, false, nullptr},
+        {"/themes/x/screens/../../diag.log",   0, false, nullptr},
+        {"/themes/x/screens/Scan.json",        0, false, nullptr},
+        {"/themes/x/screens/a/b.json",         0, false, nullptr},
+        {"/themes/x/other/a.json",             0, false, nullptr},
+        {"/themes/other.txt",                  0, false, nullptr},
+    };
+    for (const Row& r : del) {
+        const char* why = sdcmd::delPolicy(r.path, "", p);
+        char what[200];
+        snprintf(what, sizeof what, "del %s -> %s", r.path, r.ok ? "allowed" : "refused");
+        check(what, r.ok ? (why == nullptr && eq(p.canon, r.canon)) : (why != nullptr));
+    }
+
+    printf("format-2 rmdir policy:\n");
+    check("rmdir x/screens", sdcmd::rmdirPolicy("x/screens", p) == nullptr && eq(p.canon, "/themes/x/screens"));
+    check("rmdir x/SETS",    sdcmd::rmdirPolicy("x/SETS", p) == nullptr && eq(p.canon, "/themes/x/sets"));
+    check("rmdir x/art",     sdcmd::rmdirPolicy("x/art", p) == nullptr && eq(p.canon, "/themes/x/art"));
+    check("rmdir x/fonts",   sdcmd::rmdirPolicy("x/fonts", p) == nullptr && eq(p.canon, "/themes/x/fonts"));
+    check("rmdir 31-char folder/screens", sdcmd::rmdirPolicy("0123456789012345678901234567890/screens", p) == nullptr &&
+                                          eq(p.canon, "/themes/0123456789012345678901234567890/screens"));
+    check("rmdir x/other refused",   sdcmd::rmdirPolicy("x/other", p) != nullptr);
+    check("rmdir x/screens/a refused", sdcmd::rmdirPolicy("x/screens/a", p) != nullptr);
+    check("rmdir ../screens refused", sdcmd::rmdirPolicy("../screens", p) != nullptr);
+    check("rmdir x/ refused",        sdcmd::rmdirPolicy("x/", p) != nullptr);
+    check("rmdir /screens refused",  sdcmd::rmdirPolicy("/screens", p) != nullptr);
+    check("rmdir CON/art refused",   sdcmd::rmdirPolicy("CON/art", p) != nullptr);
+    check("the longest canon + .tmp fits PATH_CAP",
+          strlen("/themes/0123456789012345678901234567890/fonts/abcdefghijklmnopqrs.fnt.tmp") < sdcmd::PATH_CAP);
+}
+
+static void testV2Upload() {
+    printf("format-2 upload:\n");
+    {
+        Rig r;
+        const auto d = bytes(300, 4);
+        check("a screen uploads into a new pack folder and subdir",
+              r.upload("/themes/v2t/screens/scan.json", d) == doneFor(d) && r.sd.get("/themes/v2t/screens/scan.json") == d);
+        check("SDPUT reply names the canon", r.sdput("/themes/v2t/SCREENS/menu.JSON", d) == "OK put /themes/v2t/screens/menu.json 300");
+        r.send("ABORT");
+        check("ABORT keeps a subdir that holds a file", r.sd.isDir("/themes/v2t/screens") && !r.sd.has("/themes/v2t/screens/menu.json.tmp"));
+        r.sdput("/themes/v2t/art/logo.art", d);
+        check("SDPUT creates the art subdir", r.sd.isDir("/themes/v2t/art"));
+        r.send("ABORT");
+        check("ABORT removes the subdir it created, keeps the pack folder", !r.sd.isDir("/themes/v2t/art") && r.sd.isDir("/themes/v2t"));
+        r.sdput("/themes/fresh/fonts/big.fnt", d);
+        check("SDPUT creates pack folder and fonts subdir", r.sd.isDir("/themes/fresh/fonts"));
+        r.send("ABORT");
+        check("ABORT removes both the subdir and the pack folder it created",
+              !r.sd.isDir("/themes/fresh/fonts") && !r.sd.isDir("/themes/fresh") && r.sd.isDir("/themes"));
+        char rep[sdcmd::REPLY_CAP];
+        r.sdput("/themes/fresh2/sets/bars.json", d);
+        r.now += sdcmd::IDLE_MS;
+        check("timeout removes both too", r.con.tick(r.now, rep, sizeof rep) && !r.sd.isDir("/themes/fresh2"));
+        r.sdput("/themes/fresh3/sets/bars.json", d);
+        r.sd.failWriteAfter = 0;
+        check("write failure removes both", r.chunk(0, d, 0, 10).rfind("ERR write", 0) == 0 && !r.sd.isDir("/themes/fresh3"));
+        r.sd.failWriteAfter = -1;
+        char l[96];
+        snprintf(l, sizeof l, "SDPUT /themes/fresh4/screens/a.json 10 %08x", 0x12345678u);
+        r.send(l);
+        r.chunk(0, d, 0, 10);
+        check("CRC failure removes both", r.send("END").rfind("ERR crc", 0) == 0 && !r.sd.isDir("/themes/fresh4"));
+        for (int i = 0; i < 20; i++) { r.sdput(("/themes/q" + std::to_string(i) + "/screens/s.json").c_str(), d); r.send("ABORT"); }
+        check("20 x SDPUT+ABORT of screens leave no extra folders",
+              r.sd.dirs.size() == 4);   // "/", "/themes", "/themes/v2t", "/themes/v2t/screens"
+    }
+    {
+        Rig r;
+        r.sd.mkdir("/themes"); r.sd.mkdir("/themes/keep"); r.sd.mkdir("/themes/keep/sets");
+        r.sdput("/themes/keep/sets/bars.json", bytes(10, 1));
+        r.send("ABORT");
+        check("an existing empty subdir is never removed", r.sd.isDir("/themes/keep/sets"));
+        r.sd.files["/themes/keep/screens"] = bytes(1, 1);   // a FILE where the subdir goes
+        check("a file in the subdir's place: ERR cannot create",
+              r.sdput("/themes/keep/screens/a.json", bytes(10, 1)).rfind("ERR cannot create", 0) == 0 && !r.con.uploading());
+        r.sd.failMkdir = true;
+        check("mkdir of the subdir fails: ERR, and no new pack folder is left",
+              r.sdput("/themes/nope/screens/a.json", bytes(10, 1)).rfind("ERR cannot create", 0) == 0 && !r.sd.isDir("/themes/nope"));
+        r.sd.failMkdir = false;
+    }
+    {
+        Rig r;
+        const std::vector<uint8_t> sel = {'v', '2', 't', '\n'};
+        check("v2.txt uploads into /themes", r.upload("/themes/v2.txt", sel) == doneFor(sel) && r.sd.get("/themes/v2.txt") == sel);
+        check("...and makes no pack folder", r.sd.dirs.size() == 2);
+        r.sdput("/themes/v2.txt", sel);
+        r.send("ABORT");
+        check("ABORT of v2.txt keeps /themes and the old file", r.sd.isDir("/themes") && r.sd.get("/themes/v2.txt") == sel);
+        check("SDDEL /themes/v2.txt: OK", r.send("SDDEL /themes/v2.txt") == "OK" && !r.sd.has("/themes/v2.txt"));
+        r.sd.put("/themes/v2.txt.tmp", sel);
+        check("SDDEL /themes/v2.txt.tmp: OK", r.send("SDDEL /themes/v2.txt.tmp") == "OK" && !r.sd.has("/themes/v2.txt.tmp"));
+    }
+    {
+        Rig r;
+        r.sd.mkdir("/themes"); r.sd.mkdir("/themes/x"); r.sd.mkdir("/themes/x/screens");
+        r.sd.put("/themes/x/screens/scan.json", bytes(5, 1));
+        check("SDRMDIR x/screens non-empty: ERR", r.send("SDRMDIR x/screens").rfind("ERR", 0) == 0);
+        check("SDDEL a screen: OK", r.send("SDDEL /themes/x/screens/scan.json") == "OK");
+        check("SDRMDIR x/screens: OK", r.send("SDRMDIR x/screens") == "OK" && !r.sd.isDir("/themes/x/screens"));
+        check("SDRMDIR x: OK", r.send("SDRMDIR x") == "OK" && !r.sd.isDir("/themes/x"));
+        check("SDRMDIR 31-char/screens is not refused for length",
+              r.send("SDRMDIR 0123456789012345678901234567890/screens") == "ERR no such folder");
+        check("SDRMDIR x/other: ERR path not allowed", r.send("SDRMDIR x/other") == "ERR path not allowed");
+    }
+}
+
 // --- tools/sdput.py's own transcript, replayed ---------------------------
 static bool readFile(const char* path, std::vector<uint8_t>& out) {
     FILE* f = fopen(path, "rb");
@@ -890,6 +1089,8 @@ int main() {
     testUpload();
     testDelete();
     testFixRound1();
+    testV2Policy();
+    testV2Upload();
     testClipFile();
     testSoundFile();
     testGolden();

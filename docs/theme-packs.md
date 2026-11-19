@@ -479,6 +479,8 @@ tested on a real unit.
 ~/.platformio/penv/bin/python tools/sdput.py /dev/ttyUSB0 ls /themes/midnight-ember
 ~/.platformio/penv/bin/python tools/sdput.py /dev/ttyUSB0 del /themes/midnight-ember/emblem.bin
 ~/.platformio/penv/bin/python tools/sdput.py /dev/ttyUSB0 rmdir midnight-ember   # only when empty
+~/.platformio/penv/bin/python tools/sdput.py /dev/ttyUSB0 select blocks-demo   # a format-2 theme: writes /themes/v2.txt
+~/.platformio/penv/bin/python tools/sdput.py /dev/ttyUSB0 select -             # delete v2.txt (built-in theme)
 ```
 
 `put` uploads `radar.vid` and `emblem.bin` (if the folder has them) and then `theme.json` into

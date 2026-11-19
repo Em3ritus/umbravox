@@ -133,6 +133,19 @@ Put the folder name on one line in `/themes/v2.txt`. With no `v2.txt` (or an emp
 device uses the built-in theme, which is this format compiled into the firmware (`ui/v2/builtin/`); its header and
 footer are blocks (`ui/v2/builtin/sets/bars.json`) and draw pixel-identical to v1.4 (no listed differences).
 
+Over the USB cable (wired console only, no radio), from the repository:
+
+```sh
+~/.platformio/penv/bin/python tools/sdput.py PORT put <folder>      # art/, fonts/, screens/, sets/, then theme.json
+~/.platformio/penv/bin/python tools/sdput.py PORT select <folder>   # writes /themes/v2.txt
+~/.platformio/penv/bin/python tools/sdput.py PORT select -          # deletes it: back to the built-in theme
+~/.platformio/penv/bin/python tools/sdput.py PORT reboot            # the choice takes effect at boot
+```
+
+`put` sends the subdirectories only when `theme.json` says `"format": 2`, and refuses (before sending anything) a file
+whose name the loader would not take: screen and set ids `[a-z0-9_]{1,15}`, art and font names `[a-z0-9_-]{1,19}`,
+lower case, and not a DOS device name (`con`, `nul`, `com1`...). The device applies the same rules (`device/sdcmd.h`).
+
 If the named theme is refused, the device uses the built-in theme, writes `v2: <folder>: <reason>` to the log and
 counts it in ASPECT's "packs skipped". If the device resets while loading it, the next boot skips it once.
 
