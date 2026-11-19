@@ -1,6 +1,15 @@
 {
+  "engine": "scan",
+  "bg": "void",
   "blocks": [
-    {"type": "classic", "rect": [0, 44, 480, 230], "screen": "scan"},
+    {"type": "count", "rect": [16, 52, 100, 68], "source": "wifi.count", "on_tap": "filter:wifi"},
+    {"type": "count", "rect": [16, 124, 100, 68], "source": "wifi5.count", "on_tap": "filter:wifi5"},
+    {"type": "count", "rect": [16, 196, 100, 68], "source": "ble.count", "on_tap": "filter:ble"},
+    {"type": "badge", "rect": [124, 52, 62, 62]},
+    {"type": "channel", "rect": [364, 52, 100, 24]},
+    {"type": "radar", "rect": [188, 56, 209, 209]},
+    {"type": "spectrum", "rect": [398, 194, 66, 74]},
+    {"type": "group", "rect": [124, 52, 340, 44], "on_tap": "open:threat"},
     {"include": "bars"}
   ]
 }

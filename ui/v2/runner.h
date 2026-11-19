@@ -61,8 +61,7 @@ public:
     // The router moved to engine screen s (the caller calls this only when it changed): true when the
     // current theme screen changed.
     bool follow(uinav::Screen s) {
-        const int cb = theme_->classicBlock(screen_);
-        if (cb >= 0 && theme_->blocks[cb].classic == (v2theme::Classic)s) return false;
+        if (theme_->wraps(screen_) == (int)s) return false;   // a classic block or an engine screen standing for s
         const int i = theme_->screenFor((v2theme::Classic)s);
         if (i < 0 || i == screen_) return false;
         go(i);
@@ -184,8 +183,8 @@ private:
     }
     void enter(int s) {
         screen_ = s;
-        const int cb = theme_->classicBlock(s);
-        if (cb >= 0) lastClassic_ = theme_->blocks[cb].classic;
+        const int w = theme_->wraps(s);                      // an engine screen: the router is on its classic (Scan)
+        if (w >= 0) lastClassic_ = w;
         memset(st_, 0, sizeof st_);
         ring_ = v2draw::Ring{false, 0, 0, 0};
         sched_.reset(v2lim::PANEL_H);
@@ -199,9 +198,9 @@ private:
     bool moveTo(int s, const uieng::Rect& r, uieng::Hit& out) {
         if (s < 0) return false;
         enter(s);
-        const int cb = theme_->classicBlock(s);
-        if (cb < 0) return false;
-        const v2theme::Classic c = theme_->blocks[cb].classic;
+        const int w = theme_->wraps(s);
+        if (w < 0) return false;
+        const v2theme::Classic c = (v2theme::Classic)w;
         if (c == v2theme::C_DETAIL) return false;   // Detail needs a row: reached only as the v1 screen left behind
         out = hit("v2-go", r, uieng::Action::Nav, c == v2theme::C_FILES ? (int)uieng::ScreenId::Files : (int)c);
         return true;

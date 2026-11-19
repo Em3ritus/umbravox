@@ -77,4 +77,21 @@ inline void over(scanr::S& s, const v2theme::Theme& t, int screen, const BlockSt
     drawRing(s, ring);
 }
 
+// A screen with no classic block (a block-only screen, or an engine screen such as the built-in Scan), composed
+// whole: the strip (its columns only) filled with the screen's bg, every block that meets the strip in file order,
+// then the ring. The caller does not compose any v1 screen under it.
+inline void compose(scanr::S& s, const v2theme::Theme& t, int screen, const BlockState* st, const v2data::Ctx& d,
+                    const Assets& a, const Ring& ring) {
+    scanr::resetText();
+    const v2theme::Screen& sc = t.screens[screen];
+    scanr::box(s, s.lo, s.y0, s.hi - s.lo, s.h, colour(sc.bg, pal::VOID));
+    for (int i = 0; i < sc.n; ++i) {
+        const int bi = sc.first + i;
+        const v2theme::Rect16& r = t.blocks[bi].r;
+        if (r.y >= s.y0 + s.h || r.y + r.h <= s.y0 || r.x >= s.hi || r.x + r.w <= s.lo) continue;
+        drawBlock(s, t, bi, st[i], d, a);
+    }
+    drawRing(s, ring);
+}
+
 }  // namespace v2draw

@@ -28,7 +28,10 @@
 #include "aspect_fixture.h"
 #include "detail_fixture.h"
 #include "files_fixture.h"
+#include "../ui/v2/runner.h"
 #include <cstdio>
+#include <set>
+#include <type_traits>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -65,12 +68,24 @@ static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bo
     int screen = -1;
     if (t) {
         screen = t->screenFor(cl);
-        for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, v2data::Ctx{&c, nullptr, nullptr}, st[i]);
+        const scanr::ScanScene* sp = nullptr;
+        if constexpr (std::is_same_v<Scene, scanr::ScanScene>) sp = &sc;
+        for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, v2data::Ctx{&c, sp, nullptr}, st[i]);
     }
+    const scanr::ScanScene* scan = nullptr;
+    if constexpr (std::is_same_v<Scene, scanr::ScanScene>) scan = &sc;
+    const v2data::Ctx d{&c, scan, nullptr};
+    // A screen with no classic block (the built-in Scan since stage 3) is composed whole from its blocks; in the
+    // v1-chrome fallback the device draws today's whole screen and only the ring over it (plan decision 3).
+    const bool whole = t && t->classicBlock(screen) < 0 && !v1Chrome;
     for (int y = 0; y < H; y += STRIP) {
         scanr::S s(buf.data(), W, y, STRIP);
-        compose(s, W, H, sc);
-        if (t) v2draw::over(s, *t, screen, st, v2data::Ctx{&c, nullptr, nullptr}, kNoAssets, kNoRing, v1Chrome);
+        if (whole) {
+            v2draw::compose(s, *t, screen, st, d, kNoAssets, kNoRing);
+        } else {
+            compose(s, W, H, sc);
+            if (t) v2draw::over(s, *t, screen, st, d, kNoAssets, kNoRing, v1Chrome);
+        }
         memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
     }
     return fb;
@@ -241,16 +256,93 @@ static void other_theme_hides_v1_chrome() {
     expect(all, "other_theme_hides_v1_chrome: rows 0..43 and 274..319 are void on every screen");
 }
 
+// ---- stage 3: the built-in Scan made of blocks ----
+static void builtin_no_classic_scan() {
+    const int s = builtin.screenFor(C_SCAN);
+    expect(s >= 0 && builtin.classicBlock(s) == -1 && builtin.wraps(s) == C_SCAN && builtin.screens[s].engine == C_SCAN,
+           "builtin_no_classic_scan: Scan is an engine screen with no classic block");
+}
+
+static void fillFx(scanr::ScanScene& sc) {
+    sc.fx.on = true;
+    for (int k = 0; k < 3; ++k) for (int i = 0; i < scanr::kSpark; ++i) sc.fx.spark[k][i] = (uint8_t)((i * 7 + k * 5) % 13);
+    for (int i = 0; i < 21; ++i) sc.fx.peak[i] = (uint8_t)((i * 37) % 101);
+}
+static void scan_live_matches_v1() {
+    static std::vector<uint8_t> px;
+    const int VW = 102, VH = 102, VF = 4, stride = (VW * VH + 1) / 2;
+    px.assign((size_t)stride * VF, 0);
+    for (size_t i = 0; i < px.size(); ++i) px[i] = (uint8_t)(i * 37 + i / 97);
+    static const scanr::RadarVideo video{VW, VH, VF, 12, px.data()};
+    const auto compose = [](scanr::S& s, int w, int h, const scanr::ScanScene& x) { scanr::composeStrip(s, w, h, x); };
+    int cases = 0, same = 0;
+    for (int t = 0; t < pal::TH_COUNT; ++t) {
+        pal::setTheme((uint8_t)t);
+        std::vector<std::pair<std::string, scanr::ScanScene>> v;
+        for (int sw = 0; sw < ui::SW_COUNT; ++sw)
+            for (uint32_t now : {5000u, 5333u}) {
+                scanr::ScanScene sc = scanfix::demo((uint8_t)t, now);
+                sc.animateSweep = true; sc.sweep = (uint8_t)sw;
+                v.push_back({"sweep " + std::to_string(sw), sc});
+            }
+        { scanr::ScanScene sc = scanfix::demo((uint8_t)t, 7250); sc.animateSweep = true; fillFx(sc); v.push_back({"fx", sc}); }
+        { scanr::ScanScene sc = scanfix::demo((uint8_t)t, 6100); sc.animateSweep = true; sc.video = &video; v.push_back({"video", sc}); }
+        for (auto& kv : v) {
+            ++cases;
+            const Fb a = frame(kv.second, compose, C_SCAN, nullptr, false), b = frame(kv.second, compose, C_SCAN, &builtin, false);
+            if (a == b) { ++same; continue; }
+            char what[64];
+            snprintf(what, sizeof what, "theme %d %s", t, kv.first.c_str());
+            firstDiff(a, b, what);
+        }
+    }
+    expect(cases > 0 && same == cases, "scan_live_matches_v1: " + std::to_string(same) + "/" + std::to_string(cases) + " live Scan frames equal v1");
+}
+
+// The built-in Scan's hit rects equal today's scanHits as a set, and the body's taps do what today's do.
+static void scan_hits_match_v1() {
+    uieng::HitCtx ctx; ctx.matchKey = "m";
+    const uieng::HitList v1 = uieng::scanHits(W, H, ctx);
+    v2run::Runner r; r.begin(&builtin, &builtin);
+    uieng::HitList h = v1;
+    r.hits(h, false);
+    auto key = [](const uieng::Rect& q) { return std::to_string(q.x) + "," + std::to_string(q.y) + "," + std::to_string(q.w) + "," + std::to_string(q.h); };
+    std::set<std::string> a, b;
+    for (int i = 0; i < v1.count; ++i) a.insert(key(v1.items[i].rect));
+    bool allV2 = true;
+    for (int i = 0; i < h.count; ++i) {
+        uieng::Rect q = h.items[i].rect;
+        if (q.x == 0 && q.y == 0 && q.w == 45 && q.h == 44) q.w = 44;   // stage 2's bars: the MENU button is 45 wide (it covers today's 44)
+        b.insert(key(q)); allV2 &= !strcmp(h.items[i].slot, "v2");
+    }
+    for (const std::string& k : a) if (!b.count(k)) printf("    v1 rect %s missing\n", k.c_str());
+    for (const std::string& k : b) if (!a.count(k)) printf("    v2 rect %s extra\n", k.c_str());
+    expect(allV2 && a == b && h.count == v1.count, "scan_hits_match_v1: the hit rects equal scanHits' as a set (" + std::to_string(h.count) + ")");
+    // The body's four taps: each tile's block filters Codex to its band, the hero's top band opens the threat.
+    const v2theme::Screen& sc = builtin.screens[r.screen()];
+    int matched = 0;
+    for (int i = 0; i < v1.count; ++i) {
+        const uieng::Hit& v = v1.items[i];
+        if (v.action != uieng::Action::CodexFilter && v.action != uieng::Action::OpenThreatDetail) continue;
+        for (int k = 0; k < sc.n; ++k) {
+            const v2theme::Block& bl = builtin.blocks[sc.first + k];
+            if (bl.r.x != v.rect.x || bl.r.y != v.rect.y || bl.r.w != v.rect.w || bl.r.h != v.rect.h) continue;
+            const bool ok = v.action == uieng::Action::CodexFilter ? bl.tap.kind == v2nav::ACT_FILTER && bl.tap.arg == v.payload
+                                                                    : bl.tap.kind == v2nav::ACT_OPEN_THREAT;
+            matched += ok;
+        }
+    }
+    expect(matched == 4, "scan_hits_match_v1: the 3 tiles filter:* and the threat band open:threat (" + std::to_string(matched) + "/4)");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
-    expect(builtin.classicBlock(builtin.screenFor(C_SCAN)) >= 0 && builtin.blocks[builtin.classicBlock(builtin.screenFor(C_SCAN))].r.h == 230,
-           "builtin: scan's classic is the body band");
     moved = builtin;
     for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].type != B_CLASSIC && moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
     bare = builtin;
     for (int i = 0; i < bare.nScreens; ++i) bare.screens[i].n = 1;
-    builtin_matches_v14(); chrome_states_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
+    builtin_no_classic_scan(); builtin_matches_v14(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

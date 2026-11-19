@@ -260,7 +260,8 @@ static void selected_follows_screen() {
     expect(menuBtn >= 0 && h.r.state(menuBtn).selected && !h.r.state(scanTab).selected, "selected_follows_screen: on menu the MENU button is selected");
     h.r.go(builtin.screenFor(v2theme::C_SCAN));
     h.r.present(h.c(), 2, false, -1, -1, false, esc);
-    expect(h.r.state(scanTab).selected && !h.r.state(menuBtn).selected, "selected_follows_screen: after go(scan) SCAN is, MENU is not");
+    const int scanTab2 = blockAt(h.r, "SCAN"), menuBtn2 = blockAt(h.r, "MENU");   // Scan's blocks come before the bars (stage 3)
+    expect(h.r.state(scanTab2).selected && !h.r.state(menuBtn2).selected, "selected_follows_screen: after go(scan) SCAN is, MENU is not");
 }
 
 static void pressed_flash() {
@@ -384,7 +385,7 @@ static void go_block_only_and_back() {
     const int about = blockAt(r, "ABOUT");
     expect(!r.tap(about, c, o) && r.takeChanged() && r.blockOnly(), "go_block_only_and_back: go:about -> no v1 hit, changed, block-only");
     expect(!r.takeChanged(), "go_block_only_and_back: takeChanged is true once");
-    expect(r.tap(blockAt(r, "SCAN"), c, o) && o.action == uieng::Action::Nav && o.payload == 0 && r.takeChanged() && !r.blockOnly(),
+    expect(r.tap(blockAt(r, "SCAN"), c, o) && o.action == uieng::Action::Nav && o.payload == 0 && r.takeChanged() && r.screen() == blocks.screenFor(v2theme::C_SCAN),
            "go_block_only_and_back: go:scan -> Nav 0 and changed again");
     expect(!r.follow(Screen::Scan), "go_block_only_and_back: following the router's Scan changes nothing");
     expect(r.follow(Screen::Codex) && r.takeChanged(), "go_block_only_and_back: follow is true on a real change");

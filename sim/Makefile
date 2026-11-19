@@ -111,7 +111,7 @@ test_v2_scan_draw: test_v2_scan_draw.cpp scan_fixture.h ../ui/v2/scan_blocks.h .
 v2-nofloat-check:
 	@! grep -nE '\b(float|double)\b|<cmath>|math\.h' ../ui/v2/*.h ../ui/v2/*.cpp
 
-test_v2_pixels: test_v2_pixels.cpp engine_pixels.inc $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.cpp ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp
+test_v2_pixels: test_v2_pixels.cpp engine_pixels.inc ../ui/v2/runner.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.cpp ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp
 	$(CXX) $(CXXFLAGS) -o $@ test_v2_pixels.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
 test_v2_assets: test_v2_assets.cpp artfix.h fontfix.h ../ui/v2/assets.h ../ui/v2/assets.cpp ../ui/v2/draw.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/artpack.cpp ../ui/artpack.h ../ui/fontpack.cpp ../ui/fontpack.h $(ENGINE_HDR)
