@@ -13,6 +13,8 @@ namespace v2theme {
 
 namespace {
 
+static_assert(v2lim::MAX_ID == 15 && v2lim::MAX_NAME == 20 && v2lim::MAX_AUTHOR == 24, "the %.Ns precisions below");
+
 const char* const kClassic[C_N] = {"scan", "domain", "codex", "menu", "mesh", "omens",
                                    "echoes", "attune", "aspect", "detail", "files"};
 
@@ -209,7 +211,7 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
                 for (int i = 0; i < out.nScreens; ++i)
                     if (!strcmp(out.screens[i].id, id)) return say(why, whyCap, "screen \"%s\" listed twice", id);
                 if (out.nScreens >= v2lim::MAX_SCREENS) return say(why, whyCap, "too many screens");
-                snprintf(out.screens[out.nScreens++].id, sizeof out.screens[0].id, "%s", id);
+                snprintf(out.screens[out.nScreens++].id, sizeof out.screens[0].id, "%.15s", id);   // idOk: <= MAX_ID
             }
             ok = r.ok();
         }
@@ -226,8 +228,8 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
     int st = -1;
     for (int i = 0; i < out.nScreens; ++i) if (!strcmp(out.screens[i].id, start)) st = i;
     if (st < 0) return say(why, whyCap, "start screen \"%s\" not listed", start);
-    snprintf(out.name, sizeof out.name, "%s", name);
-    snprintf(out.author, sizeof out.author, "%s", author);
+    snprintf(out.name, sizeof out.name, "%.20s", name);          // nameOk: <= MAX_NAME
+    snprintf(out.author, sizeof out.author, "%.24s", author);    // authorOk: <= MAX_AUTHOR
     out.start = (uint8_t)st;
 
     // --- screen files ---

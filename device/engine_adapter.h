@@ -17,6 +17,10 @@ namespace engineadapter {
 
 void begin(Arduino_TFT* gfx, int W, int H);
 
+// ui::Screen <-> uinav::Screen (as an int), the mapping the adapter uses itself. For the 2.0 runner (device/v2dev.cpp).
+uint8_t uiScreenOf(int navScreen);
+int navScreenOf(uint8_t uiScreen);
+
 // Transition events for the CURRENT screen. uiScreen is a ui::Screen; enter()
 // makes it current, forces a full native repaint and gates touch until done.
 void enter(uint8_t uiScreen);

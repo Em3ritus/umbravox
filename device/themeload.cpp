@@ -38,6 +38,9 @@
 #include "artpack.h"
 #include "board.h"
 #include "sound.h"
+#if defined(UMBRAVOX_V2)
+#include "../ui/v2/theme.h"     // formatOf: format-2 folders belong to device/v2dev.cpp
+#endif
 
 namespace themeload {
 namespace {
@@ -434,6 +437,9 @@ bool loadPack(const char* folder, uint32_t js, uint32_t es, uint32_t cs, uint32_
     const uint32_t n = pathOf(path, folder, "theme.json")
                      ? sdlog::readFile(path, S->buf.json, (uint32_t)MAX_JSON) : 0;
     if (n == 0 || n != js) { setWhy(why, "theme.json could not be read"); return false; }
+#if defined(UMBRAVOX_V2)
+    if (v2theme::formatOf((const char*)S->buf.json, n) == 2) { why[0] = 0; return false; }   // a 2.0 theme: not a v1 pack, not a skip
+#endif
 
     Pack p;
     char pwhy[48];
@@ -492,7 +498,7 @@ void visit(int i) {
     char why[WHY_CAP] = "unknown";
     const bool ok = loadPack(folder, S->jsonSz[i], S->embSz[i], S->clipSz[i], S->sndSz[i], S->laySz[i], total, why);
     guardClear(KV, cur);                     // loaded or cleanly skipped: nothing in flight
-    if (!ok) skip(folder, why);
+    if (!ok && why[0]) skip(folder, why);    // an empty why: a format-2 theme (UMBRAVOX_V2 builds), not a skip
 }
 
 } // namespace

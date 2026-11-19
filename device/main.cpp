@@ -42,6 +42,7 @@ static unsigned consoleDwell=220;
 #if defined(UMBRAVOX_SCAN_ENGINE)
 #include "../ui/project.h"
 #include "engine_adapter.h"   // Shared native UI engine, all screens
+#include "v2dev.h"            // UMBRAVOX 2.0 runner (UMBRAVOX_V2 builds only; empty otherwise)
 #include "../ui/scan_frame.h"   // FRAMELOG line format (plan 5c)
 #endif
 #include "alertlog.h"
@@ -830,6 +831,9 @@ void setup() {
     if (!touch::startSampling()) Serial.println("touch: sampler creation FAILED");
 #endif
     themeload::scan();
+#if defined(UMBRAVOX_V2)
+    v2dev::boot();                           // after the v1 packs: the built-in format-2 theme, or the one /themes/v2.txt names
+#endif
         logging::begin(prefs::loggingWas(), logwire::hooks(), millis(), ui::Gnss::utcEpoch(millis()));
 #if (defined(WS_C5_35) || defined(WS_C5_28))
     Serial.printf("panel up @ %d MHz SPI, GPS LC76G on I2C\n",
@@ -1618,6 +1622,9 @@ void loop() {
     s.sdOk    = sdlog::present();
     s.sdWriteError=storageWriteError;
     s.packsSkipped = themeload::skipped();
+#if defined(UMBRAVOX_V2)
+    s.packsSkipped += v2dev::skipped();
+#endif
     cap::fill(s, millis());
     blescan::fill(s, millis());
     meshcore::fill(s, millis());
@@ -1775,6 +1782,9 @@ void loop() {
         if (wasDimmed) engineadapter::cancelInput();
         switched = engineadapter::dispatchTouch(nav, set, s);
         engineadapter::serviceSettings();
+#if defined(UMBRAVOX_V2)
+        if (v2dev::tick(nav, millis())) switched = true;   // the start screen, then the 3 s way out
+#endif
     }
 #else
     switched = ui::navTouch(nav, set, tpDown, tp.x, tp.y);

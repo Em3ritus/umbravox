@@ -226,6 +226,9 @@ void saveVisibleRows() {
 
 }  // namespace
 
+uint8_t uiScreenOf(int navScreen) { return fromNav((uinav::Screen)navScreen); }
+int navScreenOf(uint8_t uiScreen) { return (int)toNav(uiScreen); }
+
 void begin(Arduino_TFT* gfx, int W, int H) {
     gfx_ = gfx; W_ = W; H_ = H; stagedY0_=H; stagedY1_=0;
     {   // The header bridge chip: tap toggles the bridge, a hold jumps to its settings card.

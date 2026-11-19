@@ -1,0 +1,20 @@
+// v2dev.h -- UMBRAVOX 2.0 on the device (ws-c5-35-v2 only; docs/v2/format.md).
+//
+// boot() loads the built-in format-2 theme from flash and, when /themes/v2.txt
+// names one, a theme from the SD card (under a boot-loop guard). tick() runs once
+// per loop after touch dispatch: its first call shows the active theme's start
+// screen; after that it follows the router's screen and runs the way out (a still
+// 3 s hold anywhere opens the built-in theme's menu).
+#pragma once
+#if defined(UMBRAVOX_V2)
+#include <stdint.h>
+#include "../ui/nav.h"
+
+namespace v2dev {
+
+void boot();                           // after themeload::scan(); never fails (worst case: no runner, today's UI)
+int  skipped();                        // 0 or 1: a named SD theme was refused (added to s.packsSkipped)
+bool tick(ui::Nav& nav, uint32_t now); // true when it changed nav.screen (the caller then enters it)
+
+}  // namespace v2dev
+#endif
