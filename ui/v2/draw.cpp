@@ -3,6 +3,9 @@
 #include "draw.h"
 #include "scan_blocks.h"
 #include "picker.h"
+#include "context.h"
+#include "../codex_render.h"
+#include "../echoes_render.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -40,6 +43,33 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
         snprintf(text, cap, "%s", st <= v2pick::ST_RESTARTING ? kStatus[st] : "");
         if (st == v2pick::ST_NO_CARD || st == v2pick::ST_WRITE_FAILED) tone = v2theme::T_WARN;
         return;
+    }
+    if (s >= S_CODEX_RANGE && s <= S_SEL_BAND) {        // stage 4: page values and the screen context (lists.h formats)
+        static const char* const kFilter[4] = {"WIFI", "5 GHZ", "BLE", "LOCATED"};
+        switch (s) {
+        case S_CODEX_RANGE: if (d.codex) snprintf(text, cap, "%d-%d", d.codex->pageLo, d.codex->pageHi); return;
+        case S_CODEX_TOTAL: if (d.codex) snprintf(text, cap, "/ %d", d.codex->listTotal); return;
+        case S_CODEX_FILTER: if (d.ctx && d.ctx->filter < 4) snprintf(text, cap, "%s", kFilter[d.ctx->filter]); return;
+        case S_ECHO_PAGE: {
+            if (!d.echoes) return;
+            const echr::EchoScene& e = *d.echoes;
+            snprintf(text, cap, "%d-%d / %d", e.total ? e.offset + 1 : 0, e.offset + e.nRows, e.total);
+            return;
+        }
+        case S_ECHO_DROPS:
+            if (!d.echoes) return;
+            snprintf(text, cap, "QDROP %lu / EVICT %lu", (unsigned long)d.echoes->drops, (unsigned long)d.echoes->evicted);
+            if (d.echoes->drops || d.echoes->evicted) tone = v2theme::T_WARN;
+            return;
+        case S_ECHO_COUNT:
+            if (!d.echoes) return;
+            if (d.echoes->clients) snprintf(text, cap, "%d MACS", d.echoes->clients);
+            else if (d.echoes->total > d.echoes->nRows) snprintf(text, cap, "%d", d.echoes->total);
+            return;
+        case S_SEL_NAME: if (d.ctx && d.ctx->hasSel) snprintf(text, cap, "%.32s", d.ctx->selName); return;
+        case S_SEL_BAND: if (d.ctx && d.ctx->hasSel && d.ctx->selBand < 3) snprintf(text, cap, "%s", kFilter[d.ctx->selBand]); return;
+        default: return;
+        }
     }
     if (!d.chrome) return;
     const scanr::ChromeState& c = *d.chrome;
