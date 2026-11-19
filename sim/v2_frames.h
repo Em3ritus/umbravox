@@ -82,12 +82,12 @@ inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme:
         std::vector<uint16_t> buf((size_t)W * STRIP);
         v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
         const scanr::ChromeState cs = v2draw::chromeOf(sc);
-        if (t) for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, cs, st[i]);
+        if (t) for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, v2data::Ctx{&cs, nullptr, nullptr}, st[i]);
         const v2draw::Ring ring{false, 0, 0, 0};
         for (int y = 0; y < H; y += STRIP) {
             scanr::S s(buf.data(), W, y, STRIP);
             if (!blockOnly) compose(s, W, H, sc);
-            if (t) v2draw::over(s, *t, screen, st, cs, a, ring, false);
+            if (t) v2draw::over(s, *t, screen, st, v2data::Ctx{&cs, nullptr, nullptr}, a, ring, false);
             memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
         }
     });

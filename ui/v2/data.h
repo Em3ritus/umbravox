@@ -9,7 +9,8 @@
 #include <stdint.h>
 #include <string.h>
 
-namespace scanr { struct ChromeState; }
+namespace scanr { struct ChromeState; struct ScanScene; }
+namespace v2pick { class Picker; }
 namespace v2theme { enum Tone : uint8_t; }
 
 namespace v2data {
@@ -34,7 +35,11 @@ inline bool srcFrom(const char* name, Src& out) {
 // Read from the Scan scene: refused at load on any screen but the scan engine screen.
 inline bool scanOnly(Src s) { return s >= S_WIFI && s <= S_CHANNEL; }
 
-// The source's text (NUL-terminated, at most cap-1 chars) and its tone, from the chrome state.
-void read(Src s, const scanr::ChromeState& c, char* text, size_t cap, v2theme::Tone& tone);
+// What the sources read: the current screen's chrome state, the Scan scene (null off Scan) and the theme
+// picker (null when none). A source whose input is null reads empty and neutral.
+struct Ctx { const scanr::ChromeState* chrome; const scanr::ScanScene* scan; const v2pick::Picker* pick; };
+
+// The source's text (NUL-terminated, at most cap-1 chars) and its tone.
+void read(Src s, const Ctx& d, char* text, size_t cap, v2theme::Tone& tone);
 
 }  // namespace v2data

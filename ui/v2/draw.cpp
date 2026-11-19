@@ -1,6 +1,7 @@
 // draw.cpp -- see draw.h. The indicator offsets are copied from scanr::drawChrome
 // (ui/scan_render.h) at 480x320, measured from each piece's own rect there.
 #include "draw.h"
+#include "scan_blocks.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -8,10 +9,22 @@ namespace v2data {
 
 using v2theme::Tone;
 
-void read(Src s, const scanr::ChromeState& c, char* text, size_t cap, Tone& tone) {
+void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
     if (!text || !cap) return;
     text[0] = 0;
     tone = v2theme::T_NEUTRAL;
+    if (s >= S_WIFI && s <= S_CHANNEL) {               // the Scan scene
+        if (!d.scan) return;
+        if (s == S_CHANNEL) { snprintf(text, cap, "%.15s", d.scan->ch ? d.scan->ch : ""); return; }
+        const long v = s == S_WIFI ? d.scan->wifi : s == S_WIFI5 ? d.scan->g5 : d.scan->ble;
+        char num[16];
+        scanr::fmtCount(v, num, sizeof num);
+        snprintf(text, cap, "%.15s", num);
+        return;
+    }
+    if (s >= S_PICK) return;                           // the theme picker: ui/v2/picker.h (stage 3, task 6)
+    if (!d.chrome) return;
+    const scanr::ChromeState& c = *d.chrome;
     switch (s) {
     case S_GPS_FIX: {
         const scanr::GpsState g = scanr::gpsState(c.gps);   // the header's GPS cell
@@ -50,7 +63,7 @@ void read(Src s, const scanr::ChromeState& c, char* text, size_t cap, Tone& tone
         tone = c.poi == ui::PoiStatus::Saved ? v2theme::T_GOOD : v2theme::T_WARN;
         return;
     case S_TITLE: snprintf(text, cap, "%.31s", pal::header(c.theme)); return;
-    case S_N: return;
+    default: return;
     }
 }
 
@@ -163,7 +176,7 @@ uint16_t colour(const Color& c, uint16_t fallback) {
     return c.kind == 2 ? c.v : c.kind == 1 ? scanr::roleColor(c.v) : fallback;
 }
 
-void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const scanr::ChromeState& c, const Assets& a) {
+void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data::Ctx& d, const Assets& a) {
     const Block& b = t.blocks[bi];
     if (b.type == B_CLASSIC) return;
     S s = clipTo(s0, b.r);
@@ -183,6 +196,19 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const scanr:
         return;
     }
     if (b.type == B_GROUP) return;
+    if (b.type >= B_COUNT && b.type <= B_SPECTRUM) {   // Scan's parts: drawn from the Scan scene (none: only bg and frame)
+        if (!d.scan) return;
+        switch (b.type) {
+        case B_COUNT: v2scan::count(s, b, *d.scan, t.str(b.str)); break;
+        case B_BADGE: v2scan::badge(s, b.r, *d.scan); break;
+        case B_CHANNEL: v2scan::channel(s, b.r, *d.scan); break;
+        case B_RADAR: v2scan::radar(s, b.r, *d.scan); break;
+        default: v2scan::spectrum(s, b.r, *d.scan); break;
+        }
+        return;
+    }
+    static const scanr::ChromeState kNoChrome{};
+    const scanr::ChromeState& c = d.chrome ? *d.chrome : kNoChrome;
     const fontpack::Font* font = b.font < v2lim::MAX_FONT_FILES ? a.font[b.font] : nullptr;
     scanr::FontScope fs(font, urect(b.r));
     if (b.type == B_VALUE && b.show != SH_TEXT) {

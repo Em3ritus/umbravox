@@ -65,12 +65,12 @@ static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bo
     int screen = -1;
     if (t) {
         screen = t->screenFor(cl);
-        for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, c, st[i]);
+        for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, v2data::Ctx{&c, nullptr, nullptr}, st[i]);
     }
     for (int y = 0; y < H; y += STRIP) {
         scanr::S s(buf.data(), W, y, STRIP);
         compose(s, W, H, sc);
-        if (t) v2draw::over(s, *t, screen, st, c, kNoAssets, kNoRing, v1Chrome);
+        if (t) v2draw::over(s, *t, screen, st, v2data::Ctx{&c, nullptr, nullptr}, kNoAssets, kNoRing, v1Chrome);
         memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
     }
     return fb;

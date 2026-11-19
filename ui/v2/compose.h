@@ -36,7 +36,7 @@ inline void applyTemplate(const char* tmpl, const char* value, char* out, size_t
 // The present step's state of one block of `screen` (everything but sig, pressed and frame):
 // a value's formatted text and tone, on (the source reads on), selected (a button whose on_tap
 // opens the current screen).
-inline void stateOf(const v2theme::Theme& t, int screen, int block, const scanr::ChromeState& c, BlockState& out) {
+inline void stateOf(const v2theme::Theme& t, int screen, int block, const v2data::Ctx& d, BlockState& out) {
     const v2theme::Block& b = t.blocks[block];
     out.text[0] = 0;
     out.tone = v2theme::T_NEUTRAL;
@@ -44,7 +44,7 @@ inline void stateOf(const v2theme::Theme& t, int screen, int block, const scanr:
     if (b.type == v2theme::B_VALUE) {
         char v[32];
         v2theme::Tone tone = v2theme::T_NEUTRAL;
-        v2data::read((v2data::Src)b.source, c, v, sizeof v, tone);
+        v2data::read((v2data::Src)b.source, d, v, sizeof v, tone);
         applyTemplate(t.str(b.str), v, out.text, sizeof out.text);
         out.tone = tone;
         out.on = tone == v2theme::T_ON;
@@ -52,7 +52,7 @@ inline void stateOf(const v2theme::Theme& t, int screen, int block, const scanr:
     if (b.type == v2theme::B_BUTTON) out.selected = v2nav::target(t, screen, b.tap) == screen;
 }
 
-inline void over(scanr::S& s, const v2theme::Theme& t, int screen, const BlockState* st, const scanr::ChromeState& c,
+inline void over(scanr::S& s, const v2theme::Theme& t, int screen, const BlockState* st, const v2data::Ctx& c,
                  const Assets& a, const Ring& ring, bool v1Chrome) {
     if (!v1Chrome) {
         scanr::resetText();

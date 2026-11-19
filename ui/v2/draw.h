@@ -25,7 +25,8 @@ scanr::S clipTo(const scanr::S& s, const v2theme::Rect16& r);
 
 uint16_t colour(const v2theme::Color& c, uint16_t fallback);
 
-void drawBlock(scanr::S& s, const v2theme::Theme& t, int block, const BlockState& st, const scanr::ChromeState& c, const Assets& a);
+// d: what the block's sources and Scan parts read (v2data::Ctx).
+void drawBlock(scanr::S& s, const v2theme::Theme& t, int block, const BlockState& st, const v2data::Ctx& d, const Assets& a);
 
 // The way-out feedback: a ring under the finger, filling clockwise from 12 o'clock in 16 steps.
 struct Ring { bool on; int16_t x, y; uint8_t step; };   // step 0..16

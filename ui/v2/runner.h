@@ -87,7 +87,7 @@ public:
             const int bi = sc.first + i;
             const v2theme::Block& b = theme_->blocks[bi];
             v2draw::BlockState n = st_[i];
-            v2draw::stateOf(*theme_, screen_, bi, c, n);
+            v2draw::stateOf(*theme_, screen_, bi, v2data::Ctx{&c, nullptr, nullptr}, n);
             n.pressed = down && b.type == v2theme::B_BUTTON && x >= b.r.x && x < b.r.x + b.r.w && y >= b.r.y && y < b.r.y + b.r.h;
             n.frame = 0;
             if (b.type == v2theme::B_PICTURE && assets_ && b.art < v2lim::MAX_ART_FILES && assets_->art[b.art] && artpack::animated(*assets_->art[b.art]))
@@ -116,7 +116,7 @@ public:
     // After the classic's composeStrip (or alone on a block-only screen).
     void over(scanr::S& s, const scanr::ChromeState& c, bool v1Chrome) const {
         static const v2draw::Assets none = {};
-        v2draw::over(s, *theme_, screen_, st_, c, assets_ ? *assets_ : none, ring_, v1Chrome);
+        v2draw::over(s, *theme_, screen_, st_, v2data::Ctx{&c, nullptr, nullptr}, assets_ ? *assets_ : none, ring_, v1Chrome);
     }
 
     // The screen's hit list (plan decision 8): v1 hits outside the classic rect dropped (all of them on a
