@@ -522,9 +522,13 @@ bench_draw: bench.cpp packload.h $(SRC_NOMAIN) $(HDR)
 bench_v2_scan: bench_v2_scan.cpp v2_loop.h scan_fixture.h ../ui/v2/frame.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.h ../ui/v2/scan_blocks.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/frame_present.h ../ui/scan_frame.h $(ENGINE_HDR) $(PAL_DEPS)
 	$(CXX) $(CXXFLAGS) -o $@ bench_v2_scan.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-bench: bench_draw bench_v2_scan
+bench_v2_lists: bench_v2_lists.cpp v2_loop.h ../ui/v2/frame.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/codex_present.h ../ui/echoes_present.h $(ENGINE_HDR) $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ bench_v2_lists.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
+
+bench: bench_draw bench_v2_scan bench_v2_lists
 	@./bench_draw 2000
 	@./bench_v2_scan
+	@./bench_v2_lists
 
 .PHONY: bench run sheet clean test regress emblem-check sdput-check v2-builtin-check v2-nofloat-check
 

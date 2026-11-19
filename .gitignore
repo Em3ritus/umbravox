@@ -132,6 +132,7 @@ sim/test_scan_latency
 sim/bench_scan
 sim/bench_art
 sim/bench_v2_scan
+sim/bench_v2_lists
 sim/test_art_draw
 
 sim/test_sight_order

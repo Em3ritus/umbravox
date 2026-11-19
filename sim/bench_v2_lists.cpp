@@ -1,0 +1,170 @@
+// Host speed gate for the list screens (not part of `test`; `make -C sim bench` runs it after bench_v2_scan): the
+// built-in 2.0 Codex and Echoes, drawn from list blocks by the runner, against v1's Codex and Echoes engines over the
+// same scripted 300-frame session, on three palettes, in the board's loop shape (sim/v2_loop.h: a snapshot only while
+// no frame is pending, one 4-strip slice per pass):
+//   v1: Engine::commit + the screen's composeStrip slices
+//   v2: Engine::commit (its schedule drained without drawing) + Runner::present + v2frame::slice
+// The session: entry; rows ageing (the scene clock, Echoes' ages every second); one row's rssi every 10th frame; NEXT
+// at 60; a 3-row drag back at 120..122; PREV at 180; leave and re-enter at 240. Exit 1 when v2 composes more pixels
+// in total than v1, or its median time per drawn frame is over 1.08x v1's (best of 3). Stage-4 plan Task 7.
+#include "../ui/v2/runner.h"
+#include "../ui/v2/frame.h"
+#include "../ui/v2/builtin.h"
+#include "../ui/codex_present.h"
+#include "../ui/echoes_present.h"
+#include "v2_loop.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <memory>
+#include <vector>
+
+constexpr int W = 480, H = 320, FRAMES = 300;
+using Clock = std::chrono::steady_clock;
+static uint32_t usSince(Clock::time_point t) { return (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t).count(); }
+
+// The scripted list: 14 devices / 11 probes, the window starting at `off`, `per` rows shown.
+struct Script {
+    char keys[20][20], names[20][24], who[20][18];
+    int off = 0;
+    Script() {
+        for (int i = 0; i < 20; ++i) { snprintf(keys[i], 20, "w:%02d", i); snprintf(names[i], 24, i % 5 == 4 ? "" : "NETWORK %d", i); snprintf(who[i], 18, "02:00:00:00:00:%02X", i); }
+    }
+    void step(int i, int per) {   // the offset at frame i
+        if (i == 60) off += per;
+        if (i >= 120 && i <= 122) off = std::max(0, off - 1);
+        if (i == 180) off = std::max(0, off - per);
+    }
+    void fill(codpres::CodexStore& st, uint8_t theme, int i, int per) {
+        st.begin(theme, 5000 + 16 * (uint32_t)i);
+        st.gps({true, 3, 12, 500}); st.status(3, true, 78, scanr::Rec::Off); st.filter(0);
+        const int total = 14, n = std::min(per, total - off);
+        for (int k = 0; k < n; ++k) {
+            const int r = off + k;
+            const int rssi = (r == off + 1 && (i / 10) % 2) ? -82 : -45 - (r * 7) % 40;
+            st.addRow(keys[r], names[r], (uint8_t)(r % 3), rssi, (uint8_t)(1 + r % 11), r % 7 == 3);
+        }
+        st.page(n ? off + 1 : 0, n ? off + n : 0, total);
+    }
+    void fill(echpres::EchoStore& st, uint8_t theme, int i, int per) {
+        const uint32_t now = 5000 + 16 * (uint32_t)i;
+        st.begin(theme, now);
+        st.gps({true, 3, 12, 500}); st.status(3, true, 78, scanr::Rec::Off);
+        const int total = 11, n = std::min(per, total - off);
+        st.totals(total, 4); st.page(off, 0, 0, true);
+        for (int k = 0; k < n; ++k) {
+            const int r = off + k;
+            const int rssi = (k == 1 && (i / 10) % 2) ? -82 : -50 - r;
+            st.addRow(names[r], who[r], r & 1, 10u * r + now / 1000, rssi, (uint8_t)(1 + r), 3u + r, r == 2, r == 1 ? "SEEN WITH AP 00:11:22:33:44:55" : "");
+        }
+    }
+};
+
+struct Run { std::vector<uint32_t> drawn, us; };
+
+template <class Engine, class Scene>
+static Run runV1(uint8_t theme, void (*compose)(scanr::S&, int, int, const Scene&), int per) {
+    Run out;
+    std::vector<uint16_t> buf(W * 16);
+    std::unique_ptr<Engine> e(new Engine());
+    e->reset(W, H); e->enter();
+    Script sc;
+    int i = 0;
+    uint32_t px = 0, us = 0;
+    while (true) {
+        const auto t0 = Clock::now();
+        if (!e->pending()) {
+            if (i > FRAMES) break;
+            if (i == 240) e->enter();
+            sc.step(i, per);
+            sc.fill(e->back(), theme, i++, per);
+            e->commit();
+            if (!e->pending()) { if (i > 1) { out.drawn.push_back(0); out.us.push_back(usSince(t0)); } continue; }
+        }
+        const auto sl = e->nextSlice(4);
+        for (int y = sl.y0; y < sl.y1; y += 16) { scanr::S s(buf.data(), W, y, std::min(16, sl.y1 - y)); compose(s, W, H, e->scene()); px += (uint32_t)W * (uint32_t)s.h; }
+        us += usSince(t0);
+        if (sl.done) { if (i > 1) { out.drawn.push_back(px); out.us.push_back(us); } px = us = 0; }
+    }
+    return out;
+}
+
+// The device's snapshot on an engine Codex/Echoes: commit, the v1 schedule drained, then present.
+template <class Engine>
+struct Feed {
+    Engine& e;
+    uint8_t theme;
+    int screen, menu, per;
+    Script sc;
+    v2esc::Detector esc;
+    scanr::ChromeState chrome;
+    int i = 0;
+    bool present(v2run::Runner& r) {
+        if (i > FRAMES) return false;
+        if (i == 240) { e.enter(); r.go(menu); r.go(screen); }
+        sc.step(i, per);
+        sc.fill(e.back(), theme, i++, per);
+        e.commit();
+        while (e.pending()) e.nextSlice(H / 16);
+        r.present(ctx(), e.scene().now, false, -1, -1, false, esc, 0);
+        return true;
+    }
+    v2data::Ctx ctx() {
+        chrome = v2draw::chromeOf(e.scene());
+        v2data::Ctx d{&chrome, nullptr, nullptr};
+        if constexpr (std::is_same_v<Engine, codpres::CodexEngine>) d.codex = &e.scene(); else d.echoes = &e.scene();
+        return d;
+    }
+};
+
+template <class Engine>
+static Run runV2(uint8_t theme, const v2theme::Theme& builtin, v2theme::Classic c, int per) {
+    Run out;
+    std::unique_ptr<Engine> e(new Engine());
+    std::unique_ptr<v2run::Runner> r(new v2run::Runner());
+    e->reset(W, H); e->enter();
+    r->begin(&builtin, &builtin);
+    r->go(builtin.screenFor(c));
+    Feed<Engine> feed{*e, theme, builtin.screenFor(c), builtin.screenFor(v2theme::C_MENU), per};
+    const v2loop::Stats st = v2loop::run(*r, feed, (FRAMES + 2) * 30, 4);
+    for (size_t k = 1; k < st.frames.size(); ++k) { out.drawn.push_back(st.frames[k].px); out.us.push_back(st.frames[k].us); }
+    return out;
+}
+
+// The median time of the frames that composed something (a present that marks nothing makes no frame on the board:
+// FRAMELOG records finished frames only).
+static uint32_t median(const Run& r) {
+    std::vector<uint32_t> v;
+    for (size_t i = 0; i < r.us.size(); ++i) if (r.drawn[i]) v.push_back(r.us[i]);
+    std::sort(v.begin(), v.end());
+    return v.empty() ? 0 : v[v.size() / 2];
+}
+static uint64_t total(const std::vector<uint32_t>& v) { uint64_t s = 0; for (uint32_t x : v) s += x; return s; }
+
+template <class Engine, class Scene>
+static bool gate(const char* name, uint8_t theme, const v2theme::Theme& builtin, v2theme::Classic c, void (*compose)(scanr::S&, int, int, const Scene&), int per) {
+    Run a = runV1<Engine, Scene>(theme, compose, per), b = runV2<Engine>(theme, builtin, c, per);
+    uint32_t ma = median(a), mb = median(b);
+    for (int k = 1; k < 3; ++k) { ma = std::min(ma, median(runV1<Engine, Scene>(theme, compose, per))); mb = std::min(mb, median(runV2<Engine>(theme, builtin, c, per))); }
+    const uint64_t ta = total(a.drawn), tb = total(b.drawn);
+    const bool pass = tb <= ta && (uint64_t)mb * 100 <= (uint64_t)ma * 108;
+    printf("  %-7s %-14s v1 %9llu px max %6u med %5u us | v2 %9llu px max %6u med %5u us  frames %zu/%zu  %s (time %u%%)\n", name, pal::header(theme),
+           (unsigned long long)ta, a.drawn.empty() ? 0 : *std::max_element(a.drawn.begin(), a.drawn.end()), ma, (unsigned long long)tb,
+           b.drawn.empty() ? 0 : *std::max_element(b.drawn.begin(), b.drawn.end()), mb, a.drawn.size(), b.drawn.size(), pass ? "ok" : "FAIL", ma ? mb * 100 / ma : 0);
+    return pass;
+}
+
+int main() {
+    static v2theme::Theme builtin;
+    std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
+    if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("bench_v2_lists: built-in theme did not load\n"); return 1; }
+    printf("bench_v2_lists: %d frames per screen, the board's loop shape; drawn px and median us per frame (best of 3)\n", FRAMES);
+    bool ok = true;
+    for (uint8_t theme : {(uint8_t)pal::TH_UMBRAVOX, (uint8_t)pal::TH_BAPH0MAU5, (uint8_t)pal::TH_COSMICMUFFIN}) {
+        pal::setTheme(theme);
+        ok &= gate<codpres::CodexEngine, codr::CodexScene>("CODEX", theme, builtin, v2theme::C_CODEX, &codr::composeStrip, uieng::codex(W, H).nRows);
+        ok &= gate<echpres::EchoEngine, echr::EchoScene>("ECHOES", theme, builtin, v2theme::C_ECHOES, &echr::composeStrip, uieng::echoes(W, H).nRows);
+    }
+    printf("bench_v2_lists: %s\n", ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
