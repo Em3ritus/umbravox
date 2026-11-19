@@ -143,16 +143,16 @@ static bool makeBlocks() {
     Files f;
     const v2theme::Source b = v2builtin::source();
     std::vector<char> buf(v2lim::MAX_SCREEN_FILE);
-    const char* ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files"};
+    const char* ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files", "themes"};
     auto get = [&](const std::string& path) { const long n = b.read(b.ctx, path.c_str(), buf.data(), buf.size()); return std::string(buf.data(), n > 0 ? (size_t)n : 0); };
     f["theme.json"] = get("theme.json");
     f["sets/bars.json"] = get("sets/bars.json");
     for (const char* id : ids) f[std::string("screens/") + id + ".json"] = get(std::string("screens/") + id + ".json");
     std::string& m = f["theme.json"];
-    m.replace(m.find("\"files\"]"), 8, "\"files\", \"about\", \"many\"]");
+    m.replace(m.find("\"themes\"]"), 9, "\"themes\", \"about\", \"many\"]");
     f["screens/menu.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,44,480,230],\"screen\":\"menu\"},"
         "{\"type\":\"button\",\"rect\":[0,0,45,44],\"icon\":\"menu\",\"on_tap\":\"menu\"}," + btn(0, 276, "SCAN", "go:scan") + "," +
-        btn(96, 276, "DOMAIN", "go:domain") + "," + btn(288, 276, "ABOUT", "go:about") + "]}";
+        btn(96, 276, "DOMAIN", "go:domain") + "," + btn(288, 276, "ABOUT", "go:about") + "," + btn(192, 276, "THEMES", "go:themes") + "]}";
     f["screens/about.json"] = "{\"bg\":\"panel\",\"blocks\":[{\"type\":\"text\",\"rect\":[0,0,480,44],\"text\":\"ABOUT\"}," +
         btn(0, 276, "SCAN", "go:scan") + "," + btn(96, 276, "BACK", "back") + "," + btn(192, 276, "MANY", "go:many") + "," + btn(288, 276, "MENU", "menu") + "]}";
     std::string many;
@@ -458,7 +458,7 @@ static bool loadWithScan(v2theme::Theme& t, const std::string& scanJson) {
     Files f;
     const v2theme::Source b = v2builtin::source();
     std::vector<char> buf(v2lim::MAX_SCREEN_FILE);
-    const char* ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files"};
+    const char* ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files", "themes"};
     auto get = [&](const std::string& path) { const long n = b.read(b.ctx, path.c_str(), buf.data(), buf.size()); return std::string(buf.data(), n > 0 ? (size_t)n : 0); };
     f["theme.json"] = get("theme.json");
     f["sets/bars.json"] = get("sets/bars.json");

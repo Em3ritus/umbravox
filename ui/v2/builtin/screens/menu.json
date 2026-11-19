@@ -1,6 +1,8 @@
 {
   "blocks": [
     {"type": "classic", "rect": [0, 44, 480, 230], "screen": "menu"},
-    {"include": "bars"}
+    {"include": "bars"},
+    {"type": "button", "rect": [44, 0, 164, 44], "label": "THEMES", "fit": 2, "bg": "panel", "ink": "text", "selected": {"ink": "bright"},
+     "underline": {"y": 36, "ink": "witchHi", "when": "selected"}, "on_tap": "go:themes"}
   ]
 }

@@ -2,6 +2,7 @@
 // (ui/scan_render.h) at 480x320, measured from each piece's own rect there.
 #include "draw.h"
 #include "scan_blocks.h"
+#include "picker.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -22,7 +23,24 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
         snprintf(text, cap, "%.15s", num);
         return;
     }
-    if (s >= S_PICK) return;                           // the theme picker: ui/v2/picker.h (stage 3, task 6)
+    if (s >= S_PICK && s <= S_PSTATUS) {               // the theme picker (ui/v2/picker.h)
+        if (!d.pick) return;
+        const v2pick::Picker& p = *d.pick;
+        if (s == S_PICK) { snprintf(text, cap, "%.31s", p.shown()); if (p.shownIsConfigured()) tone = v2theme::T_ON; return; }
+        if (s == S_ACTIVE) {
+            char up[v2pick::NAME];
+            size_t i = 0;
+            for (const char* c = p.configured(); *c && i + 1 < sizeof up; ++c) up[i++] = (*c >= 'a' && *c <= 'z') ? (char)(*c - 32) : *c;
+            up[i] = 0;
+            snprintf(text, cap, "%.31s", up[0] ? up : "BUILT-IN");
+            return;
+        }
+        static const char* const kStatus[] = {"", "NO CARD", "IN USE", "WRITE FAILED", "RESTARTING"};
+        const v2pick::Status st = p.status();
+        snprintf(text, cap, "%s", st <= v2pick::ST_RESTARTING ? kStatus[st] : "");
+        if (st == v2pick::ST_NO_CARD || st == v2pick::ST_WRITE_FAILED) tone = v2theme::T_WARN;
+        return;
+    }
     if (!d.chrome) return;
     const scanr::ChromeState& c = *d.chrome;
     switch (s) {

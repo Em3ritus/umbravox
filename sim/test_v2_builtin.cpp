@@ -14,7 +14,7 @@ static Theme T;
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     expect(v2builtin::load(T, scratch.data(), scratch.size()), "builtin_loads");
-    expect(T.nScreens == 11 && !strcmp(T.screens[T.start].id, "scan"), "builtin_loads: 11 screens, start scan");
+    expect(T.nScreens == 12 && !strcmp(T.screens[T.start].id, "scan") && !strcmp(T.screens[11].id, "themes"), "builtin_loads: 12 screens (the 11 classics and themes), start scan");
     expect(!strcmp(T.name, "UMBRAVOX"), "builtin_loads: name");
     bool each = true;
     for (int c = 0; c < C_N; ++c) { const int i = T.screenFor((Classic)c); each &= i >= 0 && !strcmp(T.screens[i].id, classicName((Classic)c)); }

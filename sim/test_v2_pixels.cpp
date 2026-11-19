@@ -115,10 +115,15 @@ static void firstDiff(const Fb& a, const Fb& b, const char* what) {
     if (n) printf("    %s: %d px differ, first (%d,%d) v1 %04x v2 %04x, rows %d..%d\n", what, n, fx, fy, a[fy * W + fx], b[fy * W + fx], y0, y1);
 }
 
+// MENU's one listed difference (plan decision 6, docs/v2/format.md): THEMES replaces the palette title in x 44..207,
+// rows 0..43. Every other pixel of MENU, and every other screen, is v1.4's.
+static bool inListed(int i) { const int x = i % W, y = i / W; return x >= 44 && x < 208 && y < 44; }
+static int diffOutsideListed(const Fb& a, const Fb& b) { int n = 0; for (int i = 0; i < W * H; ++i) n += a[i] != b[i] && !inListed(i); return n; }
+
 static void builtin_matches_v14() {
     int n = 0, same = 0;
     for (const Golden& g : GOLDEN) {
-        if (g.W != W) continue;
+        if (g.W != W || g.screen == 3) continue;   // MENU: menu_listed_difference
         pal::setTheme((uint8_t)g.theme);
         ++n;
         withScene(g.screen, (uint8_t)g.theme, [&](const auto& sc, auto compose, Classic cl) {
@@ -131,7 +136,26 @@ static void builtin_matches_v14() {
             firstDiff(v1, v2, what);
         });
     }
-    expect(n == pal::TH_COUNT * 11 && same == n, "builtin_matches_v14: " + std::to_string(same) + "/" + std::to_string(n) + " images hash to engine_pixels.inc");
+    expect(n == pal::TH_COUNT * 10 && same == n, "builtin_matches_v14: " + std::to_string(same) + "/" + std::to_string(n) + " images hash to engine_pixels.inc");
+}
+
+static void menu_listed_difference() {
+    int n = 0, ok = 0, inside = 0;
+    for (const Golden& g : GOLDEN) {
+        if (g.W != W || g.screen != 3) continue;
+        pal::setTheme((uint8_t)g.theme);
+        ++n;
+        withScene(3, (uint8_t)g.theme, [&](const auto& sc, auto compose, Classic cl) {
+            const Fb v1 = frame(sc, compose, cl, nullptr, false), v2 = frame(sc, compose, cl, &builtin, false);
+            const int out = diffOutsideListed(v1, v2);
+            int in = 0; for (int i = 0; i < W * H; ++i) in += v1[i] != v2[i] && inListed(i);
+            if (out) printf("    theme %d MENU: %d px differ outside x 44..207, rows 0..43\n", g.theme, out);
+            ok += out == 0 && fnv(v1) == g.hash;
+            inside += in > 0;
+        });
+    }
+    expect(n == pal::TH_COUNT && ok == n && inside == n,
+           "menu_listed_difference: " + std::to_string(ok) + "/" + std::to_string(n) + " MENU frames differ from v1.4 only in the THEMES cell (and do differ there)");
 }
 
 static void chrome_states_match_v1() {
@@ -168,7 +192,7 @@ static void chrome_states_match_v1() {
                 for (auto& kv : v) {
                     ++cases;
                     const Fb a = frame(kv.second, compose, cl, nullptr, false), b = frame(kv.second, compose, cl, &builtin, false);
-                    if (a == b) { ++same; continue; }
+                    if (cl == C_MENU ? diffOutsideListed(a, b) == 0 : a == b) { ++same; continue; }
                     char what[96];
                     snprintf(what, sizeof what, "theme %d %s %s", theme, classicName(cl), kv.first.c_str());
                     firstDiff(a, b, what);
@@ -342,7 +366,7 @@ int main() {
     for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].type != B_CLASSIC && moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
     bare = builtin;
     for (int i = 0; i < bare.nScreens; ++i) bare.screens[i].n = 1;
-    builtin_no_classic_scan(); builtin_matches_v14(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
+    builtin_no_classic_scan(); builtin_matches_v14(); menu_listed_difference(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

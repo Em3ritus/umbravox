@@ -17,6 +17,7 @@
 #include "compose.h"
 #include "escape.h"
 #include "scan_blocks.h"
+#include "picker.h"
 #include "../router.h"
 #include "../scan_present.h"
 
@@ -81,7 +82,8 @@ public:
     // no classic block, the changed blocks' rects as column regions; plan decision 4). A radar whose look is unchanged
     // but whose sweep moved marks only the sweep's rects (scanr::sweepRects). In the v1-chrome fallback only the ring
     // is marked: today's screen is drawn and scheduled by v1 (plan decision 3).
-    void present(const v2data::Ctx& d, uint32_t now, bool down, int x, int y, bool v1Chrome, const v2esc::Detector& esc) {
+    void present(const v2data::Ctx& d0, uint32_t now, bool down, int x, int y, bool v1Chrome, const v2esc::Detector& esc) {
+        const v2data::Ctx d = withPick(d0);
         static const scanr::ChromeState kNoChrome{};
         const scanr::ChromeState& c = d.chrome ? *d.chrome : kNoChrome;
         presentPending_ = sched_.pending();
@@ -124,12 +126,26 @@ public:
     // After the classic's composeStrip (or, in the fallback, after today's whole screen: only the ring).
     void over(scanr::S& s, const v2data::Ctx& d, bool v1Chrome) const {
         static const v2draw::Assets none = {};
-        v2draw::over(s, *theme_, screen_, st_, d, assets_ ? *assets_ : none, ring_, v1Chrome);
+        v2draw::over(s, *theme_, screen_, st_, withPick(d), assets_ ? *assets_ : none, ring_, v1Chrome);
     }
     // A screen with no classic block (block-only, or an engine screen), composed whole from its blocks.
     void compose(scanr::S& s, const v2data::Ctx& d) const {
         static const v2draw::Assets none = {};
-        v2draw::compose(s, *theme_, screen_, st_, d, assets_ ? *assets_ : none, ring_);
+        v2draw::compose(s, *theme_, screen_, st_, withPick(d), assets_ ? *assets_ : none, ring_);
+    }
+    // The theme picker the themes.* sources read (the device fills it when wantsPicker() lands on a screen).
+    v2pick::Picker& picker() { return pick_; }
+    const v2pick::Picker& picker() const { return pick_; }
+    // A theme.use tap that has something to do: true once, with what to write.
+    bool takeUse(v2pick::Use& out) { if (!useWanted_) return false; useWanted_ = false; out = use_; return true; }
+    // The current screen reads a themes.* source: the device lists the card when it is entered.
+    bool wantsPicker() const {
+        const v2theme::Screen& sc = theme_->screens[screen_];
+        for (int i = 0; i < sc.n; ++i) {
+            const v2theme::Block& b = theme_->blocks[sc.first + i];
+            if (b.type == v2theme::B_VALUE && b.source >= v2data::S_PICK && b.source <= v2data::S_PSTATUS) return true;
+        }
+        return false;
     }
     // The current screen stands for a v1 engine screen it draws itself (stage 3: Scan).
     bool engine() const { return theme_->screens[screen_].engine < v2theme::C_N; }
@@ -202,6 +218,7 @@ private:
         for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].hold.kind) return i;
         return -1;
     }
+    v2data::Ctx withPick(const v2data::Ctx& d) const { v2data::Ctx o = d; if (!o.pick) o.pick = &pick_; return o; }
     int popBack() {
         while (nHist_) {
             const int s = hist_[--nHist_];
@@ -291,6 +308,9 @@ private:
         case v2nav::ACT_OPEN_BRIDGE: out = hit("bridge-hold", r, A::Nav, (int)uieng::ScreenId::Attune); return true;
         case v2nav::ACT_FILTER: out = hit("v2-filter", r, A::CodexFilter, a.arg); return true;   // the router opens Codex
         case v2nav::ACT_OPEN_THREAT: out = hit("v2-threat", r, A::OpenThreatDetail, 0); return true;   // the device attaches the matched key
+        case v2nav::ACT_THEME_PREV: pick_.step(-1); return false;
+        case v2nav::ACT_THEME_NEXT: pick_.step(1); return false;
+        case v2nav::ACT_THEME_USE: { v2pick::Use u{}; if (pick_.use(u)) { use_ = u; useWanted_ = true; } return false; }
         default: return false;
         }
     }
@@ -359,6 +379,9 @@ private:
     uieng::Rect reg_[MAX_REGIONS] = {};
     int nreg_ = 0;
     bool regionsOk_ = false, presentPending_ = false;
+    v2pick::Picker pick_;
+    v2pick::Use use_ = {};
+    bool useWanted_ = false;
 };
 
 }  // namespace v2run
