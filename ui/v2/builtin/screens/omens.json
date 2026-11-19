@@ -1,5 +1,6 @@
 {
   "blocks": [
-    {"type": "classic", "rect": [0, 0, 480, 320], "screen": "omens"}
+    {"type": "classic", "rect": [0, 44, 480, 230], "screen": "omens"},
+    {"include": "bars"}
   ]
 }

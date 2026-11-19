@@ -1,0 +1,80 @@
+// compose.h -- one strip of a 2.0 screen: the classic body (composed by today's screen code before
+// this runs) with every other block drawn over it, then the escape ring (plan decisions 2-3).
+//
+// A classic block covers the whole panel or only the body band. Over a body classic, the strip's
+// rows outside the band are refilled with the screen's bg, so today's chrome pixels there are
+// always overwritten and never shown; v1 code needs no "skip chrome" mode. A screen without a
+// classic is filled with its bg whole. In the v1-chrome fallback (the Scan alert takeover is
+// shown, or a v1 layout pack is active) only the ring is drawn, so an alert is never covered.
+#pragma once
+#include <stdio.h>
+#include <string.h>
+#include "draw.h"
+#include "nav.h"
+
+namespace v2draw {
+
+inline bool v1ChromeFor(bool alertShown, bool v1Layout) { return alertShown || v1Layout; }
+
+// tmpl with its first "{}" replaced by value, at most cap-1 chars.
+inline void applyTemplate(const char* tmpl, const char* value, char* out, size_t cap) {
+    if (!cap) return;
+    size_t n = 0;
+    bool used = false;
+    for (const char* p = tmpl; *p && n + 1 < cap; ++p) {
+        if (!used && p[0] == '{' && p[1] == '}') {
+            for (const char* v = value; *v && n + 1 < cap; ++v) out[n++] = *v;
+            used = true;
+            ++p;
+            continue;
+        }
+        out[n++] = *p;
+    }
+    out[n] = 0;
+}
+
+// The present step's state of one block of `screen` (everything but sig, pressed and frame):
+// a value's formatted text and tone, on (the source reads on), selected (a button whose on_tap
+// opens the current screen).
+inline void stateOf(const v2theme::Theme& t, int screen, int block, const scanr::ChromeState& c, BlockState& out) {
+    const v2theme::Block& b = t.blocks[block];
+    out.text[0] = 0;
+    out.tone = v2theme::T_NEUTRAL;
+    out.on = out.selected = false;
+    if (b.type == v2theme::B_VALUE) {
+        char v[32];
+        v2theme::Tone tone = v2theme::T_NEUTRAL;
+        v2data::read((v2data::Src)b.source, c, v, sizeof v, tone);
+        applyTemplate(t.str(b.str), v, out.text, sizeof out.text);
+        out.tone = tone;
+        out.on = tone == v2theme::T_ON;
+    }
+    if (b.type == v2theme::B_BUTTON) out.selected = v2nav::target(t, screen, b.tap) == screen;
+}
+
+inline void over(scanr::S& s, const v2theme::Theme& t, int screen, const BlockState* st, const scanr::ChromeState& c,
+                 const Assets& a, const Ring& ring, bool v1Chrome) {
+    if (!v1Chrome) {
+        scanr::resetText();
+        const v2theme::Screen& sc = t.screens[screen];
+        const int cb = t.classicBlock(screen);
+        const uint16_t bg = colour(sc.bg, pal::VOID);
+        if (cb < 0) {
+            scanr::box(s, 0, s.y0, v2lim::PANEL_W, s.h, bg);
+        } else {
+            const v2theme::Rect16& r = t.blocks[cb].r;
+            scanr::box(s, 0, 0, v2lim::PANEL_W, r.y, bg);
+            scanr::box(s, 0, r.y + r.h, v2lim::PANEL_W, v2lim::PANEL_H - (r.y + r.h), bg);
+        }
+        for (int i = 0; i < sc.n; ++i) {
+            const int bi = sc.first + i;
+            if (bi == cb) continue;
+            const v2theme::Rect16& r = t.blocks[bi].r;
+            if (r.y >= s.y0 + s.h || r.y + r.h <= s.y0) continue;
+            drawBlock(s, t, bi, st[i], c, a);
+        }
+    }
+    drawRing(s, ring);
+}
+
+}  // namespace v2draw

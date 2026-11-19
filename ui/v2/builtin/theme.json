@@ -4,5 +4,6 @@
   "name": "UMBRAVOX",
   "author": "Em3ritus",
   "start": "scan",
+  "sets": ["bars"],
   "screens": ["scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files"]
 }
