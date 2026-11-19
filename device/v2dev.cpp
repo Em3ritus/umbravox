@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <esp_heap_caps.h>
+#include <new>
 #include <stdio.h>
 #include <string.h>
 #include "sdlog.h"
@@ -13,6 +14,7 @@
 #include "../ui/v2/theme.h"
 #include "../ui/v2/builtin.h"
 #include "../ui/v2/runner.h"
+#include "../ui/v2/assets.h"
 #include "../ui/v2/escape.h"
 #include "../ui/v2/boot_choice.h"
 
@@ -26,10 +28,20 @@ constexpr uint32_t V2TXT_CAP = 64;
 
 v2theme::Theme* builtin_ = nullptr;          // PSRAM
 v2theme::Theme* sd_ = nullptr;               // PSRAM; null unless an SD theme loaded
-v2run::Runner runner_;
+// Everything else the runner keeps, in PSRAM (ws-c5-35-engine's .dram0.bss is at its cap: no big statics here).
+struct Live {
+    v2run::Runner runner;
+    v2assets::Loaded assets;                 // the SD theme's pictures and fonts (none for the built-in)
+    scanr::ChromeState chrome;               // the last snapshot's chrome state, for taps
+    bool v1Chrome = false, shownV1 = false;
+    uint8_t lastNav = 0xFF;                  // nav.screen at the last tick (follow only on a change)
+};
+Live* live_ = nullptr;
 v2esc::Detector escape_;
 bool ready_ = false, started_ = false;
 int skipped_ = 0;
+
+void* psram(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
 
 struct SdCtx { char dir[48]; };
 
@@ -42,6 +54,34 @@ long readSd(void* ctx, const char* path, char* buf, size_t cap) {
     if (sz > cap) return -2;
     const uint32_t n = sdlog::readFile(full, reinterpret_cast<uint8_t*>(buf), (uint32_t)cap);
     return n == sz ? (long)n : -3;           // -3: the loader reports "could not be read"
+}
+long sizeSd(void* ctx, const char* path) {
+    char full[96];
+    if (snprintf(full, sizeof full, "%s/%s", static_cast<const SdCtx*>(ctx)->dir, path) >= (int)sizeof full) return -1;
+    const uint32_t sz = sdlog::sizeOf(full);
+    return sz ? (long)sz : -1;
+}
+
+// --- the engine adapter's hooks (engineadapter::V2Hooks) ---
+void hookSnapshot(const scanr::ChromeState& c, bool v1Chrome) {
+    live_->chrome = c;
+    live_->v1Chrome = v1Chrome;
+    const touch::Point p = touch::observed();
+    live_->runner.present(c, millis(), p.any && p.panelX >= 0, p.panelX, p.panelY, v1Chrome, escape_);
+}
+void hookOver(scanr::S& s, bool v1Chrome) { live_->runner.over(s, live_->chrome, v1Chrome); }
+bool hookBlockOnly() { return live_->runner.blockOnly(); }
+bool hookPending() { return live_->runner.pending(); }
+scanpres::StripScheduler::Slice hookNextSlice(int budget) { return live_->runner.nextSlice(budget); }
+void hookHits(uieng::HitList& h, bool v1Chrome) { live_->runner.hits(h, v1Chrome); }
+bool hookTap(int block, uieng::Hit& out) { return live_->runner.tap(block, live_->chrome, out); }
+bool hookHold(bool v1Chrome, uieng::Hit& out) { return live_->runner.hold(live_->chrome, v1Chrome, out); }
+const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookBlockOnly, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold};
+
+void holdTarget() {   // the touch sampler's one hold target follows the screen and the fallback
+    const v2theme::Rect16 r = live_->runner.holdRect(live_->v1Chrome);
+    touch::setHoldTarget(r.x, r.y, r.w, r.h);
+    live_->shownV1 = live_->v1Chrome;
 }
 
 void refuse(const char* folder, const char* why) {
@@ -90,9 +130,13 @@ void boot() {
         bool ok = false;
         if (sd_) {
             if (nvsOk) nvs.putString(GUARD_KEY, c.folder);
-            ok = v2theme::load(v2theme::Source{&readSd, &ctx}, *sd_, scratch, v2lim::MAX_SCREEN_FILE, why, sizeof why);
+            ok = v2theme::load(v2theme::Source{&readSd, &ctx, &sizeSd}, *sd_, scratch, v2lim::MAX_SCREEN_FILE, why, sizeof why);
             if (nvsOk) nvs.remove(GUARD_KEY);
         }
+        live_ = static_cast<Live*>(psram(sizeof(Live)));
+        if (live_) new (live_) Live();
+        if (ok && !live_) { ok = false; snprintf(why, sizeof why, "no PSRAM for the runner"); }
+        if (ok && !v2assets::load(v2theme::Source{&readSd, &ctx, &sizeSd}, *sd_, live_->assets, &psram, &free, why, sizeof why)) ok = false;
         if (ok) {
             Serial.printf("v2: %s: loaded \"%s\"\n", c.folder, sd_->name);
             elog::event(elog::INFO, "v2", "%s: loaded \"%s\"", c.folder, sd_->name);
@@ -103,7 +147,19 @@ void boot() {
     }
     if (nvsOk) nvs.end();
     free(scratch);
-    runner_.begin(sd_ ? sd_ : builtin_, builtin_);
+    if (!live_) {
+        live_ = static_cast<Live*>(psram(sizeof(Live)));
+        if (!live_) {   // no PSRAM for the runner: today's UI, as with no built-in theme
+            elog::event(elog::ERR, "v2", "runner not allocated");
+            Serial.println("v2: runner not allocated");
+            free(sd_); sd_ = nullptr;
+            return;
+        }
+        new (live_) Live();
+    }
+    live_->runner.begin(sd_ ? sd_ : builtin_, builtin_);
+    if (sd_) live_->runner.setAssets(&live_->assets.view);
+    engineadapter::setV2(&kHooks);
     ready_ = true;
 }
 
@@ -111,22 +167,37 @@ int skipped() { return skipped_; }
 
 bool tick(ui::Nav& nav, uint32_t now) {
     if (!ready_) return false;
+    v2run::Runner& r = live_->runner;
     if (!started_) {                          // first loop pass: the theme's start screen
         started_ = true;
-        const uint8_t want = engineadapter::uiScreenOf((int)runner_.classic());
+        r.takeChanged();
+        const uint8_t want = engineadapter::uiScreenOf((int)r.classic());
+        live_->lastNav = want;
+        holdTarget();
         if (nav.screen != want) { nav.screen = want; return true; }
         return false;
     }
-    runner_.follow((uinav::Screen)engineadapter::navScreenOf(nav.screen));
+    if (nav.screen != live_->lastNav) {       // the router moved (a body tap, or a "v2-go" hit): follow it once
+        live_->lastNav = nav.screen;
+        r.follow((uinav::Screen)engineadapter::navScreenOf(nav.screen));
+    }
     const uint32_t downs = touch::touchDowns();   // read before the sample: a tap between the two restarts the hold
     const touch::Point p = touch::observed();
-    if (!escape_.sample(p.any && p.panelX >= 0, p.panelX, p.panelY, now, downs)) return false;
-    runner_.escape();
-    nav.screen = engineadapter::uiScreenOf((int)runner_.classic());
-    engineadapter::cancelInput();
-    Serial.println("v2: escape");
-    elog::event(elog::INFO, "v2", "escape to the built-in menu");
-    return true;
+    if (escape_.sample(p.any && p.panelX >= 0, p.panelX, p.panelY, now, downs)) {
+        r.escape();
+        r.setAssets(nullptr);                 // the built-in theme has no pictures or fonts
+        engineadapter::cancelInput();
+        Serial.println("v2: escape");
+        elog::event(elog::INFO, "v2", "escape to the built-in menu");
+    }
+    if (r.takeChanged()) {                    // a new theme screen: enter it, even when the v1 screen is the same one
+        nav.screen = engineadapter::uiScreenOf((int)r.classic());
+        live_->lastNav = nav.screen;
+        holdTarget();
+        return true;
+    }
+    if (live_->v1Chrome != live_->shownV1) holdTarget();
+    return false;
 }
 
 }  // namespace v2dev

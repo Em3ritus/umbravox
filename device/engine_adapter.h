@@ -68,4 +68,21 @@ void frameLog(bool on);            // no effect without the PSRAM frames (frameL
 bool frameLogOn();
 bool takeFrame(FrameRec& out);     // true once per finished frame while on
 
+#if defined(UMBRAVOX_V2)
+// The 2.0 runner's hooks (device/v2dev.cpp). Blocks draw over each classic strip before it is staged; the runner's
+// own dirty rows are composed in service(); its hits join the screen's list, and a committed "v2" hit is translated
+// before the router sees it. v1Chrome: today's chrome must show (the Scan alert takeover, or a v1 layout pack).
+struct V2Hooks {
+    void (*snapshot)(const scanr::ChromeState& c, bool v1Chrome);   // after every snapshot(); chromeOf(the current scene)
+    void (*over)(scanr::S& s, bool v1Chrome);                        // after the classic's composeStrip, before staging
+    bool (*blockOnly)();                                             // the current screen has no classic: skip its compose
+    bool (*pending)();
+    scanpres::StripScheduler::Slice (*nextSlice)(int budget);        // the runner's dirty rows
+    void (*hits)(uieng::HitList& h, bool v1Chrome);                  // after scanpres::recordingHits
+    bool (*tap)(int block, uieng::Hit& out);                         // a committed "v2" hit; false: no v1 hit
+    bool (*hold)(bool v1Chrome, uieng::Hit& out);                    // replaces the fixed bridge-hold hit
+};
+void setV2(const V2Hooks* h);   // nullptr: today's behaviour
+#endif
+
 }  // namespace engineadapter

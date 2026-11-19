@@ -29,18 +29,18 @@ inline bool parseAction(const char* s, const char* const* ids, int nIds, v2theme
     return false;
 }
 
-constexpr uint16_t bit(v2theme::Classic c) { return (uint16_t)(1u << c); }
+constexpr uint16_t classicBit(v2theme::Classic c) { return (uint16_t)(1u << c); }
 
 // Bit c set: today's BODY of that classic screen can open classic c (Nav, CodexFilter, OpenLocatedCodex,
 // OpenMesh, Open*Detail hits; the header/footer chrome is not counted). sim/test_v2_nav checks it against
 // the v1 hit functions.
 using namespace v2theme;
 inline constexpr uint16_t kClassicEdges[C_N] = {
-    /* scan   */ bit(C_CODEX) | bit(C_DETAIL),
-    /* domain */ bit(C_CODEX) | bit(C_DETAIL),
-    /* codex  */ bit(C_CODEX) | bit(C_DETAIL),
-    /* menu   */ bit(C_MESH) | bit(C_OMENS) | bit(C_ECHOES) | bit(C_ATTUNE) | bit(C_ASPECT) | bit(C_FILES),
-    /* mesh   */ bit(C_ATTUNE),
+    /* scan   */ classicBit(C_CODEX) | classicBit(C_DETAIL),
+    /* domain */ classicBit(C_CODEX) | classicBit(C_DETAIL),
+    /* codex  */ classicBit(C_CODEX) | classicBit(C_DETAIL),
+    /* menu   */ classicBit(C_MESH) | classicBit(C_OMENS) | classicBit(C_ECHOES) | classicBit(C_ATTUNE) | classicBit(C_ASPECT) | classicBit(C_FILES),
+    /* mesh   */ classicBit(C_ATTUNE),
     /* omens  */ 0,
     /* echoes */ 0,
     /* attune */ 0,
@@ -49,7 +49,7 @@ inline constexpr uint16_t kClassicEdges[C_N] = {
     /* files  */ 0,
 };
 // A full-panel classic also draws today's header and footer, with their taps: MENU, NODES and the tabs.
-inline constexpr uint16_t kChromeEdges = bit(C_SCAN) | bit(C_DOMAIN) | bit(C_CODEX) | bit(C_MENU) | bit(C_MESH);
+inline constexpr uint16_t kChromeEdges = classicBit(C_SCAN) | classicBit(C_DOMAIN) | classicBit(C_CODEX) | classicBit(C_MENU) | classicBit(C_MESH);
 
 // The screen an action opens (go, menu), else -1.
 inline int target(const v2theme::Theme& t, int screen, const v2theme::Action& a) {
