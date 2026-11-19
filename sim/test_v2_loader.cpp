@@ -2,6 +2,7 @@
 // Every refusal reason is pinned, because it is what the owner reads in the log.
 // Built with ASan/UBSan (untrusted SD input).
 #include "../ui/v2/theme.h"
+#include "../ui/themepack.h"
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -105,7 +106,7 @@ static void refusals() {
     { Files f = valid(); std::string m = manifest(allIds()); m.replace(m.find("waveshare35"), 11, "cyd"); f["theme.json"] = m; refuses(f, "board must be waveshare35", "board"); }
     { Files f = valid(); std::string m = manifest(allIds()); m.replace(m.find("\"board\":\"waveshare35\","), 22, ""); f["theme.json"] = m; refuses(f, "board must be waveshare35", "board absent"); }
     { Files f = valid(); f["theme.json"] = manifest(allIds(), ",\"palette\":{}"); refuses(f, "unknown key \"palette\"", "unknown manifest key"); }
-    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"scan\"}],\"bg\":1}"; refuses(f, "screens/scan.json: unknown key \"bg\"", "unknown screen key"); }
+    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"scan\"}],\"fx\":1}"; refuses(f, "screens/scan.json: unknown key \"fx\"", "unknown screen key"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"scan\",\"fx\":1}]}"; refuses(f, "screens/scan.json: unknown key \"fx\"", "unknown block key"); }
     { Files f = valid(); std::string m = manifest(allIds()); m.replace(m.find("\"start\":\"scan\","), 15, ""); f["theme.json"] = m; refuses(f, "missing \"start\"", "missing start"); }
     { Files f = valid(); std::string m = manifest(allIds()); m.replace(m.find("\"name\":\"UMBRAVOX\","), 18, ""); f["theme.json"] = m; refuses(f, "missing \"name\"", "missing name"); }
@@ -132,11 +133,11 @@ static void refusals() {
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[-1,0,10,10],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect negative x"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,2147483647,320],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect huge w (no overflow)"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,\"320\"],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect string"); }
-    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,240,320],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": a classic block must fill the screen", "classic not full"); }
+    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,240,320],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": a classic block must fill the screen or the body", "classic not full"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320]}]}"; refuses(f, "screen \"scan\": missing \"screen\"", "classic without screen"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"rect\":[0,0,480,320],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": missing \"type\"", "block without type"); }
     { Files f = valid(); std::string b = "{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"scan\"}";
-      f["screens/scan.json"] = "{\"blocks\":[" + b + "," + b + "]}"; refuses(f, "screen \"scan\": a classic block must be the only block", "two blocks"); }
+      f["screens/scan.json"] = "{\"blocks\":[" + b + "," + b + "]}"; refuses(f, "screen \"scan\": a classic block must be first", "two blocks"); }
     { Files f = valid(); f["screens/scan.json"] = screenFile("menu"); refuses(f, "classic screen \"menu\" used twice", "classic twice"); }
     { Files f = valid(); std::string ids; for (const char* id : kIds) if (strcmp(id, "echoes")) { if (!ids.empty()) ids += ","; ids += std::string("\"") + id + "\""; }
       f["theme.json"] = manifest(ids); refuses(f, "classic screen \"echoes\" missing", "classic missing"); }
@@ -189,9 +190,213 @@ static void format_of() {
     expect(formatOf("{\"format\":\"2\"}", 14) == 0, "format_of: string 0");
 }
 
+// ---- stage 2: blocks, groups, sets, strings, assets, menu ----
+static const char* kMenuBody = "{\"type\":\"classic\",\"rect\":[0,44,480,230],\"screen\":\"menu\"}";
+static std::string body(const char* c) { return std::string("{\"type\":\"classic\",\"rect\":[0,44,480,230],\"screen\":\"") + c + "\"}"; }
+static std::string text(int x, int y, int w, int h, const std::string& t, const std::string& extra = "") {
+    return "{\"type\":\"text\",\"rect\":[" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(w) + "," + std::to_string(h) +
+           "],\"text\":\"" + t + "\"" + extra + "}";
+}
+// valid() plus a block-only screen "x" (its blocks given), reached from a MENU footer button.
+static Files withX(const std::string& xBlocks, const std::string& extra = "", const std::string& xKeys = "") {
+    Files f = valid();
+    f["theme.json"] = manifest(allIds() + ",\"x\"", extra);
+    f["screens/menu.json"] = std::string("{\"blocks\":[") + kMenuBody + ",{\"type\":\"button\",\"rect\":[0,276,96,44],\"label\":\"X\",\"on_tap\":\"go:x\"}]}";
+    f["screens/x.json"] = "{" + xKeys + "\"blocks\":[" + xBlocks + "]}";
+    return f;
+}
+static bool loads(Files f, const std::string& name) {
+    char why[96]; const bool ok = run(f, why);
+    expect(ok, name + (ok ? "" : std::string(" (") + why + ")"));
+    return ok;
+}
+static bool rectIs(const Rect16& r, int x, int y, int w, int h) { return r.x == x && r.y == y && r.w == w && r.h == h; }
+
+static void blocks_parse() {
+    const std::string xb = text(10, 10, 100, 20, "HELLO", ",\"ink\":\"bright\"") +
+        ",{\"type\":\"value\",\"rect\":[10,40,100,20],\"source\":\"gps.fix\",\"ink\":\"#ff0000\"}"
+        ",{\"type\":\"picture\",\"rect\":[10,70,16,16],\"art\":\"a.art\"}"
+        ",{\"type\":\"button\",\"rect\":[10,100,60,44],\"label\":\"GO\",\"on_tap\":\"back\"}"
+        ",{\"type\":\"group\",\"rect\":[100,100,200,60],\"bg\":\"panel\",\"blocks\":[" + text(10, 5, 50, 20, "IN") + "]}";
+    Files f = withX(xb, ",\"art\":[\"a.art\"]", "\"bg\":\"panel\",");
+    if (!loads(f, "blocks_parse: one block of each type loads")) return;
+    const int x = indexOf("x");
+    const Screen& sc = T.screens[x];
+    expect(sc.n == 6, "blocks_parse: 6 blocks (group child flattened after the group)");
+    const Block* b = &T.blocks[sc.first];
+    expect(b[0].type == B_TEXT && b[1].type == B_VALUE && b[2].type == B_PICTURE && b[3].type == B_BUTTON && b[4].type == B_GROUP && b[5].type == B_TEXT,
+           "blocks_parse: types in file order");
+    expect(rectIs(b[0].r, 10, 10, 100, 20) && rectIs(b[5].r, 110, 105, 50, 20), "blocks_parse: absolute rects");
+    expect(!strcmp(T.str(b[0].str), "HELLO") && !strcmp(T.str(b[3].str), "GO") && !strcmp(T.str(b[5].str), "IN"), "blocks_parse: strings");
+    expect(b[0].ink.kind == 1 && b[0].ink.v == themepack::R_BRIGHT, "blocks_parse: ink bright -> role");
+    expect(b[1].ink.kind == 2 && b[1].ink.v == 0xF800, "blocks_parse: #ff0000 -> RGB565");
+    expect(b[1].source == 0 /* S_GPS_FIX */ && b[2].art == 0, "blocks_parse: source and art index");
+    expect(b[0].align == AL_CENTER && b[0].valign == VA_MIDDLE && b[0].font == 0xFF && b[0].scale == 1 && b[0].fit == 0,
+           "blocks_parse: defaults center/middle/5x7/scale 1");
+    expect(b[4].bg.kind == 1 && b[4].bg.v == themepack::R_PANEL && b[5].group == (int)sc.first + 4 && b[0].group == -1,
+           "blocks_parse: group bg and child's group index");
+    expect(sc.bg.kind == 1 && sc.bg.v == themepack::R_PANEL, "blocks_parse: screen bg");
+}
+
+static void group_relative() {
+    refuses(withX("{\"type\":\"group\",\"rect\":[100,100,200,60],\"blocks\":[" + text(190, 5, 20, 20, "A") + "]}"),
+            "screen \"x\": block 1: outside its group", "group_relative: child past the right edge");
+    refuses(withX("{\"type\":\"group\",\"rect\":[100,100,200,60],\"blocks\":[{\"type\":\"group\",\"rect\":[0,0,10,10]}]}"),
+            "screen \"x\": group inside a group", "group_relative: group in a group");
+    loads(withX("{\"type\":\"group\",\"rect\":[0,0,1,1]}"), "group_relative: a 1x1 group with no children loads");
+}
+
+static void classic_body_rect() {
+    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[" + body("scan") + "]}"; loads(f, "classic_body_rect: body band loads"); }
+    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,40,480,230],\"screen\":\"scan\"}]}";
+      refuses(f, "screen \"scan\": a classic block must fill the screen or the body", "classic_body_rect: y 40"); }
+    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[" + text(0, 0, 100, 20, "A") + "," + body("scan") + "]}";
+      refuses(f, "screen \"scan\": a classic block must be first", "classic_body_rect: classic second"); }
+    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[" + body("scan") + "," + text(0, 200, 100, 60, "A") + "]}";
+      refuses(f, "screen \"scan\": block 1 overlaps the classic block", "classic_body_rect: overlap"); }
+    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[" + body("scan") + "," + text(0, 274, 96, 46, "A") + "]}";
+      loads(f, "classic_body_rect: footer block beside the body loads"); }
+    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"scan\"}," + text(0, 0, 100, 20, "A") + "]}";
+      refuses(f, "screen \"scan\": block 1 overlaps the classic block", "classic_body_rect: nothing beside a full-panel classic"); }
+}
+
+static Files withSet(const std::string& setBlocks, const std::string& scanBlocks) {
+    Files f = valid();
+    f["theme.json"] = manifest(allIds(), ",\"sets\":[\"bars\"]");
+    f["sets/bars.json"] = "{\"blocks\":[" + setBlocks + "]}";
+    f["screens/scan.json"] = "{\"blocks\":[" + scanBlocks + "]}";
+    return f;
+}
+
+static void sets_include() {
+    const std::string two = text(0, 0, 100, 20, "A") + "," + text(0, 280, 100, 20, "B");
+    if (loads(withSet(two, body("scan") + ",{\"include\":\"bars\"}"), "sets_include: loads")) {
+        const Screen& sc = T.screens[indexOf("scan")];
+        expect(sc.n == 3 && T.blocks[sc.first].type == B_CLASSIC && !strcmp(T.str(T.blocks[sc.first + 1].str), "A") &&
+               !strcmp(T.str(T.blocks[sc.first + 2].str), "B"), "sets_include: 3 blocks in order");
+    }
+    refuses(withSet(two, body("scan") + ",{\"include\":\"nope\"}"), "unknown set \"nope\"", "sets_include: unknown set");
+    refuses(withSet(two + "," + body("scan"), body("scan")), "sets/bars.json: a set cannot hold a classic block or an include", "sets_include: classic in a set");
+    refuses(withSet(two + ",{\"include\":\"bars\"}", body("scan")), "sets/bars.json: a set cannot hold a classic block or an include", "sets_include: include in a set");
+    { Files f = withSet(two, body("scan")); f.erase("sets/bars.json"); refuses(f, "sets/bars.json missing", "sets_include: set file missing"); }
+    { Files f = withSet(two, body("scan")); f["theme.json"] = manifest(allIds(), ",\"sets\":[\"a\",\"b\",\"c\",\"d\",\"e\"]"); refuses(f, "too many sets", "sets_include: 5 sets"); }
+    {   const std::string grp = "{\"type\":\"group\",\"rect\":[0,0,480,44],\"blocks\":[" + text(0, 0, 100, 20, "G") + "]}";
+        if (loads(withSet(grp, body("scan") + ",{\"include\":\"bars\"}"), "sets_include: a set with a group loads")) {
+            const Screen& sc = T.screens[indexOf("scan")];
+            expect(T.blocks[sc.first + 2].group == (int)sc.first + 1, "sets_include: the copied child points at the copied group");
+        }
+    }
+    {   const std::string full = "{\"blocks\":[" + two + "]}";
+        bool all = true;
+        for (size_t n = 0; n < full.size(); ++n) {
+            Files f = withSet(two, body("scan"));
+            f["sets/bars.json"] = full.substr(0, n);
+            char why[96];
+            if (run(f, why) || !why[0]) { all = false; printf("    prefix %zu accepted\n", n); }
+        }
+        expect(all, "sets_include: every prefix of sets/bars.json refused");
+    }
+    {   std::string xb;
+        for (int i = 0; i < 47; ++i) xb += text(0, 0, 100, 20, "T") + ",";
+        xb += "{\"include\":\"bars\"}";
+        Files f = withX(xb, ",\"sets\":[\"bars\"]");
+        f["sets/bars.json"] = "{\"blocks\":[" + two + "]}";
+        refuses(f, "screen \"x\": too many blocks", "sets_include: 49 blocks after include");
+    }
+}
+
+static void strings_limit() {
+    Files f = valid();
+    int k = 0;
+    for (const char* id : kIds) {
+        std::string b = body(id);
+        for (int i = 0; i < 28; ++i) { char t[32]; snprintf(t, sizeof t, "%031d", k++); b += "," + text(0, 0, 100, 20, t); }
+        f[std::string("screens/") + id + ".json"] = "{\"blocks\":[" + b + "]}";
+    }
+    refuses(f, "strings over 8192 bytes", "strings_limit: 308 x 31 chars");
+    refuses(withX(text(0, 0, 100, 20, std::string(32, 'A'))), "screen \"x\": block 0: text too long", "strings_limit: 32 chars");
+    loads(withX(text(0, 0, 100, 20, std::string(31, 'A'))), "strings_limit: 31 chars load");
+}
+
+static void sizes() {
+    refuses(withX(text(0, 0, 7, 8, "A")), "screen \"x\": block 0: too small", "sizes: 7x8 text");
+    loads(withX(text(0, 0, 8, 8, "A")), "sizes: 8x8 text loads");
+}
+
+static void fields() {
+    refuses(withX(text(0, 0, 100, 20, "A", ",\"ink\":\"pink\"")), "screen \"x\": block 0: bad colour \"pink\"", "fields: role name");
+    refuses(withX(text(0, 0, 100, 20, "A", ",\"ink\":\"#12345\"")), "screen \"x\": block 0: bad colour \"#12345\"", "fields: short hex");
+    refuses(withX(text(0, 0, 100, 20, "A", ",\"align\":\"middle\"")), "screen \"x\": block 0: bad align", "fields: align");
+    refuses(withX(text(0, 0, 100, 20, "A", ",\"valign\":\"center\"")), "screen \"x\": block 0: bad valign", "fields: valign");
+    refuses(withX(text(0, 0, 100, 20, "A", ",\"scale\":5")), "screen \"x\": block 0: bad scale", "fields: scale 5");
+    refuses(withX(text(0, 0, 100, 20, "A", ",\"fit\":0")), "screen \"x\": block 0: bad fit", "fields: fit 0");
+    refuses(withX(text(0, 0, 100, 20, "A", ",\"underline\":{\"y\":3,\"when\":\"sometimes\"}")), "screen \"x\": block 0: bad when", "fields: when");
+    refuses(withX("{\"type\":\"text\",\"rect\":[0,0,100,20]}"), "screen \"x\": block 0: missing \"text\"", "fields: text missing");
+    refuses(withX("{\"type\":\"value\",\"rect\":[0,0,100,20]}"), "screen \"x\": block 0: missing \"source\"", "fields: source missing");
+    refuses(withX("{\"type\":\"value\",\"rect\":[0,0,100,20],\"source\":\"gps.fox\"}"), "screen \"x\": block 0: unknown source \"gps.fox\"", "fields: unknown source");
+    refuses(withX("{\"type\":\"value\",\"rect\":[0,0,100,20],\"source\":\"gps.fix\",\"show\":\"clock\"}"), "screen \"x\": block 0: bad show", "fields: show");
+    refuses(withX("{\"type\":\"button\",\"rect\":[0,0,100,44],\"icon\":\"gear\",\"on_tap\":\"back\"}"), "screen \"x\": block 0: bad icon", "fields: icon");
+    refuses(withX(text(0, 0, 100, 20, "A", ",\"source\":\"gps.fix\"")), "screens/x.json: unknown key \"source\"", "fields: a key of another type");
+    refuses(withX("{\"type\":\"picture\",\"rect\":[0,0,16,16]}"), "screen \"x\": block 0: missing \"art\"", "fields: picture art missing");
+    if (loads(withX("{\"type\":\"value\",\"rect\":[0,0,100,44],\"source\":\"rec.state\",\"template\":\"R {}\",\"show\":\"rec\",\"tones\":{\"alert\":\"#00ff00\"},"
+                    "\"underline\":{\"y\":30,\"ink\":\"witchHi\",\"when\":\"on\"},\"align\":\"right\",\"valign\":\"bottom\",\"fit\":2}"), "fields: a full value block loads")) {
+        const Block& b = T.blocks[T.screens[indexOf("x")].first];
+        expect(b.source == 5 /* S_REC */ && b.show == SH_REC && !strcmp(T.str(b.str), "R {}") && b.tone[T_ALERT].kind == 2 && b.tone[T_ALERT].v == 0x07E0 &&
+               b.tone[T_GOOD].kind == 1 && b.tone[T_GOOD].v == themepack::R_GREEN && b.ulY == 30 && b.ulWhen == UW_ON && b.ulInk.v == themepack::R_WITCHHI &&
+               b.align == AL_RIGHT && b.valign == VA_BOTTOM && b.fit == 2, "fields: value fields stored");
+    }
+    if (loads(withX("{\"type\":\"value\",\"rect\":[0,0,100,44],\"source\":\"gps.fix\"}"), "fields: value default template")) {
+        const Block& b = T.blocks[T.screens[indexOf("x")].first];
+        expect(!strcmp(T.str(b.str), "{}") && b.show == SH_TEXT, "fields: template defaults to {}");
+    }
+    if (loads(withX("{\"type\":\"button\",\"rect\":[0,0,100,44],\"label\":\"A\",\"icon\":\"menu\",\"pressed\":{\"bg\":\"edge\"},\"selected\":{\"ink\":\"bright\"},\"on_tap\":\"back\"}"),
+              "fields: button looks load")) {
+        const Block& b = T.blocks[T.screens[indexOf("x")].first];
+        expect(b.icon == IC_MENU && b.pressed.bg.v == themepack::R_EDGE && b.pressed.ink.kind == 0 && b.selected.ink.v == themepack::R_BRIGHT,
+               "fields: button looks stored");
+    }
+    bool roles = true; Color c;
+    for (int i = 0; i < themepack::N_COLORS; ++i) roles &= colourFrom(themepack::ROLE_KEYS[i], c) && c.kind == 1 && c.v == i;
+    expect(roles && colourFrom("#FFffff", c) && c.kind == 2 && c.v == 0xFFFF && !colourFrom("#gg0000", c), "fields: role names equal themepack::ROLE_KEYS");
+}
+
+static void assets_listed() {
+    refuses(withX(text(0, 0, 100, 20, "A", ",\"font\":\"big.fnt\"")), "font \"big.fnt\" not listed", "assets_listed: font not listed");
+    if (loads(withX(text(0, 0, 100, 20, "A", ",\"font\":\"big.fnt\""), ",\"fonts\":[\"big.fnt\"]"), "assets_listed: listed font loads"))
+        expect(T.blocks[T.screens[indexOf("x")].first].font == 0 && T.nFonts == 1 && !strcmp(T.fonts[0], "big.fnt"), "assets_listed: font index 0");
+    refuses(withX(text(0, 0, 100, 20, "A"), ",\"art\":[\"Big.ART\"]"), "bad art file \"Big.ART\"", "assets_listed: bad art name");
+    refuses(withX(text(0, 0, 100, 20, "A"), ",\"fonts\":[\"a.art\"]"), "bad font file \"a.art\"", "assets_listed: art name as a font");
+    refuses(withX("{\"type\":\"picture\",\"rect\":[0,0,16,16],\"art\":\"b.art\"}", ",\"art\":[\"a.art\"]"), "art \"b.art\" not listed", "assets_listed: art not listed");
+    refuses(withX("{\"type\":\"group\",\"rect\":[0,0,16,16],\"frame\":{\"art\":\"b.art\",\"slice\":[1,1,1,1]}}"), "art \"b.art\" not listed", "assets_listed: frame art not listed");
+    {   std::string a; for (int i = 0; i < 17; ++i) a += std::string(i ? "," : "") + "\"a" + std::to_string(i) + ".art\"";
+        refuses(withX(text(0, 0, 100, 20, "A"), ",\"art\":[" + a + "]"), "too many art files", "assets_listed: 17 art files"); }
+    if (loads(withX("{\"type\":\"group\",\"rect\":[0,0,16,16],\"frame\":{\"art\":\"f.art\",\"slice\":[1,2,3,4]}}", ",\"art\":[\"a.art\",\"f.art\"]"), "assets_listed: frame loads")) {
+        const Block& b = T.blocks[T.screens[indexOf("x")].first];
+        expect(b.frame.art == 1 && b.frame.slice[0] == 1 && b.frame.slice[3] == 4 && T.nArt == 2, "assets_listed: frame art index and slice");
+    }
+}
+
+static void menu_key() {
+    refuses(withX(text(0, 0, 100, 20, "A"), ",\"menu\":\"hub\""), "menu screen \"hub\" not listed", "menu_key: not listed");
+    if (loads(valid(), "menu_key: absent loads")) expect(T.menu == indexOf("menu"), "menu_key: absent = the screen wrapping classic menu");
+    if (loads(withX(text(0, 0, 100, 20, "A"), ",\"menu\":\"x\""), "menu_key: x loads")) expect(T.menu == indexOf("x"), "menu_key: menu = x");
+}
+
+static void stage1_themes_still_load() {
+    if (!loads(valid(), "stage1_themes_still_load")) return;
+    expect(T.nBlocks == 11 && T.blocks[0].type == B_CLASSIC && T.blocks[0].str == 0xFFFF && T.blocks[0].group == -1, "stage1_themes_still_load: 11 classics, no strings");
+}
+
+static void theme_size() {
+    printf("    sizeof(Theme) = %zu, sizeof(Block) = %zu\n", sizeof(Theme), sizeof(Block));
+    expect(sizeof(Theme) <= 65536, "theme_size: Theme <= 64 KB");
+}
+
 int main() {
     valid_theme_loads(); start_not_first(); classic_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
+    blocks_parse(); group_relative(); classic_body_rect(); sets_include(); strings_limit(); sizes(); fields();
+    assets_listed(); menu_key(); stage1_themes_still_load(); theme_size();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

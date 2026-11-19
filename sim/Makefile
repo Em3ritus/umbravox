@@ -92,16 +92,16 @@ test_fontpack: test_fontpack.cpp fontfix.h ../ui/fontpack.cpp ../ui/fontpack.h
 test_v2_json: test_v2_json.cpp ../ui/v2/json.cpp ../ui/v2/json.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_json.cpp ../ui/v2/json.cpp -lm
 
-test_v2_loader: test_v2_loader.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/json.h ../ui/v2/theme.h ../ui/v2/limits.h
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_loader.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp -lm
+test_v2_loader: test_v2_loader.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/json.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/data.h ../ui/themepack.cpp ../ui/themepack.h
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_loader.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themepack.cpp -lm
 
-test_v2_builtin: test_v2_builtin.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/theme.h
+test_v2_builtin: test_v2_builtin.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/data.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_builtin.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp -lm
 
 v2-builtin-check:
 	@python3 -I ../tools/embed_v2_builtin.py --check
 
-test_v2_runner: test_v2_runner.cpp ../ui/v2/runner.h ../ui/v2/escape.h ../ui/v2/boot_choice.h ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/router.h ../ui/input_events.h
+test_v2_runner: test_v2_runner.cpp ../ui/v2/runner.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/escape.h ../ui/v2/boot_choice.h ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/router.h ../ui/input_events.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_runner.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp -lm
 
 test_themelayout: test_themelayout.cpp ../ui/themelayout.cpp ../ui/themelayout.h ../ui/layout_engine.h

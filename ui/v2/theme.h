@@ -6,9 +6,10 @@
 // boot; nothing parses JSON per frame. Untrusted input: any problem refuses the
 // whole theme with a one-line reason, and the device uses the built-in theme.
 //
-// Stage 1 has one block type, "classic": it fills the panel and draws one of
-// today's engine screens (Classic, in uinav::Screen order; ui/v2/runner.h
-// asserts the match).
+// Block types: "classic" draws one of today's engine screens (Classic, in
+// uinav::Screen order; ui/v2/runner.h asserts the match) over the whole panel or
+// only the body band; text, value, picture, button and group are the stage-2
+// blocks (docs/v2/format.md). Shared chrome sets are copied into screens at load.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -20,11 +21,32 @@ enum Classic : uint8_t { C_SCAN, C_DOMAIN, C_CODEX, C_MENU, C_MESH, C_OMENS, C_E
 const char* classicName(Classic c);                 // "scan" ... "files"; "" for C_N
 bool classicFrom(const char* name, Classic& out);
 
-enum BlockType : uint8_t { B_CLASSIC };
+enum BlockType : uint8_t { B_CLASSIC, B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP };
 
 struct Rect16 { int16_t x, y, w, h; };
-struct Block { BlockType type; Classic classic; Rect16 r; };   // classic is C_N for non-classic blocks
-struct Screen { char id[v2lim::MAX_ID + 1]; uint16_t first; uint8_t n; };   // blocks[first .. first+n)
+struct Color { uint8_t kind; uint16_t v; };          // 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef)
+enum Align : uint8_t { AL_LEFT, AL_CENTER, AL_RIGHT };
+enum VAlign : uint8_t { VA_TOP, VA_MIDDLE, VA_BOTTOM };
+enum Show : uint8_t { SH_TEXT, SH_TITLE, SH_BATTERY, SH_SD, SH_POI, SH_REC };
+enum Icon : uint8_t { IC_NONE, IC_MENU };
+enum UnderWhen : uint8_t { UW_NEVER, UW_ALWAYS, UW_ON, UW_SELECTED };
+enum Tone : uint8_t { T_NEUTRAL, T_GOOD, T_WARN, T_OFF, T_ON, T_ALERT, T_N };
+struct Action { uint8_t kind; uint8_t arg; };        // kinds: v2nav::ActionKind; 0 = none
+struct Look { Color bg, ink; };                      // a button's pressed/selected look; kind 0 = the normal one
+struct Frame9 { uint8_t art; uint8_t slice[4]; };    // art 0xFF = none; slice l,t,r,b
+
+// One block. r is absolute (group children resolved). str indexes Theme::strings (text, a value's template,
+// a button's label; 0xFFFF none). group: the theme-wide block index of the group holding it, or -1.
+// font 0xFF = the built-in 5x7, else an index into Theme::fonts; art (picture) indexes Theme::art.
+struct Block {
+    BlockType type; Classic classic; Rect16 r; int16_t group; uint16_t str;
+    uint8_t source, show, icon, font, scale, fit;
+    Align align; VAlign valign; uint8_t art;
+    Color bg, ink; Color tone[T_N];
+    int8_t ulY; Color ulInk; UnderWhen ulWhen;
+    Look pressed, selected; Frame9 frame; Action tap, hold;
+};
+struct Screen { char id[v2lim::MAX_ID + 1]; uint16_t first; uint8_t n; Color bg; };   // blocks[first .. first+n)
 
 struct Theme {
     char name[v2lim::MAX_NAME + 1];
@@ -33,10 +55,25 @@ struct Theme {
     uint16_t nBlocks;
     Screen screens[v2lim::MAX_SCREENS];
     Block blocks[v2lim::MAX_BLOCKS];
+    char strings[v2lim::MAX_STRINGS];
+    uint16_t nStrings;
+    uint8_t menu, nArt, nFonts, nSets;
+    char sets[v2lim::MAX_SETS][v2lim::MAX_ID + 1];  // set ids (their blocks are copied into screens at load)
+    char art[v2lim::MAX_ART_FILES][v2lim::MAX_FILE + 1];
+    char fonts[v2lim::MAX_FONT_FILES][v2lim::MAX_FILE + 1];
     int screenFor(Classic c) const;                 // the screen whose classic block draws c, or -1
+    const char* str(uint16_t i) const { return i < nStrings ? strings + i : ""; }
+    int classicBlock(int screen) const {            // the block index of the screen's classic block, or -1
+        if (screen < 0 || screen >= nScreens) return -1;
+        const Screen& s = screens[screen];
+        return s.n && blocks[s.first].type == B_CLASSIC ? s.first : -1;
+    }
 };
 
-// Reads a theme-relative file ("theme.json", "screens/<id>.json") into buf.
+// A colour: a v1 role name ("void" ... "red", themepack::ROLE_KEYS) or "#rrggbb".
+bool colourFrom(const char* s, Color& out);
+
+// Reads a theme-relative file ("theme.json", "sets/<id>.json", "screens/<id>.json") into buf.
 // Returns the bytes read, -1 when the file is missing, -2 when it is larger than cap.
 using ReadFn = long (*)(void* ctx, const char* path, char* buf, size_t cap);
 struct Source { ReadFn read; void* ctx; };

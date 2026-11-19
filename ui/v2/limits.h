@@ -17,4 +17,17 @@ constexpr int MAX_BLOCKS = 512;              // per theme
 constexpr int MAX_ID = 15;                   // screen id chars: [a-z0-9_]
 constexpr int MAX_NAME = 20;                 // as v1 (limits.json MAX_NAME)
 constexpr int MAX_AUTHOR = 24;               // as v1 (limits.json MAX_AUTHOR)
+// Stage 2 (plan decision 13), also provisional.
+constexpr int MAX_STRINGS = 8192;            // string pool per theme (texts, templates, labels, each + NUL)
+constexpr int MAX_TEXT = 31;                 // one string's characters (printable ASCII)
+constexpr int MAX_SETS = 4;
+constexpr unsigned MAX_SET_FILE = 16384;     // sets/<id>.json bytes
+constexpr int MAX_ART_FILES = 16;
+constexpr int MAX_FONT_FILES = 4;
+constexpr int MAX_FILE = 23;                 // art/font file name chars: [a-z0-9_-]{1,18} + ".art"/".fnt"
+constexpr int HISTORY = 8;                   // back stack depth
+constexpr int MIN_TAP = 44;                  // a block with on_tap/on_hold
+constexpr int MAX_TAPS_CLASSIC = 10;         // tap blocks beside a classic (uieng::HitList holds 22, chrome uses 10)
+constexpr int MAX_TAPS = 22;                 // tap blocks on a block-only screen
+constexpr int MIN_BLOCK = 8;                 // other blocks' minimum w and h (group 1x1; picture = its art)
 }  // namespace v2lim
