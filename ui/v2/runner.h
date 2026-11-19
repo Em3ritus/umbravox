@@ -16,6 +16,7 @@
 #include "theme.h"
 #include "compose.h"
 #include "escape.h"
+#include "scan_blocks.h"
 #include "../router.h"
 #include "../scan_present.h"
 
@@ -55,9 +56,7 @@ public:
         push(screen_);
         enter(screen);
     }
-    void back() {
-        enter(nHist_ ? hist_[--nHist_] : theme_->start);
-    }
+    void back() { enter(popBack()); }   // history entries that wrap Detail are skipped (Detail needs a row)
     // The router moved to engine screen s (the caller calls this only when it changed): true when the
     // current theme screen changed.
     bool follow(uinav::Screen s) {
@@ -76,23 +75,33 @@ public:
         enter(i >= 0 ? i : builtin_->start);
     }
 
-    void invalidateAll() { sched_.invalidateAll(); }
+    void invalidateAll() { sched_.invalidateAll(); regionsOk_ = false; }
 
-    // Once per loop pass, after the snapshot: formats values, signs blocks, marks changed rows.
-    void present(const scanr::ChromeState& c, uint32_t now, bool down, int x, int y, bool v1Chrome, const v2esc::Detector& esc) {
-        if (v1Chrome != lastV1_) { lastV1_ = v1Chrome; sched_.invalidateAll(); }
+    // Once per loop pass, after the snapshot: formats values, signs blocks, marks changed rows (and, on a screen with
+    // no classic block, the changed blocks' rects as column regions; plan decision 4). A radar whose look is unchanged
+    // but whose sweep moved marks only the sweep's rects (scanr::sweepRects). In the v1-chrome fallback only the ring
+    // is marked: today's screen is drawn and scheduled by v1 (plan decision 3).
+    void present(const v2data::Ctx& d, uint32_t now, bool down, int x, int y, bool v1Chrome, const v2esc::Detector& esc) {
+        static const scanr::ChromeState kNoChrome{};
+        const scanr::ChromeState& c = d.chrome ? *d.chrome : kNoChrome;
+        presentPending_ = sched_.pending();
+        if (!presentPending_) { nreg_ = 0; regionsOk_ = theme_->classicBlock(screen_) < 0; }
+        if (v1Chrome != lastV1_) { lastV1_ = v1Chrome; invalidateAll(); }
         const v2theme::Screen& sc = theme_->screens[screen_];
-        for (int i = 0; i < sc.n; ++i) {
+        for (int i = 0; i < sc.n && !v1Chrome; ++i) {
             const int bi = sc.first + i;
             const v2theme::Block& b = theme_->blocks[bi];
             v2draw::BlockState n = st_[i];
-            v2draw::stateOf(*theme_, screen_, bi, v2data::Ctx{&c, nullptr, nullptr}, n);
+            v2draw::stateOf(*theme_, screen_, bi, d, n);
             n.pressed = down && b.type == v2theme::B_BUTTON && x >= b.r.x && x < b.r.x + b.r.w && y >= b.r.y && y < b.r.y + b.r.h;
             n.frame = 0;
             if (b.type == v2theme::B_PICTURE && assets_ && b.art < v2lim::MAX_ART_FILES && assets_->art[b.art] && artpack::animated(*assets_->art[b.art]))
                 n.frame = (uint8_t)scanr::decorFrame(*assets_->art[b.art], now, v2lim::PANEL_W);
-            n.sig = sign(n, b, c);
-            if (n.sig != st_[i].sig) mark(b.r);
+            n.sig = sign(n, b, c, d.scan, now);
+            n.motion = motion(b, d.scan, now);
+            n.at = st_[i].at;
+            if (n.sig != st_[i].sig) { mark(b.r); n.at = now; }
+            else if (n.motion != st_[i].motion) { markSweep(b, d.scan, st_[i].at, now); n.at = now; }
             st_[i] = n;
         }
         v2draw::Ring ring{false, 0, 0, 0};
@@ -112,10 +121,26 @@ public:
     scanpres::StripScheduler::Slice nextSlice(int budget) { return sched_.step(budget); }
     const v2draw::BlockState& state(int i) const { return st_[i]; }
 
-    // After the classic's composeStrip (or alone on a block-only screen).
-    void over(scanr::S& s, const scanr::ChromeState& c, bool v1Chrome) const {
+    // After the classic's composeStrip (or, in the fallback, after today's whole screen: only the ring).
+    void over(scanr::S& s, const v2data::Ctx& d, bool v1Chrome) const {
         static const v2draw::Assets none = {};
-        v2draw::over(s, *theme_, screen_, st_, v2data::Ctx{&c, nullptr, nullptr}, assets_ ? *assets_ : none, ring_, v1Chrome);
+        v2draw::over(s, *theme_, screen_, st_, d, assets_ ? *assets_ : none, ring_, v1Chrome);
+    }
+    // A screen with no classic block (block-only, or an engine screen), composed whole from its blocks.
+    void compose(scanr::S& s, const v2data::Ctx& d) const {
+        static const v2draw::Assets none = {};
+        v2draw::compose(s, *theme_, screen_, st_, d, assets_ ? *assets_ : none, ring_);
+    }
+    // The current screen stands for a v1 engine screen it draws itself (stage 3: Scan).
+    bool engine() const { return theme_->screens[screen_].engine < v2theme::C_N; }
+    // The pending frame's column regions (at most MAX_REGIONS; past that the last grows over the rest), or 0: compose
+    // the scheduler's rows at full width (a classic screen, a full repaint, or new marks while a frame was pending).
+    static constexpr int MAX_REGIONS = 12;
+    int regions(uieng::Rect* out, int cap) const {
+        if (!regionsOk_ || theme_->classicBlock(screen_) >= 0) return 0;
+        const int n = nreg_ < cap ? nreg_ : cap;
+        for (int i = 0; i < n; ++i) out[i] = reg_[i];
+        return n;
     }
 
     // The screen's hit list (plan decision 8): v1 hits outside the classic rect dropped (all of them on a
@@ -143,19 +168,19 @@ public:
 
     // A committed "v2" hit on block `block` (screen-relative): moves the runner for go/menu/back and
     // gives the v1 hit that does the rest; false = nothing for v1 to do.
-    bool tap(int block, const scanr::ChromeState& c, uieng::Hit& out) {
+    bool tap(int block, const v2data::Ctx& c, uieng::Hit& out) {
         const v2theme::Screen& sc = theme_->screens[screen_];
         if (block < 0 || block >= sc.n) return false;
         const v2theme::Block& b = theme_->blocks[sc.first + block];
         return act(b.tap, b.r, c, out);
     }
     // A committed "v2" hit from hits(): refused when it was taken on another screen (a press queued before a change).
-    bool tapHit(int payload, const scanr::ChromeState& c, uieng::Hit& out) {
+    bool tapHit(int payload, const v2data::Ctx& c, uieng::Hit& out) {
         if ((payload >> 8) != screen_) return false;
         return tap(payload & 0xFF, c, out);
     }
     // The touch sampler's hold fired on holdRect(): the screen's on_hold block, or today's bridge chip in the fallback.
-    bool hold(const scanr::ChromeState& c, bool v1Chrome, uieng::Hit& out) {
+    bool hold(const v2data::Ctx& c, bool v1Chrome, uieng::Hit& out) {
         if (v1Chrome) { out = hit("bridge-hold", toRect(holdRect(true)), uieng::Action::Nav, (int)uieng::ScreenId::Attune); return true; }
         const int i = holdBlock();
         if (i < 0) return false;
@@ -177,6 +202,13 @@ private:
         for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].hold.kind) return i;
         return -1;
     }
+    int popBack() {
+        while (nHist_) {
+            const int s = hist_[--nHist_];
+            if (theme_->wraps(s) != v2theme::C_DETAIL) return s;
+        }
+        return theme_->start;
+    }
     void push(int s) {
         if (nHist_ == v2lim::HISTORY) { memmove(hist_, hist_ + 1, sizeof hist_[0] * (v2lim::HISTORY - 1)); --nHist_; }
         hist_[nHist_++] = (int8_t)s;
@@ -188,16 +220,39 @@ private:
         memset(st_, 0, sizeof st_);
         ring_ = v2draw::Ring{false, 0, 0, 0};
         sched_.reset(v2lim::PANEL_H);
-        sched_.invalidateAll();
+        invalidateAll();
+        nreg_ = 0;
         changed_ = true;
     }
-    void mark(const v2theme::Rect16& r) { sched_.invalidate(r.y, r.y + r.h); }
+    void mark(const v2theme::Rect16& r) { markRect(uieng::Rect{r.x, r.y, r.w, r.h}); }
+    void markRect(const uieng::Rect& r) {
+        if (r.w <= 0 || r.h <= 0) return;
+        sched_.invalidate(r.y, r.y + r.h);
+        if (presentPending_) regionsOk_ = false;           // new marks while a frame is pending: rows only (as v1's wasPending)
+        if (!regionsOk_) return;
+        if (nreg_ < MAX_REGIONS) { reg_[nreg_++] = r; return; }
+        uieng::Rect& l = reg_[nreg_ - 1];                  // out of slots: the last grows over it (never drop a repaint)
+        const int x0 = std::min(l.x, r.x), y0 = std::min(l.y, r.y), x1 = std::max(l.x + l.w, r.x + r.w), y1 = std::max(l.y + l.h, r.y + r.h);
+        l = uieng::Rect{x0, y0, x1 - x0, y1 - y0};
+        sched_.invalidate(y0, y1);
+    }
+    static uint8_t styleOf(const scanr::ScanScene* sc) { return sc && sc->animateSweep ? scanr::liveStyle(sc->sweep, v2lim::PANEL_W) : uint8_t(ui::SW_RADAR); }
+    // What moves on its own: the radar's sweep (its angle for the radar sweep, the clock for the other styles).
+    static uint32_t motion(const v2theme::Block& b, const scanr::ScanScene* sc, uint32_t now) {
+        if (b.type != v2theme::B_RADAR || !sc || !sc->animateSweep) return 0;
+        return styleOf(sc) == ui::SW_RADAR ? scanr::sweepAngle(now) : now;
+    }
+    void markSweep(const v2theme::Block& b, const scanr::ScanScene* sc, uint32_t t0, uint32_t t1) {
+        uieng::Rect rg[6];
+        const int n = scanr::sweepRects(styleOf(sc), toRect(b.r), t0, t1, rg, 6);
+        for (int i = 0; i < n; ++i) markRect(rg[i]);
+    }
 
     // A v1 hit for a move to screen s: Nav to its classic, or none (a block-only screen, or the classic
     // the router is still on).
     bool moveTo(int s, const uieng::Rect& r, uieng::Hit& out) {
         if (s < 0) return false;
-        enter(s);
+        enter(s);   // (callers pop with popBack: Detail is never re-entered from history)
         const int w = theme_->wraps(s);
         if (w < 0) return false;
         const v2theme::Classic c = (v2theme::Classic)w;
@@ -206,7 +261,9 @@ private:
         return true;
     }
 
-    bool act(const v2theme::Action& a, const v2theme::Rect16& r16, const scanr::ChromeState& c, uieng::Hit& out) {
+    bool act(const v2theme::Action& a, const v2theme::Rect16& r16, const v2data::Ctx& d, uieng::Hit& out) {
+        static const scanr::ChromeState kNoChrome{};
+        const scanr::ChromeState& c = d.chrome ? *d.chrome : kNoChrome;
         using A = uieng::Action;
         const uieng::Rect r = toRect(r16);
         const bool saving = c.rec == scanr::Rec::Saving, recOn = c.rec == scanr::Rec::On;
@@ -220,7 +277,7 @@ private:
         case v2nav::ACT_BACK: {
             const int cb = theme_->classicBlock(screen_);
             if (cb >= 0 && theme_->blocks[cb].classic == v2theme::C_DETAIL) { out = hit("v2-back", r, A::Back, 0); return true; }
-            return moveTo(nHist_ ? hist_[--nHist_] : theme_->start, r, out);
+            return moveTo(popBack(), r, out);
         }
         case v2nav::ACT_MARK_POI: out = hit("v2-poi", r, A::MarkPoi, 0); return true;
         case v2nav::ACT_REC_START: if (saving || recOn) return false; out = hit("v2-rec", r, A::ToggleLogging, 0); return true;
@@ -232,12 +289,14 @@ private:
         case v2nav::ACT_OPEN_GPS: out = hit("v2-gps", r, A::OpenGps, 0); return true;
         case v2nav::ACT_OPEN_POWER: out = hit("v2-power", r, A::PowerDetail, 0); return true;
         case v2nav::ACT_OPEN_BRIDGE: out = hit("bridge-hold", r, A::Nav, (int)uieng::ScreenId::Attune); return true;
+        case v2nav::ACT_FILTER: out = hit("v2-filter", r, A::CodexFilter, a.arg); return true;   // the router opens Codex
+        case v2nav::ACT_OPEN_THREAT: out = hit("v2-threat", r, A::OpenThreatDetail, 0); return true;   // the device attaches the matched key
         default: return false;
         }
     }
 
-    // FNV-1a over what the block shows; indicators also draw from raw chrome fields.
-    static uint32_t sign(const v2draw::BlockState& s, const v2theme::Block& b, const scanr::ChromeState& c) {
+    // FNV-1a over what the block shows; indicators also draw from raw chrome fields, Scan's parts from the scene.
+    static uint32_t sign(const v2draw::BlockState& s, const v2theme::Block& b, const scanr::ChromeState& c, const scanr::ScanScene* sc, uint32_t now) {
         uint32_t h = 2166136261u;
         auto mix = [&h](uint32_t v) { for (int k = 0; k < 4; ++k) { h = (h ^ (v & 0xFF)) * 16777619u; v >>= 8; } };
         for (const char* p = s.text; *p; ++p) mix((uint8_t)*p);
@@ -249,6 +308,39 @@ private:
             case v2theme::SH_POI: mix((uint32_t)c.poi); break;
             case v2theme::SH_REC: mix((uint32_t)c.rec); break;
             default: break;
+        }
+        if (b.type >= v2theme::B_COUNT && b.type <= v2theme::B_SPECTRUM && sc) {
+            const bool fx = sc->fx.on;
+            mix(fx);
+            switch (b.type) {
+            case v2theme::B_COUNT: {
+                const int k = v2scan::sparkIndex((v2data::Src)b.source);
+                mix((uint32_t)(k == 0 ? sc->wifi : k == 1 ? sc->g5 : sc->ble));
+                if (fx && k >= 0) { for (int j = 0; j < scanr::kSpark; ++j) mix(sc->fx.spark[k][j]); mix(now / scanr::kFxMs); }
+                break;
+            }
+            case v2theme::B_CHANNEL: for (const char* p = sc->ch ? sc->ch : ""; *p; ++p) mix((uint8_t)*p); break;
+            case v2theme::B_BADGE: mix(sc->theme); break;
+            case v2theme::B_SPECTRUM:
+                mix(sc->theme); mix((uint32_t)sc->nChannels);
+                if (sc->channels) for (int j = 0; j < sc->nChannels && j < scanr::kChannels; ++j) mix((uint32_t)sc->channels[j]);
+                if (fx) { for (int j = 0; j < scanr::kChannels; ++j) mix(sc->fx.peak[j]); mix(now / scanr::kFxMs); }
+                break;
+            default: {   // radar: markers placed at its own radius, the clip frame, the sweep's mode and style
+                const int fr = (b.r.w - 5) / 2;
+                mix(sc->theme); mix(sc->animateSweep); mix(styleOf(sc));
+                mix((uint32_t)(uintptr_t)sc->video); if (sc->video) mix((uint32_t)scanr::videoFrame(*sc->video, now));
+                if (!sc->animateSweep) mix(0x5A);   // a static radar: its sweep is fixed (motion 0)
+                const int nb = pal::showContacts(sc->theme) ? sc->nBlips : 0;
+                mix((uint32_t)nb);
+                for (int i = 0; i < nb; ++i) {
+                    const scanr::FieldBlip& bl = sc->blips[i];
+                    const scanr::Marker m = scanr::placeMarker(bl.bearing, bl.dist, bl.band, now - bl.lastSeen, fr);
+                    mix(m.shown); if (m.shown) { mix((uint32_t)m.dx); mix((uint32_t)m.dy); mix((uint32_t)m.sizePx); mix((uint32_t)m.band); }
+                }
+                break;
+            }
+            }
         }
         return h | 1u;   // never 0: a fresh state (sig 0) always differs
     }
@@ -264,6 +356,9 @@ private:
     v2draw::BlockState st_[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
     v2draw::Ring ring_ = {false, 0, 0, 0};
     scanpres::StripScheduler sched_;
+    uieng::Rect reg_[MAX_REGIONS] = {};
+    int nreg_ = 0;
+    bool regionsOk_ = false, presentPending_ = false;
 };
 
 }  // namespace v2run

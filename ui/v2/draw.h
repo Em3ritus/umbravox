@@ -17,7 +17,8 @@
 namespace v2draw {
 
 // What the runner's present step computed for one block (values are formatted there, once).
-struct BlockState { uint32_t sig; char text[32]; uint8_t tone; bool pressed, selected, on; uint8_t frame; };
+// motion: what the block moves on its own (a radar's sweep), signed apart from sig; at: the clock its pixels were drawn at.
+struct BlockState { uint32_t sig; char text[32]; uint8_t tone; bool pressed, selected, on; uint8_t frame; uint32_t motion, at; };
 struct Assets { const artpack::Art* art[v2lim::MAX_ART_FILES]; const fontpack::Font* font[v2lim::MAX_FONT_FILES]; };
 
 // The same buffer narrowed to the rows and columns of r (stride kept); empty (h 0) when disjoint.

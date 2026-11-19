@@ -172,22 +172,28 @@ static int blockAt(const v2run::Runner& r, const char* label) {   // a screen-re
 
 constexpr int W = 480, H = 320;
 static scanr::ChromeState chromeOfScan(const scanr::ScanScene& sc) { return v2draw::chromeOf(sc); }
+static v2data::Ctx cx(const scanr::ChromeState& c) { return v2data::Ctx{&c, nullptr, nullptr}; }
 
 struct Harness {
     v2run::Runner r;
     scanr::ScanScene scan = scanfix::demo(pal::TH_UMBRAVOX);
     menr::MenuScene menu = menfix::demo(pal::TH_UMBRAVOX);
     std::vector<uint16_t> inc = std::vector<uint16_t>((size_t)W * H, 0);
-    scanr::ChromeState c() const { return chromeOfScan(scan); }
+    scanr::ChromeState chrome;
+    v2data::Ctx c() { chrome = chromeOfScan(scan); return v2data::Ctx{&chrome, &scan, nullptr}; }
     void rows(std::vector<uint16_t>& fb, int y0, int y1, bool v1Chrome) {
         std::vector<uint16_t> buf((size_t)W * 16);
         for (int y = y0; y < y1; y += 16) {
             const int h = y + 16 > y1 ? y1 - y : 16;
             scanr::S s(buf.data(), W, y, h);
-            if (!r.blockOnly()) {
-                if (r.classic() == Screen::Menu) menr::composeStrip(s, W, H, menu); else scanr::composeStrip(s, W, H, scan);
+            if (r.blockOnly() && !v1Chrome) {
+                r.compose(s, c());              // a screen with no classic block, composed whole from its blocks
+            } else {
+                if (!r.blockOnly() || r.engine()) {
+                    if (r.classic() == Screen::Menu) menr::composeStrip(s, W, H, menu); else scanr::composeStrip(s, W, H, scan);
+                }
+                r.over(s, c(), v1Chrome);
             }
-            r.over(s, c(), v1Chrome);
             memcpy(fb.data() + (size_t)y * W, buf.data(), (size_t)W * h * 2);
         }
     }
@@ -314,17 +320,17 @@ static void tap_translation() {
     auto findHold = [&]() { for (int i = 0; i < sc.n; ++i) if (builtin.blocks[sc.first + i].hold.kind) return i; return -1; };
     scanr::ChromeState c; uieng::Hit o{};
     using A = uieng::Action;
-    expect(r.tap(find(v2nav::ACT_MENU), c, o) && o.action == A::Nav && o.payload == 3, "tap_translation: menu -> Nav 3");
+    expect(r.tap(find(v2nav::ACT_MENU), cx(c), o) && o.action == A::Nav && o.payload == 3, "tap_translation: menu -> Nav 3");
     r.go(scan);
-    expect(r.tap(find(v2nav::ACT_MARK_POI), c, o) && o.action == A::MarkPoi, "tap_translation: mark_poi -> MarkPoi");
-    expect(r.tap(find(v2nav::ACT_REC_TOGGLE), c, o) && o.action == A::ToggleLogging, "tap_translation: record.toggle -> ToggleLogging");
+    expect(r.tap(find(v2nav::ACT_MARK_POI), cx(c), o) && o.action == A::MarkPoi, "tap_translation: mark_poi -> MarkPoi");
+    expect(r.tap(find(v2nav::ACT_REC_TOGGLE), cx(c), o) && o.action == A::ToggleLogging, "tap_translation: record.toggle -> ToggleLogging");
     c.rec = scanr::Rec::Saving;
-    expect(!r.tap(find(v2nav::ACT_REC_TOGGLE), c, o), "tap_translation: record.* while saving -> nothing");
+    expect(!r.tap(find(v2nav::ACT_REC_TOGGLE), cx(c), o), "tap_translation: record.* while saving -> nothing");
     c.rec = scanr::Rec::Off;
-    expect(r.tap(find(v2nav::ACT_BRIDGE_TOGGLE), c, o) && o.action == A::SettingStep && o.payload == 9, "tap_translation: set:bridge=toggle -> SettingStep 9");
-    expect(r.tap(find(v2nav::ACT_OPEN_GPS), c, o) && o.action == A::OpenGps, "tap_translation: open:gps -> OpenGps");
-    expect(r.tap(find(v2nav::ACT_OPEN_POWER), c, o) && o.action == A::PowerDetail, "tap_translation: open:power -> PowerDetail");
-    expect(r.hold(c, false, o) && o.action == A::Nav && o.payload == (int)uieng::ScreenId::Attune && !strcmp(o.slot, "bridge-hold"), "tap_translation: on_hold open:bridge -> Nav Attune");
+    expect(r.tap(find(v2nav::ACT_BRIDGE_TOGGLE), cx(c), o) && o.action == A::SettingStep && o.payload == 9, "tap_translation: set:bridge=toggle -> SettingStep 9");
+    expect(r.tap(find(v2nav::ACT_OPEN_GPS), cx(c), o) && o.action == A::OpenGps, "tap_translation: open:gps -> OpenGps");
+    expect(r.tap(find(v2nav::ACT_OPEN_POWER), cx(c), o) && o.action == A::PowerDetail, "tap_translation: open:power -> PowerDetail");
+    expect(r.hold(cx(c), false, o) && o.action == A::Nav && o.payload == (int)uieng::ScreenId::Attune && !strcmp(o.slot, "bridge-hold"), "tap_translation: on_hold open:bridge -> Nav Attune");
     const v2theme::Rect16 hr = r.holdRect(false), br = builtin.blocks[sc.first + findHold()].r;
     expect(hr.x == br.x && hr.w == br.w, "tap_translation: holdRect is the on_hold block");
     // Synthetic actions on a copy of the built-in.
@@ -348,16 +354,16 @@ static void tap_translation() {
         b.tap = v2theme::Action{w.kind, 0};
         scanr::ChromeState cc; cc.rec = w.rec; cc.bridgeOn = w.bridge;
         uieng::Hit hh{};
-        const bool real = q.tap((int)(&b - &t2.blocks[sc.first]), cc, hh);
+        const bool real = q.tap((int)(&b - &t2.blocks[sc.first]), cx(cc), hh);
         expect(real == w.want && (!real || (hh.action == w.action && hh.payload == w.payload)), std::string("tap_translation: ").append(w.name).c_str());
     }
     b.tap = v2theme::Action{v2nav::ACT_GO, (uint8_t)t2.screenFor(v2theme::C_FILES)};
-    expect(q.tap((int)(&b - &t2.blocks[sc.first]), c, o) && o.action == A::Nav && o.payload == 10 && !strcmp(o.slot, "v2-go") && q.screen() == t2.screenFor(v2theme::C_FILES),
+    expect(q.tap((int)(&b - &t2.blocks[sc.first]), cx(c), o) && o.action == A::Nav && o.payload == 10 && !strcmp(o.slot, "v2-go") && q.screen() == t2.screenFor(v2theme::C_FILES),
            "tap_translation: go:files -> Nav 10, the runner moves");
     q.go(t2.screenFor(v2theme::C_DETAIL));
     const v2theme::Screen& ds = t2.screens[q.screen()];
     t2.blocks[ds.first + 1].tap = v2theme::Action{v2nav::ACT_BACK, 0};
-    expect(q.tap(1, c, o) && o.action == A::Back, "tap_translation: back on classic Detail -> v1 Back");
+    expect(q.tap(1, cx(c), o) && o.action == A::Back, "tap_translation: back on classic Detail -> v1 Back");
 }
 
 static void history_back() {
@@ -365,7 +371,7 @@ static void history_back() {
     scanr::ChromeState c; uieng::Hit o{};
     v2run::Runner q; q.begin(&blocks, &builtin);
     q.go(menu); q.go(about);
-    const bool hit = q.tap(blockAt(q, "BACK"), c, o);
+    const bool hit = q.tap(blockAt(q, "BACK"), cx(c), o);
     expect(q.screen() == menu && hit && o.action == uieng::Action::Nav && o.payload == 3, "history_back: scan -> menu -> about -> back -> menu (Nav 3)");
     q.back();
     expect(q.screen() == scan, "history_back: back -> scan");
@@ -383,9 +389,9 @@ static void go_block_only_and_back() {
     r.takeChanged();
     r.go(blocks.screenFor(v2theme::C_MENU)); r.takeChanged();
     const int about = blockAt(r, "ABOUT");
-    expect(!r.tap(about, c, o) && r.takeChanged() && r.blockOnly(), "go_block_only_and_back: go:about -> no v1 hit, changed, block-only");
+    expect(!r.tap(about, cx(c), o) && r.takeChanged() && r.blockOnly(), "go_block_only_and_back: go:about -> no v1 hit, changed, block-only");
     expect(!r.takeChanged(), "go_block_only_and_back: takeChanged is true once");
-    expect(r.tap(blockAt(r, "SCAN"), c, o) && o.action == uieng::Action::Nav && o.payload == 0 && r.takeChanged() && r.screen() == blocks.screenFor(v2theme::C_SCAN),
+    expect(r.tap(blockAt(r, "SCAN"), cx(c), o) && o.action == uieng::Action::Nav && o.payload == 0 && r.takeChanged() && r.screen() == blocks.screenFor(v2theme::C_SCAN),
            "go_block_only_and_back: go:scan -> Nav 0 and changed again");
     expect(!r.follow(Screen::Scan), "go_block_only_and_back: following the router's Scan changes nothing");
     expect(r.follow(Screen::Codex) && r.takeChanged(), "go_block_only_and_back: follow is true on a real change");
@@ -405,6 +411,7 @@ static void alert_hits_pass_through() {
 
 static void ring_from_1000() {
     Harness h; h.r.begin(&builtin, &builtin);
+    h.r.go(builtin.screenFor(v2theme::C_MENU));   // a still screen: the built-in Scan's radar repaints as its contacts age (stage 3)
     v2esc::Detector esc;
     h.r.present(h.c(), 0, false, -1, -1, false, esc); h.drain();
     esc.sample(false, -1, -1, 0, 0);
@@ -440,8 +447,256 @@ static void stale_tap_refused() {
     int about = -1;
     for (int i = 0; i < h.count; ++i) if (!strcmp(h.items[i].slot, "v2") && (h.items[i].payload & 0xFF) == blockAt(r, "ABOUT")) about = h.items[i].payload;
     scanr::ChromeState c; uieng::Hit o{};
-    expect(about >= 0 && !r.tapHit(about, c, o) && r.blockOnly(), "stale_tap_refused: a menu hit taken on menu acts (go:about)");
-    expect(!r.tapHit(about, c, o) && r.screen() == idx(blocks, "about"), "stale_tap_refused: the same menu hit on about does nothing");
+    expect(about >= 0 && !r.tapHit(about, cx(c), o) && r.blockOnly(), "stale_tap_refused: a menu hit taken on menu acts (go:about)");
+    expect(!r.tapHit(about, cx(c), o) && r.screen() == idx(blocks, "about"), "stale_tap_refused: the same menu hit on about does nothing");
+}
+
+// ---- stage 3: the Scan present step, regions, translation ----
+
+// The built-in files with scan.json replaced (an engine screen), loaded into t.
+static bool loadWithScan(v2theme::Theme& t, const std::string& scanJson) {
+    Files f;
+    const v2theme::Source b = v2builtin::source();
+    std::vector<char> buf(v2lim::MAX_SCREEN_FILE);
+    const char* ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files"};
+    auto get = [&](const std::string& path) { const long n = b.read(b.ctx, path.c_str(), buf.data(), buf.size()); return std::string(buf.data(), n > 0 ? (size_t)n : 0); };
+    f["theme.json"] = get("theme.json");
+    f["sets/bars.json"] = get("sets/bars.json");
+    for (const char* id : ids) f[std::string("screens/") + id + ".json"] = get(std::string("screens/") + id + ".json");
+    f["screens/scan.json"] = scanJson;
+    char why[96] = "";
+    const bool ok = v2theme::load(v2theme::Source{&readMem, &f}, t, buf.data(), buf.size(), why, sizeof why);
+    if (!ok) printf("    scan theme: %s\n", why);
+    return ok;
+}
+// A theme that moves and shrinks the radar: a 101 px radar at the left, the tiles on the right.
+static const char* kMovedScan = "{\"engine\":\"scan\",\"blocks\":["
+    "{\"type\":\"count\",\"rect\":[364,52,100,68],\"source\":\"wifi.count\",\"on_tap\":\"filter:wifi\"},"
+    "{\"type\":\"count\",\"rect\":[364,124,100,68],\"source\":\"wifi5.count\",\"on_tap\":\"filter:wifi5\"},"
+    "{\"type\":\"count\",\"rect\":[364,196,100,68],\"source\":\"ble.count\",\"on_tap\":\"filter:ble\"},"
+    "{\"type\":\"radar\",\"rect\":[8,60,101,101]},"
+    "{\"type\":\"channel\",\"rect\":[120,52,100,24]},{\"type\":\"badge\",\"rect\":[120,100,62,62]},"
+    "{\"type\":\"spectrum\",\"rect\":[200,194,66,74]},{\"include\":\"bars\"}]}";
+static v2theme::Theme moved, many14;
+
+// The Scan harness: the runner on an engine screen; the incremental frame is built only from the regions (or rows)
+// each present step hands out, exactly as the device's slice loop does.
+struct ScanH {
+    v2run::Runner r;
+    scanr::ScanScene scan = scanfix::demo(pal::TH_UMBRAVOX);
+    scanr::ChromeState chrome;
+    scanr::FieldBlip blips[8] = {};
+    std::vector<uint16_t> inc = std::vector<uint16_t>((size_t)W * H, 0);
+    v2esc::Detector esc;
+    explicit ScanH(const v2theme::Theme& t) {
+        r.begin(&t, &builtin);
+        for (int i = 0; i < 6; ++i) blips[i] = scanfix::BLIPS[i];
+        scan.blips = blips; scan.animateSweep = true; scan.sweep = ui::SW_RADAR;
+    }
+    v2data::Ctx c() { chrome = chromeOfScan(scan); return v2data::Ctx{&chrome, &scan, nullptr}; }
+    void present(bool v1 = false) { r.present(c(), scan.now, false, -1, -1, v1, esc); }
+    std::vector<uint16_t> full() {
+        std::vector<uint16_t> fb((size_t)W * H, 0), buf((size_t)W * 16);
+        for (int y = 0; y < H; y += 16) { scanr::S s(buf.data(), W, y, 16); r.compose(s, c()); memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2); }
+        return fb;
+    }
+    void drain() {
+        std::vector<uint16_t> buf((size_t)W * 16);
+        uieng::Rect rg[12];
+        const int nr = r.regions(rg, 12);
+        while (r.pending()) {
+            const auto sl = r.nextSlice(4);
+            for (int sy = sl.y0; sy < sl.y1; sy += 16) {
+                const int sh = sy + 16 > sl.y1 ? sl.y1 - sy : 16;
+                if (nr > 0) {
+                    for (int i = 0; i < nr; ++i) {
+                        if (rg[i].y >= sy + sh || rg[i].y + rg[i].h <= sy) continue;
+                        const int lo = std::max(0, rg[i].x), hi = std::min(W, rg[i].x + rg[i].w);
+                        scanr::S s(buf.data(), W, sy, sh, lo, hi);
+                        r.compose(s, c());
+                        for (int y = 0; y < sh; ++y) memcpy(inc.data() + (size_t)(sy + y) * W + lo, buf.data() + (size_t)y * (hi - lo), (size_t)(hi - lo) * 2);
+                    }
+                } else {
+                    scanr::S s(buf.data(), W, sy, sh);
+                    r.compose(s, c());
+                    memcpy(inc.data() + (size_t)sy * W, buf.data(), (size_t)W * sh * 2);
+                }
+            }
+        }
+    }
+    // Frame i of the scripted live Scan: the sweep turns, counts change every 10th frame, a contact appears at 50 and
+    // goes at 200, the fx history moves every second, the sweep style changes at 150 and back at 160.
+    void step(int i) {
+        scan.now = 5000 + 16 * (uint32_t)i;
+        if (i % 10 == 0) { scan.wifi += 3; if (i % 20 == 0) scan.ble += 1; }
+        scan.nBlips = i >= 50 && i < 200 ? 7 : 6;
+        blips[6] = scanr::FieldBlip{77, 60, 1, 5000 + 16 * 50};
+        scan.fx.on = true;
+        const int sec = (int)(scan.now / 1000);
+        for (int k = 0; k < 3; ++k) for (int j = 0; j < scanr::kSpark; ++j) scan.fx.spark[k][j] = (uint8_t)((j + sec + k) % 9);
+        for (int j = 0; j < 21; ++j) scan.fx.peak[j] = (uint8_t)((j * 13 + sec * 7) % 101);
+        scan.sweep = i >= 150 && i < 160 ? ui::SW_PULSE : ui::SW_RADAR;
+    }
+};
+
+static bool run300(const v2theme::Theme& t, const char* name) {
+    ScanH h(t);
+    h.present(); h.drain();
+    int regionFrames = 0;
+    for (int i = 1; i <= 300; ++i) {
+        h.step(i);
+        h.present();
+        uieng::Rect rg[12];
+        regionFrames += h.r.regions(rg, 12) > 0;
+        h.drain();
+        if (h.inc != h.full()) { printf("    %s frame %d: incremental != full\n", name, i); return false; }
+    }
+    printf("    %s: %d of 300 frames used regions\n", name, regionFrames);
+    return regionFrames > 200;
+}
+static void incremental_equals_full_builtin() { expect(run300(builtin, "built-in"), "incremental_equals_full_builtin: 300 live frames, regions only, equal a full compose"); }
+static void incremental_equals_full_moved() { expect(run300(moved, "moved"), "incremental_equals_full_moved: the same with a 101 px radar at the left"); }
+
+static uieng::Rect rectOf(const v2theme::Theme& t, int screen, uint8_t type) {
+    const v2theme::Screen& sc = t.screens[screen];
+    for (int i = 0; i < sc.n; ++i) { const v2theme::Block& b = t.blocks[sc.first + i]; if (b.type == type) return uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}; }
+    return uieng::Rect{0, 0, 0, 0};
+}
+
+static void sweep_only_marks_wedge() {
+    bool all = true;
+    for (const v2theme::Theme* t : {&builtin, &moved}) {
+        ScanH h(*t);
+        h.scan.fx.on = false; h.scan.now = 5000;
+        h.present(); h.drain();
+        h.scan.now = 5016;
+        h.present();
+        uieng::Rect rg[12], want[6];
+        const int n = h.r.regions(rg, 12);
+        const int m = scanr::sweepRects(ui::SW_RADAR, rectOf(*t, h.r.screen(), v2theme::B_RADAR), 5000, 5016, want, 6);
+        bool same = n == m;
+        for (int i = 0; i < n && same; ++i) same = rg[i] == want[i];
+        if (!same) printf("    %d regions (want %d): %d,%d %dx%d\n", n, m, rg[0].x, rg[0].y, rg[0].w, rg[0].h);
+        const auto sl = h.r.nextSlice(100);
+        all &= same && sl.y0 == want[0].y / 16 * 16 && sl.y1 >= want[0].y + want[0].h && !h.r.pending();
+    }
+    expect(all, "sweep_only_marks_wedge: only the clock moves 16 ms -> the regions are sweepRects' wedge, nothing else");
+}
+
+static void counts_mark_tile() {
+    ScanH h(builtin);
+    h.scan.fx.on = false;
+    h.present(); h.drain();
+    h.scan.wifi += 1;
+    h.present();
+    uieng::Rect rg[12];
+    const int n = h.r.regions(rg, 12);
+    expect(n == 1 && rg[0] == uieng::Rect{16, 52, 100, 68}, "counts_mark_tile: only wifi changes -> one region, the WIFI tile");
+}
+
+static void regions_cap() {
+    ScanH h(many14);
+    h.scan.fx.on = false;
+    h.present(); h.drain();
+    h.scan.wifi += 1;
+    h.present();
+    uieng::Rect rg[12];
+    const int n = h.r.regions(rg, 12);
+    const v2theme::Screen& sc = many14.screens[h.r.screen()];
+    int changed = 0, covered = 0;
+    for (int i = 0; i < sc.n; ++i) {
+        const v2theme::Block& b = many14.blocks[sc.first + i];
+        if (!(b.type == v2theme::B_COUNT && b.source == v2data::S_WIFI) && !(b.type == v2theme::B_VALUE && b.source == v2data::S_WIFI)) continue;
+        ++changed;
+        for (int k = 0; k < n; ++k) if (rg[k].x <= b.r.x && rg[k].y <= b.r.y && rg[k].x + rg[k].w >= b.r.x + b.r.w && rg[k].y + rg[k].h >= b.r.y + b.r.h) { ++covered; break; }
+    }
+    expect(n == 12 && changed == 15 && covered == changed, ("regions_cap: 15 changed blocks -> 12 regions covering all (" + std::to_string(n) + ", " + std::to_string(covered) + "/" + std::to_string(changed) + ")").c_str());
+    h.drain();
+    expect(h.inc == h.full(), "regions_cap: the capped frame equals a full compose");
+}
+
+static void pending_then_marks_rows() {
+    ScanH h(builtin);
+    h.scan.fx.on = false;
+    h.present(); h.drain();
+    h.scan.wifi += 1; h.present();
+    uieng::Rect rg[12];
+    const bool first = h.r.regions(rg, 12) == 1;
+    h.r.nextSlice(1);                       // part of it served
+    h.scan.ble += 1; h.present();          // a new change while the frame is pending
+    expect(first && h.r.pending() && h.r.regions(rg, 12) == 0, "pending_then_marks_rows: a change while pending -> rows only");
+    h.drain();
+    expect(h.inc == h.full(), "pending_then_marks_rows: the rows frame equals a full compose");
+}
+
+static void fallback_flip_repaints() {
+    ScanH h(builtin);
+    h.present(); h.drain();
+    h.present(true);
+    auto sl = h.r.nextSlice(100);
+    const bool flip1 = sl.y0 == 0 && sl.y1 == H;
+    while (h.r.pending()) h.r.nextSlice(100);
+    h.scan.wifi += 5; h.scan.now += 16; h.scan.battPct = h.scan.battPct == 50 ? 51 : 50;
+    h.present(true);
+    const bool quiet = !h.r.pending();
+    h.esc.sample(true, 240, 160, h.scan.now, 1);
+    h.esc.sample(true, 240, 160, h.scan.now + 1200, 1);
+    h.scan.now += 1200;
+    h.r.present(h.c(), h.scan.now, true, 240, 160, true, h.esc);
+    sl = h.r.nextSlice(100);
+    const v2theme::Rect16 rr = v2draw::ringRect(240, 160);
+    const bool ring = sl.y0 == rr.y / 16 * 16 && sl.y1 >= rr.y + rr.h && sl.y1 - (rr.y + rr.h) < 16;
+    h.esc.sample(false, -1, -1, h.scan.now, 1);
+    h.present(true); while (h.r.pending()) h.r.nextSlice(100);
+    h.present(false);
+    sl = h.r.nextSlice(100);
+    const bool flip2 = sl.y0 == 0 && sl.y1 == H;
+    expect(flip1 && quiet && ring && flip2, "fallback_flip_repaints: each flip repaints all; in the fallback only the ring is marked");
+}
+
+static void tap_translation_scan() {
+    v2run::Runner r; r.begin(&builtin, &builtin);
+    const v2theme::Screen& sc = builtin.screens[r.screen()];
+    scanr::ChromeState c; uieng::Hit o{};
+    bool tiles = true;
+    for (int k = 0; k < 3; ++k) {
+        int bi = -1;
+        for (int i = 0; i < sc.n; ++i) if (builtin.blocks[sc.first + i].tap.kind == v2nav::ACT_FILTER && builtin.blocks[sc.first + i].tap.arg == k) bi = i;
+        tiles &= bi >= 0 && r.tap(bi, cx(c), o) && o.action == uieng::Action::CodexFilter && o.payload == k && !strcmp(o.slot, "v2-filter");
+    }
+    expect(tiles, "tap_translation_scan: filter:wifi|wifi5|ble -> CodexFilter 0|1|2");
+    int threat = -1;
+    for (int i = 0; i < sc.n; ++i) if (builtin.blocks[sc.first + i].tap.kind == v2nav::ACT_OPEN_THREAT) threat = i;
+    o = uieng::Hit{};
+    o.key = "stale";
+    expect(threat >= 0 && r.tap(threat, cx(c), o) && o.action == uieng::Action::OpenThreatDetail && o.key == nullptr && !strcmp(o.slot, "v2-threat"),
+           "tap_translation_scan: open:threat -> OpenThreatDetail with no key (the device attaches the matched one)");
+    expect(r.screen() == builtin.screenFor(v2theme::C_SCAN), "tap_translation_scan: the runner stays on Scan");
+}
+
+static void back_skips_detail() {
+    v2run::Runner r; r.begin(&blocks, &builtin);
+    const int scan = blocks.screenFor(v2theme::C_SCAN), detail = blocks.screenFor(v2theme::C_DETAIL);
+    r.follow(Screen::Detail);
+    const bool onDetail = r.screen() == detail;
+    r.go(idx(blocks, "about"));
+    r.back();
+    const int first = r.screen();
+    r.back();
+    expect(onDetail && first != detail && first == scan && r.screen() == scan, "back_skips_detail: scan -> detail -> about -> back -> back lands on scan, never detail");
+    r.follow(Screen::Detail); r.go(idx(blocks, "about"));
+    scanr::ChromeState c; uieng::Hit o{};
+    const bool hit = r.tap(blockAt(r, "BACK"), cx(c), o);
+    expect(r.screen() == scan && hit && o.action == uieng::Action::Nav && o.payload == 0, "back_skips_detail: a BACK block skips Detail too (Nav 0)");
+}
+
+static bool makeStage3() {
+    std::string vals;
+    for (int i = 0; i < 14; ++i)
+        vals += ",{\"type\":\"value\",\"rect\":[" + std::to_string(120 + (i % 7) * 34) + "," + std::to_string(100 + (i / 7) * 24) + ",32,20],\"source\":\"wifi.count\"}";
+    std::string m = kMovedScan;
+    m.replace(m.find(",{\"include\""), 0, vals);
+    return loadWithScan(moved, kMovedScan) && loadWithScan(many14, m);
 }
 
 int main() {
@@ -452,6 +707,9 @@ int main() {
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
     present_marks_changed_rows(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_filter();
     hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
+    if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }
+    incremental_equals_full_builtin(); incremental_equals_full_moved(); sweep_only_marks_wedge(); counts_mark_tile(); regions_cap();
+    pending_then_marks_rows(); fallback_flip_repaints(); tap_translation_scan(); back_skips_detail();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
