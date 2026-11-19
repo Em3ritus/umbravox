@@ -1,0 +1,101 @@
+// runner.cpp -- the runner's list members (stage 4, plan decisions 1-5, 14): see runner.h.
+#include "runner.h"
+#include "lists.h"
+#include "list_blocks.h"
+#include "../codex_render.h"
+#include <stdio.h>
+
+namespace v2run {
+
+int Runner::listBlock() const {
+    const v2theme::Screen& sc = theme_->screens[screen_];
+    for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].type == v2theme::B_LIST) return i;
+    return -1;
+}
+
+int Runner::listRows() const {
+    const int i = listBlock();
+    if (i < 0) return 0;
+    const v2theme::Block& b = theme_->blocks[theme_->screens[screen_].first + i];
+    return b.rowH ? b.r.h / b.rowH : 0;
+}
+
+void Runner::syncContext(const v2data::Ctx& d) {
+    if (d.codex) ctx_.filter = d.codex->filter;
+}
+
+void Runner::listEnded(v2touch::ListGesture::Ev ev) {
+    if (ev != v2touch::ListGesture::EV_TAP) return;
+    const int i = listBlock();
+    if (i < 0 || theme_->blocks[theme_->screens[screen_].first + i].tap.kind != v2nav::ACT_OPEN_ROW) return;
+    if (gesture_.row() < 0 || !gesture_.key()[0]) return;
+    tapPending_ = true;
+    tapRow_ = gesture_.row();
+    snprintf(tapKey_, sizeof tapKey_, "%s", gesture_.key());
+    snprintf(tapName_, sizeof tapName_, "%s", pressName_);
+    tapBand_ = pressBand_;
+}
+
+bool Runner::listPress(int x, int y, const v2data::Ctx& d0) {
+    const int i = listBlock();
+    if (i < 0 || lastV1_) return false;
+    const v2theme::Block& b = theme_->blocks[theme_->screens[screen_].first + i];
+    if (x < b.r.x || x >= b.r.x + b.r.w || y < b.r.y || y >= b.r.y + b.r.h) return false;
+    if (gesture_.active()) listEnded(gesture_.sample(false, x, y, 0));   // the previous press ended between samples
+    const v2data::Ctx d = withPick(d0);
+    const v2data::Src src = (v2data::Src)b.source;
+    int row = (y - b.r.y) / b.rowH;
+    if (row >= v2listdraw::shown(b, d)) row = -1;
+    pressName_[0] = 0; pressBand_ = 0;
+    if (row >= 0 && src == v2data::S_CODEX_ROWS) {
+        int band = 0, n = 0;
+        char t[8];
+        v2list::field(src, d, row, v2data::CF_NAME, pressName_, sizeof pressName_, n);
+        v2list::field(src, d, row, v2data::CF_BAND, t, sizeof t, band);
+        pressBand_ = (uint8_t)band;
+    }
+    gesture_.press(x, y, row, row >= 0 ? v2list::key(src, d, row) : nullptr);
+    return true;
+}
+
+void Runner::listSample(const v2data::Ctx& d, bool down, int x, int y, uint32_t touchDowns, v2esc::Detector& esc) {
+    const int i = listBlock();
+    if (i >= 0) {   // the last presented page: what takeScroll clamps against
+        int shown = 0;
+        v2list::page((v2data::Src)theme_->blocks[theme_->screens[screen_].first + i].source, d, listOff_, shown, listTotal_);
+    }
+    if (!gesture_.active() || i < 0) return;
+    const v2theme::Block& b = theme_->blocks[theme_->screens[screen_].first + i];
+    const v2touch::ListGesture::Ev ev = gesture_.sample(down, x, y, touchDowns);
+    if (ev == v2touch::ListGesture::EV_DRAG) esc.reset();   // a drag never fires the way out (plan decision 5)
+    scrollRows_ += gesture_.takeRows(b.rowH);
+    if (ev == v2touch::ListGesture::EV_TAP || ev == v2touch::ListGesture::EV_GONE) listEnded(ev);
+}
+
+int Runner::takeScroll() {
+    const int rows = scrollRows_;
+    scrollRows_ = 0;
+    if (!rows) return 0;
+    const int to = v2touch::clampScroll(listTotal_, listRows(), listOff_, listOff_ + rows);
+    const int delta = to - listOff_;
+    listOff_ = to;   // until the next present reads the re-projected page
+    return delta;
+}
+
+bool Runner::takeListTap(const v2data::Ctx& d, uieng::Hit& out) {
+    (void)d;
+    if (!tapPending_) return false;
+    tapPending_ = false;
+    const int i = listBlock();
+    if (i < 0) return false;
+    const v2theme::Block& b = theme_->blocks[theme_->screens[screen_].first + i];
+    ctx_.hasSel = true;
+    ctx_.selKind = b.source;
+    ctx_.selBand = tapBand_;
+    snprintf(ctx_.selKey, sizeof ctx_.selKey, "%s", tapKey_);
+    snprintf(ctx_.selName, sizeof ctx_.selName, "%s", tapName_);
+    out = uieng::Hit{"v2-row", uieng::Rect{b.r.x, b.r.y + tapRow_ * b.rowH, b.r.w, b.rowH}, uieng::Action::OpenDeviceDetail, tapRow_, ctx_.selKey, "v2 list row"};
+    return true;
+}
+
+}  // namespace v2run

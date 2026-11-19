@@ -1,0 +1,221 @@
+// Host test for ui/v2/gesture.h (the list press tracker) and the runner's list routing (ui/v2/runner.h/.cpp): drag by
+// whole rows, tap on lift, the way out never fired by a drag, keys copied at touch-down. The escape Detector is
+// sampled on the same inputs as the runner, as device/v2dev.cpp does. ASan/UBSan.
+#include "../ui/v2/gesture.h"
+#include "../ui/v2/runner.h"
+#include "../ui/v2/builtin.h"
+#include "codex_fixture.h"
+#include "v2_list_fixture.h"
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+using v2touch::ListGesture;
+
+static int fails = 0, checks = 0;
+static void expect(bool c, const std::string& m) { ++checks; if (!c) { ++fails; printf("  FAIL %s\n", m.c_str()); } else printf("  ok   %s\n", m.c_str()); }
+
+// ---- the tracker alone ----
+static void tap_within_slop() {
+    ListGesture g; g.press(100, 100, 1, "k");
+    const bool a = g.sample(true, 106, 106, 1) == ListGesture::EV_NONE && g.sample(true, 94, 94, 1) == ListGesture::EV_NONE;
+    expect(a && g.sample(false, 94, 94, 1) == ListGesture::EV_TAP && !g.active() && g.row() == 1 && !strcmp(g.key(), "k"), "tap_within_slop: moves of 6 px, a tap on lift");
+}
+static void jitter_then_back_is_not_tap() {
+    ListGesture g; g.press(100, 100, 1, "k");
+    g.sample(true, 107, 100, 1); g.sample(true, 100, 100, 1);
+    expect(g.sample(false, 100, 100, 1) == ListGesture::EV_GONE && !g.dragging(), "jitter_then_back_is_not_tap: out 7 px and back: no tap, no drag");
+    ListGesture h; h.press(100, 100, 1, "k");
+    h.sample(true, 100, 107, 1);
+    const bool drag = h.dragging();
+    h.sample(true, 100, 100, 1);
+    expect(drag && h.sample(false, 100, 100, 1) == ListGesture::EV_GONE, "jitter_then_back_is_not_tap: 7 px down and back is a drag, no tap");
+}
+static void drag_rows() {
+    ListGesture g; g.press(100, 200, 0, "k");
+    const ListGesture::Ev e = g.sample(true, 100, 100, 1);
+    const int up = g.takeRows(44), again = g.takeRows(44);
+    g.sample(true, 100, 200, 1);
+    const int down = g.takeRows(44);
+    expect(e == ListGesture::EV_DRAG && up == 2 && again == 0, "drag_rows: 100 px up -> 2 rows (" + std::to_string(up) + "), 12 px kept");
+    expect(down == -2, "drag_rows: 100 px down -> -2 rows (" + std::to_string(down) + "; 12 - 100 = -88)");
+    expect(g.sample(false, 100, 200, 1) == ListGesture::EV_GONE, "drag_rows: a drag's lift taps nothing");
+}
+static void direction_constant() {
+    expect(v2touch::FOLLOW_FINGER && v2touch::SLOP_PX == 6, "direction_constant: the content follows the finger; slop 6");
+    ListGesture g; g.press(100, 100, 0, "k"); g.sample(true, 100, 56, 1);
+    expect(g.takeRows(44) == (v2touch::FOLLOW_FINGER ? 1 : -1), "direction_constant: finger up 44 px shows the next row");
+}
+static void unsampled_tap() {
+    ListGesture g; g.press(50, 150, 2, "row2");
+    expect(g.sample(false, -1, -1, 0) == ListGesture::EV_TAP && g.row() == 2 && !strcmp(g.key(), "row2"), "unsampled_tap: queued press, no down sample: a tap");
+}
+static void fast_double_tap_tracker() {
+    ListGesture g; g.press(50, 150, 1, "a");
+    g.sample(true, 50, 150, 7);
+    expect(g.sample(true, 52, 190, 8) == ListGesture::EV_TAP && !g.active() && !strcmp(g.key(), "a"), "fast_double_tap: a new touch-down between samples ends the first press as a tap");
+}
+static void key_copied() {
+    char k[20] = "w:aa";
+    ListGesture g; g.press(1, 1, 0, k);
+    strcpy(k, "w:bb");
+    ListGesture h; h.press(1, 1, -1, nullptr);
+    expect(!strcmp(g.key(), "w:aa") && h.key()[0] == 0, "key_snapshot: the key is copied at touch-down (null -> empty)");
+}
+static void clamp_scroll() {
+    using v2touch::clampScroll;
+    expect(clampScroll(14, 3, 0, 5) == 5 && clampScroll(14, 3, 0, 20) == 11 && clampScroll(14, 3, 2, -2) == 0, "clamp_scroll: [0, total - shown]");
+    expect(clampScroll(14, 3, 12, 13) == 12 && clampScroll(14, 3, 12, 10) == 10 && clampScroll(14, 3, 12, 12) == 12, "clamp_scroll: never forward from a short last page");
+    expect(clampScroll(2, 3, 0, 1) == 0 && clampScroll(0, 3, 0, -1) == 0, "clamp_scroll: a list shorter than the window stays at 0");
+}
+
+// ---- through the runner ----
+static v2theme::Theme builtin, T;
+struct RH {
+    v2run::Runner r;
+    codr::CodexScene sc = codfix::demo(pal::TH_UMBRAVOX);
+    codr::CodexRow rows[3];
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    uint32_t now = 10000, downs = 0;
+    bool escaped = false;
+    RH() {
+        for (int i = 0; i < 3; ++i) rows[i] = codfix::ROWS[i];
+        sc.rows = rows;
+        r.begin(&T, &builtin);
+        r.go(T.screenFor(v2theme::C_CODEX));
+    }
+    v2data::Ctx c() { v2data::Ctx d{&chrome, nullptr, nullptr}; d.codex = &sc; return d; }
+    bool press(int x, int y) { ++downs; return r.listPress(x, y, c()); }
+    // One loop pass: the way out sampled, then the runner (as v2dev::tick and the snapshot hook).
+    void pass(bool down, int x, int y, uint32_t dt = 20) {
+        now += dt;
+        if (esc.sample(down, x, y, now, downs)) { r.escape(); escaped = true; }
+        r.present(c(), now, down, x, y, false, esc, downs);
+    }
+    bool tap(uieng::Hit& h) { return r.takeListTap(c(), h); }
+    int scroll() { const int d = r.takeScroll(); sc.pageLo += d; sc.pageHi += d; return d; }   // the device re-projects
+};
+static int rowY(int row) { return 96 + row * 44 + 20; }
+
+static void slow_drag_never_escapes() {
+    RH h; h.press(200, rowY(2));
+    int moved = 0;
+    for (int t = 0; t < 200; ++t) { h.pass(true, 200, rowY(2) - t); moved += h.scroll(); }   // 1 px per 20 ms for 4 s
+    h.pass(false, -1, -1);
+    uieng::Hit hit{};
+    expect(moved == 4 && !h.escaped && !h.tap(hit), "slow_drag_never_escapes: 199 px up -> 4 rows (" + std::to_string(moved) + "), no escape, no tap");
+}
+static void still_hold_escapes_no_tap() {
+    RH h; h.press(200, rowY(0));
+    for (int t = 0; t < 160; ++t) h.pass(true, 200, rowY(0));
+    h.pass(false, -1, -1);
+    uieng::Hit hit{};
+    expect(h.escaped && !h.tap(hit) && h.r.screen() == builtin.screenFor(v2theme::C_MENU), "still_hold_escapes_no_tap: 3 s still on a row: the way out, the lift taps nothing");
+}
+static void unsampled_tap_opens_row() {
+    RH h;
+    const bool mine = h.press(200, rowY(2));
+    h.pass(false, -1, -1);
+    uieng::Hit hit{}, again{};
+    const bool one = h.tap(hit);
+    expect(mine && one && !h.tap(again) && hit.action == uieng::Action::OpenDeviceDetail && hit.payload == 2 && !strcmp(hit.key, codfix::KEYS[2]) &&
+           !strcmp(hit.slot, "v2-row"), "unsampled_tap_opens_row: one OpenDeviceDetail, row 2, its key, exactly once");
+}
+static void fast_double_tap() {
+    RH h;
+    h.press(200, rowY(0)); h.pass(true, 200, rowY(0));
+    h.press(200, rowY(1)); h.pass(true, 200, rowY(1));
+    uieng::Hit a{}, b{};
+    const bool first = h.tap(a);
+    h.pass(false, -1, -1);
+    const bool second = h.tap(b);
+    expect(first && second && a.payload == 0 && b.payload == 1, "fast_double_tap: the first press ends as a tap on row 0, the second on row 1");
+}
+static void key_snapshot() {
+    RH h;
+    h.press(200, rowY(0)); h.pass(true, 200, rowY(0));
+    std::swap(h.rows[0], h.rows[2]);              // the list reorders under the finger
+    h.pass(false, -1, -1);
+    uieng::Hit hit{};
+    expect(h.tap(hit) && !strcmp(hit.key, codfix::KEYS[0]), "key_snapshot: the key pressed opens, even after a reorder");
+}
+static void screen_change_cancels() {
+    RH h;
+    h.press(200, rowY(0)); h.pass(true, 200, rowY(0));
+    h.r.go(T.screenFor(v2theme::C_MENU));
+    h.pass(false, -1, -1);
+    uieng::Hit hit{};
+    expect(!h.tap(hit), "screen_change_cancels: go between press and lift: nothing");
+}
+static void press_outside_list() {
+    RH h;
+    expect(!h.press(200, 60) && !h.press(420, 150), "press_outside_list: listPress is false off the list");
+    uieng::HitList hl;
+    h.r.hits(hl, false);
+    bool listHit = false;
+    for (int i = 0; i < hl.count; ++i) listHit |= hl.items[i].rect.x == 8 && hl.items[i].rect.y == 96 && hl.items[i].rect.w == 380;
+    expect(!listHit && hl.count == 1, "press_outside_list: the list is not in the hit list (the filter button is)");
+    v2run::Runner fb; fb.begin(&T, &builtin); fb.go(T.screenFor(v2theme::C_CODEX));
+    v2data::Ctx d = h.c();
+    fb.present(d, 1, false, -1, -1, true, h.esc, 0);
+    expect(!fb.listPress(200, rowY(0), d), "press_outside_list: in the v1-chrome fallback the list owns no press");
+}
+static void drag_leaves_list() {
+    RH h; h.press(200, rowY(0));
+    int moved = 0;
+    for (int y = rowY(0); y > 10; y -= 5) { h.pass(true, 200, y); moved += h.scroll(); }
+    h.pass(false, -1, -1);
+    uieng::Hit hit{};
+    expect(moved >= 2 && !h.tap(hit), "drag_leaves_list: past the list's top it still scrolls (" + std::to_string(moved) + "), the lift taps nothing");
+}
+static void scroll_clamps() {
+    RH h;   // offset 0, 14 in the list, 3 shown: at most 11
+    h.press(200, rowY(2));
+    int moved = 0;
+    for (int k = 0; k < 4; ++k) { h.pass(true, 200, rowY(2) - 150 * (k + 1)); moved += h.scroll(); }   // 600 px: 13 rows wanted
+    h.pass(false, -1, -1);
+    expect(moved == 11, "scroll_clamps: a long drag stops at total - shown (" + std::to_string(moved) + ")");
+}
+static int blockOf(const v2theme::Theme& t, int s, uint8_t kind, uint8_t arg) {
+    const v2theme::Screen& sc = t.screens[s];
+    for (int i = 0; i < sc.n; ++i) if (t.blocks[sc.first + i].tap.kind == kind && t.blocks[sc.first + i].tap.arg == arg) return i;
+    return -1;
+}
+static void filter_sets_context() {
+    RH h;
+    uieng::Hit hit{};
+    const int b = blockOf(T, h.r.screen(), v2nav::ACT_FILTER, 2);
+    expect(b >= 0 && h.r.tap(b, h.c(), hit) && h.r.context().filter == 2, "filter_sets_context: filter:ble sets the context's filter");
+}
+static void context_follows_scene_filter() {
+    RH h;
+    h.sc.filter = codr::F_LOCATED;
+    h.pass(false, -1, -1);
+    expect(h.r.context().filter == codr::F_LOCATED, "context_follows_scene_filter: the scene's filter overwrites it at each present");
+}
+static void open_sets_selected() {
+    RH h;
+    expect(!h.r.context().hasSel, "open_sets_selected: no selection at first");
+    h.press(200, rowY(1)); h.pass(false, -1, -1);
+    uieng::Hit hit{};
+    h.tap(hit);
+    const v2ctx::Context& c = h.r.context();
+    expect(c.hasSel && !strcmp(c.selKey, codfix::KEYS[1]) && !strcmp(c.selName, "cafe-guest") && c.selBand == 1 && c.selKind == v2data::S_CODEX_ROWS,
+           "open_sets_selected: key, name, band of the opened row");
+    expect(h.r.listRows() == 3, "open_sets_selected: listRows is the list's 3 visible rows");
+}
+
+int main() {
+    pal::setTheme(pal::TH_UMBRAVOX);
+    tap_within_slop(); jitter_then_back_is_not_tap(); drag_rows(); direction_constant(); unsampled_tap(); fast_double_tap_tracker(); key_copied(); clamp_scroll();
+    std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
+    if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin\n"); return 1; }
+    char why[96];
+    const std::string filter = "{\"type\":\"button\",\"rect\":[240,52,116,44],\"label\":\"BLE\",\"on_tap\":\"filter:ble\"}";
+    if (!v2lfix::load(T, v2lfix::codexList() + "," + filter, v2lfix::echoList(), why)) { printf("  FAIL theme: %s\n", why); return 1; }
+    slow_drag_never_escapes(); still_hold_escapes_no_tap(); unsampled_tap_opens_row(); fast_double_tap(); key_snapshot(); screen_change_cancels();
+    press_outside_list(); drag_leaves_list(); scroll_clamps(); filter_sets_context(); context_follows_scene_filter(); open_sets_selected();
+    printf("%d/%d checks passed\n", checks - fails, checks);
+    return fails ? 1 : 0;
+}

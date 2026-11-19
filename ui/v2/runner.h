@@ -11,6 +11,10 @@
 // The present step formats every value once (never per strip), signs each block's look, and marks
 // only the rows of changed blocks (and of the ring) dirty in the runner's own StripScheduler.
 // The runner holds no pointer into a strip buffer between calls (PSRAM on the device).
+//
+// Stage 4: a press that lands on the screen's list belongs to the runner (listPress), not to the hit list: it is
+// tracked by a v2touch::ListGesture sampled in present (drag by whole rows -> takeScroll, tap on lift -> takeListTap),
+// and the screen context (filter, selected row) lives here. Those members are in runner.cpp.
 #pragma once
 #include <string.h>
 #include "theme.h"
@@ -18,6 +22,8 @@
 #include "escape.h"
 #include "scan_blocks.h"
 #include "picker.h"
+#include "gesture.h"
+#include "context.h"
 #include "../router.h"
 #include "../scan_present.h"
 
@@ -69,6 +75,19 @@ public:
     }
     bool takeChanged() { const bool c = changed_; changed_ = false; return c; }
 
+    // ---- lists (stage 4; runner.cpp) ----
+    // A queued press at (x,y): true when it lands on the current screen's list (the press is the list's; the caller skips
+    // its hit list). A press still tracked ends first, as a lift.
+    bool listPress(int x, int y, const v2data::Ctx& d);
+    // Rows to scroll (signed, plan decision 1), clamped (v2touch::clampScroll) against the last presented page; the
+    // device adds them to the list's offset and re-projects.
+    int takeScroll();
+    // A row tap on lift: {slot "v2-row", OpenDeviceDetail, row, key copied at touch-down}; sets the context's selection.
+    bool takeListTap(const v2data::Ctx& d, uieng::Hit& out);
+    int listRows() const;                                   // the screen's list's visible rows (0: no list)
+    const v2ctx::Context& context() const { return ctx_; }
+    void syncContext(const v2data::Ctx& d);                 // the Codex scene's filter (plan decision 14)
+
     void escape() {
         theme_ = builtin_;
         nHist_ = 0;
@@ -82,8 +101,12 @@ public:
     // no classic block, the changed blocks' rects as column regions; plan decision 4). A radar whose look is unchanged
     // but whose sweep moved marks only the sweep's rects (scanr::sweepRects). In the v1-chrome fallback only the ring
     // is marked: today's screen is drawn and scheduled by v1 (plan decision 3).
-    void present(const v2data::Ctx& d0, uint32_t now, bool down, int x, int y, bool v1Chrome, const v2esc::Detector& esc) {
+    // touchDowns: the sampler's touch-down count (the list gesture's lift between samples). A drag on the list disarms
+    // esc for that press (plan decision 5).
+    void present(const v2data::Ctx& d0, uint32_t now, bool down, int x, int y, bool v1Chrome, v2esc::Detector& esc, uint32_t touchDowns = 0) {
         const v2data::Ctx d = withPick(d0);
+        syncContext(d);
+        if (!v1Chrome) listSample(d, down, x, y, touchDowns, esc);
         static const scanr::ChromeState kNoChrome{};
         const scanr::ChromeState& c = d.chrome ? *d.chrome : kNoChrome;
         presentPending_ = sched_.pending();
@@ -203,6 +226,7 @@ public:
         for (int i = sc.n - 1; i >= 0 && h.count < CAP; --i) {
             const v2theme::Block& b = theme_->blocks[sc.first + i];
             if (!b.tap.kind && !b.hold.kind) continue;
+            if (b.type == v2theme::B_LIST) continue;           // its presses go through listPress
             h.add("v2", uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}, uieng::Action::OrientToggle, screen_ << 8 | i, nullptr, "v2 block");
         }
     }
@@ -243,7 +267,10 @@ private:
         for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].hold.kind) return i;
         return -1;
     }
-    v2data::Ctx withPick(const v2data::Ctx& d) const { v2data::Ctx o = d; if (!o.pick) o.pick = &pick_; return o; }
+    v2data::Ctx withPick(const v2data::Ctx& d) const { v2data::Ctx o = d; if (!o.pick) o.pick = &pick_; if (!o.ctx) o.ctx = &ctx_; return o; }
+    int listBlock() const;                                  // the screen-relative index of the screen's list, or -1
+    void listSample(const v2data::Ctx& d, bool down, int x, int y, uint32_t touchDowns, v2esc::Detector& esc);
+    void listEnded(v2touch::ListGesture::Ev ev);
     int popBack() {
         while (nHist_) {
             const int s = hist_[--nHist_];
@@ -265,6 +292,9 @@ private:
         invalidateAll();
         nreg_ = 0;
         changed_ = true;
+        gesture_.cancel();
+        tapPending_ = false;
+        scrollRows_ = 0;
         fresh_ = true;
         entryShown_ = false;
     }
@@ -333,7 +363,10 @@ private:
         case v2nav::ACT_OPEN_GPS: out = hit("v2-gps", r, A::OpenGps, 0); return true;
         case v2nav::ACT_OPEN_POWER: out = hit("v2-power", r, A::PowerDetail, 0); return true;
         case v2nav::ACT_OPEN_BRIDGE: out = hit("bridge-hold", r, A::Nav, (int)uieng::ScreenId::Attune); return true;
-        case v2nav::ACT_FILTER: out = hit("v2-filter", r, A::CodexFilter, a.arg); return true;   // the router opens Codex
+        case v2nav::ACT_FILTER:   // the router opens Codex; LOCATED (arg 3) is its own v1 action
+            ctx_.filter = a.arg;
+            out = a.arg == 3 ? hit("v2-filter", r, A::OpenLocatedCodex, 0) : hit("v2-filter", r, A::CodexFilter, a.arg);
+            return true;
         case v2nav::ACT_OPEN_THREAT: out = hit("v2-threat", r, A::OpenThreatDetail, 0); return true;   // the device attaches the matched key
         case v2nav::ACT_THEME_PREV: pick_.step(-1); return false;
         case v2nav::ACT_THEME_NEXT: pick_.step(1); return false;
@@ -407,6 +440,13 @@ private:
     int nreg_ = 0;
     bool regionsOk_ = false, presentPending_ = false;
     bool fresh_ = false, entryShown_ = false;   // entered, not yet presented; the entry frame handed out in full
+    // Stage 4: the list press, the screen context, the last presented page of the list.
+    v2touch::ListGesture gesture_;
+    v2ctx::Context ctx_ = {};
+    bool tapPending_ = false;
+    int tapRow_ = -1, scrollRows_ = 0, listOff_ = 0, listTotal_ = 0;
+    char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";
+    uint8_t pressBand_ = 0, tapBand_ = 0;
     v2pick::Picker pick_;
     v2pick::Use use_ = {};
     bool useWanted_ = false;
