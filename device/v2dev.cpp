@@ -118,8 +118,9 @@ bool tick(ui::Nav& nav, uint32_t now) {
         return false;
     }
     runner_.follow((uinav::Screen)engineadapter::navScreenOf(nav.screen));
+    const uint32_t downs = touch::touchDowns();   // read before the sample: a tap between the two restarts the hold
     const touch::Point p = touch::observed();
-    if (!escape_.sample(p.any && p.panelX >= 0, p.panelX, p.panelY, now)) return false;
+    if (!escape_.sample(p.any && p.panelX >= 0, p.panelX, p.panelY, now, downs)) return false;
     runner_.escape();
     nav.screen = engineadapter::uiScreenOf((int)runner_.classic());
     engineadapter::cancelInput();

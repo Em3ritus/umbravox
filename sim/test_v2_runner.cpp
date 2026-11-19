@@ -74,6 +74,13 @@ static void escape_tests() {
     {   v2esc::Detector d; const uint32_t s = 0xFFFFF000u; bool early = false;
         for (uint32_t k = 0; k < 2980; k += 20) early |= d.sample(true, 50, 50, s + k);
         expect(!early && d.sample(true, 50, 50, s + 3000), "escape_wrap: millis() wrap"); }
+    {   // Fast taps on one spot, sampled once per loop pass: the loop may see "down" every time, but the
+        // sampler task counted a new touch-down for each tap, and each one restarts the 3 s.
+        v2esc::Detector d; bool f = false; uint32_t downs = 1;
+        for (uint32_t t = 0; t <= 6000; t += 40) { if (t % 200 == 0) ++downs; f |= d.sample(true, 240, 160, t, downs); }
+        expect(!f, "escape_fast_taps: repeated taps never add up to a hold");
+        for (uint32_t t = 6040; t <= 9040; t += 40) f |= d.sample(true, 240, 160, t, downs);
+        expect(f, "escape_fast_taps: then a real 3 s hold still fires"); }
     {   v2esc::Detector d; v2run::Runner r; r.begin(&builtin, &builtin); bool f = false;
         for (uint32_t t = 0; t <= 3000; t += 20) { if (t == 600) r.follow(Screen::Attune); f |= d.sample(true, 10, 10, t); }
         expect(f, "escape_survives_screen_change: the bridge hold's jump does not reset it"); }

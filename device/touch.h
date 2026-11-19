@@ -55,6 +55,7 @@ void setRotation(uint8_t r);
 #include "../ui/input_events.h"
 namespace touch {
 Point observed(); // latest physical sample, without retained-tap wake synthesis
+uint32_t touchDowns(); // touch-down edges the sampler has seen (wraps); lets a once-per-loop reader tell taps from a hold
 int sensitivity(); // FT6336 threshold currently applied
 bool setSensitivity(int threshold); // bounded 8..30, locked write, saved only after ACK
 bool startSampling(); // after all setup-time Wire initialization

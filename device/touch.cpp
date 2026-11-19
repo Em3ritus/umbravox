@@ -331,6 +331,9 @@ namespace {
 portMUX_TYPE eventMux = portMUX_INITIALIZER_UNLOCKED;
 inputevents::PressQueue presses;
 Point latest;
+uint32_t downs = 0;          // touch-down edges seen by the sampler (the 2.0 way out tells fast taps from a hold)
+bool downsWas = false;
+void countDown(bool any) { if (any && !downsWas) ++downs; downsWas = any; }   // under eventMux
 bool sampling = false;
 uint32_t sampleGapMax = 0, deadlineMisses = 0;
 void sampler(void*) {
@@ -344,6 +347,7 @@ void sampler(void*) {
         const uint32_t now = millis();
         portENTER_CRITICAL(&eventMux);
         latest = p;
+        countDown(p.any);
         presses.sample(p.any, p.panelX, p.panelY, epoch, now);
         if (now - last > sampleGapMax) sampleGapMax = now - last;
         const uint32_t wait = deadline.complete(now);
@@ -367,6 +371,7 @@ Point read() {
         const Point p = readSensor();
         portENTER_CRITICAL(&eventMux);
         presses.sample(p.any, p.panelX, p.panelY, presses.epoch(), millis());
+        countDown(p.any);
         latest=p;
         portEXIT_CRITICAL(&eventMux);
         return p; // explicit degraded polling fallback if task allocation failed
@@ -383,6 +388,7 @@ Point read() {
     return p;
 }
 Point observed() { portENTER_CRITICAL(&eventMux); Point p=latest; portEXIT_CRITICAL(&eventMux); return p; }
+uint32_t touchDowns() { portENTER_CRITICAL(&eventMux); const uint32_t n=downs; portEXIT_CRITICAL(&eventMux); return n; }
 int sensitivity(){
 #if defined(NM_CYD_C5)
     return -1; // XPT2046 pressure threshold is calibrated, not an FT6336 register.

@@ -17,9 +17,12 @@ static_assert(HOLD_MS > inputevents::PressQueue::HOLD_MS, "the way out must fire
 class Detector {
 public:
     // One touch sample (panel coordinates). True exactly once per press, when it fires.
-    bool sample(bool down, int x, int y, uint32_t now) {
-        if (!down) { down_ = armed_ = false; return false; }
-        if (!down_) { down_ = armed_ = true; x0_ = x; y0_ = y; t0_ = now; return false; }
+    // touchDowns: the touch sampler's count of touch-down edges (touch::touchDowns()). The caller
+    // samples once per loop pass, slower than a quick tap, so fast taps on one spot can all look
+    // "down" here; a changed count means the finger lifted in between, and the hold starts again.
+    bool sample(bool down, int x, int y, uint32_t now, uint32_t touchDowns = 0) {
+        if (!down) { down_ = armed_ = false; downs_ = touchDowns; return false; }
+        if (!down_ || touchDowns != downs_) { down_ = armed_ = true; downs_ = touchDowns; x0_ = x; y0_ = y; t0_ = now; return false; }
         if (!armed_) return false;
         const int dx = x - x0_, dy = y - y0_;
         if (dx > SLOP_PX || dx < -SLOP_PX || dy > SLOP_PX || dy < -SLOP_PX) { armed_ = false; return false; }
@@ -31,7 +34,7 @@ public:
 private:
     bool down_ = false, armed_ = false;
     int x0_ = 0, y0_ = 0;
-    uint32_t t0_ = 0;
+    uint32_t t0_ = 0, downs_ = 0;
 };
 
 }  // namespace v2esc
