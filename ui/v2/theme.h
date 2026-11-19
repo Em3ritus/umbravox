@@ -78,7 +78,9 @@ bool colourFrom(const char* s, Color& out);
 // Reads a theme-relative file ("theme.json", "sets/<id>.json", "screens/<id>.json") into buf.
 // Returns the bytes read, -1 when the file is missing, -2 when it is larger than cap.
 using ReadFn = long (*)(void* ctx, const char* path, char* buf, size_t cap);
-struct Source { ReadFn read; void* ctx; };
+// A file's size in bytes, or -1 when it is missing (art and fonts are measured before they are read).
+using SizeFn = long (*)(void* ctx, const char* path);
+struct Source { ReadFn read; void* ctx; SizeFn size; };   // size: nullptr for the built-in theme (it has no assets)
 
 // scratchCap must be at least v2lim::MAX_SCREEN_FILE. out is fully rewritten.
 // On false, why holds one NUL-terminated line (truncated to whyCap).

@@ -21,7 +21,7 @@ long readBuiltin(void*, const char* path, char* buf, size_t cap) {
 
 }  // namespace
 
-v2theme::Source source() { return v2theme::Source{&readBuiltin, nullptr}; }
+v2theme::Source source() { return v2theme::Source{&readBuiltin, nullptr, nullptr}; }
 
 bool load(v2theme::Theme& out, char* scratch, size_t scratchCap) {
     char why[96];
