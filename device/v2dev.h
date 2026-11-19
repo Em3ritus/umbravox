@@ -14,6 +14,7 @@ namespace v2dev {
 
 void boot();                           // after themeload::scan(); never fails (worst case: no runner, today's UI)
 int  skipped();                        // 0 or 1: a named SD theme was refused (added to s.packsSkipped)
+bool rebootWanted();                   // THEMES > USE wrote /themes/v2.txt: the caller restarts (as the console REBOOT)
 bool tick(ui::Nav& nav, uint32_t now); // true when it changed nav.screen (the caller then enters it)
 
 }  // namespace v2dev

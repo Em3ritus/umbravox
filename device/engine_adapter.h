@@ -72,8 +72,11 @@ bool takeFrame(FrameRec& out);     // true once per finished frame while on
 // The 2.0 runner's hooks (device/v2dev.cpp). Blocks draw over each classic strip before it is staged; the runner's
 // own dirty rows are composed in service(); its hits join the screen's list, and a committed "v2" hit is translated
 // before the router sees it. v1Chrome: today's chrome must show (the Scan alert takeover, or a v1 layout pack).
+// A screen with no classic block (block-only, or an engine screen such as the stage-3 Scan) is drawn whole by the
+// runner outside the fallback: the v1 engine keeps committing (scene, fx history, touch gate) but its schedule is
+// drained without drawing, and service() composes the runner's regions (compose, regions).
 struct V2Hooks {
-    void (*snapshot)(const scanr::ChromeState& c, bool v1Chrome);   // after every snapshot(); chromeOf(the current scene)
+    void (*snapshot)(const scanr::ChromeState& c, const scanr::ScanScene* scan, bool v1Chrome);   // after every snapshot(); scan: on Scan only
     void (*over)(scanr::S& s, bool v1Chrome);                        // after the classic's composeStrip, before staging
     bool (*blockOnly)();                                             // the current screen has no classic: skip its compose
     bool (*pending)();
@@ -81,6 +84,9 @@ struct V2Hooks {
     void (*hits)(uieng::HitList& h, bool v1Chrome);                  // after scanpres::recordingHits
     bool (*tap)(int payload, uieng::Hit& out, bool& moved);          // a committed "v2" hit; false: no v1 hit; moved: the runner changed screen
     bool (*hold)(bool v1Chrome, uieng::Hit& out);                    // replaces the fixed bridge-hold hit
+    bool (*engine)();                                                // the current screen stands for a v1 screen it draws itself
+    int (*regions)(uieng::Rect* out, int cap);                       // the runner's column regions (0: whole rows)
+    void (*compose)(scanr::S& s);                                    // one strip (or region) of a screen with no classic
 };
 void setV2(const V2Hooks* h);   // nullptr: today's behaviour
 #endif

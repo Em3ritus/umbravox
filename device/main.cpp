@@ -1784,6 +1784,7 @@ void loop() {
         engineadapter::serviceSettings();
 #if defined(UMBRAVOX_V2)
         if (v2dev::tick(nav, millis())) switched = true;   // the start screen, then the 3 s way out
+        if (v2dev::rebootWanted()) rebootNow(set);           // THEMES > USE: the new choice loads at boot
 #endif
     }
 #else

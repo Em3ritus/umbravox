@@ -27,6 +27,7 @@
 #include "../ui/scan_frame.h"
 #if defined(UMBRAVOX_V2)
 #include "../ui/v2/draw.h"      // v2draw::chromeOf
+#include "../ui/v2/frame.h"     // v2frame::slice
 #endif
 #include "../ui/domain_present.h"
 #include "../ui/codex_present.h"
@@ -78,6 +79,10 @@ bool holdToBridge_ = false;   // a long press on the header bridge chip is waiti
 const V2Hooks* v2_ = nullptr; // the 2.0 runner (device/v2dev.cpp); null: today's behaviour
 bool v1Chrome_ = false;       // today's chrome shows instead of the blocks (Scan alert takeover, a v1 layout pack)
 bool v2BlockOnly() { return v2_ && v2_->blockOnly(); }
+bool v2Owned() { return v2BlockOnly() && !v1Chrome_; }   // the runner draws the whole screen (no classic, not the fallback)
+}  // namespace
+void drainV1();
+namespace {
 void v2Over(scanr::S& s) { if (v2_) v2_->over(s, v1Chrome_); }
 void v2Over(const uint16_t* b, int sy, int sh, int lo, int hi) {   // a staged strip or window, in place
     scanr::S s{const_cast<uint16_t*>(b), W_, sy, sh, lo, hi};
@@ -177,7 +182,7 @@ void renderSliceT(const Scene& sc, int y0, int y1, void (*cs)(scanr::S&, int, in
         // to PSRAM. Never expose the partially composed frame to the panel.
         scanr::S s = win ? scanr::S{ buf_, W_, sy, sh, wlo, whi } : scanr::S{ buf_, W_, sy, sh };
 #if defined(UMBRAVOX_V2)
-        if (!v2BlockOnly()) cs(s, W_, H_, sc);
+        if (!v2BlockOnly() || v1Chrome_) cs(s, W_, H_, sc);   // the fallback shows today's screen (the one left behind)
         v2Over(s);
 #else
         cs(s, W_, H_, sc);
@@ -406,13 +411,58 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
             case uinav::Screen::Detail: cs = v2draw::chromeOf(eDetail_.scene()); break;
             case uinav::Screen::Files:  cs = v2draw::chromeOf(eFiles_.scene()); break;
         }
-        v2_->snapshot(cs, v1Chrome_);
+        v2_->snapshot(cs, cur_ == uinav::Screen::Scan ? &eScan_.scene() : nullptr, v1Chrome_);
+        if (v2Owned()) drainV1();   // the runner draws this screen: today's schedule is served without drawing
     }
 #endif
 }
 
 #if defined(UMBRAVOX_V2)
 void setV2(const V2Hooks* h) { v2_ = h; v1Chrome_ = false; }
+
+// Serve the current v1 engine's pending frame without composing it (plan decisions 2 and 15): its transition settles
+// (touch is accepted) and nothing is drawn under the runner's screen.
+void drainV1() {
+    for (int guard = 0; guard < 64 && pending(); ++guard) {
+        switch (cur_) {
+            case uinav::Screen::Scan:   eScan_.nextSlice(H_); break;
+            case uinav::Screen::Domain: eDomain_.nextSlice(H_); break;
+            case uinav::Screen::Codex:  eCodex_.nextSlice(H_); break;
+            case uinav::Screen::Menu:   eMenu_.nextSlice(H_); break;
+            case uinav::Screen::Mesh:   eMesh_.nextSlice(H_); break;
+            case uinav::Screen::Omens:  eOmens_.nextSlice(H_); break;
+            case uinav::Screen::Echoes: eEchoes_.nextSlice(H_); break;
+            case uinav::Screen::Attune: eAttune_.nextSlice(H_); break;
+            case uinav::Screen::Aspect: eAspect_.nextSlice(H_); break;
+            case uinav::Screen::Detail: eDetail_.nextSlice(H_); break;
+            case uinav::Screen::Files:  eFiles_.nextSlice(H_); break;
+        }
+    }
+}
+
+// The runner's rows on a screen it owns: its regions (or whole strips) through the shared v2 slice loop, staged into
+// the PSRAM frame like v1's Scan (ui/v2/frame.h). Counted for FRAMELOG on Scan.
+struct V2Stage {
+    void full(int sy, const uint16_t* b, int sh) {
+        if (buffered_) { const uint32_t t=micros(); frame_.stage(sy,b,sh); sliceCompareUs_ += micros()-t; }
+        else sink_.strip(0, sy, W_, sh, b);
+    }
+    void region(int sy, const uint16_t* b, int sh, int lo, int w, int id) {
+        if (buffered_) { const uint32_t t=micros(); frame_.stageRegion(sy,b,sh,lo,w,id); sliceCompareUs_ += micros()-t; }
+        else sink_.strip(lo, sy, w, sh, b);
+    }
+};
+void v2Compose(int y0, int y1) {
+    if(y0<stagedY0_)stagedY0_=y0;
+    if(y1>stagedY1_)stagedY1_=y1;
+    uieng::Rect rg[12];
+    const int nr = v2_->regions(rg, 12);
+    V2Stage st;
+    auto compose = [](scanr::S& s) { v2_->compose(s); };
+    uimeter::Count n;
+    v2frame::slice(rg, nr, W_, y0, y1, buf_, !buffered_ || frame_.valid(), st, compose, n);
+    if (FrameLogState* fl = flogState(); fl && fl->on && cur_ == uinav::Screen::Scan) fl->drawn += n.drawn;
+}
 
 // The runner's dirty rows: the current classic's strips (skipped on a block-only screen), with the blocks over them.
 void v2Rows(int y0, int y1) {
@@ -436,9 +486,11 @@ bool service(int budgetStrips) {
 #if defined(UMBRAVOX_V2)
     const bool v1Pending = pending(), v2Pending = v2_ && v2_->pending();
     if (!v1Pending && !v2Pending) return false;
+    const bool logFrame = v1Pending || (v2Owned() && v2Pending);   // FRAMELOG: the frame on screen, v1's or the runner's
 #else
     const bool v1Pending = true;
     if (!pending()) return false;
+    const bool logFrame = v1Pending;
 #endif
     // Compose in bounded slices without exposing an incomplete frame. Only
     // the completed frame is presented; the periodic touch task runs throughout.
@@ -450,7 +502,8 @@ bool service(int budgetStrips) {
 #if defined(UMBRAVOX_V2)
     // The runner's rows (changed blocks, the ring) every pass they are pending: Scan's engine is busy with radar frames
     // nearly always, so waiting for it to go idle would starve the header. They are pushed with the next finished frame.
-    if (v2Pending) { const auto sl = v2_->nextSlice(budgetStrips); if (sl.y1 > sl.y0) v2Rows(sl.y0, sl.y1); if (!v1Pending) done = sl.done; }
+    const bool owned = v2Owned();
+    if (v2Pending) { const auto sl = v2_->nextSlice(budgetStrips); if (sl.y1 > sl.y0) { if (owned) v2Compose(sl.y0, sl.y1); else v2Rows(sl.y0, sl.y1); } if (!v1Pending) done = sl.done; }
     if (v1Pending)
 #endif
     switch (cur_) {
@@ -493,7 +546,7 @@ bool service(int budgetStrips) {
     }
     const uint32_t diff=sliceCompareUs_+micros()-presentationStart-(sliceTransferUs_-earlyTransfer);
     FrameLogState* const fl = flogState();
-    if (fl && fl->on && !done && cur_ == uinav::Screen::Scan && v1Pending) fl->us += micros() - t0;
+    if (fl && fl->on && !done && cur_ == uinav::Screen::Scan && logFrame) fl->us += micros() - t0;
     metrics_.work(compose,diff,sliceTransferUs_);
     if (done) {
         saveVisibleRows();
@@ -504,7 +557,7 @@ bool service(int budgetStrips) {
             entryTiming_=false;
         }
         metrics_.frameDone(); burst_ = false;
-        if (fl && fl->on && v1Pending) {
+        if (fl && fl->on && logFrame) {
             if (cur_ == uinav::Screen::Scan) {
                 const uint32_t now = millis();
                 const auto& a = eScan_.scene().alert;
@@ -606,6 +659,9 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
         uieng::Hit out{};
         bool moved = false;
         haveHit = v2_->tap(hit.payload, out, moved);
+        if (haveHit && out.action == uieng::Action::OpenThreatDetail) {   // open:threat: today's threat band, only for a matched device
+            if (uieng::validKey(ctx.matchKey)) out.key = ctx.matchKey; else haveHit = false;
+        }
         if (haveHit) hit = out;
         // The runner changed screen (maybe with no v1 screen change): end the old screen's input now, so a press
         // queued on it cannot land on the new one before v2dev::tick re-enters.

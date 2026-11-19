@@ -17,6 +17,7 @@
 #include "../ui/v2/assets.h"
 #include "../ui/v2/escape.h"
 #include "../ui/v2/boot_choice.h"
+#include "../ui/v2/picker.h"
 
 namespace v2dev {
 namespace {
@@ -33,12 +34,15 @@ struct Live {
     v2run::Runner runner;
     v2assets::Loaded assets;                 // the SD theme's pictures and fonts (none for the built-in)
     scanr::ChromeState chrome;               // the last snapshot's chrome state, for taps
+    const scanr::ScanScene* scan = nullptr;  // the Scan engine's served scene (refreshed every snapshot; null off Scan)
+    char configured[v2pick::NAME] = "";      // /themes/v2.txt as read at boot ("" = the built-in theme)
     bool v1Chrome = false, shownV1 = false;
+    v2data::Ctx ctx() const { return v2data::Ctx{&chrome, scan, nullptr}; }   // the runner adds its picker
     uint8_t lastNav = 0xFF;                  // nav.screen at the last tick (follow only on a change)
 };
 Live* live_ = nullptr;
 v2esc::Detector escape_;
-bool ready_ = false, started_ = false;
+bool ready_ = false, started_ = false, reboot_ = false;
 int skipped_ = 0;
 
 void* psram(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
@@ -63,13 +67,17 @@ long sizeSd(void* ctx, const char* path) {
 }
 
 // --- the engine adapter's hooks (engineadapter::V2Hooks) ---
-void hookSnapshot(const scanr::ChromeState& c, bool v1Chrome) {
+void hookSnapshot(const scanr::ChromeState& c, const scanr::ScanScene* scan, bool v1Chrome) {
     live_->chrome = c;
+    live_->scan = scan;
     live_->v1Chrome = v1Chrome;
     const touch::Point p = touch::observed();
-    live_->runner.present(c, millis(), p.any && p.panelX >= 0, p.panelX, p.panelY, v1Chrome, escape_);
+    live_->runner.present(live_->ctx(), millis(), p.any && p.panelX >= 0, p.panelX, p.panelY, v1Chrome, escape_);
 }
-void hookOver(scanr::S& s, bool v1Chrome) { live_->runner.over(s, live_->chrome, v1Chrome); }
+void hookOver(scanr::S& s, bool v1Chrome) { live_->runner.over(s, live_->ctx(), v1Chrome); }
+bool hookEngine() { return live_->runner.engine(); }
+int hookRegions(uieng::Rect* out, int cap) { return live_->runner.regions(out, cap); }
+void hookCompose(scanr::S& s) { live_->runner.compose(s, live_->ctx()); }
 bool hookBlockOnly() { return live_->runner.blockOnly(); }
 bool hookPending() { return live_->runner.pending(); }
 scanpres::StripScheduler::Slice hookNextSlice(int budget) { return live_->runner.nextSlice(budget); }
@@ -77,12 +85,68 @@ void hookHits(uieng::HitList& h, bool v1Chrome) { live_->runner.hits(h, v1Chrome
 bool hookTap(int payload, uieng::Hit& out, bool& moved) {
     const v2theme::Theme* t = &live_->runner.theme();
     const int before = live_->runner.screen();
-    const bool hit = live_->runner.tapHit(payload, live_->chrome, out);
+    const bool hit = live_->runner.tapHit(payload, live_->ctx(), out);
     moved = live_->runner.screen() != before || &live_->runner.theme() != t;
     return hit;
 }
-bool hookHold(bool v1Chrome, uieng::Hit& out) { return live_->runner.hold(live_->chrome, v1Chrome, out); }
-const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookBlockOnly, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold};
+bool hookHold(bool v1Chrome, uieng::Hit& out) { return live_->runner.hold(live_->ctx(), v1Chrome, out); }
+const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookBlockOnly, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold,
+                                       &hookEngine, &hookRegions, &hookCompose};
+
+// --- the theme picker (MENU > THEMES): list the card, write the choice ---
+struct Listing { char (*names)[v2pick::NAME]; int n, cap; };
+bool listOne(const char* name, bool isDir, uint32_t, void* ctx) {
+    Listing& l = *static_cast<Listing*>(ctx);
+    if (isDir && l.n < l.cap && v2pick::folderOk(name)) snprintf(l.names[l.n++], v2pick::NAME, "%.31s", name);
+    return true;
+}
+// The picker's list: BUILT-IN, then the folders under /themes whose theme.json is format 2 (read only when it is at
+// most MAX_MANIFEST bytes). Run once when a screen that reads a themes.* source is entered.
+void listThemes() {
+    v2pick::Picker& p = live_->runner.picker();
+    const bool card = sdlog::present();
+    p.reset(live_->configured, card);
+    if (!card) return;
+    constexpr int CAP = 48;                   // directory entries looked at (the picker keeps 15)
+    auto* names = static_cast<char (*)[v2pick::NAME]>(psram(sizeof(char[v2pick::NAME]) * CAP));
+    char* json = static_cast<char*>(psram(v2lim::MAX_MANIFEST));
+    if (names && json) {
+        Listing l{names, 0, CAP};
+        sdlog::listDirSized("/themes", &listOne, &l, CAP);
+        for (int i = 0; i < l.n; ++i) {
+            char path[80];
+            snprintf(path, sizeof path, "/themes/%.31s/theme.json", names[i]);
+            const uint32_t sz = sdlog::sizeOf(path);
+            if (sz == 0 || sz > v2lim::MAX_MANIFEST) continue;
+            if (sdlog::readFile(path, reinterpret_cast<uint8_t*>(json), v2lim::MAX_MANIFEST) != sz) continue;
+            if (v2theme::formatOf(json, sz) == 2 && !p.add(names[i])) break;   // full
+        }
+    }
+    free(names); free(json);
+    p.sort();
+}
+// USE: write /themes/v2.txt (delete it for BUILT-IN), then restart as the console REBOOT does (device/main.cpp).
+void applyUse(const v2pick::Use& u) {
+    v2pick::Picker& p = live_->runner.picker();
+    bool ok;
+    if (u.builtin) {
+        ok = !sdlog::sizeOf(V2TXT) || sdlog::removeFile(V2TXT);
+    } else {
+        ok = sdlog::upOpen(V2TXT);
+        ok = ok && sdlog::upWrite(reinterpret_cast<const uint8_t*>(u.folder), (uint32_t)strlen(u.folder));
+        ok = sdlog::upClose() && ok;
+        ok = ok && sdlog::sizeOf(V2TXT) == strlen(u.folder);
+    }
+    if (!ok) {
+        p.setStatus(v2pick::ST_WRITE_FAILED);
+        elog::event(elog::WARN, "v2", "v2.txt could not be written");
+        return;
+    }
+    p.setStatus(v2pick::ST_RESTARTING);
+    Serial.printf("v2: chosen on the device: %s\n", u.builtin ? "built-in" : u.folder);
+    elog::event(elog::INFO, "v2", "chosen on the device: %s", u.builtin ? "built-in" : u.folder);
+    reboot_ = true;
+}
 
 void holdTarget() {   // the touch sampler's one hold target follows the screen and the fallback
     const v2theme::Rect16 r = live_->runner.holdRect(live_->v1Chrome);
@@ -110,6 +174,7 @@ void boot() {
     }
 
     char guard[32] = "";
+    char configured[v2pick::NAME] = "";       // the picker's configured choice
     Preferences nvs;
     const bool nvsOk = nvs.begin(NS, /*readOnly=*/false);
     if (nvsOk) nvs.getString(GUARD_KEY, guard, sizeof guard);
@@ -124,6 +189,8 @@ void boot() {
     } else {
         const uint32_t n = tsz ? sdlog::readFile(V2TXT, reinterpret_cast<uint8_t*>(txt), V2TXT_CAP) : 0;
         c = v2boot::choose(tsz && n == tsz ? txt : nullptr, n, guard);
+        const v2boot::Choice named = v2boot::choose(tsz && n == tsz ? txt : nullptr, n, nullptr);   // what v2.txt names, guard or not
+        if (named.loadSd) snprintf(configured, sizeof configured, "%.31s", named.folder);
     }
     if (guard[0] && nvsOk) nvs.remove(GUARD_KEY);
     if (c.why[0]) refuse(guard[0] ? guard : "v2.txt", strchr(c.why, ':') ? strchr(c.why, ':') + 2 : c.why);
@@ -164,6 +231,7 @@ void boot() {
         }
         new (live_) Live();
     }
+    snprintf(live_->configured, sizeof live_->configured, "%.31s", configured);
     live_->runner.begin(sd_ ? sd_ : builtin_, builtin_);
     if (sd_) live_->runner.setAssets(&live_->assets.view);
     engineadapter::setV2(&kHooks);
@@ -171,6 +239,7 @@ void boot() {
 }
 
 int skipped() { return skipped_; }
+bool rebootWanted() { return reboot_; }
 
 bool tick(ui::Nav& nav, uint32_t now) {
     if (!ready_) return false;
@@ -181,6 +250,7 @@ bool tick(ui::Nav& nav, uint32_t now) {
         const uint8_t want = engineadapter::uiScreenOf((int)r.classic());
         live_->lastNav = want;
         holdTarget();
+        if (r.wantsPicker()) listThemes();
         if (nav.screen != want) { nav.screen = want; return true; }
         return false;
     }
@@ -197,7 +267,10 @@ bool tick(ui::Nav& nav, uint32_t now) {
         Serial.println("v2: escape");
         elog::event(elog::INFO, "v2", "escape to the built-in menu");
     }
+    v2pick::Use use;
+    if (r.takeUse(use)) applyUse(use);
     if (r.takeChanged()) {                    // a new theme screen: enter it, even when the v1 screen is the same one
+        if (r.wantsPicker()) listThemes();
         nav.screen = engineadapter::uiScreenOf((int)r.classic());
         live_->lastNav = nav.screen;
         holdTarget();
