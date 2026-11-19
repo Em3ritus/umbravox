@@ -11,8 +11,10 @@ namespace v2nav {
 
 enum ActionKind : uint8_t { ACT_NONE, ACT_GO, ACT_BACK, ACT_MENU, ACT_MARK_POI, ACT_REC_START, ACT_REC_STOP, ACT_REC_TOGGLE,
                             ACT_BRIDGE_ON, ACT_BRIDGE_OFF, ACT_BRIDGE_TOGGLE, ACT_OPEN_GPS, ACT_OPEN_POWER, ACT_OPEN_BRIDGE,
-                            // stage 3: today's Scan taps (filter arg 0 wifi, 1 wifi5, 2 ble = uieng::Band) and the theme picker
-                            ACT_FILTER, ACT_OPEN_THREAT, ACT_THEME_PREV, ACT_THEME_NEXT, ACT_THEME_USE };
+                            // stage 3: today's Scan taps (filter arg 0 wifi, 1 wifi5, 2 ble = uieng::Band; 3 located, stage 4) and the theme picker
+                            ACT_FILTER, ACT_OPEN_THREAT, ACT_THEME_PREV, ACT_THEME_NEXT, ACT_THEME_USE,
+                            // stage 4: a list row opens its detail; the screen's list pages (arg 0 prev, 1 next)
+                            ACT_OPEN_ROW, ACT_PAGE };
 
 // s -> out. ids: the theme's screen ids (ACT_GO's arg is the index). On false, why holds the reason
 // without the screen/block prefix ("unknown action \"x\"", "go to unknown screen \"x\"").
@@ -24,9 +26,12 @@ inline bool parseAction(const char* s, const char* const* ids, int nIds, v2theme
     static const char* const kMore[] = {"open:threat", "theme.prev", "theme.next", "theme.use"};
     for (int i = 0; i < (int)(sizeof kMore / sizeof kMore[0]); ++i)
         if (!strcmp(s, kMore[i])) { out = v2theme::Action{(uint8_t)(ACT_OPEN_THREAT + i), 0}; return true; }
-    static const char* const kFilter[] = {"filter:wifi", "filter:wifi5", "filter:ble"};
-    for (int i = 0; i < 3; ++i)
+    static const char* const kFilter[] = {"filter:wifi", "filter:wifi5", "filter:ble", "filter:located"};
+    for (int i = 0; i < 4; ++i)
         if (!strcmp(s, kFilter[i])) { out = v2theme::Action{ACT_FILTER, (uint8_t)i}; return true; }
+    if (!strcmp(s, "open")) { out = v2theme::Action{ACT_OPEN_ROW, 0}; return true; }
+    if (!strcmp(s, "page:prev")) { out = v2theme::Action{ACT_PAGE, 0}; return true; }
+    if (!strcmp(s, "page:next")) { out = v2theme::Action{ACT_PAGE, 1}; return true; }
     if (!strncmp(s, "go:", 3)) {
         for (int i = 0; i < nIds; ++i)
             if (!strcmp(s + 3, ids[i])) { out = v2theme::Action{ACT_GO, (uint8_t)i}; return true; }
@@ -66,12 +71,13 @@ inline constexpr uint8_t kBodyHits[C_N] = {
 // A full-panel classic also draws today's header and footer, with their taps: MENU, NODES and the tabs.
 inline constexpr uint16_t kChromeEdges = classicBit(C_SCAN) | classicBit(C_DOMAIN) | classicBit(C_CODEX) | classicBit(C_MENU) | classicBit(C_MESH);
 
-// The screen an action opens (go, menu, filter), else -1.
+// The screen an action opens (go, menu, filter, a row's open), else -1.
 inline int target(const v2theme::Theme& t, int screen, const v2theme::Action& a) {
     (void)screen;
     if (a.kind == ACT_GO) return a.arg < t.nScreens ? a.arg : -1;
     if (a.kind == ACT_MENU) return t.menu < t.nScreens ? t.menu : -1;
     if (a.kind == ACT_FILTER) return t.screenFor(v2theme::C_CODEX);
+    if (a.kind == ACT_OPEN_ROW) return t.screenFor(v2theme::C_DETAIL);
     return -1;
 }
 

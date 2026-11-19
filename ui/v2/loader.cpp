@@ -92,28 +92,33 @@ bool rect(v2json::Reader& r, Rect16& out) {
 
 // ---- blocks ----
 
-enum Key : uint32_t {
-    K_TYPE = 1u << 0, K_RECT = 1u << 1, K_SCREEN = 1u << 2, K_BG = 1u << 3, K_FRAME = 1u << 4, K_ON_TAP = 1u << 5,
-    K_ON_HOLD = 1u << 6, K_TEXT = 1u << 7, K_INK = 1u << 8, K_FONT = 1u << 9, K_SCALE = 1u << 10, K_FIT = 1u << 11,
-    K_ALIGN = 1u << 12, K_VALIGN = 1u << 13, K_UNDERLINE = 1u << 14, K_SOURCE = 1u << 15, K_TEMPLATE = 1u << 16,
-    K_TONES = 1u << 17, K_SHOW = 1u << 18, K_ART = 1u << 19, K_LABEL = 1u << 20, K_ICON = 1u << 21,
-    K_PRESSED = 1u << 22, K_SELECTED = 1u << 23, K_BLOCKS = 1u << 24, K_INCLUDE = 1u << 25, K_TEXT_Y = 1u << 26,
-    K_ACCENT = 1u << 27,
+enum Key : uint64_t {
+    K_TYPE = 1ull << 0, K_RECT = 1ull << 1, K_SCREEN = 1ull << 2, K_BG = 1ull << 3, K_FRAME = 1ull << 4, K_ON_TAP = 1ull << 5,
+    K_ON_HOLD = 1ull << 6, K_TEXT = 1ull << 7, K_INK = 1ull << 8, K_FONT = 1ull << 9, K_SCALE = 1ull << 10, K_FIT = 1ull << 11,
+    K_ALIGN = 1ull << 12, K_VALIGN = 1ull << 13, K_UNDERLINE = 1ull << 14, K_SOURCE = 1ull << 15, K_TEMPLATE = 1ull << 16,
+    K_TONES = 1ull << 17, K_SHOW = 1ull << 18, K_ART = 1ull << 19, K_LABEL = 1ull << 20, K_ICON = 1ull << 21,
+    K_PRESSED = 1ull << 22, K_SELECTED = 1ull << 23, K_BLOCKS = 1ull << 24, K_INCLUDE = 1ull << 25, K_TEXT_Y = 1ull << 26,
+    K_ACCENT = 1ull << 27,
+    // stage 4
+    K_ROW_H = 1ull << 28, K_ROWS = 1ull << 29, K_EMPTY_Y = 1ull << 30, K_EDGE = 1ull << 31, K_DISABLED = 1ull << 32, K_TEXT_X = 1ull << 33,
 };
 const char* const kKeys[] = {"type", "rect", "screen", "bg", "frame", "on_tap", "on_hold", "text", "ink", "font", "scale",
                              "fit", "align", "valign", "underline", "source", "template", "tones", "show", "art", "label",
-                             "icon", "pressed", "selected", "blocks", "include", "text_y", "accent"};
+                             "icon", "pressed", "selected", "blocks", "include", "text_y", "accent",
+                             "row_h", "rows", "empty_y", "edge", "disabled", "text_x"};
 constexpr int kNKeys = sizeof kKeys / sizeof kKeys[0];
-constexpr uint32_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD;
-constexpr uint32_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE | K_TEXT_Y;
+static_assert(kNKeys <= 64, "one bit per key");
+constexpr uint64_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD;
+constexpr uint64_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE | K_TEXT_Y | K_TEXT_X;
 const char* const kTypes[] = {"classic", "text", "value", "picture", "button", "group",   // BlockType order
-                               "count", "badge", "channel", "radar", "spectrum"};
+                               "count", "badge", "channel", "radar", "spectrum", "list"};
 constexpr int kNTypes = sizeof kTypes / sizeof kTypes[0];
-const uint32_t kAllowed[] = {K_TYPE | K_RECT | K_SCREEN, COMMON | TEXTF | K_TEXT,
+const uint64_t kAllowed[] = {K_TYPE | K_RECT | K_SCREEN, COMMON | TEXTF | K_TEXT,
                              COMMON | TEXTF | K_SOURCE | K_TEMPLATE | K_TONES | K_SHOW, COMMON | K_ART,
-                             COMMON | TEXTF | K_LABEL | K_ICON | K_PRESSED | K_SELECTED, COMMON | K_BLOCKS,
-                             COMMON | K_SOURCE | K_LABEL | K_ACCENT, COMMON, COMMON, COMMON, COMMON};
-static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_SPECTRUM + 1, "one key set per block type");
+                             COMMON | TEXTF | K_LABEL | K_ICON | K_PRESSED | K_SELECTED | K_EDGE | K_DISABLED, COMMON | K_BLOCKS,
+                             COMMON | K_SOURCE | K_LABEL | K_ACCENT, COMMON, COMMON, COMMON, COMMON,
+                             COMMON | K_SOURCE | K_INK | K_ROW_H | K_ROWS | K_EMPTY_Y};
+static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_LIST + 1, "one key set per block type");
 // Scan's parts (stage 3, plan decision 5): the smallest w x h each draws in (the radar: square, MIN..MAX_RADAR_BOX).
 struct MinSize { uint8_t w, h; };
 constexpr MinSize kScanMin[5] = {{48, 44}, {24, 24}, {100, 24}, {v2lim::MIN_RADAR_BOX, v2lim::MIN_RADAR_BOX}, {42, 22}};
@@ -121,7 +126,7 @@ constexpr MinSize kScanMin[5] = {{48, 44}, {24, 24}, {100, 24}, {v2lim::MIN_RADA
 const char* const kRoles[20] = {"void", "panel", "grid", "edge", "edgeLit", "dim", "text", "bright",   // = themepack::ROLE_KEYS
                                 "witch", "witchHi", "bone", "sweep", "sweepHi", "live", "liveHi",       // (sim/test_v2_loader
                                 "magenta", "ice", "green", "amber", "red"};                            //  checks they match)
-enum : uint16_t { R_DIM = 5, R_TEXT = 6, R_BRIGHT = 7, R_MAGENTA = 15, R_ICE = 16, R_GREEN = 17, R_AMBER = 18, R_RED = 19 };
+enum : uint16_t { R_EDGE = 3, R_DIM = 5, R_TEXT = 6, R_BRIGHT = 7, R_MAGENTA = 15, R_ICE = 16, R_GREEN = 17, R_AMBER = 18, R_RED = 19 };
 
 int pick(const char* s, const char* const* names, int n) {
     for (int i = 0; i < n; ++i) if (!strcmp(s, names[i])) return i;
@@ -154,21 +159,28 @@ struct Ctx {
     int setFirst[v2lim::MAX_SETS], setN[v2lim::MAX_SETS];
     char* why; size_t whyCap;
     const char* ids[v2lim::MAX_SCREENS];   // screen ids, for go:<screen>
-    bool engineScan = false;               // a scan engine screen was loaded (for "scan is wrapped twice")
+    uint16_t engines = 0;                  // classics an engine screen was loaded for (for "<x> is wrapped twice")
+    char cellField[v2lim::MAX_ROW_CELLS][2][16];   // the list being parsed: its cells' field and when names
 };
 
-// Scan's parts and sources only on the scan engine screen; one radar per screen (stage 3, plan decisions 5, 11).
-bool scanRules(Ctx& c, const Screen& sc) {
-    int radars = 0;
+// Scan's parts and the engine sources only on their engine screen; one radar and one list per screen (stage 3, plan
+// decisions 5, 11; stage 4, plan decisions 8, 16).
+bool engineRules(Ctx& c, const Screen& sc) {
+    int radars = 0, lists = 0;
     for (int i = 0; i < sc.n; ++i) {
         const Block& b = c.out.blocks[sc.first + i];
+        const v2data::Src src = (v2data::Src)b.source;
         const bool part = b.type >= B_COUNT && b.type <= B_SPECTRUM;
-        const bool src = (b.type == B_VALUE || b.type == B_COUNT) && v2data::scanOnly((v2data::Src)b.source);
-        if ((part || src) && sc.engine != C_SCAN)
-            return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, part ? kTypes[b.type] : v2data::srcName((v2data::Src)b.source));
+        if (part && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
+        const bool reads = b.type == B_VALUE || b.type == B_COUNT || b.type == B_LIST;
+        if (reads && v2data::engineOf(src) < C_N && v2data::engineOf(src) != sc.engine)
+            return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::srcName(src), kClassic[v2data::engineOf(src)]);
+        if (b.type == B_VALUE && v2data::listSrc(src)) return say(c.why, c.whyCap, "%s: block %d: bad source", c.label, i);
         radars += b.type == B_RADAR;
+        lists += b.type == B_LIST;
     }
     if (radars > 1) return say(c.why, c.whyCap, "%s: more than one radar", c.label);
+    if (lists > 1) return say(c.why, c.whyCap, "%s: more than one list", c.label);
     return true;
 }
 
@@ -181,9 +193,11 @@ bool addString(Ctx& c, const char* s, uint16_t& at) {
     return true;
 }
 
-bool readColour(Ctx& c, v2json::Reader& r, int bi, Color& out) {
-    char v[16];
+// cell: "band" (the row's band colour) is allowed too.
+bool readColour(Ctx& c, v2json::Reader& r, int bi, Color& out, bool cell = false) {
+    char v[32];
     if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
+    if (cell && !strcmp(v, "band")) { out = Color{4, 0}; return true; }
     if (!colourFrom(v, out)) return say(c.why, c.whyCap, "%s: block %d: bad colour \"%s\"", c.label, bi, v);
     return true;
 }
@@ -225,7 +239,7 @@ bool readLook(Ctx& c, v2json::Reader& r, int bi, const char* what, Look& out) {
     char key[32];
     if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: bad %s", c.label, bi, what);
     while (r.nextKey(key, sizeof key)) {
-        Color* dst = !strcmp(key, "bg") ? &out.bg : !strcmp(key, "ink") ? &out.ink : nullptr;
+        Color* dst = !strcmp(key, "bg") ? &out.bg : !strcmp(key, "ink") ? &out.ink : !strcmp(key, "edge") ? &out.edge : nullptr;
         if (!dst) return say(c.why, c.whyCap, "%s: block %d: bad %s", c.label, bi, what);
         if (!readColour(c, r, bi, *dst)) return false;
     }
@@ -234,8 +248,103 @@ bool readLook(Ctx& c, v2json::Reader& r, int bi, const char* what, Look& out) {
 
 bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup);
 
+// A list's "rows": its cells, appended to Theme::cells (field names kept in c.cellField until the source is known).
+bool readCells(Ctx& c, v2json::Reader& r, Block& b, int bi) {
+    if (!r.arrayBegin()) return say(c.why, c.whyCap, "%s: block %d: bad rows", c.label, bi);
+    b.firstCell = c.out.nCells;
+    int k = 0;
+    while (r.nextItem()) {
+        if (k == v2lim::MAX_ROW_CELLS) return say(c.why, c.whyCap, "%s: block %d: more than %d cells", c.label, bi, v2lim::MAX_ROW_CELLS);
+        if (c.out.nCells >= v2lim::MAX_CELLS) return say(c.why, c.whyCap, "too many cells");
+        Cell& cl = c.out.cells[c.out.nCells];
+        memset(&cl, 0, sizeof cl);
+        cl.field = cl.when = 0xFF; cl.scale = 1; cl.wrap = 1; cl.align = AL_LEFT;
+        cl.ink = Color{1, R_TEXT}; cl.off = Color{1, R_EDGE};
+        c.cellField[k][0][0] = c.cellField[k][1][0] = 0;
+        bool sawKind = false, sawRect = false, sawScale = false, sawFit = false;
+        char key[32];
+        if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: bad rows", c.label, bi);
+        while (r.nextKey(key, sizeof key)) {
+            if (!strcmp(key, "kind")) {
+                static const char* const v[] = {"text", "box", "frame", "meter"};
+                uint8_t o;
+                if (!readChoice(c, r, bi, "kind", v, 4, o)) return false;
+                cl.kind = (CellKind)o; sawKind = true;
+            } else if (!strcmp(key, "rect")) {
+                if (!r.arrayBegin()) return say(c.why, c.whyCap, "%s: block %d: cell %d outside the row", c.label, bi, k);
+                long v[4]; int m = 0;
+                while (r.nextItem()) { if (m == 4 || !r.integer(v[m])) return say(c.why, c.whyCap, "%s: block %d: cell %d outside the row", c.label, bi, k); ++m; }
+                if (!r.ok() || m != 4 || v[0] < 0 || v[1] < 0 || v[2] < 1 || v[3] < 1 || v[0] > v2lim::PANEL_W || v[1] > v2lim::PANEL_H ||
+                    v[2] > v2lim::PANEL_W || v[3] > v2lim::PANEL_H)
+                    return say(c.why, c.whyCap, "%s: block %d: cell %d outside the row", c.label, bi, k);
+                cl.r = Rect16{(int16_t)v[0], (int16_t)v[1], (int16_t)v[2], (int16_t)v[3]}; sawRect = true;
+            } else if (!strcmp(key, "field") || !strcmp(key, "when")) {
+                if (!r.str(c.cellField[k][key[0] == 'w'], sizeof c.cellField[k][0])) return say(c.why, c.whyCap, "%s: block %d: bad field", c.label, bi);
+                if (!c.cellField[k][key[0] == 'w'][0]) return say(c.why, c.whyCap, "%s: block %d: unknown field \"\"", c.label, bi);
+            } else if (!strcmp(key, "skip_first")) {
+                if (!r.boolean(cl.skipFirst)) return say(c.why, c.whyCap, "%s: block %d: bad skip_first", c.label, bi);
+            } else if (!strcmp(key, "ink")) {
+                if (!readColour(c, r, bi, cl.ink, true)) return false;
+            } else if (!strcmp(key, "off")) {
+                if (!readColour(c, r, bi, cl.off, true)) return false;
+            } else if (!strcmp(key, "scale")) {
+                if (!readSmall(c, r, bi, "scale", 1, 4, cl.scale)) return false;
+                sawScale = true;
+            } else if (!strcmp(key, "fit")) {
+                if (!readSmall(c, r, bi, "fit", 1, 4, cl.fit)) return false;
+                sawFit = true;
+            } else if (!strcmp(key, "wrap")) {
+                if (!readSmall(c, r, bi, "wrap", 1, 2, cl.wrap)) return false;
+            } else if (!strcmp(key, "align")) {
+                static const char* const v[] = {"left", "center", "right"};
+                uint8_t o;
+                if (!readChoice(c, r, bi, "align", v, 3, o)) return false;
+                cl.align = (Align)o;
+            } else {
+                return say(c.why, c.whyCap, "%s: unknown key \"%s\"", c.path, key);
+            }
+        }
+        if (!r.ok()) return jsonFail(c.why, c.whyCap, c.path, r);
+        if (!sawKind) return say(c.why, c.whyCap, "%s: block %d: cell %d: missing \"kind\"", c.label, bi, k);
+        if (!sawRect) return say(c.why, c.whyCap, "%s: block %d: cell %d outside the row", c.label, bi, k);
+        if (sawScale && sawFit) return say(c.why, c.whyCap, "%s: block %d: bad fit", c.label, bi);
+        ++c.out.nCells;
+        ++k;
+    }
+    if (!r.ok()) return jsonFail(c.why, c.whyCap, c.path, r);
+    b.nCells = (uint8_t)k;
+    return true;
+}
+
+// A list block's rules once all its keys are read (plan decisions 5, 8, 10, 15).
+bool listRules(Ctx& c, Block& b, int bi, uint64_t seen) {
+    if (!(seen & K_SOURCE)) return say(c.why, c.whyCap, "%s: block %d: missing \"source\"", c.label, bi);
+    const v2data::Src src = (v2data::Src)b.source;
+    if (!v2data::listSrc(src)) return say(c.why, c.whyCap, "%s: block %d: bad source", c.label, bi);
+    if (!(seen & K_ROW_H)) return say(c.why, c.whyCap, "%s: block %d: row_h must be %d to %d", c.label, bi, v2lim::MIN_ROW_H, v2lim::MAX_ROW_H);
+    if (b.hold.kind) return say(c.why, c.whyCap, "%s: block %d: a list cannot have on_hold", c.label, bi);
+    if (b.tap.kind && b.tap.kind != v2nav::ACT_OPEN_ROW) return say(c.why, c.whyCap, "%s: block %d: a list's on_tap must be open", c.label, bi);
+    if (b.tap.kind && !v2data::listKeyed(src)) return say(c.why, c.whyCap, "%s: block %d: %s rows cannot be opened", c.label, bi, v2data::srcName(src));
+    if (b.tap.kind && b.rowH < v2lim::MIN_TAP) return say(c.why, c.whyCap, "%s: block %d: a list with on_tap needs row_h of %d or more", c.label, bi, v2lim::MIN_TAP);
+    const int shown = b.r.h / b.rowH, win = v2data::listWindow(src), most = win < v2lim::MAX_LIST_ROWS ? win : v2lim::MAX_LIST_ROWS;
+    if (shown < 1) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);
+    if (shown > most) return say(c.why, c.whyCap, "%s: block %d: %s shows at most %d rows", c.label, bi, v2data::srcName(src), most);
+    if (b.textY != 0xFF && b.textY + Font5x7H > b.r.h) return say(c.why, c.whyCap, "%s: block %d: empty_y outside the block", c.label, bi);
+    for (int k = 0; k < b.nCells; ++k) {
+        Cell& cl = c.out.cells[b.firstCell + k];
+        for (int w = 0; w < 2; ++w) {
+            const char* name = c.cellField[k][w];
+            if (!name[0]) continue;
+            if (!v2data::fieldFrom(src, name, w ? cl.when : cl.field)) return say(c.why, c.whyCap, "%s: block %d: unknown field \"%s\"", c.label, bi, name);
+        }
+        if ((cl.kind == CK_TEXT || cl.kind == CK_METER) && cl.field == 0xFF) return say(c.why, c.whyCap, "%s: block %d: cell %d: missing \"field\"", c.label, bi, k);
+        if (cl.r.x + cl.r.w > b.r.w || cl.r.y + cl.r.h > b.rowH) return say(c.why, c.whyCap, "%s: block %d: cell %d outside the row", c.label, bi, k);
+    }
+    return true;
+}
+
 // The value of one key of a block object into b (and, for "blocks", the children after it).
-bool blockKey(Ctx& c, v2json::Reader& r, uint32_t k, Block& b, int bi, int& n, char* type, size_t typeCap, char* cls,
+bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, char* type, size_t typeCap, char* cls,
               size_t clsCap, char* include, size_t incCap, bool inGroup) {
     switch (k) {
     case K_TYPE: if (!r.str(type, typeCap)) return jsonFail(c.why, c.whyCap, c.path, r); return true;
@@ -245,6 +354,18 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint32_t k, Block& b, int bi, int& n, c
     case K_BG: return readColour(c, r, bi, b.bg);
     case K_INK: return readColour(c, r, bi, b.ink);
     case K_ACCENT: return readColour(c, r, bi, b.accent);
+    case K_EDGE: return readColour(c, r, bi, b.edge);
+    case K_DISABLED: return readLook(c, r, bi, "disabled", b.disabled);
+    case K_TEXT_X: return readSmall(c, r, bi, "text_x", 0, 127, b.textX);
+    case K_EMPTY_Y: return readSmall(c, r, bi, "empty_y", 0, 254, b.textY);
+    case K_ROWS: return readCells(c, r, b, bi);
+    case K_ROW_H: {
+        long v;
+        if (!r.integer(v) || v < v2lim::MIN_ROW_H || v > v2lim::MAX_ROW_H)
+            return say(c.why, c.whyCap, "%s: block %d: row_h must be %d to %d", c.label, bi, v2lim::MIN_ROW_H, v2lim::MAX_ROW_H);
+        b.rowH = (uint8_t)v;
+        return true;
+    }
     case K_TEXT: case K_LABEL: case K_TEMPLATE: return readString(c, r, bi, b.str);
     case K_ON_TAP: case K_ON_HOLD: {
         char v[32], tail[64];
@@ -368,15 +489,15 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     Block& b = c.out.blocks[at];
     memset(&b, 0, sizeof b);
     b.classic = C_N; b.group = -1; b.str = 0xFFFF; b.font = 0xFF; b.scale = 1; b.align = AL_CENTER; b.valign = VA_MIDDLE;
-    b.art = 0xFF; b.frame.art = 0xFF; b.ink = Color{1, R_TEXT}; b.textY = 0xFF;
+    b.art = 0xFF; b.frame.art = 0xFF; b.ink = Color{1, R_TEXT}; b.textY = 0xFF; b.textX = 0xFF;
     ++n;
     char key[32], type[32] = "", cls[32] = "", include[32] = "";
-    uint32_t seen = 0;
+    uint64_t seen = 0;
     if (!r.objectBegin()) return jsonFail(c.why, c.whyCap, c.path, r);
     while (r.nextKey(key, sizeof key)) {
         const int ki = pick(key, kKeys, kNKeys);
         if (ki < 0) return say(c.why, c.whyCap, "%s: unknown key \"%s\"", c.path, key);
-        const uint32_t k = 1u << ki;
+        const uint64_t k = 1ull << ki;
         if (seen & k) return say(c.why, c.whyCap, "%s: key \"%s\" twice", c.path, key);
         seen |= k;
         if (!blockKey(c, r, k, b, bi, n, type, sizeof type, cls, sizeof cls, include, sizeof include, inGroup)) return false;
@@ -405,8 +526,8 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     if (t < 0) return say(c.why, c.whyCap, "%s: unknown block type \"%s\"", c.label, type);
     b.type = (BlockType)t;
     if (inGroup && b.type == B_GROUP) return say(c.why, c.whyCap, "%s: group inside a group", c.label);
-    if (const uint32_t bad = seen & ~kAllowed[t]) {
-        for (int i = 0; i < kNKeys; ++i) if (bad & (1u << i)) return say(c.why, c.whyCap, "%s: unknown key \"%s\"", c.path, kKeys[i]);
+    if (const uint64_t bad = seen & ~kAllowed[t]) {
+        for (int i = 0; i < kNKeys; ++i) if (bad & (1ull << i)) return say(c.why, c.whyCap, "%s: unknown key \"%s\"", c.path, kKeys[i]);
     }
     if (!(seen & K_RECT)) return say(c.why, c.whyCap, "%s: block %d: bad rect", c.label, bi);
     if (b.type == B_CLASSIC) {
@@ -443,12 +564,14 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     if (b.type == B_RADAR) {
         if (b.r.w != b.r.h || b.r.w < v2lim::MIN_RADAR_BOX || b.r.w > v2lim::MAX_RADAR_BOX)
             return say(c.why, c.whyCap, "%s: block %d: radar must be square, %d to %d px", c.label, bi, v2lim::MIN_RADAR_BOX, v2lim::MAX_RADAR_BOX);
-    } else if (b.type >= B_COUNT) {
+    } else if (b.type >= B_COUNT && b.type <= B_SPECTRUM) {
         const MinSize m = kScanMin[b.type - B_COUNT];
         if (b.r.w < m.w || b.r.h < m.h) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);
     }
     const int minSide = b.type == B_GROUP ? 1 : b.type == B_PICTURE ? 1 : v2lim::MIN_BLOCK;   // picture: its art's size (assets)
     if (b.r.w < minSide || b.r.h < minSide) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);
+    if (b.type == B_LIST) return listRules(c, b, bi, seen);
+    if (b.textX != 0xFF && b.textX >= b.r.w) return say(c.why, c.whyCap, "%s: block %d: text_x outside the block", c.label, bi);
     // Stage 2 minor folded in (plan decision 15): text_y and the underline's x,w must fit the block (the 5x7's line).
     if (b.textY != 0xFF && b.textY + Font5x7H * (b.fit ? b.fit : b.scale) > b.r.h)
         return say(c.why, c.whyCap, "%s: block %d: text_y outside the block", c.label, bi);
@@ -486,8 +609,8 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
         if (isEngine) {
             char v[16];
             if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
-            if (strcmp(v, "scan")) return say(c.why, c.whyCap, "%s: bad engine \"%s\"", c.label, v);
-            *engine = C_SCAN;
+            if (strcmp(v, "scan") && strcmp(v, "codex") && strcmp(v, "echoes")) return say(c.why, c.whyCap, "%s: bad engine \"%s\"", c.label, v);
+            *engine = !strcmp(v, "scan") ? C_SCAN : !strcmp(v, "codex") ? C_CODEX : C_ECHOES;
             continue;
         }
         if (isBg) {
@@ -505,6 +628,12 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
     return true;
 }
 
+int listOf(const Theme& t, int s) {   // the screen-relative index of the screen's list, or -1
+    const Screen& sc = t.screens[s];
+    for (int i = 0; i < sc.n; ++i) if (t.blocks[sc.first + i].type == B_LIST) return i;
+    return -1;
+}
+
 // The tap rules of one loaded screen (plan decision 8), run after every screen is read.
 bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
     const Screen& sc = t.screens[s];
@@ -512,6 +641,17 @@ bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
     for (int i = 0; i < sc.n; ++i) {
         const Block& b = t.blocks[sc.first + i];
         const bool tap = b.tap.kind || b.hold.kind;
+        if (b.type != B_LIST && (b.tap.kind == v2nav::ACT_OPEN_ROW || b.hold.kind == v2nav::ACT_OPEN_ROW))
+            return say(why, whyCap, "screen \"%s\": block %d: open needs a list", sc.id, i);
+        if ((b.tap.kind == v2nav::ACT_PAGE || b.hold.kind == v2nav::ACT_PAGE) && listOf(t, s) < 0)
+            return say(why, whyCap, "screen \"%s\": block %d: page needs a list", sc.id, i);
+        if (b.type == B_LIST) {   // the list owns every press on it (plan decision 5): no tap block over it
+            for (int j = 0; j < sc.n; ++j) {
+                const Block& o = t.blocks[sc.first + j];
+                if (j != i && (o.tap.kind || o.hold.kind) && overlaps(o.r, b.r))
+                    return say(why, whyCap, "screen \"%s\": block %d: list overlaps block %d's tap", sc.id, i, j);
+            }
+        }
         if (b.type == B_BUTTON && !b.tap.kind) return say(why, whyCap, "screen \"%s\": a button needs on_tap", sc.id);
         if (tap && (b.r.w < v2lim::MIN_TAP || b.r.h < v2lim::MIN_TAP)) return say(why, whyCap, "screen \"%s\": block %d: taps need 44x44", sc.id, i);
         const Action both[2] = {b.tap, b.hold};
@@ -524,7 +664,7 @@ bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
             const Block& g = t.blocks[b.group];
             if (g.tap.kind || g.hold.kind) return say(why, whyCap, "screen \"%s\": a group with on_tap cannot hold taps", sc.id);
         }
-        taps += tap;
+        taps += tap && b.type != B_LIST;   // a list's rows are not in the hit list (the runner routes presses on it)
         holds += b.hold.kind != 0;
     }
     if (holds > 1) return say(why, whyCap, "screen \"%s\": more than one on_hold", sc.id);
@@ -543,8 +683,8 @@ bool classicRules(Ctx& c, const Screen& sc, bool (&used)[C_N]) {
     }
     if (sc.engine < C_N || b[0].type == B_CLASSIC) {
         const Classic w = sc.engine < C_N ? (Classic)sc.engine : b[0].classic;
-        if (used[w] && w == C_SCAN && (sc.engine < C_N || c.engineScan)) return say(c.why, c.whyCap, "scan is wrapped twice");
-        if (sc.engine < C_N) { used[w] = true; c.engineScan = true; }
+        if (used[w] && (sc.engine < C_N || (c.engines & (1u << w)))) return say(c.why, c.whyCap, "%s is wrapped twice", kClassic[w]);
+        if (sc.engine < C_N) { used[w] = true; c.engines = (uint16_t)(c.engines | 1u << w); }
     }
     if (b[0].type != B_CLASSIC) return true;
     for (int i = 1; i < sc.n; ++i)
@@ -569,6 +709,24 @@ int Theme::screenFor(Classic c) const {
 }
 
 bool colourFrom(const char* s, Color& out) {
+    if (!strncmp(s, "mix:", 4)) {   // mix:<role>,<role>,<n>/<d>, 1 <= n < d <= 8
+        char a[16], b[16];
+        const char* p = s + 4;
+        const char* comma = strchr(p, ',');
+        if (!comma || comma - p >= (long)sizeof a) return false;
+        memcpy(a, p, (size_t)(comma - p)); a[comma - p] = 0;
+        p = comma + 1;
+        comma = strchr(p, ',');
+        if (!comma || comma - p >= (long)sizeof b) return false;
+        memcpy(b, p, (size_t)(comma - p)); b[comma - p] = 0;
+        p = comma + 1;
+        if (!(p[0] >= '1' && p[0] <= '8') || p[1] != '/' || !(p[2] >= '1' && p[2] <= '8') || p[3]) return false;
+        const int n = p[0] - '0', d = p[2] - '0';
+        const int ra = pick(a, kRoles, 20), rb = pick(b, kRoles, 20);
+        if (ra < 0 || rb < 0 || n >= d) return false;
+        out = Color{3, (uint16_t)(ra | rb << 5 | n << 10 | (d - 1) << 13)};
+        return true;
+    }
     if (s[0] == '#') {
         if (strlen(s) != 7) return false;
         unsigned v = 0;
@@ -742,7 +900,7 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
         sc.first = out.nBlocks;
         sc.n = (uint8_t)k;
         out.nBlocks = (uint16_t)(out.nBlocks + k);
-        if (!classicRules(c, sc, used) || !scanRules(c, sc)) return false;
+        if (!classicRules(c, sc, used) || !engineRules(c, sc)) return false;
     }
     if (setTotal) memset(out.blocks + c.cap, 0, (size_t)setTotal * sizeof out.blocks[0]);
     for (int k = 0; k < C_N; ++k)

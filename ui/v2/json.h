@@ -2,8 +2,8 @@
 //
 // Theme files are untrusted SD input. The reader never allocates, never reads
 // past n, limits nesting to MAX_DEPTH, and accepts only what a theme needs:
-// objects, arrays, strings without \u escapes, 32-bit integers (fractional
-// numbers, true, false and null can only be skipped). The first error sticks:
+// objects, arrays, strings without \u escapes, 32-bit integers, true and false
+// (fractional numbers and null can only be skipped). The first error sticks:
 // every later call returns false and error()/offset() keep describing it.
 //
 // Walking an object:
@@ -28,6 +28,7 @@ public:
     bool nextItem();                          // positions at the next element; false at ']' (consumed) or on error
     bool str(char* out, size_t cap);          // a string value; longer than cap-1 is an error
     bool integer(long& v);                    // -?[0-9]+ within [-2^31, 2^31-1]
+    bool boolean(bool& v);                    // true or false (stage 4: a cell's skip_first)
     bool skip();                              // any one value
     bool end();                               // only whitespace remains
 

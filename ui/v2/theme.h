@@ -10,7 +10,8 @@
 // uinav::Screen order; ui/v2/runner.h asserts the match) over the whole panel or
 // only the body band; text, value, picture, button and group are the stage-2
 // blocks; count, badge, channel, radar and spectrum are Scan's parts, allowed only on a screen with
-// "engine": "scan" (stage 3; docs/v2/format.md). Shared chrome sets are copied into screens at load.
+// "engine": "scan" (stage 3; docs/v2/format.md). Stage 4: list draws a list source's visible rows through a row
+// template (cells in Theme::cells), on the codex or echoes engine screen. Shared chrome sets are copied into screens at load.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -23,10 +24,13 @@ const char* classicName(Classic c);                 // "scan" ... "files"; "" fo
 bool classicFrom(const char* name, Classic& out);
 
 enum BlockType : uint8_t { B_CLASSIC, B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP,
-                           B_COUNT, B_BADGE, B_CHANNEL, B_RADAR, B_SPECTRUM };   // stage 3: Scan's parts (engine screen only)
+                           B_COUNT, B_BADGE, B_CHANNEL, B_RADAR, B_SPECTRUM,     // stage 3: Scan's parts (engine screen only)
+                           B_LIST };                                            // stage 4: a list source's rows
 
 struct Rect16 { int16_t x, y, w, h; };
-struct Color { uint8_t kind; uint16_t v; };          // 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef)
+// kind 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef), 3 mix (stage 4: "mix:a,b,n/d" = Canvas::mix of two
+// roles, v = a | b << 5 | n << 10 | (d - 1) << 13), 4 band (a cell only: the row's band colour, domr::bandColor).
+struct __attribute__((packed)) Color { uint8_t kind; uint16_t v; };   // packed (3 bytes): the Theme stays within 64 KB
 enum Align : uint8_t { AL_LEFT, AL_CENTER, AL_RIGHT };
 enum VAlign : uint8_t { VA_TOP, VA_MIDDLE, VA_BOTTOM };
 enum Show : uint8_t { SH_TEXT, SH_TITLE, SH_BATTERY, SH_SD, SH_POI, SH_REC };
@@ -34,7 +38,7 @@ enum Icon : uint8_t { IC_NONE, IC_MENU };
 enum UnderWhen : uint8_t { UW_NEVER, UW_ALWAYS, UW_ON, UW_SELECTED };
 enum Tone : uint8_t { T_NEUTRAL, T_GOOD, T_WARN, T_OFF, T_ON, T_ALERT, T_N };
 struct Action { uint8_t kind; uint8_t arg; };        // kinds: v2nav::ActionKind; 0 = none
-struct Look { Color bg, ink; };                      // a button's pressed/selected look; kind 0 = the normal one
+struct Look { Color bg, ink, edge; };                // a button's pressed/selected/disabled look; kind 0 = the normal one
 struct Frame9 { uint8_t art; uint8_t slice[4]; };    // art 0xFF = none; slice l,t,r,b
 
 // One block. r is absolute (group children resolved). str indexes Theme::strings (text, a value's template,
@@ -45,13 +49,30 @@ struct Block {
     BlockType type; Classic classic; Rect16 r; int16_t group; uint16_t str;
     uint8_t source, show, icon, font, scale, fit;
     Align align; VAlign valign; uint8_t art;
-    Color bg, ink; Color tone[T_N];
+    Color bg, ink;
     uint8_t textY;                                   // text_y: the text's top from r.y (overrides valign); 0xFF none
     int8_t ulY; uint8_t ulX; uint16_t ulW; Color ulInk; UnderWhen ulWhen;   // ulW 0: label-wide at the label's x
-    Look pressed, selected; Frame9 frame; Action tap, hold;
+    Frame9 frame; Action tap, hold;
     Color accent;                                    // count: the accent bar (default magenta / ice / green by source)
+    // Stage 4. textX: the text's left from r.x (overrides align); 0xFF none. A button's 1 px edge and its disabled look
+    // (its action can do nothing now). A list: row_h, its cells Theme::cells[firstCell .. +nCells); its empty-list
+    // words' top from r.y is textY (0xFF: the middle).
+    uint8_t textX;
+    // A value's tones and a button's looks never meet (each key is allowed on one type only): they share the bytes, so
+    // the Theme stays within 64 KB with the stage-4 fields (sim/test_v2_loader theme_size).
+    union {
+        Color tone[T_N];                             // value
+        struct { Look pressed, selected, disabled; Color edge; };   // button
+    };
+    uint8_t rowH, nCells;
+    uint16_t firstCell;
 };
-// blocks[first .. first+n). engine: C_N, or C_SCAN for a block screen that stands for today's Scan ("engine": "scan").
+// One cell of a list's row template, placed relative to the row. field / when: an index into the list source's fields
+// (v2data::fieldName), 0xFF none. when: drawn only when that field reads non-empty / true. skipFirst: not on the first
+// visible row (dividers). text: scale or fit, wrap 1..2 lines (split by domr::nameBreak), align; meter: lit ink, off.
+enum CellKind : uint8_t { CK_TEXT, CK_BOX, CK_FRAME, CK_METER };
+struct Cell { CellKind kind; uint8_t field, when; bool skipFirst; Rect16 r; uint8_t scale, fit, wrap; Align align; Color ink, off; };
+// blocks[first .. first+n). engine: C_N, or the classic a block screen stands for ("engine": "scan" | "codex" | "echoes").
 struct Screen { char id[v2lim::MAX_ID + 1]; uint16_t first; uint8_t n; Color bg; uint8_t engine; };
 
 struct Theme {
@@ -67,6 +88,8 @@ struct Theme {
     char sets[v2lim::MAX_SETS][v2lim::MAX_ID + 1];  // set ids (their blocks are copied into screens at load)
     char art[v2lim::MAX_ART_FILES][v2lim::MAX_FILE + 1];
     char fonts[v2lim::MAX_FONT_FILES][v2lim::MAX_FILE + 1];
+    Cell cells[v2lim::MAX_CELLS];                   // list row templates (stage 4)
+    uint16_t nCells;
     int screenFor(Classic c) const;                 // the screen that wraps c (wraps(i) == c), or -1
     int wraps(int screen) const {                   // the Classic a screen stands for (its classic block or its engine), or -1
         const int cb = classicBlock(screen);
@@ -81,7 +104,8 @@ struct Theme {
     }
 };
 
-// A colour: a v1 role name ("void" ... "red", themepack::ROLE_KEYS) or "#rrggbb".
+// A colour: a v1 role name ("void" ... "red", themepack::ROLE_KEYS), "#rrggbb" or "mix:<role>,<role>,<n>/<d>"
+// (1 <= n < d <= 8). "band" (cells only) is read by the loader, not here.
 bool colourFrom(const char* s, Color& out);
 
 // Reads a theme-relative file ("theme.json", "sets/<id>.json", "screens/<id>.json") into buf.

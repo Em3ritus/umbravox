@@ -33,4 +33,10 @@ constexpr int MAX_TAPS = 22;                 // tap blocks on a block-only scree
 constexpr int MIN_RADAR_BOX = 53;
 constexpr int MAX_RADAR_BOX = 209;
 constexpr int MIN_BLOCK = 8;                 // other blocks' minimum w and h (group 1x1; picture = its art)
+// Stage 4: list row templates (plan decision 10).
+constexpr int MAX_CELLS = 256;               // cells per theme (Theme::cells)
+constexpr int MAX_ROW_CELLS = 12;            // cells per list
+constexpr int MIN_ROW_H = 12;
+constexpr int MAX_ROW_H = 160;
+constexpr int MAX_LIST_ROWS = 8;             // visible rows (at most the source's window too)
 }  // namespace v2lim

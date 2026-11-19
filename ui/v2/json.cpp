@@ -109,6 +109,15 @@ bool Reader::integer(long& v) {
     return true;
 }
 
+bool Reader::boolean(bool& v) {
+    if (err_) return false;
+    ws();
+    if (i_ >= n_) return fail("unexpected end");
+    if (s_[i_] == 't') { if (!lit("true")) return false; v = true; return true; }
+    if (s_[i_] == 'f') { if (!lit("false")) return false; v = false; return true; }
+    return fail("expected true or false");
+}
+
 bool Reader::lit(const char* word) {
     for (const char* w = word; *w; ++w, ++i_) {
         if (i_ >= n_) return fail("unexpected end");

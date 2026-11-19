@@ -123,7 +123,18 @@ static void every_prefix_refused() {
     expect(all, "every_prefix_refused: each shorter prefix refused");
 }
 
+static void booleans() {
+    bool v = false;
+    { Reader r = R("true"); expect(r.boolean(v) && v && r.end(), "booleans: true"); }
+    { Reader r = R("false"); v = true; expect(r.boolean(v) && !v && r.end(), "booleans: false"); }
+    { Reader r = R("tru"); expect(!r.boolean(v) && !r.ok(), "booleans: tru refused"); }
+    { Reader r = R("1"); expect(!r.boolean(v), "booleans: 1 refused"); }
+    { Reader r = R("[true,false]"); bool a = false, b = true;
+      expect(r.arrayBegin() && r.nextItem() && r.boolean(a) && r.nextItem() && r.boolean(b) && !r.nextItem() && r.ok() && a && !b, "booleans: in an array"); }
+}
+
 int main() {
+    booleans();
     object_walk(); empty_containers(); int_range(); string_rules(); depth_limit();
     trailing(); sticky_error(); every_prefix_refused();
     printf("%d/%d checks passed\n", checks - fails, checks);

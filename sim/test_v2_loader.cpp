@@ -4,6 +4,7 @@
 #include "../ui/v2/theme.h"
 #include "../ui/themepack.h"
 #include "../ui/v2/nav.h"
+#include "../ui/v2/data.h"
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -50,10 +51,10 @@ static bool run(Files& f, char* why, size_t whyCap = 96) {
     why[0] = 0;
     return load(src, T, scratch.data(), scratch.size(), why, whyCap);
 }
-static void refuses(Files f, const char* want, const char* name) {
+static void refuses(Files f, const char* want, const std::string& name) {
     char why[96];
     const bool ok = run(f, why);
-    expect(!ok && !strcmp(why, want), std::string(name) + ": \"" + want + "\"" + (ok ? " (loaded!)" : strcmp(why, want) ? std::string(" got \"") + why + "\"" : ""));
+    expect(!ok && !strcmp(why, want), name + ": \"" + want + "\"" + (ok ? " (loaded!)" : strcmp(why, want) ? std::string(" got \"") + why + "\"" : ""));
 }
 static void refusesPrefix(Files f, const char* want, const char* name) {
     char why[96];
@@ -125,7 +126,7 @@ static void refusals() {
     { Files f = valid(); f["theme.json"] = manifest(allIds() + ",\"menu\""); refuses(f, "screen \"menu\" listed twice", "duplicate id"); }
     { Files f = valid(); f["theme.json"] = manifest(allIds(), "", "nowhere"); refuses(f, "start screen \"nowhere\" not listed", "start not listed"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[]}"; refuses(f, "screen \"scan\": no blocks", "no blocks"); }
-    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"list\",\"rect\":[0,0,480,320]}]}"; refuses(f, "screen \"scan\": unknown block type \"list\"", "unknown type"); }
+    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"table\",\"rect\":[0,0,480,320]}]}"; refuses(f, "screen \"scan\": unknown block type \"table\"", "unknown type"); }
     { Files f = valid(); f["screens/scan.json"] = screenFile("grimoire"); refuses(f, "screen \"scan\": unknown classic screen \"grimoire\"", "unknown classic"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect 3 ints"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320,1],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect 5 ints"); }
@@ -520,6 +521,168 @@ static void names_19() {
     refuses(withX(text(0, 0, 100, 20, "A"), ",\"art\":[\"abcdefghijklmnopqrst.art\"]"), "bad art file \"abcdefghijklmnopqrst.art\"", "names_19: 20 refused");
 }
 
+
+// ---- stage 4: list blocks, row cells, colours, button edge/disabled, codex/echoes engine screens, actions ----
+// Task 6's built-in Codex row template (row 380 wide, 44 high).
+static std::string codexCells(int w = 396) {
+    const std::string W = std::to_string(w);
+    return "[{\"kind\":\"box\",\"rect\":[4,0," + std::to_string(w - 8) + ",1],\"ink\":\"edge\",\"skip_first\":true},"
+           "{\"kind\":\"box\",\"rect\":[0,2,3,40],\"ink\":\"band\"},"
+           "{\"kind\":\"text\",\"rect\":[10,6," + std::to_string(w - 60) + ",30],\"field\":\"name\",\"scale\":2,\"wrap\":2,\"ink\":\"text\",\"align\":\"left\"},"
+           "{\"kind\":\"text\",\"rect\":[10,6,60,7],\"field\":\"hidden\",\"ink\":\"dim\",\"align\":\"left\"},"
+           "{\"kind\":\"meter\",\"rect\":[" + std::to_string(w - 44) + ",22,23,16],\"field\":\"rssi\",\"ink\":\"band\",\"off\":\"edge\"},"
+           "{\"kind\":\"text\",\"rect\":[" + std::to_string(w - 80) + ",6,76,7],\"field\":\"chan\",\"ink\":\"dim\",\"align\":\"right\"},"
+           "{\"kind\":\"frame\",\"rect\":[1,1," + std::to_string(w - 2) + ",42],\"ink\":\"red\",\"when\":\"threat\"}]";
+}
+static std::string listBlk(const std::string& rect, const std::string& extra) { return "{\"type\":\"list\",\"rect\":" + rect + extra + "}"; }
+static std::string codexList(const std::string& rect = "[0,88,396,132]", const std::string& extra = "") {
+    return listBlk(rect, ",\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":" + codexCells() + ",\"on_tap\":\"open\"" + extra);
+}
+static Files withCodex(const std::string& blocks) {
+    Files f = valid();
+    f["screens/codex.json"] = "{\"engine\":\"codex\",\"blocks\":[" + blocks + "]}";
+    return f;
+}
+static std::string echoList(const std::string& rect, int rowH, const std::string& extra = "") {
+    return listBlk(rect, ",\"source\":\"echoes.rows\",\"row_h\":" + std::to_string(rowH) +
+                   ",\"rows\":[{\"kind\":\"text\",\"rect\":[3,3,100,7],\"field\":\"seeking\"}]" + extra);
+}
+static Files withEchoes(const std::string& blocks) {
+    Files f = valid();
+    f["screens/echoes.json"] = "{\"engine\":\"echoes\",\"blocks\":[" + blocks + "]}";
+    return f;
+}
+
+static void list_loads() {
+    if (!loads(withCodex(codexList()), "list_loads: a codex engine screen with a list loads")) return;
+    const int s = indexOf("codex");
+    const Block& b = T.blocks[T.screens[s].first];
+    expect(b.type == B_LIST && rectIs(b.r, 0, 88, 396, 132) && b.source == v2data::S_CODEX_ROWS && b.rowH == 44 && b.nCells == 7 &&
+           b.firstCell == 0 && b.tap.kind == v2nav::ACT_OPEN_ROW && T.nCells == 7, "list_loads: the list block's fields");
+    const Cell* c = &T.cells[b.firstCell];
+    uint8_t fName = 0, fHidden = 0, fRssi = 0, fChan = 0, fThreat = 0;
+    v2data::fieldFrom(v2data::S_CODEX_ROWS, "name", fName); v2data::fieldFrom(v2data::S_CODEX_ROWS, "hidden", fHidden);
+    v2data::fieldFrom(v2data::S_CODEX_ROWS, "rssi", fRssi); v2data::fieldFrom(v2data::S_CODEX_ROWS, "chan", fChan);
+    v2data::fieldFrom(v2data::S_CODEX_ROWS, "threat", fThreat);
+    expect(c[0].kind == CK_BOX && c[0].skipFirst && rectIs(c[0].r, 4, 0, 388, 1) && c[0].ink.kind == 1 && c[0].ink.v == themepack::R_EDGE &&
+           c[1].kind == CK_BOX && c[1].ink.kind == 4 && !c[1].skipFirst &&
+           c[2].kind == CK_TEXT && c[2].field == fName && c[2].scale == 2 && c[2].wrap == 2 && c[2].align == AL_LEFT &&
+           c[3].field == fHidden && c[4].kind == CK_METER && c[4].field == fRssi && c[4].off.v == themepack::R_EDGE && c[4].ink.kind == 4 &&
+           c[5].field == fChan && c[5].align == AL_RIGHT && c[6].kind == CK_FRAME && c[6].when == fThreat && c[6].field == 0xFF,
+           "list_loads: the cells pool in file order");
+    expect(c[0].when == 0xFF && c[2].wrap == 2 && c[3].wrap == 1 && c[3].scale == 1, "list_loads: cell defaults (no when, wrap 1, scale 1)");
+}
+
+static void engine_codex_echoes() {
+    Files f = withCodex(codexList());
+    f["screens/echoes.json"] = "{\"engine\":\"echoes\",\"blocks\":[" + echoList("[8,84,464,140]", 70) + "]}";
+    if (!loads(f, "engine_codex_echoes: loads")) return;
+    expect(T.wraps(indexOf("codex")) == C_CODEX && T.screenFor(C_CODEX) == indexOf("codex") && T.screens[indexOf("codex")].engine == C_CODEX,
+           "engine_codex_echoes: codex wraps C_CODEX");
+    expect(T.wraps(indexOf("echoes")) == C_ECHOES && T.screenFor(C_ECHOES) == indexOf("echoes"), "engine_codex_echoes: echoes wraps C_ECHOES");
+    Files g = withCodex(codexList());
+    g["theme.json"] = manifest(allIds() + ",\"x\"");
+    g["screens/x.json"] = screenFile("codex");
+    refuses(g, "codex is wrapped twice", "engine_codex_echoes: an engine codex plus a classic codex");
+}
+
+static void list_rules() {
+    refuses(withCodex(codexList() + "," + codexList("[0,230,396,44]")), "screen \"codex\": more than one list", "list_rules: two lists");
+    for (const char* rh : {"11", "161"})
+        refuses(withCodex(listBlk("[0,88,396,132]", std::string(",\"source\":\"codex.filtered\",\"row_h\":") + rh + ",\"rows\":" + codexCells())),
+                "screen \"codex\": block 0: row_h must be 12 to 160", std::string("list_rules: row_h ") + rh);
+    refuses(withCodex(listBlk("[0,88,396,132]", ",\"source\":\"codex.filtered\",\"rows\":" + codexCells())),
+            "screen \"codex\": block 0: row_h must be 12 to 160", "list_rules: row_h missing");
+    refuses(withCodex(listBlk("[0,88,396,129]", ",\"source\":\"codex.filtered\",\"row_h\":43,\"rows\":[],\"on_tap\":\"open\"")),
+            "screen \"codex\": block 0: a list with on_tap needs row_h of 44 or more", "list_rules: on_tap row_h 43");
+    loads(withCodex(listBlk("[0,88,396,128]", ",\"source\":\"codex.filtered\",\"row_h\":16,\"rows\":[]")), "list_rules: 8 codex rows of 16 px load");
+    refuses(withCodex(listBlk("[0,88,396,144]", ",\"source\":\"codex.filtered\",\"row_h\":16,\"rows\":[]")),
+            "screen \"codex\": block 0: codex.filtered shows at most 8 rows", "list_rules: 9 codex rows refused");
+    loads(withEchoes(echoList("[0,88,396,96]", 16)), "list_rules: 6 echo rows load");
+    refuses(withEchoes(echoList("[0,88,396,112]", 16)), "screen \"echoes\": block 0: echoes.rows shows at most 6 rows", "list_rules: 7 echo rows refused");
+    refuses(withCodex(listBlk("[0,88,396,132]", ",\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":[{\"kind\":\"text\",\"rect\":[0,0,9,7],\"field\":\"ssid\"}]")),
+            "screen \"codex\": block 0: unknown field \"ssid\"", "list_rules: unknown field");
+    refuses(withCodex(listBlk("[0,88,396,132]", ",\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":[{\"kind\":\"text\",\"rect\":[0,0,9,7],\"field\":\"seeking\"}]")),
+            "screen \"codex\": block 0: unknown field \"seeking\"", "list_rules: another source's field");
+    refuses(withCodex(listBlk("[0,88,396,132]", ",\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":[{\"kind\":\"box\",\"rect\":[0,0,1,1]},{\"kind\":\"box\",\"rect\":[390,0,7,1]}]")),
+            "screen \"codex\": block 0: cell 1 outside the row", "list_rules: cell past the row's width");
+    refuses(withCodex(listBlk("[0,88,396,132]", ",\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":[{\"kind\":\"box\",\"rect\":[0,40,1,5]}]")),
+            "screen \"codex\": block 0: cell 0 outside the row", "list_rules: cell past the row's height");
+    std::string thirteen = "[";
+    for (int i = 0; i < 13; ++i) thirteen += std::string(i ? "," : "") + "{\"kind\":\"box\",\"rect\":[0,0,1,1]}";
+    refuses(withCodex(listBlk("[0,88,396,132]", ",\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":" + thirteen + "]")),
+            "screen \"codex\": block 0: more than 12 cells", "list_rules: 13 cells");
+    refuses(withCodex(codexList("[0,88,396,132]", ",\"on_hold\":\"menu\"")), "screen \"codex\": block 0: a list cannot have on_hold", "list_rules: on_hold");
+    refuses(withCodex(codexList() + ",{\"type\":\"button\",\"rect\":[300,200,96,44],\"label\":\"B\",\"on_tap\":\"menu\"}"),
+            "screen \"codex\": block 0: list overlaps block 1's tap", "list_rules: a tap block over the list");
+    loads(withCodex(codexList() + ",{\"type\":\"text\",\"rect\":[300,200,96,20],\"text\":\"T\"}"), "list_rules: a text block over the list loads");
+    refuses(withEchoes(echoList("[8,84,464,140]", 70, ",\"on_tap\":\"open\"")), "screen \"echoes\": block 0: echoes.rows rows cannot be opened", "list_rules: open on echoes");
+    refuses(withCodex(listBlk("[0,88,396,132]", ",\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":[{\"kind\":\"box\",\"rect\":[0,0,1,1],\"ink\":\"mix:void,panel,1/2\"},{\"kind\":\"box\",\"rect\":[0,0,1,1],\"ink\":\"#12345\"}]")),
+            "screen \"codex\": block 0: bad colour \"#12345\"", "list_rules: a cell's bad colour");
+}
+
+static void list_needs_engine() {
+    refuses(withX(codexList("[0,88,396,132]")), "screen \"x\": block 0: codex.filtered needs the codex screen", "list_needs_engine: codex.filtered on x");
+    refuses(withX(blk("value", 0, 0, 100, 20, ",\"source\":\"codex.range\"")), "screen \"x\": block 0: codex.range needs the codex screen", "list_needs_engine: codex.range on x");
+    refuses(withCodex(codexList() + "," + blk("value", 0, 0, 100, 20, ",\"source\":\"echoes.page\"")), "screen \"codex\": block 1: echoes.page needs the echoes screen", "list_needs_engine: echoes.page on codex");
+    refuses(withX(blk("value", 0, 0, 100, 20, ",\"source\":\"wifi.count\"")), "screen \"x\": block 0: wifi.count needs the scan screen", "list_needs_engine: stage-3 message unchanged");
+    for (const char* any : {"codex.filter", "selected.name", "selected.band"})
+        loads(withX(blk("value", 0, 0, 100, 20, std::string(",\"source\":\"") + any + "\"")), std::string("list_needs_engine: ") + any + " anywhere");
+    refuses(withCodex(codexList() + "," + blk("value", 0, 0, 100, 20, ",\"source\":\"codex.filtered\"")), "screen \"codex\": block 1: bad source", "list_needs_engine: a list source on a value");
+}
+
+static void colour_forms() {
+    Color c{};
+    expect(colourFrom("mix:void,panel,1/3", c) && c.kind == 3 && c.v == (uint16_t)(0 | 1 << 5 | 1 << 10 | 2 << 13), "colour_forms: mix:void,panel,1/3 -> kind 3, a|b<<5|n<<10|(d-1)<<13");
+    expect(colourFrom("mix:witchHi,red,7/8", c) && c.kind == 3 && c.v == (uint16_t)(9 | 19 << 5 | 7 << 10 | 7 << 13), "colour_forms: mix:witchHi,red,7/8");
+    for (const char* bad : {"mix:void,panel,3/3", "mix:x,panel,1/3", "mix:void,panel,0/3", "mix:void,panel,1/9", "mix:void,panel", "mix:void,panel,1/3x", "mix:#000000,panel,1/2", "band"})
+        expect(!colourFrom(bad, c), std::string("colour_forms: refused ") + bad);
+    refuses(withX(text(0, 0, 100, 40, "A", ",\"ink\":\"band\"")), "screen \"x\": block 0: bad colour \"band\"", "colour_forms: band outside a cell");
+    if (loads(withX(text(0, 0, 100, 40, "A", ",\"bg\":\"mix:void,panel,1/2\"")), "colour_forms: a mix bg loads"))
+        expect(T.blocks[T.screens[indexOf("x")].first].bg.kind == 3, "colour_forms: stored as kind 3");
+}
+
+static void button_edge_disabled() {
+    const std::string b = "{\"type\":\"button\",\"rect\":[0,0,96,44],\"label\":\"P\",\"on_tap\":\"menu\",\"edge\":\"edge\","
+                          "\"pressed\":{\"edge\":\"witchHi\"},\"disabled\":{\"ink\":\"dim\",\"bg\":\"void\",\"edge\":\"grid\"},\"text_x\":27}";
+    if (loads(withX(b), "button_edge_disabled: loads")) {
+        const Block& k = T.blocks[T.screens[indexOf("x")].first];
+        expect(k.edge.kind == 1 && k.edge.v == themepack::R_EDGE && k.pressed.edge.v == themepack::R_WITCHHI && k.disabled.ink.v == themepack::R_DIM &&
+               k.disabled.bg.v == themepack::R_VOID && k.disabled.edge.v == themepack::R_GRID && k.textX == 27, "button_edge_disabled: edge, looks and text_x stored");
+    }
+    if (loads(withX(text(0, 0, 100, 40, "A")), "button_edge_disabled: defaults")) {
+        const Block& k = T.blocks[T.screens[indexOf("x")].first];
+        expect(k.edge.kind == 0 && k.disabled.ink.kind == 0 && k.textX == 0xFF, "button_edge_disabled: no edge, no disabled look, no text_x");
+    }
+    refuses(withX(text(0, 0, 100, 40, "A", ",\"edge\":\"edge\"")), "screens/x.json: unknown key \"edge\"", "button_edge_disabled: edge only on buttons");
+    refuses(withX(text(0, 0, 100, 40, "A", ",\"text_x\":100")), "screen \"x\": block 0: text_x outside the block", "button_edge_disabled: text_x past the block");
+}
+
+static void parse_list_actions() {
+    const char* ids[] = {"scan"};
+    const struct { const char* s; uint8_t kind, arg; } ok[] = {{"open", v2nav::ACT_OPEN_ROW, 0}, {"page:prev", v2nav::ACT_PAGE, 0},
+                                                              {"page:next", v2nav::ACT_PAGE, 1}, {"filter:located", v2nav::ACT_FILTER, 3}};
+    for (auto& k : ok) {
+        Action a{0, 0}; char why[64] = "";
+        expect(v2nav::parseAction(k.s, ids, 1, a, why, sizeof why) && a.kind == k.kind && a.arg == k.arg, std::string("parse_list_actions: ") + k.s);
+    }
+    Action a{0, 0}; char why[64] = "";
+    expect(!v2nav::parseAction("page:up", ids, 1, a, why, sizeof why) && !strcmp(why, "unknown action \"page:up\""), "parse_list_actions: page:up refused");
+    refuses(withX(text(0, 0, 100, 44, "A", ",\"on_tap\":\"open\"")), "screen \"x\": block 0: open needs a list", "parse_list_actions: open on a text block");
+    refuses(withX(text(0, 0, 100, 44, "A", ",\"on_tap\":\"page:next\"")), "screen \"x\": block 0: page needs a list", "parse_list_actions: page with no list");
+    refuses(withCodex(listBlk("[0,88,396,132]", ",\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":[],\"on_tap\":\"menu\"")),
+            "screen \"codex\": block 0: a list's on_tap must be open", "parse_list_actions: a list's on_tap other than open");
+    loads(withCodex(codexList() + ",{\"type\":\"button\",\"rect\":[400,88,76,44],\"label\":\"P\",\"on_tap\":\"page:prev\"}"), "parse_list_actions: page beside a list loads");
+}
+
+static void stage3_messages() {
+    refuses(withX(blk("radar", 0, 0, 101, 101)), "screen \"x\": block 0: radar needs the scan screen", "stage3_messages: radar on x");
+    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\"", "stage3_messages: engine menu");
+    Files f = withX(scanBlocks());
+    f["screens/x.json"] = "{\"engine\":\"scan\",\"blocks\":[" + scanBlocks() + "]}";
+    refuses(f, "scan is wrapped twice", "stage3_messages: scan wrapped twice");
+}
+
 int main() {
     valid_theme_loads(); start_not_first(); classic_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
@@ -527,6 +690,7 @@ int main() {
     assets_listed(); menu_key(); stage1_themes_still_load(); theme_size(); text_y_and_underline_box();
     engine_screen_loads(); engine_rules(); scan_only_on_engine(); scan_block_sizes(); count_defaults(); parse_new_actions();
     text_y_bounds(); underline_bounds(); names_19();
+    list_loads(); engine_codex_echoes(); list_rules(); list_needs_engine(); colour_forms(); button_edge_disabled(); parse_list_actions(); stage3_messages();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

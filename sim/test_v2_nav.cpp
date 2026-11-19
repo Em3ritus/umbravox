@@ -277,10 +277,35 @@ static void reach_engine() {
         expect(target(T, indexOf("scan"), Action{ACT_FILTER, 2}) == T.screenFor(C_CODEX), "reach_engine: target(filter) is codex");
 }
 
+
+// Stage 4: an engine Codex has no classic edges; Detail is reached through a list's open.
+static Files openReach(bool open) {
+    Files f = engineReach("go:codex");
+    f["screens/codex.json"] = "{\"engine\":\"codex\",\"blocks\":[{\"type\":\"list\",\"rect\":[0,88,396,132],\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":[]" +
+                              std::string(open ? ",\"on_tap\":\"open\"" : "") + "}," + button(0, 276, 96, 44, "go:domain") + "]}";
+    return f;
+}
+// Any valid theme also reaches Detail through Domain's classic edge, so the check is on the codex screen's own edges.
+static bool codexReachesDetail() {
+    const int cs = indexOf("codex");
+    const Screen& sc = T.screens[cs];
+    bool d = false;
+    for (int i = 0; i < sc.n; ++i) { const Block& b = T.blocks[sc.first + i]; d |= target(T, cs, b.tap) == T.screenFor(C_DETAIL) || target(T, cs, b.hold) == T.screenFor(C_DETAIL); }
+    return d;
+}
+static void reach_open() {
+    if (loads(openReach(false), "reach_open: an engine codex without open loads"))
+        expect(T.classicBlock(indexOf("codex")) < 0 && !codexReachesDetail(), "reach_open: no classic edge, no block edge to detail");
+    if (loads(openReach(true), "reach_open: a list with open loads"))
+        expect(codexReachesDetail() && target(T, indexOf("codex"), Action{ACT_OPEN_ROW, 0}) == T.screenFor(C_DETAIL) && T.screenFor(C_DETAIL) >= 0,
+               "reach_open: the list's open is the codex screen's edge to detail");
+    expect(target(T, indexOf("codex"), Action{ACT_FILTER, 3}) == T.screenFor(C_CODEX), "reach_open: filter:located targets codex");
+}
+
 int main() {
     parse_actions(); classic_edges_match_v1_hits(); reachable_builtin_shape(); unreachable_reported(); tap_size();
     taps_limit_classic(); one_hold(); button_needs_tap(); stage1_full_classics_reachable();
-    body_hits_match_v1(); taps_limit_per_classic(); reach_engine();
+    body_hits_match_v1(); taps_limit_per_classic(); reach_engine(); reach_open();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
