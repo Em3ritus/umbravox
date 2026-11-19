@@ -125,24 +125,28 @@ void listThemes() {
     free(names); free(json);
     p.sort();
 }
-// USE: write /themes/v2.txt (delete it for BUILT-IN), then restart as the console REBOOT does (device/main.cpp).
+// USE: v2pick::apply writes /themes/v2.txt only once the whole name is on the card (v2.tmp, then a rename), or deletes
+// it for BUILT-IN; the device then restarts as the console REBOOT does (device/main.cpp).
+struct CardIo {
+    bool present() const { return sdlog::present(); }
+    uint32_t size(const char* p) const { return sdlog::sizeOf(p); }
+    bool write(const char* p, const char* d, uint32_t n) {   // the upload handle (a USE during a USB put would cut it short)
+        bool ok = sdlog::upOpen(p);
+        ok = ok && sdlog::upWrite(reinterpret_cast<const uint8_t*>(d), n);
+        return sdlog::upClose() && ok;
+    }
+    bool remove(const char* p) { return sdlog::removeFile(p); }
+    bool rename(const char* a, const char* b) { return sdlog::renameFile(a, b); }
+};
 void applyUse(const v2pick::Use& u) {
     v2pick::Picker& p = live_->runner.picker();
-    bool ok;
-    if (u.builtin) {
-        ok = !sdlog::sizeOf(V2TXT) || sdlog::removeFile(V2TXT);
-    } else {
-        ok = sdlog::upOpen(V2TXT);
-        ok = ok && sdlog::upWrite(reinterpret_cast<const uint8_t*>(u.folder), (uint32_t)strlen(u.folder));
-        ok = sdlog::upClose() && ok;
-        ok = ok && sdlog::sizeOf(V2TXT) == strlen(u.folder);
-    }
-    if (!ok) {
-        p.setStatus(v2pick::ST_WRITE_FAILED);
-        elog::event(elog::WARN, "v2", "v2.txt could not be written");
+    CardIo io;
+    const v2pick::Status st = v2pick::apply(u, io);
+    p.setStatus(st);
+    if (st != v2pick::ST_RESTARTING) {
+        if (st == v2pick::ST_WRITE_FAILED) elog::event(elog::WARN, "v2", "v2.txt could not be written");
         return;
     }
-    p.setStatus(v2pick::ST_RESTARTING);
     Serial.printf("v2: chosen on the device: %s\n", u.builtin ? "built-in" : u.folder);
     elog::event(elog::INFO, "v2", "chosen on the device: %s", u.builtin ? "built-in" : u.folder);
     reboot_ = true;

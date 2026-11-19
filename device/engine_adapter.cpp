@@ -346,7 +346,8 @@ bool acceptsTouch() {
     }
     return true;
 }
-bool pending() {
+// The current v1 engine's frame (today's pending()).
+static bool v1EnginePending() {
     switch (cur_) {
         case uinav::Screen::Scan:   return eScan_.pending();
         case uinav::Screen::Domain: return eDomain_.pending();
@@ -361,6 +362,15 @@ bool pending() {
         case uinav::Screen::Files:  return eFiles_.pending();
     }
     return false;
+}
+// A frame is pending: on a screen the runner owns, the runner's (main.cpp snapshots, and so presents, only between
+// frames, as v1 does); else today's v1 engine's.
+bool pending() {
+#if defined(UMBRAVOX_V2)
+    return v2frame::framePending(v2Owned(), v1EnginePending(), v2_ && v2_->pending());
+#else
+    return v1EnginePending();
+#endif
 }
 
 void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
@@ -423,7 +433,7 @@ void setV2(const V2Hooks* h) { v2_ = h; v1Chrome_ = false; }
 // Serve the current v1 engine's pending frame without composing it (plan decisions 2 and 15): its transition settles
 // (touch is accepted) and nothing is drawn under the runner's screen.
 void drainV1() {
-    for (int guard = 0; guard < 64 && pending(); ++guard) {
+    for (int guard = 0; guard < 64 && v1EnginePending(); ++guard) {
         switch (cur_) {
             case uinav::Screen::Scan:   eScan_.nextSlice(H_); break;
             case uinav::Screen::Domain: eDomain_.nextSlice(H_); break;
@@ -484,7 +494,7 @@ void v2Rows(int y0, int y1) {
 
 bool service(int budgetStrips) {
 #if defined(UMBRAVOX_V2)
-    const bool v1Pending = pending(), v2Pending = v2_ && v2_->pending();
+    const bool v1Pending = v1EnginePending(), v2Pending = v2_ && v2_->pending();
     if (!v1Pending && !v2Pending) return false;
     const bool logFrame = v1Pending || (v2Owned() && v2Pending);   // FRAMELOG: the frame on screen, v1's or the runner's
 #else

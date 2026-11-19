@@ -99,11 +99,13 @@ public:
             n.frame = 0;
             if (b.type == v2theme::B_PICTURE && assets_ && b.art < v2lim::MAX_ART_FILES && assets_->art[b.art] && artpack::animated(*assets_->art[b.art]))
                 n.frame = (uint8_t)scanr::decorFrame(*assets_->art[b.art], now, v2lim::PANEL_W);
-            n.sig = sign(n, b, c, d.scan, now);
-            n.motion = motion(b, d.scan, now);
+            // Scan's parts are drawn at the scene's own clock (sc.now), not at present's: sign them at it too.
+            const uint32_t clk = d.scan && b.type >= v2theme::B_COUNT && b.type <= v2theme::B_SPECTRUM ? d.scan->now : now;
+            n.sig = sign(n, b, c, d.scan, clk);
+            n.motion = motion(b, d.scan, clk);
             n.at = st_[i].at;
-            if (n.sig != st_[i].sig) { mark(b.r); n.at = now; }
-            else if (n.motion != st_[i].motion) { markSweep(b, d.scan, st_[i].at, now); n.at = now; }
+            if (n.sig != st_[i].sig) { mark(b.r); n.at = clk; }
+            else if (n.motion != st_[i].motion) { markSweep(b, d.scan, st_[i].at, clk); n.at = clk; }
             st_[i] = n;
         }
         v2draw::Ring ring{false, 0, 0, 0};

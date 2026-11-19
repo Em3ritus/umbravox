@@ -79,4 +79,21 @@ private:
     Status status_ = ST_NONE;
 };
 
+constexpr const char* V2TXT = "/themes/v2.txt";
+constexpr const char* V2TMP = "/themes/v2.tmp";
+
+// What USE writes, through the card io (present(), size(path) -> bytes or 0, write(path, data, n) -> bool,
+// remove(path) -> bool, rename(from, to) -> bool; FAT's rename refuses an existing target). /themes/v2.txt changes only
+// once the whole new name is on the card (written to v2.tmp and checked first). Returns ST_RESTARTING when the device
+// should restart, else the status to show (NO CARD, WRITE FAILED); nothing is restarted then.
+template <class Io> Status apply(const Use& u, Io& io) {
+    if (!io.present()) return ST_NO_CARD;
+    if (u.builtin) return !io.size(V2TXT) || io.remove(V2TXT) ? ST_RESTARTING : ST_WRITE_FAILED;
+    const uint32_t n = (uint32_t)strnlen(u.folder, NAME);
+    if (io.size(V2TMP)) io.remove(V2TMP);
+    if (!io.write(V2TMP, u.folder, n) || io.size(V2TMP) != n) { io.remove(V2TMP); return ST_WRITE_FAILED; }
+    if (io.size(V2TXT) && !io.remove(V2TXT)) { io.remove(V2TMP); return ST_WRITE_FAILED; }
+    return io.rename(V2TMP, V2TXT) ? ST_RESTARTING : ST_WRITE_FAILED;
+}
+
 }  // namespace v2pick

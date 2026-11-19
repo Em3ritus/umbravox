@@ -6,6 +6,7 @@
 #include "../ui/v2/builtin.h"
 #include "scan_fixture.h"
 #include <cstdio>
+#include <map>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -134,11 +135,38 @@ static void use_write_fails() {
     expect(prev >= 0 && !r.tap(prev, d, o) && !strcmp(p.shown(), "DEMO"), "use_write_fails: < steps back");
 }
 
+// Final review I2: what USE writes, through a fake card. v2.txt changes only when the whole new name is on the card.
+struct FakeCard {
+    std::map<std::string, std::string> files;
+    bool in = true, failWrite = false, failRename = false;
+    bool present() const { return in; }
+    uint32_t size(const char* p) const { auto it = files.find(p); return in && it != files.end() ? (uint32_t)it->second.size() : 0; }
+    bool write(const char* p, const char* d, uint32_t n) { if (!in) return false; files[p] = failWrite ? std::string(d, n / 2) : std::string(d, n); return !failWrite; }
+    bool remove(const char* p) { return in && files.erase(p) > 0; }
+    bool rename(const char* a, const char* b) { if (!in || failRename || files.count(b) || !files.count(a)) return false; files[b] = files[a]; files.erase(a); return true; }
+};
+static void apply_use() {
+    const Use demo{false, "demo"}, builtinUse{true, ""};
+    { FakeCard c; c.files["/themes/v2.txt"] = "old"; c.in = false;
+      expect(apply(builtinUse, c) == ST_NO_CARD && apply(demo, c) == ST_NO_CARD, "apply_use: card gone -> NO CARD, no restart"); }
+    { FakeCard c; c.files["/themes/v2.txt"] = "old"; c.failWrite = true;
+      expect(apply(demo, c) == ST_WRITE_FAILED && c.files["/themes/v2.txt"] == "old" && !c.files.count("/themes/v2.tmp"),
+             "apply_use: a short write -> WRITE FAILED, v2.txt untouched, no temp left"); }
+    { FakeCard c; c.files["/themes/v2.txt"] = "old";
+      expect(apply(demo, c) == ST_RESTARTING && c.files["/themes/v2.txt"] == "demo" && !c.files.count("/themes/v2.tmp"), "apply_use: a folder -> v2.txt holds it, restart"); }
+    { FakeCard c;
+      expect(apply(demo, c) == ST_RESTARTING && c.files["/themes/v2.txt"] == "demo", "apply_use: no v2.txt before -> written"); }
+    { FakeCard c; c.files["/themes/v2.txt"] = "old";
+      expect(apply(builtinUse, c) == ST_RESTARTING && !c.files.count("/themes/v2.txt"), "apply_use: BUILT-IN -> v2.txt deleted, restart"); }
+    { FakeCard c;
+      expect(apply(builtinUse, c) == ST_RESTARTING, "apply_use: BUILT-IN with no v2.txt -> restart"); }
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
     pal::setTheme(pal::TH_UMBRAVOX);
-    list_rules(); step_wraps(); starts_on_configured(); use_cases(); themes_reachable(); use_write_fails();
+    list_rules(); step_wraps(); starts_on_configured(); use_cases(); themes_reachable(); use_write_fails(); apply_use();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

@@ -2,6 +2,7 @@
 // screen is current, the firmware-owned way out (a still 3 s hold), and which theme
 // a boot loads. Built with ASan/UBSan.
 #include "../ui/v2/runner.h"
+#include "../ui/v2/frame.h"
 #include "../ui/v2/escape.h"
 #include "../ui/v2/boot_choice.h"
 #include "../ui/v2/builtin.h"
@@ -699,6 +700,57 @@ static bool makeStage3() {
     return loadWithScan(moved, kMovedScan) && loadWithScan(many14, m);
 }
 
+// Final review C1: the device loop's shape. main.cpp snapshots (commit + present) only while nothing is pending, then
+// services one 4-strip slice per pass; the runner's frames must complete, use regions, and equal a full compose.
+static void device_loop_completes_frames() {
+    ScanH h(builtin);
+    h.scan.fx.on = false;
+    std::vector<uint16_t> buf((size_t)W * 16);
+    uieng::Rect rg[12];
+    int nr = 0, frames = 0, regionFrames = 0, i = 0, longest = 0, since = 0;
+    bool same = true;
+    for (int pass = 0; pass < 600; ++pass) {
+        const bool v1Pending = false;                       // drained after every commit on a screen the runner owns
+        if (!v2frame::framePending(true, v1Pending, h.r.pending())) {
+            h.step(++i);
+            h.scan.fx.on = false;
+            h.present();
+            nr = h.r.regions(rg, 12);
+        }
+        if (!h.r.pending()) continue;
+        const auto sl = h.r.nextSlice(4);
+        auto compose = [&](scanr::S& s) { h.r.compose(s, h.c()); };
+        struct St {
+            std::vector<uint16_t>& inc;
+            void full(int sy, const uint16_t* b, int sh) { memcpy(inc.data() + (size_t)sy * W, b, (size_t)W * sh * 2); }
+            void region(int sy, const uint16_t* b, int sh, int lo, int w, int) { for (int y = 0; y < sh; ++y) memcpy(inc.data() + (size_t)(sy + y) * W + lo, b + (size_t)y * w, (size_t)w * 2); }
+        } st{h.inc};
+        uimeter::Count n;
+        if (sl.y1 > sl.y0) v2frame::slice(rg, nr, W, sl.y0, sl.y1, buf.data(), frames > 0, st, compose, n);
+        ++since;
+        if (sl.done) {
+            ++frames; regionFrames += nr > 0; longest = std::max(longest, since); since = 0;
+            if (same && h.inc != h.full()) { same = false; printf("    frame %d: incremental != full\n", frames); }
+        }
+    }
+    printf("    %d frames in 600 passes, %d with regions, longest %d passes\n", frames, regionFrames, longest);
+    expect(frames >= 100 && regionFrames >= frames - 2 && same, "device_loop_completes_frames: present only between frames, 4 strips a pass: frames finish, use regions, equal a full compose");
+}
+
+// Final review I1: on the device present's clock (millis() in the hook) runs a little ahead of the scene's own clock
+// (sc.now, what the blocks draw at). A contact that expires between the two must still be repainted.
+static void scene_clock_signs() {
+    ScanH h(builtin);
+    h.scan.fx.on = false; h.scan.animateSweep = false;
+    h.scan.nBlips = 7;
+    h.blips[6] = scanr::FieldBlip{77, 60, 1, 1000};
+    h.scan.now = 1000 + 59995;                               // 59995 ms old: shown
+    h.r.present(h.c(), h.scan.now + 10, false, -1, -1, false, h.esc); h.drain();
+    h.scan.now = 1000 + 60011;                               // expired at the scene's clock
+    h.r.present(h.c(), h.scan.now + 10, false, -1, -1, false, h.esc); h.drain();
+    expect(h.inc == h.full(), "scene_clock_signs: a contact expiring between present's clock and the scene's is repainted");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -709,7 +761,7 @@ int main() {
     hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
     if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }
     incremental_equals_full_builtin(); incremental_equals_full_moved(); sweep_only_marks_wedge(); counts_mark_tile(); regions_cap();
-    pending_then_marks_rows(); fallback_flip_repaints(); tap_translation_scan(); back_skips_detail();
+    pending_then_marks_rows(); fallback_flip_repaints(); tap_translation_scan(); back_skips_detail(); device_loop_completes_frames(); scene_clock_signs();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

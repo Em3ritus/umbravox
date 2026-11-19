@@ -14,6 +14,10 @@
 
 namespace v2frame {
 
+// The adapter's "a frame is pending" (device/main.cpp snapshots, and so presents, only when it is false). owned: the
+// runner draws the whole screen (no classic block, not the v1-chrome fallback), its v1 engine drained after each commit.
+inline bool framePending(bool owned, bool v1Pending, bool runnerPending) { return owned ? runnerPending : v1Pending; }
+
 template <class Stage, class Compose>
 void slice(const uieng::Rect* rg, int nr, int W, int y0, int y1, uint16_t* buf, bool mirrorValid, Stage& stage,
            Compose& compose, uimeter::Count& n) {
