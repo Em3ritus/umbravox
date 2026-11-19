@@ -1,0 +1,90 @@
+// nav.h -- UMBRAVOX 2.0 navigation: the fixed action list a block's on_tap/on_hold names, the
+// screen an action opens, the edges today's (classic) screen bodies provide, and the
+// reachability check the loader runs (docs/v2/format.md, "Actions"). Data, not scripting:
+// an action is one of these strings, never an expression.
+#pragma once
+#include <stdio.h>
+#include <string.h>
+#include "theme.h"
+
+namespace v2nav {
+
+enum ActionKind : uint8_t { ACT_NONE, ACT_GO, ACT_BACK, ACT_MENU, ACT_MARK_POI, ACT_REC_START, ACT_REC_STOP, ACT_REC_TOGGLE,
+                            ACT_BRIDGE_ON, ACT_BRIDGE_OFF, ACT_BRIDGE_TOGGLE, ACT_OPEN_GPS, ACT_OPEN_POWER, ACT_OPEN_BRIDGE };
+
+// s -> out. ids: the theme's screen ids (ACT_GO's arg is the index). On false, why holds the reason
+// without the screen/block prefix ("unknown action \"x\"", "go to unknown screen \"x\"").
+inline bool parseAction(const char* s, const char* const* ids, int nIds, v2theme::Action& out, char* why, size_t cap) {
+    static const char* const kFixed[] = {"back", "menu", "mark_poi", "record.start", "record.stop", "record.toggle",
+                                         "set:bridge=on", "set:bridge=off", "set:bridge=toggle", "open:gps", "open:power", "open:bridge"};
+    for (int i = 0; i < (int)(sizeof kFixed / sizeof kFixed[0]); ++i)
+        if (!strcmp(s, kFixed[i])) { out = v2theme::Action{(uint8_t)(ACT_BACK + i), 0}; return true; }
+    if (!strncmp(s, "go:", 3)) {
+        for (int i = 0; i < nIds; ++i)
+            if (!strcmp(s + 3, ids[i])) { out = v2theme::Action{ACT_GO, (uint8_t)i}; return true; }
+        if (why && cap) snprintf(why, cap, "go to unknown screen \"%.28s\"", s + 3);
+        return false;
+    }
+    if (why && cap) snprintf(why, cap, "unknown action \"%.31s\"", s);
+    return false;
+}
+
+constexpr uint16_t bit(v2theme::Classic c) { return (uint16_t)(1u << c); }
+
+// Bit c set: today's BODY of that classic screen can open classic c (Nav, CodexFilter, OpenLocatedCodex,
+// OpenMesh, Open*Detail hits; the header/footer chrome is not counted). sim/test_v2_nav checks it against
+// the v1 hit functions.
+using namespace v2theme;
+inline constexpr uint16_t kClassicEdges[C_N] = {
+    /* scan   */ bit(C_CODEX) | bit(C_DETAIL),
+    /* domain */ bit(C_CODEX) | bit(C_DETAIL),
+    /* codex  */ bit(C_CODEX) | bit(C_DETAIL),
+    /* menu   */ bit(C_MESH) | bit(C_OMENS) | bit(C_ECHOES) | bit(C_ATTUNE) | bit(C_ASPECT) | bit(C_FILES),
+    /* mesh   */ bit(C_ATTUNE),
+    /* omens  */ 0,
+    /* echoes */ 0,
+    /* attune */ 0,
+    /* aspect */ 0,
+    /* detail */ 0,
+    /* files  */ 0,
+};
+// A full-panel classic also draws today's header and footer, with their taps: MENU, NODES and the tabs.
+inline constexpr uint16_t kChromeEdges = bit(C_SCAN) | bit(C_DOMAIN) | bit(C_CODEX) | bit(C_MENU) | bit(C_MESH);
+
+// The screen an action opens (go, menu), else -1.
+inline int target(const v2theme::Theme& t, int screen, const v2theme::Action& a) {
+    (void)screen;
+    if (a.kind == ACT_GO) return a.arg < t.nScreens ? a.arg : -1;
+    if (a.kind == ACT_MENU) return t.menu < t.nScreens ? t.menu : -1;
+    return -1;
+}
+
+// The first screen (manifest order) not reachable from start through go/menu actions and the classic
+// edges, or -1.
+inline int unreachable(const v2theme::Theme& t) {
+    bool seen[v2lim::MAX_SCREENS] = {};
+    int queue[v2lim::MAX_SCREENS], head = 0, tail = 0;
+    seen[t.start] = true;
+    queue[tail++] = t.start;
+    while (head < tail) {
+        const int s = queue[head++];
+        const v2theme::Screen& sc = t.screens[s];
+        auto visit = [&](int to) { if (to >= 0 && to < t.nScreens && !seen[to]) { seen[to] = true; queue[tail++] = to; } };
+        for (int i = 0; i < sc.n; ++i) {
+            const v2theme::Block& b = t.blocks[sc.first + i];
+            visit(target(t, s, b.tap));
+            visit(target(t, s, b.hold));
+        }
+        const int cb = t.classicBlock(s);
+        if (cb >= 0) {
+            const v2theme::Block& b = t.blocks[cb];
+            uint16_t edges = kClassicEdges[b.classic];
+            if (b.r.h == v2lim::PANEL_H) edges |= kChromeEdges;
+            for (int c = 0; c < C_N; ++c) if (edges & (1u << c)) visit(t.screenFor((v2theme::Classic)c));
+        }
+    }
+    for (int i = 0; i < t.nScreens; ++i) if (!seen[i]) return i;
+    return -1;
+}
+
+}  // namespace v2nav

@@ -6,6 +6,7 @@
 #include "theme.h"
 #include "json.h"
 #include "data.h"
+#include "nav.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -143,6 +144,7 @@ struct Ctx {
     int cap;               // last usable index + 1 in out.blocks
     int setFirst[v2lim::MAX_SETS], setN[v2lim::MAX_SETS];
     char* why; size_t whyCap;
+    const char* ids[v2lim::MAX_SCREENS];   // screen ids, for go:<screen>
 };
 
 bool addString(Ctx& c, const char* s, uint16_t& at) {
@@ -218,9 +220,11 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint32_t k, Block& b, int bi, int& n, c
     case K_BG: return readColour(c, r, bi, b.bg);
     case K_INK: return readColour(c, r, bi, b.ink);
     case K_TEXT: case K_LABEL: case K_TEMPLATE: return readString(c, r, bi, b.str);
-    case K_ON_TAP: case K_ON_HOLD: {     // actions: parsed in stage 2 task 2
-        char v[32];
+    case K_ON_TAP: case K_ON_HOLD: {
+        char v[32], tail[64];
         if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
+        if (!v2nav::parseAction(v, c.ids, c.out.nScreens, k == K_ON_TAP ? b.tap : b.hold, tail, sizeof tail))
+            return say(c.why, c.whyCap, "%s: block %d: %s", c.label, bi, tail);
         return true;
     }
     case K_FONT: {
@@ -441,6 +445,33 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg) {
     return true;
 }
 
+// The tap rules of one loaded screen (plan decision 8), run after every screen is read.
+bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
+    const Screen& sc = t.screens[s];
+    int taps = 0, holds = 0;
+    for (int i = 0; i < sc.n; ++i) {
+        const Block& b = t.blocks[sc.first + i];
+        const bool tap = b.tap.kind || b.hold.kind;
+        if (b.type == B_BUTTON && !b.tap.kind) return say(why, whyCap, "screen \"%s\": a button needs on_tap", sc.id);
+        if (tap && (b.r.w < v2lim::MIN_TAP || b.r.h < v2lim::MIN_TAP)) return say(why, whyCap, "screen \"%s\": block %d: taps need 44x44", sc.id, i);
+        const Action both[2] = {b.tap, b.hold};
+        for (const Action& a : both) {
+            const int to = v2nav::target(t, s, a);
+            if (a.kind == v2nav::ACT_GO && to >= 0 && t.classicBlock(to) >= 0 && t.blocks[t.classicBlock(to)].classic == C_DETAIL)
+                return say(why, whyCap, "screen \"%s\": block %d: go:detail needs a row (stage 4)", sc.id, i);
+        }
+        if (tap && b.group >= 0) {
+            const Block& g = t.blocks[b.group];
+            if (g.tap.kind || g.hold.kind) return say(why, whyCap, "screen \"%s\": a group with on_tap cannot hold taps", sc.id);
+        }
+        taps += tap;
+        holds += b.hold.kind != 0;
+    }
+    if (holds > 1) return say(why, whyCap, "screen \"%s\": more than one on_hold", sc.id);
+    if (taps > (t.classicBlock(s) >= 0 ? v2lim::MAX_TAPS_CLASSIC : v2lim::MAX_TAPS)) return say(why, whyCap, "screen \"%s\": too many taps", sc.id);
+    return true;
+}
+
 // The classic rules of one loaded screen: first, alone in its rect, each classic screen once.
 bool classicRules(Ctx& c, const Screen& sc, bool (&used)[C_N]) {
     const Block* b = c.out.blocks + sc.first;
@@ -600,7 +631,8 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
     out.start = (uint8_t)st;
 
     // --- set files, in manifest order: parsed to blocks[0..), then moved to the top of blocks[] ---
-    Ctx c{out, "", "", true, 0, v2lim::MAX_BLOCKS, {}, {}, why, whyCap};
+    Ctx c{out, "", "", true, 0, v2lim::MAX_BLOCKS, {}, {}, why, whyCap, {}};
+    for (int i = 0; i < out.nScreens; ++i) c.ids[i] = out.screens[i].id;
     int setTotal = 0;
     for (int i = 0; i < out.nSets; ++i) {
         char path[48];
@@ -652,6 +684,10 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
     for (int k = 0; k < C_N; ++k)
         if (!used[k]) return say(why, whyCap, "classic screen \"%s\" missing", kClassic[k]);
     out.menu = (uint8_t)(sawMenu ? mn : out.screenFor(C_MENU));
+    // --- navigation: tap rules per screen in manifest order, then reachability ---
+    for (int i = 0; i < out.nScreens; ++i) if (!tapRules(out, i, why, whyCap)) return false;
+    const int lost = v2nav::unreachable(out);
+    if (lost >= 0) return say(why, whyCap, "screen \"%s\" cannot be reached from \"%s\"", out.screens[lost].id, out.screens[out.start].id);
     return true;
 }
 
