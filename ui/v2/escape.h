@@ -30,6 +30,12 @@ public:
         return false;
     }
     void reset() { armed_ = false; }    // disarm; a finger still down must lift first
+    // While a hold is armed and down: where it went down and how long it has been held (the ring's feedback).
+    bool progress(uint32_t now, int& x, int& y, uint32_t& heldMs) const {
+        if (!down_ || !armed_) return false;
+        x = x0_; y = y0_; heldMs = now - t0_;
+        return true;
+    }
 
 private:
     bool down_ = false, armed_ = false;

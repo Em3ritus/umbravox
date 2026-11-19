@@ -114,8 +114,8 @@ test_v2_pixels: test_v2_pixels.cpp engine_pixels.inc $(wildcard *_fixture.h) $(E
 v2-builtin-check:
 	@python3 -I ../tools/embed_v2_builtin.py --check
 
-test_v2_runner: test_v2_runner.cpp ../ui/v2/runner.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/escape.h ../ui/v2/boot_choice.h ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/router.h ../ui/input_events.h
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_runner.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp -lm
+test_v2_runner: test_v2_runner.cpp scan_fixture.h menu_fixture.h ../ui/v2/runner.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/escape.h ../ui/v2/boot_choice.h ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/router.h ../ui/input_events.h $(ENGINE_HDR) ../ui/themelayout.cpp $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_runner.cpp ../ui/v2/draw.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
 test_themelayout: test_themelayout.cpp ../ui/themelayout.cpp ../ui/themelayout.h ../ui/layout_engine.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_themelayout.cpp ../ui/themelayout.cpp ../ui/themepack.cpp -lm
