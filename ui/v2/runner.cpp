@@ -3,6 +3,7 @@
 #include "lists.h"
 #include "list_blocks.h"
 #include "../codex_render.h"
+#include "../echoes_render.h"
 #include <stdio.h>
 
 namespace v2run {
@@ -96,6 +97,44 @@ bool Runner::takeListTap(const v2data::Ctx& d, uieng::Hit& out) {
     snprintf(ctx_.selName, sizeof ctx_.selName, "%s", tapName_);
     out = uieng::Hit{"v2-row", uieng::Rect{b.r.x, b.r.y + tapRow_ * b.rowH, b.r.w, b.rowH}, uieng::Action::OpenDeviceDetail, tapRow_, ctx_.selKey, "v2 list row"};
     return true;
+}
+
+namespace {
+struct Fnv {
+    uint32_t h = 2166136261u;
+    void mix(uint32_t v) { for (int k = 0; k < 4; ++k) { h = (h ^ (v & 0xFF)) * 16777619u; v >>= 8; } }
+    void str(const char* p) { for (; *p; ++p) mix((uint8_t)*p); mix(0); }
+};
+}  // namespace
+
+// What the whole list shows besides its rows: the page, the empty words, the palette, the rows it fits.
+uint32_t Runner::listMeta(const v2theme::Block& b, const v2data::Ctx& d) const {
+    const v2data::Src src = (v2data::Src)b.source;
+    Fnv f;
+    int off = 0, shown = 0, total = 0;
+    v2list::page(src, d, off, shown, total);
+    f.mix((uint32_t)off); f.mix((uint32_t)shown); f.mix((uint32_t)total); f.mix((uint32_t)v2listdraw::shown(b, d));
+    f.str(v2list::emptyText(src, d));
+    f.mix(d.codex ? d.codex->theme : d.echoes ? d.echoes->theme : 0xFF);
+    return f.h | 1u;
+}
+
+// One signature per visible row over every field of the source; whole: (re)sign only, the list is marked by the caller.
+void Runner::signRows(const v2theme::Block& b, const v2data::Ctx& d, bool whole) {
+    const v2data::Src src = (v2data::Src)b.source;
+    const int n = v2listdraw::shown(b, d), fields = src == v2data::S_CODEX_ROWS ? v2data::CF_N : v2data::EF_N;
+    for (int i = 0; i < n && i < v2lim::MAX_LIST_ROWS; ++i) {
+        Fnv f;
+        for (int k = 0; k < fields; ++k) {
+            char text[96];
+            int num = 0;
+            v2list::field(src, d, i, (uint8_t)k, text, sizeof text, num);
+            f.str(text); f.mix((uint32_t)num);
+        }
+        const uint32_t sig = f.h | 1u;
+        if (!whole && sig != rowSig_[i]) mark(v2theme::Rect16{b.r.x, (int16_t)(b.r.y + i * b.rowH), b.r.w, b.rowH});
+        rowSig_[i] = sig;
+    }
 }
 
 }  // namespace v2run

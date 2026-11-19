@@ -80,6 +80,7 @@ inline bool fieldIsFlag(Src list, uint8_t f) { return list == S_CODEX_ROWS && (f
 struct Ctx {
     const scanr::ChromeState* chrome; const scanr::ScanScene* scan; const v2pick::Picker* pick;
     const codr::CodexScene* codex = nullptr; const echr::EchoScene* echoes = nullptr; const v2ctx::Context* ctx = nullptr;
+    int listRows = 0;   // the screen's list's visible rows (0: none known); Echoes' page text counts at most these (as v1)
 };
 
 // The source's text (NUL-terminated, at most cap-1 chars) and its tone.

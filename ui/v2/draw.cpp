@@ -54,7 +54,8 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
         case S_ECHO_PAGE: {
             if (!d.echoes) return;
             const echr::EchoScene& e = *d.echoes;
-            snprintf(text, cap, "%d-%d / %d", e.total ? e.offset + 1 : 0, e.offset + e.nRows, e.total);
+            const int shown = d.listRows > 0 && d.listRows < e.nRows ? d.listRows : e.nRows;   // v1: min(nRows, its rows)
+            snprintf(text, cap, "%d-%d / %d", e.total ? e.offset + 1 : 0, e.offset + shown, e.total);
             return;
         }
         case S_ECHO_DROPS:

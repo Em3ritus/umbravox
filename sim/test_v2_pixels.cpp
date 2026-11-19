@@ -31,6 +31,7 @@
 #include "../ui/v2/runner.h"
 #include <cstdio>
 #include <set>
+#include <map>
 #include <type_traits>
 #include <cstring>
 #include <string>
@@ -70,11 +71,20 @@ static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bo
         screen = t->screenFor(cl);
         const scanr::ScanScene* sp = nullptr;
         if constexpr (std::is_same_v<Scene, scanr::ScanScene>) sp = &sc;
-        for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, v2data::Ctx{&c, sp, nullptr}, st[i]);
+        v2data::Ctx d0{&c, sp, nullptr};
+        for (int i = 0; i < t->screens[screen].n; ++i) {   // as the runner: the screen's list's visible rows
+            const Block& b = t->blocks[t->screens[screen].first + i];
+            if (b.type == B_LIST) d0.listRows = b.r.h / b.rowH;
+        }
+        if constexpr (std::is_same_v<Scene, codr::CodexScene>) d0.codex = &sc;
+        if constexpr (std::is_same_v<Scene, echr::EchoScene>) d0.echoes = &sc;
+        for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, d0, st[i]);
     }
     const scanr::ScanScene* scan = nullptr;
     if constexpr (std::is_same_v<Scene, scanr::ScanScene>) scan = &sc;
-    const v2data::Ctx d{&c, scan, nullptr};
+    v2data::Ctx d{&c, scan, nullptr};
+    if constexpr (std::is_same_v<Scene, codr::CodexScene>) d.codex = &sc;
+    if constexpr (std::is_same_v<Scene, echr::EchoScene>) d.echoes = &sc;
     // A screen with no classic block (the built-in Scan since stage 3) is composed whole from its blocks; in the
     // v1-chrome fallback the device draws today's whole screen and only the ring over it (plan decision 3).
     const bool whole = t && t->classicBlock(screen) < 0 && !v1Chrome;
@@ -359,6 +369,99 @@ static void scan_hits_match_v1() {
     expect(matched == 4, "scan_hits_match_v1: the 3 tiles filter:* and the threat band open:threat (" + std::to_string(matched) + "/4)");
 }
 
+// ---- stage 4: Codex and Echoes from list blocks ----
+static void codex_live_matches_v1() {
+    const auto compose = [](scanr::S& s, int w, int h, const codr::CodexScene& x) { codr::composeStrip(s, w, h, x); };
+    codr::CodexRow rows[3] = {{"w:1", "MY VERY LONG NETWORK NAME HERE", 0, -50, 1, false},
+                              {"w:2", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123", 1, -70, 149, true}, {"b:3", "", 2, -95, 0, false}};
+    int cases = 0, same = 0;
+    for (int t = 0; t < pal::TH_COUNT; ++t) {
+        pal::setTheme((uint8_t)t);
+        std::vector<std::pair<std::string, codr::CodexScene>> v;
+        for (uint8_t f = 0; f < 4; ++f) v.push_back({"filter " + std::to_string(f), codfix::demo((uint8_t)t, f)});
+        { codr::CodexScene sc = codfix::demo((uint8_t)t); sc.nRows = 0; sc.listTotal = 0; sc.pageLo = sc.pageHi = 0; v.push_back({"empty", sc}); }
+        { codr::CodexScene sc = codfix::demo((uint8_t)t); sc.nRows = 1; sc.listTotal = 1; sc.pageHi = 1; v.push_back({"one row", sc}); }
+        { codr::CodexScene sc = codfix::demo((uint8_t)t); sc.pageLo = 4; sc.pageHi = 6; v.push_back({"middle page", sc}); }
+        { codr::CodexScene sc = codfix::demo((uint8_t)t); sc.pageLo = 13; sc.pageHi = 14; sc.nRows = 2; v.push_back({"short last page", sc}); }
+        { codr::CodexScene sc = codfix::demo((uint8_t)t); sc.rows = rows; v.push_back({"long names, threat, hidden BLE", sc}); }
+        for (auto& kv : v) {
+            ++cases;
+            const Fb a = frame(kv.second, compose, C_CODEX, nullptr, false), b = frame(kv.second, compose, C_CODEX, &builtin, false);
+            if (a == b) { ++same; continue; }
+            firstDiff(a, b, ("theme " + std::to_string(t) + " " + kv.first).c_str());
+        }
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    expect(same == cases, "codex_live_matches_v1: " + std::to_string(same) + "/" + std::to_string(cases) + " Codex frames equal v1 composeStrip");
+}
+static void echoes_live_matches_v1() {
+    const auto compose = [](scanr::S& s, int w, int h, const echr::EchoScene& x) { echr::composeStrip(s, w, h, x); };
+    echr::EchoRow rows[2] = {};
+    rows[0] = echr::EchoRow{"", "02:00:00:00:00:01", true, 4000000000u, -100, 165, 4000000000u, true, "SEEN WITH AP 00:11:22:33:44:55"};
+    rows[1] = echr::EchoRow{"A-VERY-LONG-REQUESTED-NETWORK-NAME", "A0:A1:A2:A3:A4:A5", false, 12, -61, 6, 3, false, ""};
+    int cases = 0, same = 0;
+    for (int t = 0; t < pal::TH_COUNT; ++t) {
+        pal::setTheme((uint8_t)t);
+        std::vector<std::pair<std::string, echr::EchoScene>> v;
+        v.push_back({"demo", echfix::demo((uint8_t)t)});
+        v.push_back({"none heard", echfix::demo((uint8_t)t, true)});
+        { echr::EchoScene sc = echfix::demo((uint8_t)t, true); sc.available = false; v.push_back({"unavailable", sc}); }
+        { echr::EchoScene sc = echfix::demo((uint8_t)t); sc.nRows = 2; sc.offset = 4; sc.drops = 3; v.push_back({"page 5-6, drops", sc}); }
+        { echr::EchoScene sc = echfix::demo((uint8_t)t); sc.rows = rows; sc.nRows = 2; sc.clients = 0; sc.total = 2; sc.evicted = 9; v.push_back({"wildcard, long stats", sc}); }
+        { echr::EchoScene sc = echfix::demo((uint8_t)t); sc.clients = 0; v.push_back({"total, no clients", sc}); }
+        for (auto& kv : v) {
+            ++cases;
+            const Fb a = frame(kv.second, compose, C_ECHOES, nullptr, false), b = frame(kv.second, compose, C_ECHOES, &builtin, false);
+            if (a == b) { ++same; continue; }
+            firstDiff(a, b, ("theme " + std::to_string(t) + " " + kv.first).c_str());
+        }
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    expect(same == cases, "echoes_live_matches_v1: " + std::to_string(same) + "/" + std::to_string(cases) + " Echoes frames equal v1 composeStrip");
+}
+// The runner's tap blocks plus the list rows (through listPress + lift) equal uieng::codexHits as a set, translated.
+static void codex_hits_match_v1() {
+    uieng::HitCtx ctx;
+    ctx.rowKeys = codfix::KEYS; ctx.nRowKeys = 3;
+    const uieng::HitList v1 = uieng::codexHits(W, H, ctx);
+    v2run::Runner r; r.begin(&builtin, &builtin);
+    r.go(builtin.screenFor(C_CODEX));
+    codr::CodexScene sc = codfix::demo(pal::TH_UMBRAVOX);
+    scanr::ChromeState c = v2draw::chromeOf(sc);
+    v2data::Ctx d{&c, nullptr, nullptr}; d.codex = &sc;
+    v2esc::Detector esc;
+    r.present(d, sc.now, false, -1, -1, false, esc, 0);
+    uieng::HitList h = v1;
+    r.hits(h, false);
+    auto key = [](const uieng::Rect& q) { return std::to_string(q.x) + "," + std::to_string(q.y) + "," + std::to_string(q.w) + "," + std::to_string(q.h); };
+    std::map<std::string, std::string> a, b;   // rect -> action/payload
+    auto what = [](const uieng::Hit& x) { return std::to_string((int)x.action) + "/" + std::to_string(x.payload) + "/" + (x.key ? x.key : ""); };
+    for (int i = 0; i < v1.count; ++i) a[key(v1.items[i].rect)] = what(v1.items[i]);
+    const v2theme::Screen& s = builtin.screens[r.screen()];
+    for (int i = 0; i < h.count; ++i) {
+        uieng::Rect q = h.items[i].rect;
+        uieng::Hit out{};
+        v2run::Runner r2; r2.begin(&builtin, &builtin); r2.go(builtin.screenFor(C_CODEX)); r2.present(d, sc.now, false, -1, -1, false, esc, 0);
+        const bool acts = r2.tapHit(h.items[i].payload, d, out);
+        if (q.x == 0 && q.y == 0 && q.w == 45 && q.h == 44) q.w = 44;   // stage 2's bars: the MENU button is 45 wide
+        // the chrome translates to Nav / record / bridge hits stage 2 already checked; the body ones are checked here
+        b[key(q)] = acts && q.y >= 44 && q.y < 274 ? what(out) : a.count(key(q)) ? a[key(q)] : "?";
+    }
+    (void)s;
+    for (int row = 0; row < 3; ++row) {
+        v2run::Runner r2; r2.begin(&builtin, &builtin); r2.go(builtin.screenFor(C_CODEX)); r2.present(d, sc.now, false, -1, -1, false, esc, 0);
+        const uieng::Rect q = uieng::codex(W, H).rows[row];
+        uieng::Hit out{};
+        const bool mine = r2.listPress(q.x + q.w / 2, q.y + q.h / 2, d);
+        r2.present(d, sc.now, false, -1, -1, false, esc, 1);
+        if (mine && r2.takeListTap(d, out)) b[key(out.rect)] = what(out);
+    }
+    int diffs = 0;
+    for (auto& kv : a) if (!b.count(kv.first) || b[kv.first] != kv.second) { ++diffs; printf("    v1 %s %s, v2 %s\n", kv.first.c_str(), kv.second.c_str(), b.count(kv.first) ? b[kv.first].c_str() : "missing"); }
+    for (auto& kv : b) if (!a.count(kv.first)) { ++diffs; printf("    v2 extra %s %s\n", kv.first.c_str(), kv.second.c_str()); }
+    expect(diffs == 0 && a.size() == b.size(), "codex_hits_match_v1: the runner's taps and rows equal codexHits as a set, same actions (" + std::to_string(b.size()) + ")");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -367,6 +470,7 @@ int main() {
     bare = builtin;
     for (int i = 0; i < bare.nScreens; ++i) bare.screens[i].n = 1;
     builtin_no_classic_scan(); builtin_matches_v14(); menu_listed_difference(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
+    codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

@@ -12,6 +12,8 @@
 #include "../ui/menu_render.h"
 #include "scan_fixture.h"
 #include "menu_fixture.h"
+#include "codex_fixture.h"
+#include "../ui/codex_render.h"
 #include <map>
 #include <random>
 #include <cstdio>
@@ -286,8 +288,8 @@ static bool inside(const uieng::Rect& r, const uieng::Rect& b) { return r.x >= b
 
 static void hits_filter() {
     v2run::Runner r; r.begin(&builtin, &builtin);
-    r.go(builtin.screenFor(v2theme::C_CODEX));
-    const uieng::HitList v1 = uieng::codexHits(480, 320, uieng::HitCtx{});
+    r.go(builtin.screenFor(v2theme::C_DOMAIN));
+    const uieng::HitList v1 = uieng::domainHits(480, 320, uieng::HitCtx{});
     uieng::HitList h = v1;
     r.hits(h, false);
     int kept = 0; for (int i = 0; i < v1.count; ++i) kept += inside(v1.items[i].rect, uieng::Rect{0, 44, 480, 230});
@@ -834,6 +836,175 @@ static void entry_shown() {
     expect(afterGo && before && shown && !h.r.entryShown(), "entry_shown: false after go, true after the frame's last slice, false after the next go");
 }
 
+// ---- stage 4, Task 6: the built-in Codex from list blocks: row signatures, paging, filters ----
+struct ListH {
+    v2run::Runner r;
+    codr::CodexRow all[20];
+    char keys[20][20], names[20][24];
+    codr::CodexScene sc = codfix::demo(pal::TH_UMBRAVOX);
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    std::vector<uint16_t> inc = std::vector<uint16_t>((size_t)W * H, 0);
+    int off = 0, total = 14;
+    uint32_t now = 5000, downs = 0;
+    ListH() {
+        for (int i = 0; i < 20; ++i) {
+            snprintf(keys[i], 20, "w:%02d", i); snprintf(names[i], 24, i % 5 == 4 ? "" : "NET %d", i);
+            all[i] = codr::CodexRow{keys[i], names[i], (uint8_t)(i % 3), -45 - (i * 7) % 50, (uint8_t)(1 + i % 11), i % 7 == 3};
+        }
+        r.begin(&builtin, &builtin);
+        r.go(builtin.screenFor(v2theme::C_CODEX));
+    }
+    void project() {   // the device: the window from the offset, as many rows as the list shows
+        const int rows = r.listRows(), n = std::max(0, std::min(rows, total - off));
+        sc.rows = all + off; sc.nRows = n; sc.pageLo = n ? off + 1 : 0; sc.pageHi = n ? off + n : 0; sc.listTotal = total;
+    }
+    v2data::Ctx c() { chrome = v2draw::chromeOf(sc); v2data::Ctx d{&chrome, nullptr, nullptr}; d.codex = &sc; return d; }
+    void present(bool down = false, int x = -1, int y = -1) { project(); now += 16; sc.now = now; r.present(c(), now, down, x, y, false, esc, downs); }
+    std::vector<uint16_t> full() {
+        std::vector<uint16_t> fb((size_t)W * H, 0), buf((size_t)W * 16);
+        for (int y = 0; y < H; y += 16) { scanr::S s(buf.data(), W, y, 16); r.compose(s, c()); memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2); }
+        return fb;
+    }
+    void drain() {
+        std::vector<uint16_t> buf((size_t)W * 16);
+        uieng::Rect rg[12];
+        const int nr = r.regions(rg, 12);
+        while (r.pending()) {
+            const auto sl = r.nextSlice(4);
+            for (int sy = sl.y0; sy < sl.y1; sy += 16) {
+                const int sh = sy + 16 > sl.y1 ? sl.y1 - sy : 16;
+                if (nr > 0) {
+                    for (int i = 0; i < nr; ++i) {
+                        if (rg[i].y >= sy + sh || rg[i].y + rg[i].h <= sy) continue;
+                        const int lo = std::max(0, rg[i].x), hi = std::min(W, rg[i].x + rg[i].w);
+                        scanr::S s(buf.data(), W, sy, sh, lo, hi);
+                        r.compose(s, c());
+                        for (int y = 0; y < sh; ++y) memcpy(inc.data() + (size_t)(sy + y) * W + lo, buf.data() + (size_t)y * (hi - lo), (size_t)(hi - lo) * 2);
+                    }
+                } else {
+                    scanr::S s(buf.data(), W, sy, sh);
+                    r.compose(s, c());
+                    memcpy(inc.data() + (size_t)sy * W, buf.data(), (size_t)W * sh * 2);
+                }
+            }
+        }
+    }
+    int block(uint8_t kind, uint8_t arg) const {
+        const v2theme::Screen& s = builtin.screens[r.screen()];
+        for (int i = 0; i < s.n; ++i) { const v2theme::Block& b = builtin.blocks[s.first + i]; if (b.tap.kind == kind && b.tap.arg == arg && b.type == v2theme::B_BUTTON) return i; }
+        return -1;
+    }
+    int value(uint8_t src) const {
+        const v2theme::Screen& s = builtin.screens[r.screen()];
+        for (int i = 0; i < s.n; ++i) { const v2theme::Block& b = builtin.blocks[s.first + i]; if (b.type == v2theme::B_VALUE && b.source == src) return i; }
+        return -1;
+    }
+    // The device's "v2-page": page by the list's rows (uiproj::pageOffset).
+    bool page(int dir) {
+        uieng::Hit o{};
+        if (!r.tap(block(v2nav::ACT_PAGE, dir > 0 ? 1 : 0), c(), o) || strcmp(o.slot, "v2-page") || o.action != uieng::Action::CodexPage || o.payload != dir) return false;
+        const int per = r.listRows();
+        off = total <= 0 ? 0 : std::max(0, std::min(off + dir * per, ((total - 1) / per) * per));
+        return true;
+    }
+};
+
+static void incremental_equals_full_lists() {
+    ListH h;
+    h.present(); h.drain();
+    int regionFrames = 0;
+    for (int i = 1; i <= 300; ++i) {
+        if (i % 7 == 0) h.all[h.off + 1].rssi = h.all[h.off + 1].rssi == -50 ? -80 : -50;    // one row's rssi
+        if (i % 23 == 0) h.off = (h.off + 1) % 12;                                          // the offset steps
+        if (i % 41 == 0) h.sc.filter = (uint8_t)((h.sc.filter + 1) % 4);                    // the filter changes
+        if (i % 60 == 30) h.total = 0;                                                      // empty <-> rows
+        if (i % 60 == 45) h.total = 14;
+        if (i % 13 == 0) h.all[h.off].label = h.all[h.off].label[0] ? "" : "AGED";         // a row ages / renames
+        h.present();
+        uieng::Rect rg[12];
+        regionFrames += h.r.regions(rg, 12) > 0;
+        h.drain();
+        if (h.inc != h.full()) { printf("    frame %d: incremental != full\n", i); expect(false, "incremental_equals_full_lists"); return; }
+    }
+    printf("    %d frames used regions\n", regionFrames);
+    expect(regionFrames > 30, "incremental_equals_full_lists: 300 frames (rssi, offset, filter, empty, rename) from regions equal a full compose");
+}
+
+static void one_row_marks_row() {
+    ListH h;
+    h.present(); h.drain();
+    h.all[2].rssi = -90;
+    h.present();
+    uieng::Rect rg[12];
+    const int n = h.r.regions(rg, 12);
+    const uieng::Rect row2 = uieng::codex(W, H).rows[2];
+    printf("    regions: %d\n", n);
+    expect(n == 1 && rg[0] == row2, "one_row_marks_row: only row 2's rssi changes -> one region, row 2's rect");
+    h.drain();
+    expect(h.inc == h.full(), "one_row_marks_row: the frame equals a full compose");
+}
+
+static bool agrees(ListH& h, const char* step) {
+    h.present(); h.drain();
+    const int n = h.sc.nRows;
+    char want[16];
+    snprintf(want, sizeof want, "%d-%d", n ? h.off + 1 : 0, n ? h.off + n : 0);
+    const int range = h.value(v2data::S_CODEX_RANGE), prev = h.block(v2nav::ACT_PAGE, 0), next = h.block(v2nav::ACT_PAGE, 1);
+    const bool ok = range >= 0 && !strcmp(h.r.state(range).text, want) && h.r.state(prev).disabled == (h.off == 0) &&
+                    h.r.state(next).disabled == (h.off + n >= h.total) && h.inc == h.full();
+    if (!ok) printf("    %s: off %d, range \"%s\" (want %s), prev %d next %d\n", step, h.off, range >= 0 ? h.r.state(range).text : "?", want, h.r.state(prev).disabled, h.r.state(next).disabled);
+    return ok;
+}
+static void page_then_drag() {
+    ListH h;
+    bool ok = agrees(h, "start");
+    ok &= h.page(+1) && agrees(h, "NEXT");                         // 4-6
+    // drag back one row: the finger moves down 50 px on row 1
+    const uieng::Rect r1 = uieng::codex(W, H).rows[1];
+    ++h.downs;
+    ok &= h.r.listPress(200, r1.y + 10, h.c());
+    for (int y = r1.y + 10; y <= r1.y + 60; y += 5) { h.present(true, 200, y); const int d = h.r.takeScroll(); h.off += d; }
+    h.present(false); h.off += h.r.takeScroll();
+    if (h.off != 2) printf("    drag back: off %d\n", h.off);
+    ok &= h.off == 2 && agrees(h, "drag back 1");
+    while (h.off + h.sc.nRows < h.total) ok &= h.page(+1) && agrees(h, "NEXT to the end");
+    if (h.off != 11) printf("    end: off %d rows %d\n", h.off, h.sc.nRows);
+    ok &= h.off == 11 && h.r.state(h.block(v2nav::ACT_PAGE, 1)).disabled;   // 12-14: NEXT looks disabled
+    // NEXT at the end still pages as v1's pager does (uiproj::pageOffset): to 13-14, a short last page
+    ok &= h.page(+1) && agrees(h, "NEXT at the end") && h.off == 12 && h.sc.nRows == 2;
+    ok &= h.page(+1) && h.off == 12 && agrees(h, "NEXT past the end");
+    // a drag forward from the short last page never moves it (plan decision 2); back one row does
+    ++h.downs; h.r.listPress(200, r1.y + 30, h.c());
+    for (int y = r1.y + 30; y >= r1.y - 30; y -= 5) { h.present(true, 200, y); h.off += h.r.takeScroll(); }
+    h.present(false); h.off += h.r.takeScroll();
+    ok &= h.off == 12 && agrees(h, "drag forward at the end");
+    // open a row, Back from Detail: the same offset and page
+    ++h.downs; h.r.listPress(200, r1.y + 20, h.c()); h.present(false);
+    uieng::Hit o{};
+    ok &= h.r.takeListTap(h.c(), o) && o.action == uieng::Action::OpenDeviceDetail && !strcmp(o.key, h.keys[13]);
+    h.r.follow(Screen::Detail);
+    h.r.back();
+    ok &= h.r.screen() == builtin.screenFor(v2theme::C_CODEX) && agrees(h, "back from detail");
+    expect(ok, "page_then_drag: NEXT, drag back 1 row, NEXT to and at the end, Back from Detail: range text, PREV/NEXT disabled and offset agree");
+}
+
+static void filter_cells_selected() {
+    ListH h;
+    bool ok = true;
+    for (uint8_t f = 0; f < 4; ++f) {
+        h.sc.filter = f;
+        h.present(); h.drain();
+        int selected = 0, which = -1;
+        for (uint8_t k = 0; k < 4; ++k) { const int b = h.block(v2nav::ACT_FILTER, k); if (b >= 0 && h.r.state(b).selected) { ++selected; which = k; } }
+        ok &= selected == 1 && which == f;
+    }
+    expect(ok, "filter_cells_selected: exactly the filter cell of the scene's filter is selected");
+    uieng::Hit o{};
+    expect(h.r.tap(h.block(v2nav::ACT_FILTER, 3), h.c(), o) && o.action == uieng::Action::OpenLocatedCodex && !strcmp(o.slot, "v2-filter"),
+           "filter_cells_selected: filter:located -> OpenLocatedCodex");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -847,6 +1018,7 @@ int main() {
     pending_then_marks_rows(); fallback_flip_repaints(); tap_translation_scan(); back_skips_detail(); device_loop_completes_frames(); scene_clock_signs();
     if (!makeOverlap()) { printf("  FAIL overlap theme load\n"); return 1; }
     entry_composes_once(); regions_never_cost_more_than_rows(); entry_shown();
+    incremental_equals_full_lists(); one_row_marks_row(); page_then_drag(); filter_cells_selected();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

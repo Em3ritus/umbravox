@@ -11,6 +11,9 @@
 #include <string.h>
 #include "draw.h"
 #include "nav.h"
+#include "lists.h"
+#include "context.h"
+#include "../codex_render.h"
 
 namespace v2draw {
 
@@ -35,12 +38,13 @@ inline void applyTemplate(const char* tmpl, const char* value, char* out, size_t
 
 // The present step's state of one block of `screen` (everything but sig, pressed and frame):
 // a value's formatted text and tone, on (the source reads on), selected (a button whose on_tap
-// opens the current screen).
+// opens the current screen; stage 4: a filter:k button when the filter is k), disabled (stage 4: page:prev at the
+// top of the screen's list, page:next at its end).
 inline void stateOf(const v2theme::Theme& t, int screen, int block, const v2data::Ctx& d, BlockState& out) {
     const v2theme::Block& b = t.blocks[block];
     out.text[0] = 0;
     out.tone = v2theme::T_NEUTRAL;
-    out.on = out.selected = false;
+    out.on = out.selected = out.disabled = false;
     if (b.type == v2theme::B_VALUE) {
         char v[32];
         v2theme::Tone tone = v2theme::T_NEUTRAL;
@@ -49,7 +53,22 @@ inline void stateOf(const v2theme::Theme& t, int screen, int block, const v2data
         out.tone = tone;
         out.on = tone == v2theme::T_ON;
     }
-    if (b.type == v2theme::B_BUTTON) out.selected = v2nav::target(t, screen, b.tap) == screen;
+    if (b.type != v2theme::B_BUTTON) return;
+    out.selected = v2nav::target(t, screen, b.tap) == screen;
+    if (b.tap.kind == v2nav::ACT_FILTER) {   // the live scene's filter, else the screen context's
+        const int f = d.codex ? d.codex->filter : d.ctx ? d.ctx->filter : -1;
+        out.selected = f == b.tap.arg;
+    }
+    if (b.tap.kind == v2nav::ACT_PAGE) {
+        const v2theme::Screen& sc = t.screens[screen];
+        for (int i = 0; i < sc.n; ++i) {
+            const v2theme::Block& l = t.blocks[sc.first + i];
+            if (l.type != v2theme::B_LIST) continue;
+            int off = 0, shown = 0, total = 0;
+            v2list::page((v2data::Src)l.source, d, off, shown, total);
+            out.disabled = b.tap.arg == 0 ? off <= 0 : off + shown >= total;
+        }
+    }
 }
 
 inline void over(scanr::S& s, const v2theme::Theme& t, int screen, const BlockState* st, const v2data::Ctx& c,

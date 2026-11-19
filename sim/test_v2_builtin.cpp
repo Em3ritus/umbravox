@@ -19,6 +19,11 @@ int main() {
     bool each = true;
     for (int c = 0; c < C_N; ++c) { const int i = T.screenFor((Classic)c); each &= i >= 0 && !strcmp(T.screens[i].id, classicName((Classic)c)); }
     expect(each, "builtin_wraps_each_classic_once: screen id == classic name");
+    {   const int c = T.screenFor(C_CODEX), e = T.screenFor(C_ECHOES);
+        int lists = 0;
+        for (int s : {c, e}) for (int i = 0; s >= 0 && i < T.screens[s].n; ++i) lists += T.blocks[T.screens[s].first + i].type == B_LIST;
+        expect(c >= 0 && e >= 0 && T.classicBlock(c) < 0 && T.classicBlock(e) < 0 && T.screens[c].engine == C_CODEX && T.screens[e].engine == C_ECHOES && lists == 2,
+               "builtin_no_classic_codex_echoes: Codex and Echoes are engine screens, one list each"); }
     const Source src = v2builtin::source();
     char buf[64];
     expect(src.read(src.ctx, "screens/nope.json", buf, sizeof buf) == -1, "builtin_missing_file: -1");

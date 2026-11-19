@@ -121,6 +121,15 @@ public:
             v2draw::stateOf(*theme_, screen_, bi, d, n);
             n.pressed = down && b.type == v2theme::B_BUTTON && x >= b.r.x && x < b.r.x + b.r.w && y >= b.r.y && y < b.r.y + b.r.h;
             n.frame = 0;
+            if (b.type == v2theme::B_LIST) {   // plan decision 18: the page marks the whole list, a changed row only its row
+                n.sig = listMeta(b, d);
+                const bool whole = n.sig != st_[i].sig;
+                signRows(b, d, whole);
+                if (whole) mark(b.r);
+                n.motion = 0; n.at = st_[i].at;
+                st_[i] = n;
+                continue;
+            }
             if (b.type == v2theme::B_PICTURE && assets_ && b.art < v2lim::MAX_ART_FILES && assets_->art[b.art] && artpack::animated(*assets_->art[b.art]))
                 n.frame = (uint8_t)scanr::decorFrame(*assets_->art[b.art], now, v2lim::PANEL_W);
             // Scan's parts are drawn at the scene's own clock (sc.now), not at present's: sign them at it too.
@@ -267,10 +276,12 @@ private:
         for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].hold.kind) return i;
         return -1;
     }
-    v2data::Ctx withPick(const v2data::Ctx& d) const { v2data::Ctx o = d; if (!o.pick) o.pick = &pick_; if (!o.ctx) o.ctx = &ctx_; return o; }
+    v2data::Ctx withPick(const v2data::Ctx& d) const { v2data::Ctx o = d; if (!o.pick) o.pick = &pick_; if (!o.ctx) o.ctx = &ctx_; if (!o.listRows) o.listRows = listRows(); return o; }
     int listBlock() const;                                  // the screen-relative index of the screen's list, or -1
     void listSample(const v2data::Ctx& d, bool down, int x, int y, uint32_t touchDowns, v2esc::Detector& esc);
     void listEnded(v2touch::ListGesture::Ev ev);
+    uint32_t listMeta(const v2theme::Block& b, const v2data::Ctx& d) const;
+    void signRows(const v2theme::Block& b, const v2data::Ctx& d, bool whole);
     int popBack() {
         while (nHist_) {
             const int s = hist_[--nHist_];
@@ -368,6 +379,9 @@ private:
             out = a.arg == 3 ? hit("v2-filter", r, A::OpenLocatedCodex, 0) : hit("v2-filter", r, A::CodexFilter, a.arg);
             return true;
         case v2nav::ACT_OPEN_THREAT: out = hit("v2-threat", r, A::OpenThreatDetail, 0); return true;   // the device attaches the matched key
+        case v2nav::ACT_PAGE:   // the device pages the screen's list by listRows() (it handles "v2-page" itself)
+            out = hit("v2-page", r, theme_->wraps(screen_) == v2theme::C_ECHOES ? A::EchoPage : A::CodexPage, a.arg ? 1 : -1);
+            return true;
         case v2nav::ACT_THEME_PREV: pick_.step(-1); return false;
         case v2nav::ACT_THEME_NEXT: pick_.step(1); return false;
         case v2nav::ACT_THEME_USE: { v2pick::Use u{}; if (pick_.use(u)) { use_ = u; useWanted_ = true; } return false; }
@@ -380,7 +394,7 @@ private:
         uint32_t h = 2166136261u;
         auto mix = [&h](uint32_t v) { for (int k = 0; k < 4; ++k) { h = (h ^ (v & 0xFF)) * 16777619u; v >>= 8; } };
         for (const char* p = s.text; *p; ++p) mix((uint8_t)*p);
-        mix(s.tone); mix(s.pressed); mix(s.selected); mix(s.on); mix(s.frame);
+        mix(s.tone); mix(s.pressed); mix(s.selected); mix(s.on); mix(s.frame); mix(s.disabled);
         if (b.type == v2theme::B_VALUE) switch (b.show) {   // indicators also draw from raw chrome fields
             case v2theme::SH_TITLE: mix(c.theme); break;
             case v2theme::SH_BATTERY: mix((uint32_t)c.batt); mix(c.hasCell); mix(c.pmuOk); mix(c.charging); break;
@@ -447,6 +461,7 @@ private:
     int tapRow_ = -1, scrollRows_ = 0, listOff_ = 0, listTotal_ = 0;
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";
     uint8_t pressBand_ = 0, tapBand_ = 0;
+    uint32_t rowSig_[v2lim::MAX_LIST_ROWS] = {};
     v2pick::Picker pick_;
     v2pick::Use use_ = {};
     bool useWanted_ = false;

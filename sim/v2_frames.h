@@ -76,8 +76,8 @@ template <class F> void withScene(v2theme::Classic c, uint8_t theme, F f) {
 }
 
 // The frame of theme screen `screen` (t null: the v1 frame of classic c). A screen with no classic block is composed
-// whole from its blocks (v2draw::compose) with classic c's fixture: an engine Scan screen reads the Scan fixture's
-// scene; the themes.* sources read a picker with the built-in theme configured and no folders.
+// whole from its blocks (v2draw::compose) with classic c's fixture: an engine Scan, Codex or Echoes screen reads that
+// fixture's scene; the themes.* sources read a picker with the built-in theme configured and no folders.
 inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme::Classic c, uint8_t theme, const v2draw::Assets& a) {
     std::vector<uint16_t> fb((size_t)W * H, 0);
     const bool blockOnly = t && t->classicBlock(screen) < 0;
@@ -89,7 +89,11 @@ inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme:
         pick.reset("", true);
         const scanr::ScanScene* scan = nullptr;
         if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, scanr::ScanScene>) scan = &sc;
-        const v2data::Ctx d{&cs, scan, &pick};
+        v2data::Ctx d{&cs, scan, &pick};
+        if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, codr::CodexScene>) d.codex = &sc;   // stage 4: the list screens
+        if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, echr::EchoScene>) d.echoes = &sc;
+        if (t) for (int i = 0; i < t->screens[screen].n; ++i)
+            if (t->blocks[t->screens[screen].first + i].type == v2theme::B_LIST) d.listRows = t->blocks[t->screens[screen].first + i].r.h / t->blocks[t->screens[screen].first + i].rowH;
         if (t) for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, d, st[i]);
         const v2draw::Ring ring{false, 0, 0, 0};
         for (int y = 0; y < H; y += STRIP) {
