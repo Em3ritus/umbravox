@@ -1,0 +1,7 @@
+{
+  "blocks": [
+    {"type": "classic", "rect": [0, 44, 480, 230], "screen": "menu"},
+    {"include": "bars"},
+    {"type": "button", "rect": [228, 0, 96, 44], "label": "ABOUT", "ink": "text", "bg": "edge", "pressed": {"bg": "witch"}, "on_tap": "go:about"}
+  ]
+}

@@ -123,6 +123,7 @@ sim/test_files_engine
 sim/test_router
 sim/test_v2_*
 !sim/test_v2_*.cpp
+sim/v2_png
 sim/test_project
 
 sim/test_input_presentation

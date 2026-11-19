@@ -1,0 +1,6 @@
+{
+  "blocks": [
+    {"type": "classic", "rect": [0, 44, 480, 230], "screen": "attune"},
+    {"include": "bars"}
+  ]
+}
