@@ -6,7 +6,7 @@
 //     remainder kept, as v1's dragAccum). The runner then disarms the way out for that press.
 //   - The row's key is copied at touch-down: the lift opens it even if the list reorders meanwhile (v1's HitCtx rule).
 //   - touchDowns: the sampler's count of touch-down edges; a change while down means the finger lifted in between, so
-//     the press ends there (a quick double tap seen as one long press by the loop).
+//     the press ends there (two quick taps seen as one long press by the loop).
 #pragma once
 #include <stdint.h>
 #include <string.h>
