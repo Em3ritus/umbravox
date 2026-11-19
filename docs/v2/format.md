@@ -1,6 +1,6 @@
 # UMBRAVOX 2.0 theme format (format 2)
 
-Status: **stage 3** (Scan blocks, on-device theme choice). This page grows with each stage of the 2.0 plan
+Status: **stage 4a** (lists: Codex and Echoes from blocks). This page grows with each stage of the 2.0 plan
 (`docs/superpowers/specs/2026-11-19-v2-theme-engine-design.md`). Only the `ws-c5-35-v2` Waveshare build reads
 format 2. v1 firmware refuses a format-2 `theme.json` ("pack format is newer than this firmware") and keeps going.
 A worked example: `docs/v2/examples/blocks-demo/` (preview a screen with `make -C sim v2_png && sim/v2_png <dir> <screen> out.png`).
@@ -39,8 +39,8 @@ The folder name follows the v1 rule: 1-31 letters, digits, `-` or `_`.
 { "bg": "void", "blocks": [ {"type": "classic", "rect": [0, 44, 480, 230], "screen": "scan"}, {"include": "bars"} ] }
 ```
 
-`bg` (optional, default `void`) fills whatever no block covers. `engine` (optional, only `"scan"`): an engine screen
-stands for today's Scan without a classic block (see Scan blocks). Blocks draw in file order (later blocks on top) and
+`bg` (optional, default `void`) fills whatever no block covers. `engine` (optional: `"scan"`, `"codex"` or
+`"echoes"`): an engine screen stands for that screen of today without a classic block (see Scan blocks, Lists). Blocks draw in file order (later blocks on top) and
 may overlap. A set file is `{"blocks": [...]}`; `{"include": "<id>"}` copies its blocks into the screen at that
 position (they count against the screen's limits). A set cannot hold a classic block or an include.
 
@@ -59,10 +59,11 @@ middle, nine-slice), `on_tap`, `on_hold` (actions). Unknown keys are refused.
 | `button` | `label`, `icon`, `pressed`, `selected` + text keys | `on_tap` required |
 | `group` | `blocks` | children's rects are relative to the group and inside it; no group in a group |
 | `count` `badge` `channel` `radar` `spectrum` | see Scan blocks | the scan engine screen only |
+| `list` | `source`, `row_h`, `rows`, `empty_y`, `ink` | see Lists; the codex or echoes engine screen |
 
 Text keys: `ink` (colour, default `text`), `font` (`"5x7"` default, or a listed font), `scale` (1-4, default 1) or
 `fit` (1-4: the largest scale up to `fit` that fits `w - 8`), `align` (`left center right`, default `center`:
-x = `x + (w - width) / 2`), `valign` (`top middle bottom`, default `middle`), `text_y` (0-127: the text's top, from
+x = `x + (w - width) / 2`), `text_x` (0-127, under `w`: the text's left from the block's left; overrides `align`), `valign` (`top middle bottom`, default `middle`), `text_y` (0-127: the text's top, from
 the block's top; overrides `valign`), `underline` (`{"y": dy, "ink": colour, "when": "always|on|selected", "x": dx,
 "w": width}`, 2 px; without `w` it is as wide as the text, under it). Strings: printable ASCII, at most 31 characters.
 Text never draws outside its block. `text_y` plus the 5x7 line (7 x scale, or x fit) must fit the block's height,
@@ -73,11 +74,15 @@ and an underline's `x + w` its width; either is refused otherwise.
   value uses `ink`). `show`: `text` (default) or a firmware indicator `title battery sd poi rec` that draws exactly
   as v1.4 draws that piece, at the same offsets from the block's rect. `underline` `when: "on"` follows a source that
   reads on (`bridge.state`).
-- `button`: `icon` `none` (default) or `menu` (three bars). `pressed` / `selected`: `{"bg", "ink"}`, used while a
-  finger is down on it / while its `on_tap` opens the current screen.
+- `button`: `icon` `none` (default) or `menu` (three bars). `edge` (colour): a 1 px frame on its rect. `pressed` /
+  `selected` / `disabled`: `{"bg", "ink", "edge"}`, used while a finger is down on it / while its `on_tap` opens the
+  current screen (a `filter:k` button: while the Codex filter is k) / while its action can do nothing (`page:prev` at
+  the top of the list, `page:next` at its end; the tap still reaches today's pager). Disabled wins, then pressed.
 
 Colours: a v1 role name (`void panel grid edge edgeLit dim text bright witch witchHi bone sweep sweepHi live liveHi
-magenta ice green amber red`, from the active palette, so palette packs still recolour) or `#rrggbb`.
+magenta ice green amber red`, from the active palette, so palette packs still recolour), `#rrggbb`, or
+`mix:<role>,<role>,<n>/<d>` (two roles blended n/d of the way, 1 <= n < d <= 8: the panel tints today's screens use).
+In a list's cells only, `band`: the row's band colour (magenta 2.4 GHz, ice 5 GHz, green BLE).
 
 ### The classic block
 
@@ -107,6 +112,29 @@ a v1 layout pack is active, today's whole Scan shows instead (the alert is never
 All take the common keys. Everything they draw stays inside their rect. Scan blocks and the scan sources are refused
 on any other screen (`... needs the scan screen`).
 
+### Lists (stage 4)
+
+A `list` block draws a firmware list through a row template. `source`: `codex.filtered` (on `"engine": "codex"`, at
+most 8 rows) or `echoes.rows` (on `"engine": "echoes"`, at most 6). `row_h` (12-160; 44 or more with `on_tap`): rows
+shown = `h / row_h`, and the device projects exactly that many. `rows`: up to 12 cells (256 per theme), each
+`{"kind": "text|box|frame|meter", "rect": [x, y, w, h]}` relative to the row and inside it, drawn in order and never
+outside its row. `field` names a row field (text, meter; required), `when` a field that must be non-empty / true,
+`skip_first` (true: not on the first row, for dividers), `ink`, `off` (a meter's unlit bars, default `edge`). Text
+cells: `scale` or `fit` (fits the cell's `w`), `wrap` (1 or 2 lines, split at a space as v1's names), `align`. A meter
+is v1's four stepped bars (5 px wide, 4-16 px tall, on the cell's bottom). With no rows the source's words (`NOTHING
+YET`, `NO PROBES HEARD`, `PROBE CAPTURE UNAVAILABLE`) are centred in `ink` at `empty_y` (default: the middle). One
+list per screen; no block with a tap may overlap it; a list has no `on_hold`; its `on_tap` can only be `open`.
+
+| source | fields |
+|---|---|
+| `codex.filtered` | `name` (SSID, empty when hidden), `hidden` (`<HIDDEN>` or empty), `chan` (`CH6`, `BLE`), `rssi` (meter), `band` (`WIFI` `5 GHZ` `BLE`), `threat` (true on a signature match) |
+| `echoes.rows` | `seeking` (`<ANY NETWORK>` for a wildcard), `who` (`<mac> / LOCAL MAC`), `stats` (`-61 dBm CH6 / 12S / 3 REQ`), `link` (or `NO OBSERVED AP LINK`) |
+
+Touch: a press on a list belongs to it. Drag up or down by more than 6 px and the rows follow the finger, one row per
+`row_h` of travel (never past the list's ends); a drag never opens a row and never starts the 3 s way out. Lift within
+6 px of where the finger went down and the row opens (the row it went down on, even if the list moved since). Paging
+(`page:prev|next`) moves by the rows shown. Repainting: a changed row repaints only its own rect.
+
 ## Sources (stage 2)
 
 | source | text | tone |
@@ -124,20 +152,25 @@ on any other screen (`... needs the scan screen`).
 | `themes.pick` | the theme shown in the picker (`BUILT-IN` or the folder, upper case) | on when it is the configured one |
 | `themes.active` | the configured theme | neutral |
 | `themes.status` | empty, `NO CARD`, `IN USE`, `WRITE FAILED`, `RESTARTING` | warn for `NO CARD` and `WRITE FAILED` |
+| `codex.range` `codex.total` | `4-6`, `/ 14`; codex engine screen only | neutral |
+| `echoes.page` `echoes.drops` `echoes.count` | `1-2 / 11`; `QDROP 0 / EVICT 0`; `4 MACS` (or the total when more than shown, or empty); echoes engine screen only | drops: warn when either is above 0 |
+| `codex.filter` | `WIFI` `5 GHZ` `BLE` `LOCATED` (the screen context: set by `filter:*`, and by today's screens) | neutral |
+| `selected.name` `selected.band` | the last opened row's name and band (empty before one is opened) | neutral |
 
 ## Actions
 
 `go:<screen>`, `back` (the last screen; 8 deep; with none, the start screen; on classic `detail` it is today's Back),
 `menu`, `mark_poi`, `record.start`, `record.stop`, `record.toggle`, `set:bridge=on|off|toggle`, `open:gps`,
-`open:power`, `open:bridge` (today's header taps and the bridge chip's hold), `filter:wifi|wifi5|ble` (Codex
-filtered to that band, as today's tiles), `open:threat` (the matched device's detail, as today's threat band; nothing
+`open:power`, `open:bridge` (today's header taps and the bridge chip's hold), `filter:wifi|wifi5|ble|located` (Codex
+filtered to that band, or to located devices, as today's tiles and filter cells), `open` (a list's row: its detail;
+`codex.filtered` only), `page:prev|next` (the screen's list, by the rows shown; a screen with a list only), `open:threat` (the matched device's detail, as today's threat band; nothing
 when there is none), `theme.prev`, `theme.next`, `theme.use` (the theme picker). `back` skips Detail in its history. `record.*` and `set:bridge` do nothing
 when the state already matches, `record.*` nothing while saving. `go:detail` is refused (Detail needs a tapped row).
 
 Taps: a block with `on_tap` or `on_hold` is at least 44x44 and its tap area is its rect. At most one `on_hold` per
 screen; beside a classic block at most 22 minus the taps today's body adds (scan 4, domain 6, codex 9, menu 6, mesh 6,
 omens 6, echoes 2, attune 8, aspect 7, detail 4, files 6; today's hit list holds 22), 22 on a screen without one. A group
-with `on_tap` cannot hold blocks that have taps. Every screen must be reachable from `start` through `go`/`menu`
+with `on_tap` cannot hold blocks that have taps. Every screen must be reachable from `start` through `go`/`menu`/`filter`/`open`
 actions and the links today's classic bodies have (a full-panel classic also has today's header and footer taps).
 
 ## Pictures and fonts
@@ -156,6 +189,7 @@ count as 50 ms.
 | blocks | 48 per screen (after includes), 512 per theme (set definitions count while loading) |
 | strings (texts, templates, labels) | 8192 bytes per theme |
 | pictures / fonts | 16 / 4 |
+| list cells | 12 per list, 256 per theme; one list per screen |
 
 ## Choosing a theme
 

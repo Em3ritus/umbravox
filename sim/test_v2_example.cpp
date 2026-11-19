@@ -66,6 +66,37 @@ int main(int, char** argv) {
         }
         expect(stray == 0 && drawn > 1000, "example_scan_engine: nothing outside the blocks' rects differs from bg; the radar draws (" + std::to_string(stray) + " stray, " + std::to_string(drawn) + " radar px)");
     }
+    // Stage 4: the demo's Codex is an engine screen with a five-row list (44 px rows: they open a row), one-line names
+    // and the meter moved left; drawn with five rows, nothing outside its blocks differs from bg, and rows open Detail.
+    {   const int cx = T.screenFor(C_CODEX);
+        const Block* list = nullptr;
+        for (int i = 0; i < T.screens[cx].n; ++i) if (T.blocks[T.screens[cx].first + i].type == B_LIST) list = &T.blocks[T.screens[cx].first + i];
+        expect(T.screens[cx].engine == C_CODEX && list && list->r.h / list->rowH == 5 && list->tap.kind == v2nav::ACT_OPEN_ROW &&
+               v2nav::target(T, cx, list->tap) == T.screenFor(C_DETAIL), "example_codex_list: an engine Codex, a 5-row list whose rows open Detail");
+        if (list) {
+            codr::CodexRow rows[5];
+            char keys[5][8], names[5][12];
+            for (int i = 0; i < 5; ++i) { snprintf(keys[i], 8, "w:%d", i); snprintf(names[i], 12, "NET %d", i); rows[i] = codr::CodexRow{keys[i], names[i], (uint8_t)(i % 3), -50 - 8 * i, (uint8_t)(i + 1), i == 2}; }
+            codr::CodexScene sc = codfix::demo(pal::TH_UMBRAVOX);
+            sc.rows = rows; sc.nRows = 5; sc.pageHi = 5;
+            const scanr::ChromeState cs = v2draw::chromeOf(sc);
+            v2data::Ctx d{&cs, nullptr, nullptr};
+            d.codex = &sc; d.listRows = 5;
+            v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
+            for (int i = 0; i < T.screens[cx].n; ++i) v2draw::stateOf(T, cx, T.screens[cx].first + i, d, st[i]);
+            std::vector<uint16_t> f((size_t)480 * 320), buf((size_t)480 * 16);
+            for (int y = 0; y < 320; y += 16) { scanr::S s(buf.data(), 480, y, 16); v2draw::compose(s, T, cx, st, d, L.view, v2draw::Ring{false, 0, 0, 0}); memcpy(f.data() + (size_t)y * 480, buf.data(), buf.size() * 2); }
+            const uint16_t bg = v2draw::colour(T.screens[cx].bg, pal::VOID);
+            int stray = 0, swatches = 0;
+            for (int y = 0; y < 320; ++y) for (int x = 0; x < 480; ++x) {
+                bool in = false;
+                for (int i = 0; i < T.screens[cx].n && !in; ++i) { const Rect16& r = T.blocks[T.screens[cx].first + i].r; in = x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
+                stray += !in && f[(size_t)y * 480 + x] != bg;
+            }
+            for (int i = 0; i < 5; ++i) swatches += f[(size_t)(list->r.y + i * list->rowH + 4) * 480 + list->r.x] == domr::bandColor(rows[i].band);
+            expect(stray == 0 && swatches == 5, "example_codex_list: five rows drawn (" + std::to_string(swatches) + " band swatches), " + std::to_string(stray) + " stray px");
+        }
+    }
     bool every = true;
     for (int s = 0; s < T.nScreens; ++s) {
         const int w = T.wraps(s);
