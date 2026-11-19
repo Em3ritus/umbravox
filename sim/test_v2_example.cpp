@@ -46,6 +46,34 @@ int main(int, char** argv) {
     for (int i = 0; i < T.nBlocks; ++i) { const Rect16& r = T.blocks[i].r; inside &= r.x >= 0 && r.y >= 0 && r.x + r.w <= 480 && r.y + r.h <= 320; }
     const auto ab = v2frames::frame(&T, about, C_SCAN, pal::TH_UMBRAVOX, L.view);
     expect(inside && ab.size() == 480u * 320u, "example_inside_panel: every block inside 480x320");
+    // Stage 3: the demo's Scan is an engine screen with a moved, smaller radar, drawn whole from its blocks.
+    const int scan = T.screenFor(C_SCAN);
+    int radar = -1;
+    for (int i = 0; i < T.screens[scan].n; ++i) if (T.blocks[T.screens[scan].first + i].type == B_RADAR) radar = T.screens[scan].first + i;
+    const uieng::Rect br = uieng::builtinScan(480, 320).radar;
+    expect(T.screens[scan].engine == C_SCAN && T.classicBlock(scan) < 0 && radar >= 0 &&
+           !(T.blocks[radar].r.x == br.x && T.blocks[radar].r.y == br.y && T.blocks[radar].r.w == br.w),
+           "example_scan_engine: an engine screen whose radar is not at the built-in rect");
+    {   const auto f = v2frames::frame(&T, scan, C_SCAN, pal::TH_UMBRAVOX, L.view);
+        const uint16_t bg = v2draw::colour(T.screens[scan].bg, pal::VOID);
+        int stray = 0, drawn = 0;
+        for (int y = 0; y < 320; ++y) for (int x = 0; x < 480; ++x) {
+            bool in = false;
+            for (int i = 0; i < T.screens[scan].n && !in; ++i) { const Rect16& r = T.blocks[T.screens[scan].first + i].r; in = x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
+            const uint16_t p = f[(size_t)y * 480 + x];
+            if (!in) stray += p != bg;
+            else if (radar >= 0) { const Rect16& r = T.blocks[radar].r; drawn += x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h && p != bg; }
+        }
+        expect(stray == 0 && drawn > 1000, "example_scan_engine: nothing outside the blocks' rects differs from bg; the radar draws (" + std::to_string(stray) + " stray, " + std::to_string(drawn) + " radar px)");
+    }
+    bool every = true;
+    for (int s = 0; s < T.nScreens; ++s) {
+        const int w = T.wraps(s);
+        const auto f = v2frames::frame(&T, s, w >= 0 ? (Classic)w : C_SCAN, pal::TH_UMBRAVOX, L.view);
+        int lit = 0; for (uint16_t p : f) lit += p != 0;
+        every &= f.size() == 480u * 320u && lit > 0;
+    }
+    expect(every, "example_every_screen_renders");
     v2assets::release(L, &free);
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

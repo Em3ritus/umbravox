@@ -4,6 +4,8 @@
 #pragma once
 #include "../ui/v2/compose.h"
 #include "../ui/v2/assets.h"
+#include "../ui/v2/picker.h"
+#include <type_traits>
 #include "../ui/scan_render.h"
 #include "../ui/codex_render.h"
 #include "../ui/domain_render.h"
@@ -73,8 +75,9 @@ template <class F> void withScene(v2theme::Classic c, uint8_t theme, F f) {
     }
 }
 
-// The frame of theme screen `screen` (t null: the v1 frame of classic c). A block-only screen
-// draws over a Scan fixture's chrome state.
+// The frame of theme screen `screen` (t null: the v1 frame of classic c). A screen with no classic block is composed
+// whole from its blocks (v2draw::compose) with classic c's fixture: an engine Scan screen reads the Scan fixture's
+// scene; the themes.* sources read a picker with the built-in theme configured and no folders.
 inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme::Classic c, uint8_t theme, const v2draw::Assets& a) {
     std::vector<uint16_t> fb((size_t)W * H, 0);
     const bool blockOnly = t && t->classicBlock(screen) < 0;
@@ -82,12 +85,21 @@ inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme:
         std::vector<uint16_t> buf((size_t)W * STRIP);
         v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
         const scanr::ChromeState cs = v2draw::chromeOf(sc);
-        if (t) for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, v2data::Ctx{&cs, nullptr, nullptr}, st[i]);
+        static v2pick::Picker pick;
+        pick.reset("", true);
+        const scanr::ScanScene* scan = nullptr;
+        if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, scanr::ScanScene>) scan = &sc;
+        const v2data::Ctx d{&cs, scan, &pick};
+        if (t) for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, d, st[i]);
         const v2draw::Ring ring{false, 0, 0, 0};
         for (int y = 0; y < H; y += STRIP) {
             scanr::S s(buf.data(), W, y, STRIP);
-            if (!blockOnly) compose(s, W, H, sc);
-            if (t) v2draw::over(s, *t, screen, st, v2data::Ctx{&cs, nullptr, nullptr}, a, ring, false);
+            if (blockOnly) {
+                v2draw::compose(s, *t, screen, st, d, a, ring);
+            } else {
+                compose(s, W, H, sc);
+                if (t) v2draw::over(s, *t, screen, st, d, a, ring, false);
+            }
             memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
         }
     });
