@@ -286,7 +286,7 @@ static void hits_filter() {
     for (int i = 0; i < kept && order; ++i) order &= inside(h.items[i].rect, uieng::Rect{0, 44, 480, 230});
     const v2theme::Screen& sc = builtin.screens[r.screen()];
     int prev = 1 << 20;
-    for (int i = kept; i < h.count && order; ++i) { order &= !strcmp(h.items[i].slot, "v2") && h.items[i].action == uieng::Action::OrientToggle && h.items[i].payload < prev && h.items[i].payload < sc.n; prev = h.items[i].payload; }
+    for (int i = kept; i < h.count && order; ++i) { const int p = h.items[i].payload; order &= !strcmp(h.items[i].slot, "v2") && h.items[i].action == uieng::Action::OrientToggle && (p >> 8) == r.screen() && (p & 0xFF) < prev && (p & 0xFF) < sc.n; prev = p & 0xFF; }
     expect(order, ("hits_filter: body hits kept, then the 10 bar taps topmost first (" + std::to_string(h.count) + ")").c_str());
     uieng::HitList f = v1;
     r.hits(f, true);
@@ -431,6 +431,18 @@ static void ring_from_1000() {
     expect(ring == 0 && h.inc == f, "ring_from_1000: the next full frame has no ring pixels");
 }
 
+// Final review, Important 1: a "v2" hit taken from one screen's list must not act on another screen's block.
+static void stale_tap_refused() {
+    v2run::Runner r; r.begin(&blocks, &builtin);
+    r.go(blocks.screenFor(v2theme::C_MENU));
+    uieng::HitList h; r.hits(h, false);
+    int about = -1;
+    for (int i = 0; i < h.count; ++i) if (!strcmp(h.items[i].slot, "v2") && (h.items[i].payload & 0xFF) == blockAt(r, "ABOUT")) about = h.items[i].payload;
+    scanr::ChromeState c; uieng::Hit o{};
+    expect(about >= 0 && !r.tapHit(about, c, o) && r.blockOnly(), "stale_tap_refused: a menu hit taken on menu acts (go:about)");
+    expect(!r.tapHit(about, c, o) && r.screen() == idx(blocks, "about"), "stale_tap_refused: the same menu hit on about does nothing");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -438,7 +450,7 @@ int main() {
     runner_tests(); escape_tests(); boot_choice_tests();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
     present_marks_changed_rows(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_filter();
-    hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000();
+    hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

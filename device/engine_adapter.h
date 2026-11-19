@@ -79,7 +79,7 @@ struct V2Hooks {
     bool (*pending)();
     scanpres::StripScheduler::Slice (*nextSlice)(int budget);        // the runner's dirty rows
     void (*hits)(uieng::HitList& h, bool v1Chrome);                  // after scanpres::recordingHits
-    bool (*tap)(int block, uieng::Hit& out);                         // a committed "v2" hit; false: no v1 hit
+    bool (*tap)(int payload, uieng::Hit& out, bool& moved);          // a committed "v2" hit; false: no v1 hit; moved: the runner changed screen
     bool (*hold)(bool v1Chrome, uieng::Hit& out);                    // replaces the fixed bridge-hold hit
 };
 void setV2(const V2Hooks* h);   // nullptr: today's behaviour

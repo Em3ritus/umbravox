@@ -604,8 +604,12 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
 #if defined(UMBRAVOX_V2)
     if (haveHit && v2_ && hit.slot && !strcmp(hit.slot, "v2")) {   // a block's tap: its action, as today's hit (or nothing)
         uieng::Hit out{};
-        haveHit = v2_->tap(hit.payload, out);
+        bool moved = false;
+        haveHit = v2_->tap(hit.payload, out, moved);
         if (haveHit) hit = out;
+        // The runner changed screen (maybe with no v1 screen change): end the old screen's input now, so a press
+        // queued on it cannot land on the new one before v2dev::tick re-enters.
+        if (moved) { pendingHit_.cancel(); ++inputEpoch_; touch::newScreen(); }
     }
 #endif
     if (haveHit) {

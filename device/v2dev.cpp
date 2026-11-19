@@ -74,7 +74,13 @@ bool hookBlockOnly() { return live_->runner.blockOnly(); }
 bool hookPending() { return live_->runner.pending(); }
 scanpres::StripScheduler::Slice hookNextSlice(int budget) { return live_->runner.nextSlice(budget); }
 void hookHits(uieng::HitList& h, bool v1Chrome) { live_->runner.hits(h, v1Chrome); }
-bool hookTap(int block, uieng::Hit& out) { return live_->runner.tap(block, live_->chrome, out); }
+bool hookTap(int payload, uieng::Hit& out, bool& moved) {
+    const v2theme::Theme* t = &live_->runner.theme();
+    const int before = live_->runner.screen();
+    const bool hit = live_->runner.tapHit(payload, live_->chrome, out);
+    moved = live_->runner.screen() != before || &live_->runner.theme() != t;
+    return hit;
+}
 bool hookHold(bool v1Chrome, uieng::Hit& out) { return live_->runner.hold(live_->chrome, v1Chrome, out); }
 const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookBlockOnly, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold};
 
@@ -131,12 +137,13 @@ void boot() {
         if (sd_) {
             if (nvsOk) nvs.putString(GUARD_KEY, c.folder);
             ok = v2theme::load(v2theme::Source{&readSd, &ctx, &sizeSd}, *sd_, scratch, v2lim::MAX_SCREEN_FILE, why, sizeof why);
-            if (nvsOk) nvs.remove(GUARD_KEY);
         }
         live_ = static_cast<Live*>(psram(sizeof(Live)));
         if (live_) new (live_) Live();
         if (ok && !live_) { ok = false; snprintf(why, sizeof why, "no PSRAM for the runner"); }
+        // The guard stays set through the art and fonts too: their parsers read the same untrusted card.
         if (ok && !v2assets::load(v2theme::Source{&readSd, &ctx, &sizeSd}, *sd_, live_->assets, &psram, &free, why, sizeof why)) ok = false;
+        if (sd_ && nvsOk) nvs.remove(GUARD_KEY);
         if (ok) {
             Serial.printf("v2: %s: loaded \"%s\"\n", c.folder, sd_->name);
             elog::event(elog::INFO, "v2", "%s: loaded \"%s\"", c.folder, sd_->name);

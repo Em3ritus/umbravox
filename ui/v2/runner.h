@@ -120,7 +120,7 @@ public:
     }
 
     // The screen's hit list (plan decision 8): v1 hits outside the classic rect dropped (all of them on a
-    // block-only screen), then the tap blocks topmost first as {"v2", OrientToggle, block index}.
+    // block-only screen), then the tap blocks topmost first as {"v2", OrientToggle, screen << 8 | block index}.
     void hits(uieng::HitList& h, bool v1Chrome) const {
         if (v1Chrome) return;
         constexpr int CAP = (int)(sizeof h.items / sizeof h.items[0]);
@@ -138,7 +138,7 @@ public:
         for (int i = sc.n - 1; i >= 0 && h.count < CAP; --i) {
             const v2theme::Block& b = theme_->blocks[sc.first + i];
             if (!b.tap.kind && !b.hold.kind) continue;
-            h.add("v2", uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}, uieng::Action::OrientToggle, i, nullptr, "v2 block");
+            h.add("v2", uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}, uieng::Action::OrientToggle, screen_ << 8 | i, nullptr, "v2 block");
         }
     }
 
@@ -149,6 +149,11 @@ public:
         if (block < 0 || block >= sc.n) return false;
         const v2theme::Block& b = theme_->blocks[sc.first + block];
         return act(b.tap, b.r, c, out);
+    }
+    // A committed "v2" hit from hits(): refused when it was taken on another screen (a press queued before a change).
+    bool tapHit(int payload, const scanr::ChromeState& c, uieng::Hit& out) {
+        if ((payload >> 8) != screen_) return false;
+        return tap(payload & 0xFF, c, out);
     }
     // The touch sampler's hold fired on holdRect(): the screen's on_hold block, or today's bridge chip in the fallback.
     bool hold(const scanr::ChromeState& c, bool v1Chrome, uieng::Hit& out) {
