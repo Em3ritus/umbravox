@@ -1,0 +1,5 @@
+{
+  "blocks": [
+    {"type": "classic", "rect": [0, 0, 480, 320], "screen": "mesh"}
+  ]
+}

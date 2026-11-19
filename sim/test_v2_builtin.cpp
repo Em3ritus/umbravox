@@ -1,0 +1,31 @@
+// Host test for ui/v2/builtin.* -- the built-in UMBRAVOX interface as a format-2
+// theme compiled into flash (ui/v2/builtin/*.json -> ui/v2/builtin_theme.inc).
+#include "../ui/v2/builtin.h"
+#include <cstdio>
+#include <cstring>
+#include <vector>
+using namespace v2theme;
+
+static int fails = 0, checks = 0;
+static void expect(bool c, const char* m) { ++checks; if (!c) { ++fails; printf("  FAIL %s\n", m); } else printf("  ok   %s\n", m); }
+
+static Theme T;
+
+int main() {
+    std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
+    expect(v2builtin::load(T, scratch.data(), scratch.size()), "builtin_loads");
+    expect(T.nScreens == 11 && !strcmp(T.screens[T.start].id, "scan"), "builtin_loads: 11 screens, start scan");
+    expect(!strcmp(T.name, "UMBRAVOX"), "builtin_loads: name");
+    bool each = true;
+    for (int c = 0; c < C_N; ++c) { const int i = T.screenFor((Classic)c); each &= i >= 0 && !strcmp(T.screens[i].id, classicName((Classic)c)); }
+    expect(each, "builtin_wraps_each_classic_once: screen id == classic name");
+    const Source src = v2builtin::source();
+    char buf[64];
+    expect(src.read(src.ctx, "screens/nope.json", buf, sizeof buf) == -1, "builtin_missing_file: -1");
+    expect(src.read(src.ctx, "theme.json", buf, 8) == -2, "builtin_small_cap: -2");
+    const size_t total = v2builtin::totalBytes();
+    printf("    embedded bytes: %zu\n", total);
+    expect(total > 0 && total < 4096, "builtin_size: under 4096 bytes");
+    printf("%d/%d checks passed\n", checks - fails, checks);
+    return fails ? 1 : 0;
+}
