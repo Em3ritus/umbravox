@@ -18,13 +18,14 @@ namespace v2draw {
 
 // What the runner's present step computed for one block (values are formatted there, once).
 // motion: what the block moves on its own (a radar's sweep), signed apart from sig; at: the clock its pixels were drawn at.
-struct BlockState { uint32_t sig; char text[32]; uint8_t tone; bool pressed, selected, on; uint8_t frame; uint32_t motion, at; };
+// disabled: a button whose action can do nothing now (stage 4: page:prev at the top, page:next at the end).
+struct BlockState { uint32_t sig; char text[32]; uint8_t tone; bool pressed, selected, on, disabled; uint8_t frame; uint32_t motion, at; };
 struct Assets { const artpack::Art* art[v2lim::MAX_ART_FILES]; const fontpack::Font* font[v2lim::MAX_FONT_FILES]; };
 
 // The same buffer narrowed to the rows and columns of r (stride kept); empty (h 0) when disjoint.
 scanr::S clipTo(const scanr::S& s, const v2theme::Rect16& r);
 
-uint16_t colour(const v2theme::Color& c, uint16_t fallback);
+uint16_t colour(const v2theme::Color& c, uint16_t fallback);   // kinds 1-3 (a band, kind 4, reads as fallback here)
 
 // d: what the block's sources and Scan parts read (v2data::Ctx).
 void drawBlock(scanr::S& s, const v2theme::Theme& t, int block, const BlockState& st, const v2data::Ctx& d, const Assets& a);

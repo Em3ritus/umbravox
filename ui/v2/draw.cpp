@@ -2,6 +2,7 @@
 // (ui/scan_render.h) at 480x320, measured from each piece's own rect there.
 #include "draw.h"
 #include "scan_blocks.h"
+#include "list_blocks.h"
 #include "picker.h"
 #include "context.h"
 #include "../codex_render.h"
@@ -221,24 +222,35 @@ S clipTo(const S& s, const Rect16& r) {
 }
 
 uint16_t colour(const Color& c, uint16_t fallback) {
+    if (c.kind == 3) {   // mix: v = a | b << 5 | n << 10 | (d - 1) << 13 (loader.cpp colourFrom)
+        const uint16_t v = c.v;
+        return ui::Canvas::mix(scanr::roleColor(v & 0x1F), scanr::roleColor(v >> 5 & 0x1F), v >> 10 & 7, (v >> 13 & 7) + 1);
+    }
     return c.kind == 2 ? c.v : c.kind == 1 ? scanr::roleColor(c.v) : fallback;
 }
 
 void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data::Ctx& d, const Assets& a) {
     const Block& b = t.blocks[bi];
     if (b.type == B_CLASSIC) return;
+    if (b.type == B_LIST) {
+        v2listdraw::list(s0, t, b, d, b.frame.art < v2lim::MAX_ART_FILES ? a.art[b.frame.art] : nullptr);
+        return;
+    }
     S s = clipTo(s0, b.r);
     if (s.h <= 0 || s.hi <= s.lo) return;
-    Color bg = b.bg, inkC = b.ink;
+    Color bg = b.bg, inkC = b.ink, edge = Color{0, 0};
     if (b.type == B_BUTTON) {
-        const Look* l = st.pressed ? &b.pressed : st.selected ? &b.selected : nullptr;
+        edge = b.edge;
+        const Look* l = st.disabled ? &b.disabled : st.pressed ? &b.pressed : st.selected ? &b.selected : nullptr;
         if (l && l->bg.kind) bg = l->bg;
         if (l && l->ink.kind) inkC = l->ink;
+        if (l && l->edge.kind) edge = l->edge;
     }
     if (b.type == B_VALUE && st.tone > T_NEUTRAL && st.tone < T_N && b.tone[st.tone].kind) inkC = b.tone[st.tone];
     const uint16_t ink = colour(inkC, pal::TEXT);
     if (bg.kind) scanr::box(s, b.r.x, b.r.y, b.r.w, b.r.h, colour(bg, pal::VOID));
     if (b.frame.art < v2lim::MAX_ART_FILES && a.art[b.frame.art]) scanr::nineInto(s, *a.art[b.frame.art], urect(b.r), b.frame.slice);
+    if (edge.kind) scanr::frame(s, b.r.x, b.r.y, b.r.w, b.r.h, colour(edge, pal::EDGE));
     if (b.type == B_PICTURE) {
         if (b.art < v2lim::MAX_ART_FILES && a.art[b.art]) scanr::artInto(s, *a.art[b.art], b.r.x, b.r.y, st.frame);
         return;
@@ -276,7 +288,8 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
     if (!label[0]) return;
     const int scale = b.fit ? scanr::fitScale(label, b.r.w - 8, b.fit) : b.scale;
     const int tw = scanr::textW(label, scale), lh = scanr::lineH(scale);
-    const int x = b.align == AL_LEFT ? b.r.x : b.align == AL_RIGHT ? b.r.x + b.r.w - tw : b.r.x + (b.r.w - tw) / 2;
+    const int x = b.textX != 0xFF ? b.r.x + b.textX
+                : b.align == AL_LEFT ? b.r.x : b.align == AL_RIGHT ? b.r.x + b.r.w - tw : b.r.x + (b.r.w - tw) / 2;
     const int y = b.textY != 0xFF ? b.r.y + b.textY
                 : b.valign == VA_TOP ? b.r.y : b.valign == VA_BOTTOM ? b.r.y + b.r.h - lh : b.r.y + (b.r.h - lh) / 2;
     scanr::txt(s, x, y, label, scale, ink);
