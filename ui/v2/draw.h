@@ -1,0 +1,43 @@
+// draw.h -- drawing UMBRAVOX 2.0 blocks into a strip (docs/v2/format.md, "Blocks").
+//
+// Every block draws through clipTo(strip, its rect), so nothing it draws lands outside its rect
+// (the per-block present step pushes only changed blocks' rows; a pixel outside would go stale).
+// Colours are resolved at draw time (a role through today's palette, so palette packs still
+// recolour). Integer maths only: the C5 has no FPU (`make -C sim v2-nofloat-check`).
+//
+// The firmware indicators (a value block's `show`) draw exactly what v1.4's drawChrome draws for
+// that piece, at the same offsets from the block's rect, so the built-in header and footer
+// rebuilt from blocks are pixel-identical.
+#pragma once
+#include <stdint.h>
+#include "theme.h"
+#include "data.h"
+#include "../scan_render.h"
+
+namespace v2draw {
+
+// What the runner's present step computed for one block (values are formatted there, once).
+struct BlockState { uint32_t sig; char text[32]; uint8_t tone; bool pressed, selected, on; uint8_t frame; };
+struct Assets { const artpack::Art* art[v2lim::MAX_ART_FILES]; const fontpack::Font* font[v2lim::MAX_FONT_FILES]; };
+
+// The same buffer narrowed to the rows and columns of r (stride kept); empty (h 0) when disjoint.
+scanr::S clipTo(const scanr::S& s, const v2theme::Rect16& r);
+
+uint16_t colour(const v2theme::Color& c, uint16_t fallback);
+
+void drawBlock(scanr::S& s, const v2theme::Theme& t, int block, const BlockState& st, const scanr::ChromeState& c, const Assets& a);
+
+// The way-out feedback: a ring under the finger, filling clockwise from 12 o'clock in 16 steps.
+struct Ring { bool on; int16_t x, y; uint8_t step; };   // step 0..16
+constexpr int RING_R = 22, RING_THICK = 4, RING_STEPS = 16;
+v2theme::Rect16 ringRect(int x, int y);                 // 45x45 around (x,y), clamped inside the panel
+void drawRing(scanr::S& s, const Ring& r);
+int turn(int dx, int dy);                               // 0..1023 clockwise from 12 o'clock (screen y down)
+
+// The chrome state every *_render.h passes to scanr::drawChrome, from a screen's scene.
+template <class Scene> scanr::ChromeState chromeOf(const Scene& sc) {
+    scanr::ChromeState c{sc.gps, sc.nodes, sc.hasCell, sc.battPct, sc.rec, sc.theme, sc.bridgeOn, sc.pmuOk, sc.charging, sc.poi, sc.sd};
+    return c;
+}
+
+}  // namespace v2draw

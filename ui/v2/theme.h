@@ -38,12 +38,14 @@ struct Frame9 { uint8_t art; uint8_t slice[4]; };    // art 0xFF = none; slice l
 // One block. r is absolute (group children resolved). str indexes Theme::strings (text, a value's template,
 // a button's label; 0xFFFF none). group: the theme-wide block index of the group holding it, or -1.
 // font 0xFF = the built-in 5x7, else an index into Theme::fonts; art (picture) indexes Theme::art.
+// The underline is 2 px at r.y + ulY: label-wide under the label, or at r.x + ulX, ulW wide when ulW > 0.
 struct Block {
     BlockType type; Classic classic; Rect16 r; int16_t group; uint16_t str;
     uint8_t source, show, icon, font, scale, fit;
     Align align; VAlign valign; uint8_t art;
     Color bg, ink; Color tone[T_N];
-    int8_t ulY; Color ulInk; UnderWhen ulWhen;
+    uint8_t textY;                                   // text_y: the text's top from r.y (overrides valign); 0xFF none
+    int8_t ulY; uint8_t ulX; uint16_t ulW; Color ulInk; UnderWhen ulWhen;   // ulW 0: label-wide at the label's x
     Look pressed, selected; Frame9 frame; Action tap, hold;
 };
 struct Screen { char id[v2lim::MAX_ID + 1]; uint16_t first; uint8_t n; Color bg; };   // blocks[first .. first+n)

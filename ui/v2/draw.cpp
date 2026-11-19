@@ -1,0 +1,251 @@
+// draw.cpp -- see draw.h. The indicator offsets are copied from scanr::drawChrome
+// (ui/scan_render.h) at 480x320, measured from each piece's own rect there.
+#include "draw.h"
+#include <stdio.h>
+#include <string.h>
+
+namespace v2data {
+
+using v2theme::Tone;
+
+void read(Src s, const scanr::ChromeState& c, char* text, size_t cap, Tone& tone) {
+    if (!text || !cap) return;
+    text[0] = 0;
+    tone = v2theme::T_NEUTRAL;
+    switch (s) {
+    case S_GPS_FIX: {
+        const scanr::GpsState g = scanr::gpsState(c.gps);   // the header's GPS cell
+        if (g == scanr::GpsState::Fresh) { snprintf(text, cap, "%s", c.gps.mode == 3 ? "3D" : c.gps.mode == 2 ? "2D" : "FIX"); tone = v2theme::T_GOOD; }
+        else if (g == scanr::GpsState::Stale) { snprintf(text, cap, "STALE"); tone = v2theme::T_WARN; }
+        else { snprintf(text, cap, "ACQ"); tone = v2theme::T_OFF; }
+        return;
+    }
+    case S_MESH_NODES: snprintf(text, cap, "%d", c.nodes); return;
+    case S_BRIDGE: snprintf(text, cap, "%s", c.bridgeOn ? "ON" : "OFF"); tone = c.bridgeOn ? v2theme::T_ON : v2theme::T_OFF; return;
+    case S_BATTERY: {
+        const bool cell = c.pmuOk && c.hasCell, level = cell && c.batt >= 0 && c.batt <= 100;
+        if (level) snprintf(text, cap, "%d%%", c.batt); else snprintf(text, cap, "?");
+        tone = !cell ? v2theme::T_OFF : c.charging ? v2theme::T_GOOD : level && c.batt <= 20 ? v2theme::T_WARN : v2theme::T_NEUTRAL;
+        return;
+    }
+    case S_SD:
+        if (c.sd == ui::StorageState::Ready) { snprintf(text, cap, "READY"); tone = v2theme::T_GOOD; }
+        else if (c.sd == ui::StorageState::Error) { snprintf(text, cap, "ERROR"); tone = v2theme::T_WARN; }
+        else { snprintf(text, cap, "NONE"); tone = v2theme::T_OFF; }
+        return;
+    case S_REC: {
+        scanr::ScanScene tmp;
+        tmp.rec = c.rec;
+        char label[16];
+        scanr::recLabel(tmp, label, sizeof label);
+        if (c.rec == scanr::Rec::Off) snprintf(label, sizeof label, "REC");
+        snprintf(text, cap, "%.15s", label);
+        const bool warning = c.rec == scanr::Rec::NoCard || c.rec == scanr::Rec::Saving || c.rec == scanr::Rec::Incomplete;
+        tone = c.rec == scanr::Rec::On ? v2theme::T_ALERT : warning ? v2theme::T_WARN : v2theme::T_OFF;
+        return;
+    }
+    case S_POI:
+        if (c.poi == ui::PoiStatus::Ready) return;
+        snprintf(text, cap, "%.15s", ui::poiLabel(c.poi));
+        tone = c.poi == ui::PoiStatus::Saved ? v2theme::T_GOOD : v2theme::T_WARN;
+        return;
+    case S_TITLE: snprintf(text, cap, "%.31s", pal::header(c.theme)); return;
+    case S_N: return;
+    }
+}
+
+}  // namespace v2data
+
+namespace v2draw {
+
+using namespace v2theme;
+using scanr::S;
+
+namespace {
+
+uieng::Rect urect(const Rect16& r) { return uieng::Rect{r.x, r.y, r.w, r.h}; }
+
+// --- the firmware indicators: drawChrome's pieces, at offsets from the block's rect ---
+
+void title(S& s, const Rect16& wm, const scanr::ChromeState& st) {   // drawChrome: "Fixed title box"
+    const char* name = pal::header(st.theme);
+    const char* second = nullptr;
+    const char* first = name;
+    if (!strcmp(name, "CVLT OF BAPH0MAU5")) { first = "CVLT OF"; second = "BAPH0MAU5"; }
+    if (!strcmp(name, "COSMIC MUFFIN") || !strcmp(name, "COSMIC MVFFIN")) { first = "COSMIC"; second = "MUFFIN"; }
+    if (second) {
+        scanr::centered(s, wm.x + wm.w / 2, wm.y + 11, first, 1, pal::BRIGHT);
+        scanr::centered(s, wm.x + wm.w / 2, wm.y + 25, second, 1, pal::BRIGHT);
+        return;
+    }
+    const int badge = pal::diamondBadge(st.theme) ? 22 : 0;
+    char clipped[64];
+    snprintf(clipped, sizeof clipped, "%.63s", name);
+    const int scale = scanr::fitScale(name, wm.w - 8 - badge, 2);
+    const int limit = (wm.w - 8 - badge) / (6 * scale);
+    if (limit >= 3 && int(strlen(clipped)) > limit) { clipped[limit] = 0; clipped[limit - 1] = clipped[limit - 2] = clipped[limit - 3] = '.'; }
+    const int x = wm.x + (wm.w - scanr::textW(clipped, scale) - badge) / 2;
+    if (badge) scanr::diamondInto(s, x + 7, wm.y + 21, 7, pal::WITCH);
+    scanr::txt(s, x + badge, wm.y + (wm.h - scanr::lineH(scale)) / 2, clipped, scale, pal::BRIGHT);
+}
+
+// drawChrome, W >= 400: iconGap = (W - bc.sd.x - 14 - 24) / 3 = 22 at 480 wide.
+constexpr int kSdX = 22, kSdY = 13;                  // sx = sdr.x + iconGap, sy = sdr.y + 13
+constexpr int kBattX = 10;                           // bx = pw.x + (bc.sd.x + iconGap + 14 + iconGap - bc.statusCells[2].x)
+constexpr int kBattLabelY = 27;                      // centered(bx + 12, pw.y + 27, "NN%")
+
+void sdIcon(S& s, const Rect16& r, const scanr::ChromeState& st) {
+    const uint16_t ink = st.sd == ui::StorageState::Ready ? pal::GREEN : st.sd == ui::StorageState::Error ? pal::AMBER : pal::DIM;
+    const int sx = r.x + kSdX, sy = r.y + kSdY;
+    scanr::box(s, sx, sy, 10, 1, ink); scanr::box(s, sx, sy, 1, 17, ink); scanr::box(s, sx, sy + 16, 14, 1, ink);
+    scanr::box(s, sx + 13, sy + 4, 1, 13, ink);
+    for (int i = 0; i < 4; i++) scanr::box(s, sx + 10 + i, sy + i, 1, 1, ink);
+    if (st.sd == ui::StorageState::Error) { scanr::box(s, sx + 6, sy + 4, 2, 6, ink); scanr::box(s, sx + 6, sy + 12, 2, 2, ink); return; }
+    for (int i = 0; i < 3; i++) scanr::box(s, sx + 3 + i * 3, sy + 3, 1, 4, ink);
+    if (st.sd == ui::StorageState::Missing) for (int i = 0; i < 14; i++) scanr::box(s, sx + i, sy + 14 - i, 1, 2, ink);
+}
+
+void battery(S& s, const Rect16& pw, const scanr::ChromeState& st) {
+    const bool cell = st.pmuOk && st.hasCell, level = cell && st.batt >= 0 && st.batt <= 100;
+    const int bx = pw.x + kBattX, by = pw.y + (cell ? 8 : 16);
+    const uint16_t bi = cell ? (st.charging ? pal::GREEN : level && st.batt <= 20 ? pal::AMBER : pal::TEXT) : pal::DIM;
+    scanr::frame(s, bx, by, 22, 11, bi); scanr::box(s, bx + 22, by + 3, 2, 5, bi);
+    if (level && st.batt > 0) scanr::box(s, bx + 2, by + 2, std::max(1, 18 * st.batt / 100), 7, bi);
+    if (!st.pmuOk) scanr::centered(s, bx + 11, by + 2, "?", 1, pal::DIM);
+    else if (!st.hasCell) for (int i = 0; i < 20; i++) scanr::box(s, bx + 1 + i, by + 10 - i / 2, 1, 1, pal::DIM);
+    if (!cell) return;
+    char hb[8];
+    if (level) snprintf(hb, sizeof hb, "%d%%", st.batt); else snprintf(hb, sizeof hb, "?");
+    scanr::centered(s, bx + 12, pw.y + kBattLabelY, hb, 1, bi);
+    if (st.charging) { scanr::box(s, bx - 5, by + 5, 3, 1, bi); scanr::box(s, bx - 4, by + 4, 1, 3, bi); }
+}
+
+constexpr int kPoiY = 30, kPoiFeedbackY = 36, kPoiLabelY = 16;   // mb - 30 / mb - 36, label at mb - 16 (mb = bottom)
+void poi(S& s, const Rect16& mark, const scanr::ChromeState& st) {
+    const bool feedback = st.poi != ui::PoiStatus::Ready;
+    const uint16_t ink = st.poi == ui::PoiStatus::Saved ? pal::GREEN : pal::AMBER;
+    const int mb = mark.y + mark.h;
+    scanr::centered(s, mark.x + mark.w / 2, mb - (feedback ? kPoiFeedbackY : kPoiY), "POI", 2, feedback ? ink : pal::TEXT);
+    if (feedback) scanr::centered(s, mark.x + mark.w / 2, mb - kPoiLabelY, ui::poiLabel(st.poi), 1, ink);
+}
+
+constexpr int kRecY = 30, kRecLineY = 8, kRecUnsavedY = 12;      // rb - 30, rb - 8, rb - 12 (rb = bottom)
+void rec(S& s, const Rect16& record, const scanr::ChromeState& st) {
+    scanr::ScanScene tmp;
+    tmp.rec = st.rec;
+    char label[16];
+    scanr::recLabel(tmp, label, sizeof label);
+    if (st.rec == scanr::Rec::Off) snprintf(label, sizeof label, "REC");
+    const bool on = st.rec == scanr::Rec::On;
+    const bool warning = st.rec == scanr::Rec::NoCard || st.rec == scanr::Rec::Saving || st.rec == scanr::Rec::Incomplete;
+    const uint16_t ink = on ? pal::RED : warning ? pal::AMBER : pal::DIM;
+    const int scale = scanr::fitScale(label, record.w - 8, 2), width = scanr::textW(label, scale);
+    const int x = record.x + (record.w - width) / 2;
+    const int rb = record.y + record.h;
+    scanr::txt(s, x, rb - kRecY, label, scale, ink);
+    if (on || st.rec == scanr::Rec::Saving) scanr::box(s, x, rb - kRecLineY, width, 2, ink);
+    if (st.rec == scanr::Rec::Incomplete) scanr::centered(s, record.x + record.w / 2, rb - kRecUnsavedY, "UNSAVED", 1, ink);
+}
+
+}  // namespace
+
+S clipTo(const S& s, const Rect16& r) {
+    S o = s;
+    const int y0 = std::max(s.y0, (int)r.y), y1 = std::min(s.y0 + s.h, r.y + r.h);
+    const int lo = std::max(s.lo, (int)r.x), hi = std::min(s.hi, r.x + r.w);
+    if (y1 <= y0 || hi <= lo) { o.h = 0; o.hi = o.lo; return o; }
+    o.px = s.px + (y0 - s.y0) * s.stride + (lo - s.lo);
+    o.y0 = y0; o.h = y1 - y0; o.lo = lo; o.hi = hi;    // stride kept
+    return o;
+}
+
+uint16_t colour(const Color& c, uint16_t fallback) {
+    return c.kind == 2 ? c.v : c.kind == 1 ? scanr::roleColor(c.v) : fallback;
+}
+
+void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const scanr::ChromeState& c, const Assets& a) {
+    const Block& b = t.blocks[bi];
+    if (b.type == B_CLASSIC) return;
+    S s = clipTo(s0, b.r);
+    if (s.h <= 0 || s.hi <= s.lo) return;
+    Color bg = b.bg, inkC = b.ink;
+    if (b.type == B_BUTTON) {
+        const Look* l = st.pressed ? &b.pressed : st.selected ? &b.selected : nullptr;
+        if (l && l->bg.kind) bg = l->bg;
+        if (l && l->ink.kind) inkC = l->ink;
+    }
+    if (b.type == B_VALUE && st.tone > T_NEUTRAL && st.tone < T_N && b.tone[st.tone].kind) inkC = b.tone[st.tone];
+    const uint16_t ink = colour(inkC, pal::TEXT);
+    if (bg.kind) scanr::box(s, b.r.x, b.r.y, b.r.w, b.r.h, colour(bg, pal::VOID));
+    if (b.frame.art < v2lim::MAX_ART_FILES && a.art[b.frame.art]) scanr::nineInto(s, *a.art[b.frame.art], urect(b.r), b.frame.slice);
+    if (b.type == B_PICTURE) {
+        if (b.art < v2lim::MAX_ART_FILES && a.art[b.art]) scanr::artInto(s, *a.art[b.art], b.r.x, b.r.y, st.frame);
+        return;
+    }
+    if (b.type == B_GROUP) return;
+    const fontpack::Font* font = b.font < v2lim::MAX_FONT_FILES ? a.font[b.font] : nullptr;
+    scanr::FontScope fs(font, urect(b.r));
+    if (b.type == B_VALUE && b.show != SH_TEXT) {
+        switch (b.show) {
+        case SH_TITLE: title(s, b.r, c); break;
+        case SH_BATTERY: battery(s, b.r, c); break;
+        case SH_SD: sdIcon(s, b.r, c); break;
+        case SH_POI: poi(s, b.r, c); break;
+        case SH_REC: rec(s, b.r, c); break;
+        default: break;
+        }
+        return;
+    }
+    if (b.type == B_BUTTON && b.icon == IC_MENU)
+        for (int y : {8, 13, 18}) scanr::box(s, b.r.x + 14, b.r.y + y, 16, 2, ink);   // drawChrome's MENU bars
+    const char* label = b.type == B_VALUE ? st.text : t.str(b.str);
+    if (!label[0]) return;
+    const int scale = b.fit ? scanr::fitScale(label, b.r.w - 8, b.fit) : b.scale;
+    const int tw = scanr::textW(label, scale), lh = scanr::lineH(scale);
+    const int x = b.align == AL_LEFT ? b.r.x : b.align == AL_RIGHT ? b.r.x + b.r.w - tw : b.r.x + (b.r.w - tw) / 2;
+    const int y = b.textY != 0xFF ? b.r.y + b.textY
+                : b.valign == VA_TOP ? b.r.y : b.valign == VA_BOTTOM ? b.r.y + b.r.h - lh : b.r.y + (b.r.h - lh) / 2;
+    scanr::txt(s, x, y, label, scale, ink);
+    const bool ul = b.ulWhen == UW_ALWAYS || (b.ulWhen == UW_ON && st.on) || (b.ulWhen == UW_SELECTED && st.selected);
+    if (ul) scanr::box(s, b.ulW ? b.r.x + b.ulX : x, b.r.y + b.ulY, b.ulW ? b.ulW : tw, 2, colour(b.ulInk, ink));
+}
+
+Rect16 ringRect(int x, int y) {
+    const int d = 2 * RING_R + 1;
+    int x0 = x - RING_R, y0 = y - RING_R;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x0 + d > v2lim::PANEL_W) x0 = v2lim::PANEL_W - d;
+    if (y0 + d > v2lim::PANEL_H) y0 = v2lim::PANEL_H - d;
+    return Rect16{(int16_t)x0, (int16_t)y0, (int16_t)d, (int16_t)d};
+}
+
+int turn(int dx, int dy) {
+    if (!dx && !dy) return 0;
+    const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+    int a;   // 128 per octant: the smaller/larger ratio approximates the angle inside it
+    if (dx >= 0 && dy < 0)       a = ax <= ay ? ax * 128 / ay : 256 - ay * 128 / ax;
+    else if (dx > 0 && dy >= 0)  a = ay <= ax ? 256 + ay * 128 / ax : 512 - ax * 128 / ay;
+    else if (dx <= 0 && dy > 0)  a = ax <= ay ? 512 + ax * 128 / ay : 768 - ay * 128 / ax;
+    else                         a = ay <= ax ? 768 + ay * 128 / ax : 1024 - ax * 128 / ay;
+    return a > 1023 ? 1023 : a;
+}
+
+void drawRing(S& s, const Ring& r) {
+    if (!r.on) return;
+    const Rect16 rr = ringRect(r.x, r.y);
+    const int cx = rr.x + RING_R, cy = rr.y + RING_R;
+    const int out2 = RING_R * RING_R, in2 = (RING_R - RING_THICK) * (RING_R - RING_THICK);
+    const int fill = (r.step > RING_STEPS ? RING_STEPS : r.step) * (1024 / RING_STEPS);
+    const int y0 = std::max(s.y0, (int)rr.y), y1 = std::min(s.y0 + s.h, rr.y + rr.h);
+    for (int y = y0; y < y1; ++y) {
+        const int dy = y - cy;
+        for (int x = rr.x; x < rr.x + rr.w; ++x) {
+            const int dx = x - cx, d2 = dx * dx + dy * dy;
+            if (d2 > out2 || d2 <= in2) continue;
+            scanr::pt(s, x, y, turn(dx, dy) < fill ? pal::WITCH_HI : pal::DIM);
+        }
+    }
+}
+
+}  // namespace v2draw

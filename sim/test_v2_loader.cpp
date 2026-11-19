@@ -392,11 +392,24 @@ static void theme_size() {
     expect(sizeof(Theme) <= 65536, "theme_size: Theme <= 64 KB");
 }
 
+static void text_y_and_underline_box() {
+    if (loads(withX(text(0, 0, 100, 40, "A", ",\"text_y\":28,\"underline\":{\"y\":39,\"x\":10,\"w\":24}")), "text_y_and_underline_box: loads")) {
+        const Block& b = T.blocks[T.screens[indexOf("x")].first];
+        expect(b.textY == 28 && b.ulY == 39 && b.ulX == 10 && b.ulW == 24 && b.ulWhen == UW_ALWAYS, "text_y_and_underline_box: stored");
+    }
+    if (loads(withX(text(0, 0, 100, 40, "A")), "text_y_and_underline_box: defaults")) {
+        const Block& b = T.blocks[T.screens[indexOf("x")].first];
+        expect(b.textY == 0xFF && b.ulW == 0 && b.ulWhen == UW_NEVER, "text_y_and_underline_box: no text_y, label-wide underline");
+    }
+    refuses(withX(text(0, 0, 100, 40, "A", ",\"text_y\":128")), "screen \"x\": block 0: bad text_y", "text_y_and_underline_box: text_y 128");
+    refuses(withX(text(0, 0, 100, 40, "A", ",\"underline\":{\"y\":3,\"w\":0}")), "screen \"x\": block 0: bad underline", "text_y_and_underline_box: w 0");
+}
+
 int main() {
     valid_theme_loads(); start_not_first(); classic_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
     blocks_parse(); group_relative(); classic_body_rect(); sets_include(); strings_limit(); sizes(); fields();
-    assets_listed(); menu_key(); stage1_themes_still_load(); theme_size();
+    assets_listed(); menu_key(); stage1_themes_still_load(); theme_size(); text_y_and_underline_box();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

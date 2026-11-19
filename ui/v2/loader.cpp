@@ -96,14 +96,14 @@ enum Key : uint32_t {
     K_ON_HOLD = 1u << 6, K_TEXT = 1u << 7, K_INK = 1u << 8, K_FONT = 1u << 9, K_SCALE = 1u << 10, K_FIT = 1u << 11,
     K_ALIGN = 1u << 12, K_VALIGN = 1u << 13, K_UNDERLINE = 1u << 14, K_SOURCE = 1u << 15, K_TEMPLATE = 1u << 16,
     K_TONES = 1u << 17, K_SHOW = 1u << 18, K_ART = 1u << 19, K_LABEL = 1u << 20, K_ICON = 1u << 21,
-    K_PRESSED = 1u << 22, K_SELECTED = 1u << 23, K_BLOCKS = 1u << 24, K_INCLUDE = 1u << 25,
+    K_PRESSED = 1u << 22, K_SELECTED = 1u << 23, K_BLOCKS = 1u << 24, K_INCLUDE = 1u << 25, K_TEXT_Y = 1u << 26,
 };
 const char* const kKeys[] = {"type", "rect", "screen", "bg", "frame", "on_tap", "on_hold", "text", "ink", "font", "scale",
                              "fit", "align", "valign", "underline", "source", "template", "tones", "show", "art", "label",
-                             "icon", "pressed", "selected", "blocks", "include"};
+                             "icon", "pressed", "selected", "blocks", "include", "text_y"};
 constexpr int kNKeys = sizeof kKeys / sizeof kKeys[0];
 constexpr uint32_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD;
-constexpr uint32_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE;
+constexpr uint32_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE | K_TEXT_Y;
 const char* const kTypes[] = {"classic", "text", "value", "picture", "button", "group"};   // BlockType order
 const uint32_t kAllowed[] = {K_TYPE | K_RECT | K_SCREEN, COMMON | TEXTF | K_TEXT,
                              COMMON | TEXTF | K_SOURCE | K_TEMPLATE | K_TONES | K_SHOW, COMMON | K_ART,
@@ -236,6 +236,7 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint32_t k, Block& b, int bi, int& n, c
     }
     case K_SCALE: return readSmall(c, r, bi, "scale", 1, 4, b.scale);
     case K_FIT: return readSmall(c, r, bi, "fit", 1, 4, b.fit);
+    case K_TEXT_Y: return readSmall(c, r, bi, "text_y", 0, 127, b.textY);
     case K_ALIGN: { static const char* const v[] = {"left", "center", "right"}; uint8_t o; if (!readChoice(c, r, bi, "align", v, 3, o)) return false; b.align = (Align)o; return true; }
     case K_VALIGN: { static const char* const v[] = {"top", "middle", "bottom"}; uint8_t o; if (!readChoice(c, r, bi, "valign", v, 3, o)) return false; b.valign = (VAlign)o; return true; }
     case K_SHOW: { static const char* const v[] = {"text", "title", "battery", "sd", "poi", "rec"}; return readChoice(c, r, bi, "show", v, 6, b.show); }
@@ -273,6 +274,11 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint32_t k, Block& b, int bi, int& n, c
                 if (!r.integer(y) || y < -64 || y > 127) return say(c.why, c.whyCap, "%s: block %d: bad underline", c.label, bi);
                 b.ulY = (int8_t)y;
                 sawY = true;
+            } else if (!strcmp(key, "x") || !strcmp(key, "w")) {
+                long v;
+                const bool isX = key[0] == 'x';
+                if (!r.integer(v) || v < (isX ? 0 : 1) || v > (isX ? 255 : v2lim::PANEL_W)) return say(c.why, c.whyCap, "%s: block %d: bad underline", c.label, bi);
+                if (isX) b.ulX = (uint8_t)v; else b.ulW = (uint16_t)v;
             } else if (!strcmp(key, "ink")) {
                 if (!readColour(c, r, bi, b.ulInk)) return false;
             } else if (!strcmp(key, "when")) {
@@ -336,7 +342,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     Block& b = c.out.blocks[at];
     memset(&b, 0, sizeof b);
     b.classic = C_N; b.group = -1; b.str = 0xFFFF; b.font = 0xFF; b.scale = 1; b.align = AL_CENTER; b.valign = VA_MIDDLE;
-    b.art = 0xFF; b.frame.art = 0xFF; b.ink = Color{1, R_TEXT};
+    b.art = 0xFF; b.frame.art = 0xFF; b.ink = Color{1, R_TEXT}; b.textY = 0xFF;
     ++n;
     char key[32], type[32] = "", cls[32] = "", include[32] = "";
     uint32_t seen = 0;
