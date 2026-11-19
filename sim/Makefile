@@ -132,7 +132,7 @@ v2_png: v2_png.cpp png_writer.h $(V2_FRAME_DEPS)
 v2-builtin-check:
 	@python3 -I ../tools/embed_v2_builtin.py --check
 
-test_v2_runner: test_v2_runner.cpp ../ui/v2/frame.h ../ui/v2/scan_blocks.h ../ui/v2/picker.h scan_fixture.h menu_fixture.h ../ui/v2/runner.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/escape.h ../ui/v2/boot_choice.h ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/router.h ../ui/input_events.h $(ENGINE_HDR) ../ui/themelayout.cpp $(PAL_DEPS)
+test_v2_runner: test_v2_runner.cpp v2_loop.h ../ui/v2/frame.h ../ui/v2/scan_blocks.h ../ui/v2/picker.h scan_fixture.h menu_fixture.h ../ui/v2/runner.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/escape.h ../ui/v2/boot_choice.h ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/router.h ../ui/input_events.h $(ENGINE_HDR) ../ui/themelayout.cpp $(PAL_DEPS)
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
 test_themelayout: test_themelayout.cpp ../ui/themelayout.cpp ../ui/themelayout.h ../ui/layout_engine.h
@@ -510,7 +510,7 @@ bench_draw: bench.cpp packload.h $(SRC_NOMAIN) $(HDR)
 	$(CXX) $(CXXFLAGS) -o $@ bench.cpp $(SRC_NOMAIN) -lm
 
 # The 2.0 speed gate (plan decision 14): the built-in block Scan against v1's Scan engine; exits 1 on a regression.
-bench_v2_scan: bench_v2_scan.cpp scan_fixture.h ../ui/v2/frame.h ../ui/v2/runner.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.h ../ui/v2/scan_blocks.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/frame_present.h ../ui/scan_frame.h $(ENGINE_HDR) $(PAL_DEPS)
+bench_v2_scan: bench_v2_scan.cpp v2_loop.h scan_fixture.h ../ui/v2/frame.h ../ui/v2/runner.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.h ../ui/v2/scan_blocks.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/frame_present.h ../ui/scan_frame.h $(ENGINE_HDR) $(PAL_DEPS)
 	$(CXX) $(CXXFLAGS) -o $@ bench_v2_scan.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
 bench: bench_draw bench_v2_scan

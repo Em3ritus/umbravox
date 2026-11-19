@@ -5,6 +5,7 @@
 #include "../ui/v2/frame.h"
 #include "../ui/v2/escape.h"
 #include "../ui/v2/boot_choice.h"
+#include "v2_loop.h"
 #include "../ui/v2/builtin.h"
 #include "../ui/input_events.h"
 #include "../ui/scan_render.h"
@@ -478,7 +479,7 @@ static const char* kMovedScan = "{\"engine\":\"scan\",\"blocks\":["
     "{\"type\":\"radar\",\"rect\":[8,60,101,101]},"
     "{\"type\":\"channel\",\"rect\":[120,52,100,24]},{\"type\":\"badge\",\"rect\":[120,100,62,62]},"
     "{\"type\":\"spectrum\",\"rect\":[200,194,66,74]},{\"include\":\"bars\"}]}";
-static v2theme::Theme moved, many14;
+static v2theme::Theme moved, many14, overlap14;
 
 // The Scan harness: the runner on an engine screen; the incremental frame is built only from the regions (or rows)
 // each present step hands out, exactly as the device's slice loop does.
@@ -700,6 +701,14 @@ static bool makeStage3() {
     return loadWithScan(moved, kMovedScan) && loadWithScan(many14, m);
 }
 
+static bool makeOverlap() {   // the moved Scan with 14 overlapping 400 px value blocks, all reading wifi.count
+    std::string vals;
+    for (int i = 0; i < 14; ++i) vals += ",{\"type\":\"value\",\"rect\":[" + std::to_string(8 + i * 4) + ",200,400,40],\"source\":\"wifi.count\"}";
+    std::string m = kMovedScan;
+    m.replace(m.find(",{\"include\""), 0, vals);
+    return loadWithScan(overlap14, m);
+}
+
 // Final review C1: the device loop's shape. main.cpp snapshots (commit + present) only while nothing is pending, then
 // services one 4-strip slice per pass; the runner's frames must complete, use regions, and equal a full compose.
 static void device_loop_completes_frames() {
@@ -751,6 +760,80 @@ static void scene_clock_signs() {
     expect(h.inc == h.full(), "scene_clock_signs: a contact expiring between present's clock and the scene's is repainted");
 }
 
+// ---- stage 4, Task 1: entry frames, the region cost guard, entryShown (device-loop shape: sim/v2_loop.h) ----
+
+// The Scan feed as the device sees it: compose reads the LAST snapshot's scene (none before the first present on Scan).
+struct ScanFeed {
+    ScanH& h;
+    int i = 0;
+    bool presented = false;
+    scanr::ChromeState none;
+    bool present(v2run::Runner&) { h.step(++i); h.scan.fx.on = false; h.present(); presented = true; return true; }
+    v2data::Ctx ctx() { return presented ? h.c() : v2data::Ctx{&none, nullptr, nullptr}; }
+};
+static int alignedRows(int y, int h) { const int a = y / 16 * 16, b = std::min(H, (y + h + 15) / 16 * 16); return b - a; }
+
+static void entry_composes_once() {
+    ScanH h(builtin);
+    const int scan = builtin.screenFor(v2theme::C_SCAN), menu = builtin.screenFor(v2theme::C_MENU);
+    h.r.go(menu);
+    h.r.present(h.c(), h.scan.now, false, -1, -1, false, h.esc);
+    while (h.r.pending()) h.r.nextSlice(100);
+    h.r.go(scan);                                         // entering Scan from MENU
+    ScanFeed f{h};
+    v2loop::Mirror m;
+    m.valid = true;                                       // the panel already shows MENU
+    const v2loop::Stats st = v2loop::run(h.r, f, 60, 4, &m);
+    struct Idle { ScanFeed& f; bool present(v2run::Runner&) { return false; } v2data::Ctx ctx() { return f.ctx(); } } idle{f};
+    v2loop::run(h.r, idle, 40, 4, &m);                    // finish the frame in flight
+    const uint32_t f1 = st.frames.size() > 0 ? st.frames[0].px : 0, f2 = st.frames.size() > 1 ? st.frames[1].px : 0;
+    const uieng::Rect radar = rectOf(builtin, scan, v2theme::B_RADAR);
+    const uint32_t radarPx = (uint32_t)radar.w * (uint32_t)alignedRows(radar.y, radar.h);
+    printf("    entry: frame 1 %u px, frame 2 %u px (radar %u), %zu frames\n", f1, f2, radarPx, st.frames.size());
+    expect(st.frames.size() >= 2 && f1 <= (uint32_t)W * H, "entry_composes_once: frame 1 composes at most the panel");
+    expect(st.frames.size() >= 2 && f2 <= radarPx, "entry_composes_once: frame 2 composes only the sweep (inside the radar's rows)");
+    uint32_t later = 0;                                    // the steady frames after it (the sweep wedge each time)
+    for (size_t k = 2; k < st.frames.size(); ++k) later = std::max(later, st.frames[k].px);
+    printf("    steady frames: at most %u px\n", later);
+    expect(st.frames.size() > 2 && f2 <= later && (uint64_t)(f1 + f2) * 10 < (uint64_t)W * H * 12,
+           "entry_composes_once: frame 2 is a steady frame (no more than any later one); frames 1+2 below 1.2 x the panel");
+    expect(m.px == h.full(), "entry_composes_once: the mirror equals a full compose");
+}
+
+static void regions_never_cost_more_than_rows() {
+    ScanH h(overlap14);
+    h.scan.fx.on = false; h.scan.animateSweep = false;
+    h.present(); h.drain();
+    h.scan.wifi += 1;                                     // 14 overlapping value blocks and the WIFI tile change
+    struct Feed { ScanH& h; int n = 0; bool present(v2run::Runner&) { if (n++) return false; h.present(); return true; } v2data::Ctx ctx() { return h.c(); } } f{h};
+    v2loop::Mirror m; m.px = h.inc; m.valid = true;
+    const v2loop::Stats st = v2loop::run(h.r, f, 40, 4, &m);
+    const v2theme::Screen& sc = overlap14.screens[h.r.screen()];
+    int y0 = H, y1 = 0;
+    for (int i = 0; i < sc.n; ++i) {
+        const v2theme::Block& b = overlap14.blocks[sc.first + i];
+        if ((b.type == v2theme::B_COUNT || b.type == v2theme::B_VALUE) && b.source == v2data::S_WIFI) { y0 = std::min(y0, (int)b.r.y); y1 = std::max(y1, b.r.y + b.r.h); }
+    }
+    const uint32_t rows = (uint32_t)W * (uint32_t)alignedRows(y0, y1 - y0);
+    const uint32_t px = st.frames.empty() ? 0 : st.frames[0].px;
+    printf("    overlapping: %u px composed, rows they span %u px\n", px, rows);
+    expect(!st.frames.empty() && px <= rows, "regions_never_cost_more_than_rows: 14 overlapping changed blocks compose at most their full-width rows");
+    expect(m.px == h.full(), "regions_never_cost_more_than_rows: the frame equals a full compose");
+}
+
+static void entry_shown() {
+    ScanH h(builtin);
+    const int menu = builtin.screenFor(v2theme::C_MENU);
+    h.r.go(menu);
+    const bool afterGo = !h.r.entryShown();
+    h.present();
+    bool before = true;
+    while (h.r.pending()) { const auto sl = h.r.nextSlice(4); if (!sl.done) before &= !h.r.entryShown(); }
+    const bool shown = h.r.entryShown();
+    h.r.go(builtin.screenFor(v2theme::C_SCAN));
+    expect(afterGo && before && shown && !h.r.entryShown(), "entry_shown: false after go, true after the frame's last slice, false after the next go");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -762,6 +845,8 @@ int main() {
     if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }
     incremental_equals_full_builtin(); incremental_equals_full_moved(); sweep_only_marks_wedge(); counts_mark_tile(); regions_cap();
     pending_then_marks_rows(); fallback_flip_repaints(); tap_translation_scan(); back_skips_detail(); device_loop_completes_frames(); scene_clock_signs();
+    if (!makeOverlap()) { printf("  FAIL overlap theme load\n"); return 1; }
+    entry_composes_once(); regions_never_cost_more_than_rows(); entry_shown();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

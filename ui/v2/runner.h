@@ -88,6 +88,7 @@ public:
         const scanr::ChromeState& c = d.chrome ? *d.chrome : kNoChrome;
         presentPending_ = sched_.pending();
         if (!presentPending_) { nreg_ = 0; regionsOk_ = theme_->classicBlock(screen_) < 0; }
+        fresh_ = false;
         if (v1Chrome != lastV1_) { lastV1_ = v1Chrome; invalidateAll(); }
         const v2theme::Screen& sc = theme_->screens[screen_];
         for (int i = 0; i < sc.n && !v1Chrome; ++i) {
@@ -121,8 +122,18 @@ public:
             ring_ = ring;
         }
     }
-    bool pending() const { return sched_.pending(); }
-    scanpres::StripScheduler::Slice nextSlice(int budget) { return sched_.step(budget); }
+    // A frame is pending. Not before the first present after entering a screen (stage 4, plan decision 17): the device
+    // composes only while a frame is pending and presents only while none is, so an entry frame composed before that
+    // present drew the screen from the previous screen's scene and blank block states, and the present after it then
+    // re-marked every block (a second, overlapping, more-than-a-panel frame).
+    bool pending() const { return sched_.pending() && !fresh_; }
+    // The frame begun by the last enter() has been handed out in full (the device's touch gate waits for it; M6).
+    bool entryShown() const { return entryShown_; }
+    scanpres::StripScheduler::Slice nextSlice(int budget) {
+        const scanpres::StripScheduler::Slice sl = sched_.step(budget);
+        if (sl.done && !fresh_) entryShown_ = true;
+        return sl;
+    }
     const v2draw::BlockState& state(int i) const { return st_[i]; }
 
     // After the classic's composeStrip (or, in the fallback, after today's whole screen: only the ring).
@@ -157,6 +168,18 @@ public:
     int regions(uieng::Rect* out, int cap) const {
         if (!regionsOk_ || theme_->classicBlock(screen_) >= 0) return 0;
         const int n = nreg_ < cap ? nreg_ : cap;
+        // Plan decision 17: regions that would compose at least as many pixels as the full-width rows they span (the
+        // scheduler's one row range) are composed as rows. A region costs its width over the 16-row strips it meets.
+        uint32_t cost = 0;
+        int y0 = v2lim::PANEL_H, y1 = 0;
+        for (int i = 0; i < n; ++i) {
+            const uieng::Rect& r = reg_[i];
+            const int a = r.y / 16 * 16, b = (r.y + r.h + 15) / 16 * 16;
+            const int lo = r.x < 0 ? 0 : r.x, hi = r.x + r.w > v2lim::PANEL_W ? v2lim::PANEL_W : r.x + r.w;
+            if (hi > lo && b > a) cost += (uint32_t)(hi - lo) * (uint32_t)(b - a);
+            y0 = std::min(y0, a); y1 = std::max(y1, b);
+        }
+        if (n > 0 && y1 > y0 && cost >= (uint32_t)v2lim::PANEL_W * (uint32_t)(y1 - y0)) return 0;
         for (int i = 0; i < n; ++i) out[i] = reg_[i];
         return n;
     }
@@ -242,6 +265,8 @@ private:
         invalidateAll();
         nreg_ = 0;
         changed_ = true;
+        fresh_ = true;
+        entryShown_ = false;
     }
     void mark(const v2theme::Rect16& r) { markRect(uieng::Rect{r.x, r.y, r.w, r.h}); }
     void markRect(const uieng::Rect& r) {
@@ -381,6 +406,7 @@ private:
     uieng::Rect reg_[MAX_REGIONS] = {};
     int nreg_ = 0;
     bool regionsOk_ = false, presentPending_ = false;
+    bool fresh_ = false, entryShown_ = false;   // entered, not yet presented; the entry frame handed out in full
     v2pick::Picker pick_;
     v2pick::Use use_ = {};
     bool useWanted_ = false;

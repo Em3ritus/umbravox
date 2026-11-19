@@ -4,6 +4,7 @@
 // panel mirror (framepresent::Frame, valid after the first frame), exactly as the board composes:
 //   v1: Engine::commit + scanframe::slice
 //   v2: Engine::commit (the scene and fx history; its schedule drained without drawing) + Runner::present + v2frame::slice
+// in the board's loop shape (sim/v2_loop.h).
 // Exit 1 when v2 composes more pixels than v1 in total or in any frame, or its median per-frame time is over 1.08x
 // v1's (best of 3 runs). Plan decision 14.
 #include "../ui/v2/runner.h"
@@ -12,6 +13,7 @@
 #include "../ui/frame_present.h"
 #include "../ui/scan_frame.h"
 #include "scan_fixture.h"
+#include "v2_loop.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -43,6 +45,8 @@ struct Run { std::vector<uint32_t> drawn, us; };
 using Clock = std::chrono::steady_clock;
 static uint32_t usSince(Clock::time_point t) { return (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t).count(); }
 
+// Both run the board's loop shape (sim/v2_loop.h, stage-3 minor M7): a snapshot only while no frame is pending, then one
+// 4-strip slice per pass. One entry per snapshot; the first (the entry repaint) is left out.
 static Run runV1(uint8_t theme) {
     Run out;
     std::vector<uint16_t> front(W * H), back(W * H), buf(W * 16);
@@ -50,51 +54,53 @@ static Run runV1(uint8_t theme) {
     Stage stage{f};
     std::unique_ptr<scanpres::Engine> e(new scanpres::Engine());
     e->reset(W, H); e->enter();
-    for (int i = 0; i <= FRAMES; ++i) {
+    int i = 0;
+    uint32_t px = 0, us = 0;
+    while (i <= FRAMES || e->pending()) {
         const auto t0 = Clock::now();
-        fill(e->back(), theme, i);
-        e->commit();
-        uimeter::Count n;
-        while (e->pending()) {
-            const auto sl = e->nextSlice(4);
-            if (sl.y1 > sl.y0) scanframe::slice(*e, e->scene(), W, H, sl.y0, sl.y1, buf.data(), f.valid(), stage, n);
-            if (sl.done) f.present(false, [](uieng::Rect, const uint16_t*, int) {}, 0, H);
+        if (!e->pending()) {
+            if (i > FRAMES) break;
+            fill(e->back(), theme, i++);
+            e->commit();
+            if (!e->pending()) { if (i > 1) { out.drawn.push_back(0); out.us.push_back(usSince(t0)); } continue; }
         }
-        if (i) { out.drawn.push_back(n.drawn); out.us.push_back(usSince(t0)); }   // frame 0 is the entry repaint
+        uimeter::Count n;
+        const auto sl = e->nextSlice(4);
+        if (sl.y1 > sl.y0) scanframe::slice(*e, e->scene(), W, H, sl.y0, sl.y1, buf.data(), f.valid(), stage, n);
+        if (sl.done) f.present(false, [](uieng::Rect, const uint16_t*, int) {}, 0, H);
+        px += n.drawn; us += usSince(t0);
+        if (sl.done) { if (i > 1) { out.drawn.push_back(px); out.us.push_back(us); } px = us = 0; }
     }
     return out;
 }
 
+// The v2 feed: the device's snapshot on Scan (commit, the v1 schedule drained without drawing, then present).
+struct V2Feed {
+    scanpres::Engine& e;
+    v2esc::Detector esc;
+    scanr::ChromeState chrome;
+    uint8_t theme;
+    int i = 0;
+    bool present(v2run::Runner& r) {
+        if (i > FRAMES) return false;
+        fill(e.back(), theme, i++);
+        e.commit();
+        while (e.pending()) e.nextSlice(H / 16);
+        r.present(ctx(), e.scene().now, false, -1, -1, false, esc);
+        return true;
+    }
+    v2data::Ctx ctx() { chrome = v2draw::chromeOf(e.scene()); return v2data::Ctx{&chrome, &e.scene(), nullptr}; }
+};
+
 static Run runV2(uint8_t theme, const v2theme::Theme& builtin) {
     Run out;
-    std::vector<uint16_t> front(W * H), back(W * H), buf(W * 16);
-    framepresent::Frame f; f.begin(front.data(), back.data(), W, H);
-    Stage stage{f};
     std::unique_ptr<scanpres::Engine> e(new scanpres::Engine());
     std::unique_ptr<v2run::Runner> r(new v2run::Runner());
     e->reset(W, H); e->enter();
     r->begin(&builtin, &builtin);
-    const v2esc::Detector esc;
-    scanr::ChromeState chrome;
-    for (int i = 0; i <= FRAMES; ++i) {
-        const auto t0 = Clock::now();
-        fill(e->back(), theme, i);
-        e->commit();
-        while (e->pending()) e->nextSlice(H / 16);          // the v1 schedule is drained without drawing (plan decision 2)
-        chrome = v2draw::chromeOf(e->scene());
-        const v2data::Ctx d{&chrome, &e->scene(), nullptr};
-        r->present(d, e->scene().now, false, -1, -1, false, esc);
-        uimeter::Count n;
-        uieng::Rect rg[v2run::Runner::MAX_REGIONS];
-        const int nr = r->regions(rg, v2run::Runner::MAX_REGIONS);
-        auto compose = [&](scanr::S& s) { r->compose(s, d); };
-        while (r->pending()) {
-            const auto sl = r->nextSlice(4);
-            if (sl.y1 > sl.y0) v2frame::slice(rg, nr, W, sl.y0, sl.y1, buf.data(), f.valid(), stage, compose, n);
-            if (sl.done) f.present(false, [](uieng::Rect, const uint16_t*, int) {}, 0, H);
-        }
-        if (i) { out.drawn.push_back(n.drawn); out.us.push_back(usSince(t0)); }
-    }
+    V2Feed feed{*e, {}, {}, theme};
+    const v2loop::Stats st = v2loop::run(*r, feed, (FRAMES + 2) * 30, 4);
+    for (size_t k = 1; k < st.frames.size(); ++k) { out.drawn.push_back(st.frames[k].px); out.us.push_back(st.frames[k].us); }
     return out;
 }
 
@@ -118,6 +124,7 @@ int main() {
         }
         const uint64_t ta = total(a.drawn), tb = total(b.drawn);
         int worse = 0;
+        if (a.drawn.size() != b.drawn.size()) { printf("  frame counts differ: v1 %zu, v2 %zu\n", a.drawn.size(), b.drawn.size()); worse = 1; }
         for (size_t i = 0; i < a.drawn.size() && i < b.drawn.size(); ++i) worse += b.drawn[i] > a.drawn[i];
         const bool pass = tb <= ta && worse == 0 && (uint64_t)mb * 100 <= (uint64_t)ma * 108;
         printf("  %-14s v1  %10llu %8u %8u\n", pal::header(theme), (unsigned long long)ta, *std::max_element(a.drawn.begin(), a.drawn.end()), ma);
