@@ -24,10 +24,13 @@ constexpr int MAX_SETS = 4;
 constexpr unsigned MAX_SET_FILE = 16384;     // sets/<id>.json bytes
 constexpr int MAX_ART_FILES = 16;
 constexpr int MAX_FONT_FILES = 4;
-constexpr int MAX_FILE = 23;                 // art/font file name chars: [a-z0-9_-]{1,18} + ".art"/".fnt"
+constexpr int MAX_FILE = 23;                 // art/font file name chars: [a-z0-9_-]{1,19} + ".art"/".fnt"
 constexpr int HISTORY = 8;                   // back stack depth
 constexpr int MIN_TAP = 44;                  // a block with on_tap/on_hold
-constexpr int MAX_TAPS_CLASSIC = 10;         // tap blocks beside a classic (uieng::HitList holds 22, chrome uses 10)
-constexpr int MAX_TAPS = 22;                 // tap blocks on a block-only screen
+constexpr int MAX_TAPS = 22;                 // tap blocks on a block-only screen (uieng::HitList holds 22); beside classic c:
+                                             // MAX_TAPS - v2nav::kBodyHits[c]
+// Stage 3: the radar block is square, radius 24..102 (today's limits: fr = (side - 5) / 2).
+constexpr int MIN_RADAR_BOX = 53;
+constexpr int MAX_RADAR_BOX = 209;
 constexpr int MIN_BLOCK = 8;                 // other blocks' minimum w and h (group 1x1; picture = its art)
 }  // namespace v2lim

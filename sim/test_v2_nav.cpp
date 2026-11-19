@@ -175,8 +175,8 @@ static void taps_limit_classic() {
         f["screens/scan.json"] = "{\"blocks\":[" + b + "]}";
         return f;
     };
-    loads(scanWith(10), "taps_limit_classic: 10 taps beside a classic load");
-    refuses(scanWith(11), "screen \"scan\": too many taps", "taps_limit_classic: 11");
+    loads(scanWith(22 - kBodyHits[C_SCAN]), "taps_limit_classic: 22 - kBodyHits[scan] taps beside the scan classic load");
+    refuses(scanWith(23 - kBodyHits[C_SCAN]), "screen \"scan\": too many taps", "taps_limit_classic: one more refused");
     auto aboutWith = [](int taps) {
         std::string b;
         for (int i = 0; i < taps; ++i) b += std::string(i ? "," : "") + button(i * 4, 0, 44, 44, "back");
@@ -204,9 +204,83 @@ static void stage1_full_classics_reachable() {
     loads(f, "stage1_full_classics_reachable: a full-panel classic keeps today's chrome edges");
 }
 
+
+// ---- stage 3: per-classic tap limits, engine screens ----
+static void body_hits_match_v1() {
+    const char* keys[] = {"k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7"};
+    const int W = 480, H = 320;
+    std::vector<uieng::HitList> lists[C_N];
+    for (int full = 0; full < 2; ++full) {   // the emptiest and the fullest fixture context
+        uieng::HitCtx ctx;
+        if (full) { ctx.matchKey = "m"; ctx.hasFix = true; ctx.rowKeys = keys; ctx.nRowKeys = 8; }
+        lists[C_SCAN].push_back(uieng::scanHits(W, H, ctx));
+        lists[C_DOMAIN].push_back(uieng::domainHits(W, H, ctx));
+        lists[C_CODEX].push_back(uieng::codexHits(W, H, ctx));
+    }
+    lists[C_MENU] = {uieng::menuHits(W, H)};
+    lists[C_MESH] = {uieng::meshHits(W, H, 0, 12), uieng::meshHits(W, H, 1, 12)};
+    lists[C_OMENS] = {uieng::omensHits(W, H, keys, 8, false), uieng::omensHits(W, H, keys, 8, true)};
+    lists[C_ECHOES] = {uieng::echoesHits(W, H)};
+    lists[C_ATTUNE] = {uieng::attuneHits(W, H, 0), uieng::attuneHits(W, H, 1), uieng::attuneHits(W, H, 2)};
+    lists[C_ASPECT] = {uieng::aspectHits(W, H, false), uieng::aspectHits(W, H, true)};
+    lists[C_DETAIL] = {uieng::detailHits(W, H, false), uieng::detailHits(W, H, true)};
+    lists[C_FILES] = {uieng::filesHits(W, H, false, true, 6, 12, 0), uieng::filesHits(W, H, true, true, 6, 12, 0)};
+    bool all = true;
+    for (int c = 0; c < C_N; ++c) {
+        int most = 0;
+        for (const uieng::HitList& h : lists[c]) {
+            int n = 0;
+            for (int i = 0; i < h.count; ++i) {
+                const uieng::Rect& q = h.items[i].rect;
+                n += q.x >= 0 && q.y >= 44 && q.x + q.w <= 480 && q.y + q.h <= 274;
+            }
+            if (n > most) most = n;
+        }
+        printf("    %-7s body hits %d (table %d)\n", classicName((Classic)c), most, kBodyHits[c]);
+        all &= most == kBodyHits[c];
+    }
+    expect(all, "body_hits_match_v1: kBodyHits == the most body hits today's screen adds, every screen");
+}
+
+static void taps_limit_per_classic() {
+    auto menuWith = [](int taps) {
+        Files f = shape();
+        std::string b = body("menu") + "," + kMenuBtn + "," + kDomainTab;
+        for (int i = 2; i < taps; ++i) b += "," + button(44 + (i - 1) * 4, 0, 44, 44, "back");
+        f["screens/menu.json"] = "{\"blocks\":[" + b + "]}";
+        return f;
+    };
+    loads(menuWith(16), "taps_limit_per_classic: menu with 16 taps loads");
+    refuses(menuWith(17), "screen \"menu\": too many taps", "taps_limit_per_classic: menu 17");
+    Files f = shape();
+    std::string b = body("codex") + "," + kMenuBtn + "," + kDomainTab;
+    for (int i = 2; i < 22 - kBodyHits[C_CODEX] + 1; ++i) b += "," + button(44 + (i - 1) * 4, 0, 44, 44, "back");
+    f["screens/codex.json"] = "{\"blocks\":[" + b + "]}";
+    refuses(f, "screen \"codex\": too many taps", "taps_limit_per_classic: codex one over 22 - kBodyHits");
+}
+
+// Scan is an engine screen (no classic, so no body edges); Codex can be reached only from Scan, and Domain only from Codex.
+static Files engineReach(const std::string& scanTap) {
+    Files f;
+    f["theme.json"] = manifest(allIds());
+    for (const char* id : kIds) f[std::string("screens/") + id + ".json"] = "{\"blocks\":[" + body(id) + "]}";
+    f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[" + button(0, 276, 96, 44, "go:menu") +
+                             (scanTap.empty() ? "" : "," + button(96, 276, 96, 44, scanTap)) + "]}";
+    f["screens/codex.json"] = "{\"blocks\":[" + body("codex") + "," + button(0, 276, 96, 44, "go:domain") + "]}";
+    return f;
+}
+static void reach_engine() {
+    refuses(engineReach(""), "screen \"domain\" cannot be reached from \"scan\"", "reach_engine: no filter or go:codex -> codex (and domain) unreachable");
+    loads(engineReach("filter:wifi"), "reach_engine: filter:wifi reaches codex");
+    loads(engineReach("go:codex"), "reach_engine: go:codex reaches codex");
+    if (loads(engineReach("filter:ble"), "reach_engine: filter:ble loads"))
+        expect(target(T, indexOf("scan"), Action{ACT_FILTER, 2}) == T.screenFor(C_CODEX), "reach_engine: target(filter) is codex");
+}
+
 int main() {
     parse_actions(); classic_edges_match_v1_hits(); reachable_builtin_shape(); unreachable_reported(); tap_size();
     taps_limit_classic(); one_hold(); button_needs_tap(); stage1_full_classics_reachable();
+    body_hits_match_v1(); taps_limit_per_classic(); reach_engine();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

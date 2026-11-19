@@ -10,7 +10,9 @@
 namespace v2nav {
 
 enum ActionKind : uint8_t { ACT_NONE, ACT_GO, ACT_BACK, ACT_MENU, ACT_MARK_POI, ACT_REC_START, ACT_REC_STOP, ACT_REC_TOGGLE,
-                            ACT_BRIDGE_ON, ACT_BRIDGE_OFF, ACT_BRIDGE_TOGGLE, ACT_OPEN_GPS, ACT_OPEN_POWER, ACT_OPEN_BRIDGE };
+                            ACT_BRIDGE_ON, ACT_BRIDGE_OFF, ACT_BRIDGE_TOGGLE, ACT_OPEN_GPS, ACT_OPEN_POWER, ACT_OPEN_BRIDGE,
+                            // stage 3: today's Scan taps (filter arg 0 wifi, 1 wifi5, 2 ble = uieng::Band) and the theme picker
+                            ACT_FILTER, ACT_OPEN_THREAT, ACT_THEME_PREV, ACT_THEME_NEXT, ACT_THEME_USE };
 
 // s -> out. ids: the theme's screen ids (ACT_GO's arg is the index). On false, why holds the reason
 // without the screen/block prefix ("unknown action \"x\"", "go to unknown screen \"x\"").
@@ -19,6 +21,12 @@ inline bool parseAction(const char* s, const char* const* ids, int nIds, v2theme
                                          "set:bridge=on", "set:bridge=off", "set:bridge=toggle", "open:gps", "open:power", "open:bridge"};
     for (int i = 0; i < (int)(sizeof kFixed / sizeof kFixed[0]); ++i)
         if (!strcmp(s, kFixed[i])) { out = v2theme::Action{(uint8_t)(ACT_BACK + i), 0}; return true; }
+    static const char* const kMore[] = {"open:threat", "theme.prev", "theme.next", "theme.use"};
+    for (int i = 0; i < (int)(sizeof kMore / sizeof kMore[0]); ++i)
+        if (!strcmp(s, kMore[i])) { out = v2theme::Action{(uint8_t)(ACT_OPEN_THREAT + i), 0}; return true; }
+    static const char* const kFilter[] = {"filter:wifi", "filter:wifi5", "filter:ble"};
+    for (int i = 0; i < 3; ++i)
+        if (!strcmp(s, kFilter[i])) { out = v2theme::Action{ACT_FILTER, (uint8_t)i}; return true; }
     if (!strncmp(s, "go:", 3)) {
         for (int i = 0; i < nIds; ++i)
             if (!strcmp(s + 3, ids[i])) { out = v2theme::Action{ACT_GO, (uint8_t)i}; return true; }
@@ -48,19 +56,27 @@ inline constexpr uint16_t kClassicEdges[C_N] = {
     /* detail */ 0,
     /* files  */ 0,
 };
+// The most hits today's BODY adds to the hit list on that classic screen (items inside rows 44..273, the
+// fullest fixture context); a screen with classic c may hold MAX_TAPS - kBodyHits[c] tap blocks
+// (uieng::HitList holds 22). sim/test_v2_nav checks it against the v1 hit functions.
+inline constexpr uint8_t kBodyHits[C_N] = {
+    /* scan   */ 4, /* domain */ 6, /* codex  */ 9, /* menu   */ 6, /* mesh   */ 6, /* omens  */ 6,
+    /* echoes */ 2, /* attune */ 8, /* aspect */ 7, /* detail */ 4, /* files  */ 6,
+};
 // A full-panel classic also draws today's header and footer, with their taps: MENU, NODES and the tabs.
 inline constexpr uint16_t kChromeEdges = classicBit(C_SCAN) | classicBit(C_DOMAIN) | classicBit(C_CODEX) | classicBit(C_MENU) | classicBit(C_MESH);
 
-// The screen an action opens (go, menu), else -1.
+// The screen an action opens (go, menu, filter), else -1.
 inline int target(const v2theme::Theme& t, int screen, const v2theme::Action& a) {
     (void)screen;
     if (a.kind == ACT_GO) return a.arg < t.nScreens ? a.arg : -1;
     if (a.kind == ACT_MENU) return t.menu < t.nScreens ? t.menu : -1;
+    if (a.kind == ACT_FILTER) return t.screenFor(v2theme::C_CODEX);
     return -1;
 }
 
-// The first screen (manifest order) not reachable from start through go/menu actions and the classic
-// edges, or -1.
+// The first screen (manifest order) not reachable from start through go/menu/filter actions and the classic
+// edges, or -1. An engine screen has no classic block: only its blocks' actions lead anywhere.
 inline int unreachable(const v2theme::Theme& t) {
     bool seen[v2lim::MAX_SCREENS] = {};
     int queue[v2lim::MAX_SCREENS], head = 0, tail = 0;

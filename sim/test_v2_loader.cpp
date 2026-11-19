@@ -3,6 +3,7 @@
 // Built with ASan/UBSan (untrusted SD input).
 #include "../ui/v2/theme.h"
 #include "../ui/themepack.h"
+#include "../ui/v2/nav.h"
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -124,7 +125,7 @@ static void refusals() {
     { Files f = valid(); f["theme.json"] = manifest(allIds() + ",\"menu\""); refuses(f, "screen \"menu\" listed twice", "duplicate id"); }
     { Files f = valid(); f["theme.json"] = manifest(allIds(), "", "nowhere"); refuses(f, "start screen \"nowhere\" not listed", "start not listed"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[]}"; refuses(f, "screen \"scan\": no blocks", "no blocks"); }
-    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"radar\",\"rect\":[0,0,480,320]}]}"; refuses(f, "screen \"scan\": unknown block type \"radar\"", "unknown type"); }
+    { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"list\",\"rect\":[0,0,480,320]}]}"; refuses(f, "screen \"scan\": unknown block type \"list\"", "unknown type"); }
     { Files f = valid(); f["screens/scan.json"] = screenFile("grimoire"); refuses(f, "screen \"scan\": unknown classic screen \"grimoire\"", "unknown classic"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect 3 ints"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320,1],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect 5 ints"); }
@@ -405,11 +406,127 @@ static void text_y_and_underline_box() {
     refuses(withX(text(0, 0, 100, 40, "A", ",\"underline\":{\"y\":3,\"w\":0}")), "screen \"x\": block 0: bad underline", "text_y_and_underline_box: w 0");
 }
 
+
+// ---- stage 3: engine screens, Scan blocks, new sources and actions ----
+static std::string blk(const char* type, int x, int y, int w, int h, const std::string& extra = "") {
+    return std::string("{\"type\":\"") + type + "\",\"rect\":[" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(w) + "," +
+           std::to_string(h) + "]" + extra + "}";
+}
+// The built-in Scan's blocks (rects from uieng::builtinScan(480,320)); the first count opens Codex, so Codex stays reachable.
+static std::string scanBlocks(const std::string& radar = "[188,56,209,209]") {
+    return blk("count", 16, 52, 100, 68, ",\"source\":\"wifi.count\",\"on_tap\":\"filter:wifi\"") + "," +
+           blk("badge", 124, 52, 62, 62) + "," + blk("channel", 364, 52, 100, 24) + "," +
+           "{\"type\":\"radar\",\"rect\":" + radar + "}," + blk("spectrum", 398, 194, 66, 74) + "," +
+           "{\"type\":\"button\",\"rect\":[0,276,96,44],\"label\":\"M\",\"on_tap\":\"menu\"}";
+}
+static Files withEngine(const std::string& blocks, const std::string& engine = "scan") {
+    Files f = valid();
+    f["screens/scan.json"] = "{\"engine\":\"" + engine + "\",\"blocks\":[" + blocks + "]}";
+    return f;
+}
+
+static void engine_screen_loads() {
+    if (!loads(withEngine(scanBlocks()), "engine_screen_loads: loads")) return;
+    const int s = indexOf("scan");
+    expect(T.wraps(s) == C_SCAN && T.screenFor(C_SCAN) == s && T.classicBlock(s) == -1 && T.screens[s].engine == C_SCAN,
+           "engine_screen_loads: wraps scan, screenFor(C_SCAN), no classic block");
+    const Block* b = &T.blocks[T.screens[s].first];
+    expect(b[0].type == B_COUNT && b[1].type == B_BADGE && b[2].type == B_CHANNEL && b[3].type == B_RADAR && b[4].type == B_SPECTRUM,
+           "engine_screen_loads: the five scan block types in file order");
+    expect(T.wraps(indexOf("menu")) == C_MENU && T.screens[indexOf("menu")].engine == C_N, "engine_screen_loads: a classic screen wraps its classic");
+}
+
+static void engine_rules() {
+    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\"", "engine_rules: engine menu");
+    refuses(withEngine(body("scan") + "," + blk("badge", 124, 0, 62, 40)), "screen \"scan\": an engine screen cannot hold a classic block",
+            "engine_rules: a classic block on an engine screen");
+    {   Files f = withX(scanBlocks());
+        f["screens/x.json"] = "{\"engine\":\"scan\",\"blocks\":[" + scanBlocks() + "]}";
+        refuses(f, "scan is wrapped twice", "engine_rules: classic scan plus an engine scan screen"); }
+    {   Files f = valid();
+        f["screens/scan.json"] = "{\"blocks\":[" + blk("button", 0, 0, 96, 44, ",\"label\":\"M\",\"on_tap\":\"menu\"") + "]}";
+        refuses(f, "classic screen \"scan\" missing", "engine_rules: no scan wrapper at all"); }
+}
+
+static void scan_only_on_engine() {
+    refuses(withX(blk("radar", 0, 0, 101, 101)), "screen \"x\": block 0: radar needs the scan screen", "scan_only_on_engine: radar on x");
+    refuses(withX(blk("value", 0, 0, 100, 20, ",\"source\":\"wifi.count\"")), "screen \"x\": block 0: wifi.count needs the scan screen",
+            "scan_only_on_engine: wifi.count on x");
+    loads(withX(blk("value", 0, 0, 100, 20, ",\"source\":\"themes.pick\"")), "scan_only_on_engine: themes.pick anywhere");
+    loads(withEngine(scanBlocks() + "," + blk("value", 0, 0, 100, 20, ",\"source\":\"scan.channel\"")), "scan_only_on_engine: scan.channel on the scan screen");
+}
+
+static void scan_block_sizes() {
+    refuses(withEngine(scanBlocks() + "," + blk("radar", 0, 60, 101, 101)), "screen \"scan\": more than one radar", "one_radar");
+    for (const char* bad : {"[0,60,52,52]", "[0,60,210,210]", "[0,60,100,101]"})
+        refuses(withEngine(scanBlocks(bad)), "screen \"scan\": block 3: radar must be square, 53 to 209 px", (std::string("radar_size: ") + bad).c_str());
+    loads(withEngine(scanBlocks("[0,60,53,53]")), "radar_size: 53 loads");
+    loads(withEngine(scanBlocks("[0,60,209,209]")), "radar_size: 209 loads");
+    refuses(withEngine(scanBlocks() + "," + blk("count", 0, 200, 47, 44, ",\"source\":\"ble.count\"")), "screen \"scan\": block 6: too small", "count_size: 47x44");
+    loads(withEngine(scanBlocks() + "," + blk("count", 0, 200, 48, 44, ",\"source\":\"ble.count\"")), "count_size: 48x44 loads");
+    refuses(withEngine(scanBlocks() + "," + blk("channel", 0, 200, 99, 24)), "screen \"scan\": block 6: too small", "channel_size: 99x24");
+    refuses(withEngine(scanBlocks() + "," + blk("badge", 0, 200, 23, 24)), "screen \"scan\": block 6: too small", "badge_size: 23x24");
+    loads(withEngine(scanBlocks() + "," + blk("badge", 0, 200, 24, 24)), "badge_size: 24x24 loads");
+    refuses(withEngine(scanBlocks() + "," + blk("spectrum", 0, 200, 41, 22)), "screen \"scan\": block 6: too small", "spectrum_size: 41x22");
+    loads(withEngine(scanBlocks() + "," + blk("spectrum", 0, 200, 42, 22)), "spectrum_size: 42x22 loads");
+}
+
+static void count_defaults() {
+    refuses(withEngine(scanBlocks() + "," + blk("count", 0, 200, 100, 68)), "screen \"scan\": block 6: missing \"source\"", "count_defaults: source missing");
+    refuses(withEngine(scanBlocks() + "," + blk("count", 0, 200, 100, 68, ",\"source\":\"gps.fix\"")), "screen \"scan\": block 6: bad source", "count_defaults: gps.fix");
+    if (loads(withEngine(scanBlocks() + "," + blk("count", 0, 200, 100, 68, ",\"source\":\"wifi5.count\"")), "count_defaults: wifi5.count loads")) {
+        const Block& b = T.blocks[T.screens[indexOf("scan")].first + 6];
+        expect(!strcmp(T.str(b.str), "5 GHZ") && b.accent.kind == 1 && b.accent.v == themepack::R_ICE, "count_defaults: label 5 GHZ, accent ice");
+    }
+    if (loads(withEngine(scanBlocks() + "," + blk("count", 0, 200, 100, 68, ",\"source\":\"ble.count\",\"label\":\"BT\",\"accent\":\"red\"")), "count_defaults: label and accent load")) {
+        const Block& b = T.blocks[T.screens[indexOf("scan")].first + 6];
+        expect(!strcmp(T.str(b.str), "BT") && b.accent.v == themepack::R_RED, "count_defaults: label and accent stored");
+    }
+    refuses(withEngine(scanBlocks() + "," + blk("badge", 0, 200, 62, 62, ",\"accent\":\"red\"")), "screens/scan.json: unknown key \"accent\"", "count_defaults: accent only on count");
+}
+
+static void parse_new_actions() {
+    const std::string tile = blk("count", 16, 52, 100, 68, ",\"source\":\"wifi.count\",\"on_tap\":\"");
+    for (int k = 0; k < 3; ++k) {
+        const char* f[] = {"filter:wifi", "filter:wifi5", "filter:ble"};
+        if (loads(withEngine(blk("count", 16, 52, 100, 68, std::string(",\"source\":\"wifi.count\",\"on_tap\":\"") + f[k] + "\"") + "," + scanBlocks()), std::string("parse_new_actions: ") + f[k])) {
+            const Block& b = T.blocks[T.screens[indexOf("scan")].first];
+            expect(b.tap.kind == v2nav::ACT_FILTER && b.tap.arg == k, std::string("parse_new_actions: ") + f[k] + " -> ACT_FILTER " + std::to_string(k));
+        }
+    }
+    refuses(withEngine(blk("count", 16, 52, 100, 68, ",\"source\":\"wifi.count\",\"on_tap\":\"filter:x\"") + "," + scanBlocks()),
+            "screen \"scan\": block 0: unknown action \"filter:x\"", "parse_new_actions: filter:x");
+    const char* ids[] = {"scan"};
+    const struct { const char* s; uint8_t kind; } ok[] = {{"open:threat", v2nav::ACT_OPEN_THREAT}, {"theme.prev", v2nav::ACT_THEME_PREV},
+                                                         {"theme.next", v2nav::ACT_THEME_NEXT}, {"theme.use", v2nav::ACT_THEME_USE}};
+    for (auto& k : ok) {
+        Action a{0, 0}; char why[64] = "";
+        expect(v2nav::parseAction(k.s, ids, 1, a, why, sizeof why) && a.kind == k.kind, std::string("parse_new_actions: ") + k.s);
+    }
+}
+
+static void text_y_bounds() {
+    refuses(withX(text(0, 0, 100, 20, "A", ",\"text_y\":14")), "screen \"x\": block 0: text_y outside the block", "text_y_bounds: 14 + 7 > 20");
+    loads(withX(text(0, 0, 100, 20, "A", ",\"text_y\":13")), "text_y_bounds: 13 + 7 = 20 loads");
+    refuses(withX(text(0, 0, 100, 40, "A", ",\"text_y\":20,\"scale\":3")), "screen \"x\": block 0: text_y outside the block", "text_y_bounds: scale 3");
+}
+static void underline_bounds() {
+    refuses(withX(text(0, 0, 100, 40, "A", ",\"underline\":{\"y\":30,\"x\":80,\"w\":21}")), "screen \"x\": block 0: underline outside the block", "underline_bounds: x + w = 101");
+    loads(withX(text(0, 0, 100, 40, "A", ",\"underline\":{\"y\":30,\"x\":80,\"w\":20}")), "underline_bounds: x + w = 100 loads");
+}
+
+static void names_19() {
+    loads(withX(text(0, 0, 100, 20, "A"), ",\"art\":[\"abcdefghijklmnopqrs.art\"]"), "names_19: 19 chars load");
+    refuses(withX(text(0, 0, 100, 20, "A"), ",\"art\":[\"abcdefghijklmnopqrst.art\"]"), "bad art file \"abcdefghijklmnopqrst.art\"", "names_19: 20 refused");
+}
+
 int main() {
     valid_theme_loads(); start_not_first(); classic_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
     blocks_parse(); group_relative(); classic_body_rect(); sets_include(); strings_limit(); sizes(); fields();
     assets_listed(); menu_key(); stage1_themes_still_load(); theme_size(); text_y_and_underline_box();
+    engine_screen_loads(); engine_rules(); scan_only_on_engine(); scan_block_sizes(); count_defaults(); parse_new_actions();
+    text_y_bounds(); underline_bounds(); names_19();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

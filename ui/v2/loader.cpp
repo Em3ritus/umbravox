@@ -17,6 +17,7 @@ namespace {
 
 static_assert(v2lim::MAX_ID == 15 && v2lim::MAX_NAME == 20 && v2lim::MAX_AUTHOR == 24 && v2lim::MAX_FILE == 23,
               "the %.Ns precisions below");
+constexpr int Font5x7H = 7;                // the built-in font's line (ui/font5x7.h); text_y is checked against it
 constexpr int BODY_Y = 44, BODY_H = 230;   // the body band: rows 44..273 (drawChrome's header 0..43, footer 274..319)
 
 const char* const kClassic[C_N] = {"scan", "domain", "codex", "menu", "mesh", "omens",
@@ -97,29 +98,37 @@ enum Key : uint32_t {
     K_ALIGN = 1u << 12, K_VALIGN = 1u << 13, K_UNDERLINE = 1u << 14, K_SOURCE = 1u << 15, K_TEMPLATE = 1u << 16,
     K_TONES = 1u << 17, K_SHOW = 1u << 18, K_ART = 1u << 19, K_LABEL = 1u << 20, K_ICON = 1u << 21,
     K_PRESSED = 1u << 22, K_SELECTED = 1u << 23, K_BLOCKS = 1u << 24, K_INCLUDE = 1u << 25, K_TEXT_Y = 1u << 26,
+    K_ACCENT = 1u << 27,
 };
 const char* const kKeys[] = {"type", "rect", "screen", "bg", "frame", "on_tap", "on_hold", "text", "ink", "font", "scale",
                              "fit", "align", "valign", "underline", "source", "template", "tones", "show", "art", "label",
-                             "icon", "pressed", "selected", "blocks", "include", "text_y"};
+                             "icon", "pressed", "selected", "blocks", "include", "text_y", "accent"};
 constexpr int kNKeys = sizeof kKeys / sizeof kKeys[0];
 constexpr uint32_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD;
 constexpr uint32_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE | K_TEXT_Y;
-const char* const kTypes[] = {"classic", "text", "value", "picture", "button", "group"};   // BlockType order
+const char* const kTypes[] = {"classic", "text", "value", "picture", "button", "group",   // BlockType order
+                               "count", "badge", "channel", "radar", "spectrum"};
+constexpr int kNTypes = sizeof kTypes / sizeof kTypes[0];
 const uint32_t kAllowed[] = {K_TYPE | K_RECT | K_SCREEN, COMMON | TEXTF | K_TEXT,
                              COMMON | TEXTF | K_SOURCE | K_TEMPLATE | K_TONES | K_SHOW, COMMON | K_ART,
-                             COMMON | TEXTF | K_LABEL | K_ICON | K_PRESSED | K_SELECTED, COMMON | K_BLOCKS};
+                             COMMON | TEXTF | K_LABEL | K_ICON | K_PRESSED | K_SELECTED, COMMON | K_BLOCKS,
+                             COMMON | K_SOURCE | K_LABEL | K_ACCENT, COMMON, COMMON, COMMON, COMMON};
+static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_SPECTRUM + 1, "one key set per block type");
+// Scan's parts (stage 3, plan decision 5): the smallest w x h each draws in (the radar: square, MIN..MAX_RADAR_BOX).
+struct MinSize { uint8_t w, h; };
+constexpr MinSize kScanMin[5] = {{48, 44}, {24, 24}, {100, 24}, {v2lim::MIN_RADAR_BOX, v2lim::MIN_RADAR_BOX}, {42, 22}};
 
 const char* const kRoles[20] = {"void", "panel", "grid", "edge", "edgeLit", "dim", "text", "bright",   // = themepack::ROLE_KEYS
                                 "witch", "witchHi", "bone", "sweep", "sweepHi", "live", "liveHi",       // (sim/test_v2_loader
                                 "magenta", "ice", "green", "amber", "red"};                            //  checks they match)
-enum : uint16_t { R_DIM = 5, R_TEXT = 6, R_BRIGHT = 7, R_GREEN = 17, R_AMBER = 18, R_RED = 19 };
+enum : uint16_t { R_DIM = 5, R_TEXT = 6, R_BRIGHT = 7, R_MAGENTA = 15, R_ICE = 16, R_GREEN = 17, R_AMBER = 18, R_RED = 19 };
 
 int pick(const char* s, const char* const* names, int n) {
     for (int i = 0; i < n; ++i) if (!strcmp(s, names[i])) return i;
     return -1;
 }
 
-bool fileNameOk(const char* s, const char* ext) {     // ^[a-z0-9_-]{1,18}\.(art|fnt)$
+bool fileNameOk(const char* s, const char* ext) {     // ^[a-z0-9_-]{1,19}\.(art|fnt)$
     const size_t n = strlen(s);
     if (n < 5 || n > (size_t)v2lim::MAX_FILE || strcmp(s + n - 4, ext)) return false;
     for (size_t i = 0; i < n - 4; ++i) {
@@ -145,7 +154,23 @@ struct Ctx {
     int setFirst[v2lim::MAX_SETS], setN[v2lim::MAX_SETS];
     char* why; size_t whyCap;
     const char* ids[v2lim::MAX_SCREENS];   // screen ids, for go:<screen>
+    bool engineScan = false;               // a scan engine screen was loaded (for "scan is wrapped twice")
 };
+
+// Scan's parts and sources only on the scan engine screen; one radar per screen (stage 3, plan decisions 5, 11).
+bool scanRules(Ctx& c, const Screen& sc) {
+    int radars = 0;
+    for (int i = 0; i < sc.n; ++i) {
+        const Block& b = c.out.blocks[sc.first + i];
+        const bool part = b.type >= B_COUNT && b.type <= B_SPECTRUM;
+        const bool src = (b.type == B_VALUE || b.type == B_COUNT) && v2data::scanOnly((v2data::Src)b.source);
+        if ((part || src) && sc.engine != C_SCAN)
+            return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, part ? kTypes[b.type] : v2data::srcName((v2data::Src)b.source));
+        radars += b.type == B_RADAR;
+    }
+    if (radars > 1) return say(c.why, c.whyCap, "%s: more than one radar", c.label);
+    return true;
+}
 
 bool addString(Ctx& c, const char* s, uint16_t& at) {
     const size_t n = strlen(s);
@@ -219,6 +244,7 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint32_t k, Block& b, int bi, int& n, c
     case K_INCLUDE: if (!r.str(include, incCap)) return jsonFail(c.why, c.whyCap, c.path, r); return true;
     case K_BG: return readColour(c, r, bi, b.bg);
     case K_INK: return readColour(c, r, bi, b.ink);
+    case K_ACCENT: return readColour(c, r, bi, b.accent);
     case K_TEXT: case K_LABEL: case K_TEMPLATE: return readString(c, r, bi, b.str);
     case K_ON_TAP: case K_ON_HOLD: {
         char v[32], tail[64];
@@ -375,7 +401,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         return true;
     }
     if (!(seen & K_TYPE)) return say(c.why, c.whyCap, "%s: missing \"type\"", c.label);
-    const int t = pick(type, kTypes, 6);
+    const int t = pick(type, kTypes, kNTypes);
     if (t < 0) return say(c.why, c.whyCap, "%s: unknown block type \"%s\"", c.label, type);
     b.type = (BlockType)t;
     if (inGroup && b.type == B_GROUP) return say(c.why, c.whyCap, "%s: group inside a group", c.label);
@@ -405,8 +431,28 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         static const uint16_t kTone[T_N] = {0, R_GREEN, R_AMBER, R_DIM, R_BRIGHT, R_RED};
         for (int i = T_GOOD; i < T_N; ++i) if (!b.tone[i].kind) b.tone[i] = Color{1, kTone[i]};
     }
+    if (b.type == B_COUNT) {
+        if (!(seen & K_SOURCE)) return say(c.why, c.whyCap, "%s: block %d: missing \"source\"", c.label, bi);
+        if (b.source < v2data::S_WIFI || b.source > v2data::S_BLE) return say(c.why, c.whyCap, "%s: block %d: bad source", c.label, bi);
+        const int k = b.source - v2data::S_WIFI;
+        static const char* const kLabel[3] = {"WIFI", "5 GHZ", "BLE"};
+        static const uint16_t kAccent[3] = {R_MAGENTA, R_ICE, R_GREEN};
+        if (!(seen & K_LABEL) && !addString(c, kLabel[k], b.str)) return false;
+        if (!(seen & K_ACCENT)) b.accent = Color{1, kAccent[k]};
+    }
+    if (b.type == B_RADAR) {
+        if (b.r.w != b.r.h || b.r.w < v2lim::MIN_RADAR_BOX || b.r.w > v2lim::MAX_RADAR_BOX)
+            return say(c.why, c.whyCap, "%s: block %d: radar must be square, %d to %d px", c.label, bi, v2lim::MIN_RADAR_BOX, v2lim::MAX_RADAR_BOX);
+    } else if (b.type >= B_COUNT) {
+        const MinSize m = kScanMin[b.type - B_COUNT];
+        if (b.r.w < m.w || b.r.h < m.h) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);
+    }
     const int minSide = b.type == B_GROUP ? 1 : b.type == B_PICTURE ? 1 : v2lim::MIN_BLOCK;   // picture: its art's size (assets)
     if (b.r.w < minSide || b.r.h < minSide) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);
+    // Stage 2 minor folded in (plan decision 15): text_y and the underline's x,w must fit the block (the 5x7's line).
+    if (b.textY != 0xFF && b.textY + Font5x7H * (b.fit ? b.fit : b.scale) > b.r.h)
+        return say(c.why, c.whyCap, "%s: block %d: text_y outside the block", c.label, bi);
+    if (b.ulW && b.ulX + b.ulW > b.r.w) return say(c.why, c.whyCap, "%s: block %d: underline outside the block", c.label, bi);
     if (b.type == B_GROUP) {                       // children: relative -> absolute, and inside the group
         for (int k = bi + 1; k < n; ++k) {
             Block& ch = c.out.blocks[c.first + k];
@@ -423,19 +469,27 @@ bool overlaps(const Rect16& a, const Rect16& b) {
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-// One screen or set file: {"bg"?: colour, "blocks": [...]} into blocks[c.first ...]; n = how many.
-bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg) {
+// One screen or set file: {"bg"?: colour, "engine"?: "scan", "blocks": [...]} into blocks[c.first ...]; n = how many.
+// bg and engine: screens only (null for a set).
+bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t* engine) {
     v2json::Reader r(text, len);
     char key[32];
-    bool sawBlocks = false, sawBg = false;
+    bool sawBlocks = false, sawBg = false, sawEngine = false;
     n = 0;
     if (!r.objectBegin()) return jsonFail(c.why, c.whyCap, c.path, r);
     while (r.nextKey(key, sizeof key)) {
-        const bool isBg = bg && !strcmp(key, "bg");
-        if (strcmp(key, "blocks") && !isBg) return say(c.why, c.whyCap, "%s: unknown key \"%s\"", c.path, key);
-        bool& seen = isBg ? sawBg : sawBlocks;
+        const bool isBg = bg && !strcmp(key, "bg"), isEngine = engine && !strcmp(key, "engine");
+        if (strcmp(key, "blocks") && !isBg && !isEngine) return say(c.why, c.whyCap, "%s: unknown key \"%s\"", c.path, key);
+        bool& seen = isBg ? sawBg : isEngine ? sawEngine : sawBlocks;
         if (seen) return say(c.why, c.whyCap, "%s: key \"%s\" twice", c.path, key);
         seen = true;
+        if (isEngine) {
+            char v[16];
+            if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
+            if (strcmp(v, "scan")) return say(c.why, c.whyCap, "%s: bad engine \"%s\"", c.label, v);
+            *engine = C_SCAN;
+            continue;
+        }
         if (isBg) {
             char v[16];
             if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
@@ -474,15 +528,24 @@ bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
         holds += b.hold.kind != 0;
     }
     if (holds > 1) return say(why, whyCap, "screen \"%s\": more than one on_hold", sc.id);
-    if (taps > (t.classicBlock(s) >= 0 ? v2lim::MAX_TAPS_CLASSIC : v2lim::MAX_TAPS)) return say(why, whyCap, "screen \"%s\": too many taps", sc.id);
+    const int cb = t.classicBlock(s);
+    if (taps > v2lim::MAX_TAPS - (cb >= 0 ? v2nav::kBodyHits[t.blocks[cb].classic] : 0)) return say(why, whyCap, "screen \"%s\": too many taps", sc.id);
     return true;
 }
 
-// The classic rules of one loaded screen: first, alone in its rect, each classic screen once.
+// The classic rules of one loaded screen: first, alone in its rect, each classic screen once (an engine
+// screen counts as its classic's wrapper and holds no classic block).
 bool classicRules(Ctx& c, const Screen& sc, bool (&used)[C_N]) {
     const Block* b = c.out.blocks + sc.first;
-    for (int i = 0; i < sc.n; ++i)
+    for (int i = 0; i < sc.n; ++i) {
+        if (b[i].type == B_CLASSIC && sc.engine < C_N) return say(c.why, c.whyCap, "%s: an engine screen cannot hold a classic block", c.label);
         if (b[i].type == B_CLASSIC && i) return say(c.why, c.whyCap, "%s: a classic block must be first", c.label);
+    }
+    if (sc.engine < C_N || b[0].type == B_CLASSIC) {
+        const Classic w = sc.engine < C_N ? (Classic)sc.engine : b[0].classic;
+        if (used[w] && w == C_SCAN && (sc.engine < C_N || c.engineScan)) return say(c.why, c.whyCap, "scan is wrapped twice");
+        if (sc.engine < C_N) { used[w] = true; c.engineScan = true; }
+    }
     if (b[0].type != B_CLASSIC) return true;
     for (int i = 1; i < sc.n; ++i)
         if (overlaps(b[i].r, b[0].r)) return say(c.why, c.whyCap, "%s: block %d overlaps the classic block", c.label, i);
@@ -501,13 +564,7 @@ bool classicFrom(const char* name, Classic& out) {
 }
 
 int Theme::screenFor(Classic c) const {
-    for (int i = 0; i < nScreens; ++i) {
-        const Screen& s = screens[i];
-        for (int k = 0; k < s.n; ++k) {
-            const Block& b = blocks[s.first + k];
-            if (b.type == B_CLASSIC && b.classic == c) return i;
-        }
-    }
+    for (int i = 0; i < nScreens; ++i) if (wraps(i) == (int)c) return i;
     return -1;
 }
 
@@ -648,7 +705,7 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
         snprintf(c.label, sizeof c.label, "set \"%.15s\"", out.sets[i]);
         c.first = setTotal;
         int k = 0;
-        if (!blockFile(c, scratch, (size_t)n, k, nullptr)) return false;
+        if (!blockFile(c, scratch, (size_t)n, k, nullptr, nullptr)) return false;
         c.setFirst[i] = setTotal;
         c.setN[i] = k;
         setTotal += k;
@@ -679,12 +736,13 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
         snprintf(c.label, sizeof c.label, "screen \"%.15s\"", sc.id);
         c.first = out.nBlocks;
         sc.bg = Color{1, 0};                           // void
+        sc.engine = C_N;
         int k = 0;
-        if (!blockFile(c, scratch, (size_t)n, k, &sc.bg)) return false;
+        if (!blockFile(c, scratch, (size_t)n, k, &sc.bg, &sc.engine)) return false;
         sc.first = out.nBlocks;
         sc.n = (uint8_t)k;
         out.nBlocks = (uint16_t)(out.nBlocks + k);
-        if (!classicRules(c, sc, used)) return false;
+        if (!classicRules(c, sc, used) || !scanRules(c, sc)) return false;
     }
     if (setTotal) memset(out.blocks + c.cap, 0, (size_t)setTotal * sizeof out.blocks[0]);
     for (int k = 0; k < C_N; ++k)

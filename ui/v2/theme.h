@@ -9,7 +9,8 @@
 // Block types: "classic" draws one of today's engine screens (Classic, in
 // uinav::Screen order; ui/v2/runner.h asserts the match) over the whole panel or
 // only the body band; text, value, picture, button and group are the stage-2
-// blocks (docs/v2/format.md). Shared chrome sets are copied into screens at load.
+// blocks; count, badge, channel, radar and spectrum are Scan's parts, allowed only on a screen with
+// "engine": "scan" (stage 3; docs/v2/format.md). Shared chrome sets are copied into screens at load.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -21,7 +22,8 @@ enum Classic : uint8_t { C_SCAN, C_DOMAIN, C_CODEX, C_MENU, C_MESH, C_OMENS, C_E
 const char* classicName(Classic c);                 // "scan" ... "files"; "" for C_N
 bool classicFrom(const char* name, Classic& out);
 
-enum BlockType : uint8_t { B_CLASSIC, B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP };
+enum BlockType : uint8_t { B_CLASSIC, B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP,
+                           B_COUNT, B_BADGE, B_CHANNEL, B_RADAR, B_SPECTRUM };   // stage 3: Scan's parts (engine screen only)
 
 struct Rect16 { int16_t x, y, w, h; };
 struct Color { uint8_t kind; uint16_t v; };          // 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef)
@@ -47,8 +49,10 @@ struct Block {
     uint8_t textY;                                   // text_y: the text's top from r.y (overrides valign); 0xFF none
     int8_t ulY; uint8_t ulX; uint16_t ulW; Color ulInk; UnderWhen ulWhen;   // ulW 0: label-wide at the label's x
     Look pressed, selected; Frame9 frame; Action tap, hold;
+    Color accent;                                    // count: the accent bar (default magenta / ice / green by source)
 };
-struct Screen { char id[v2lim::MAX_ID + 1]; uint16_t first; uint8_t n; Color bg; };   // blocks[first .. first+n)
+// blocks[first .. first+n). engine: C_N, or C_SCAN for a block screen that stands for today's Scan ("engine": "scan").
+struct Screen { char id[v2lim::MAX_ID + 1]; uint16_t first; uint8_t n; Color bg; uint8_t engine; };
 
 struct Theme {
     char name[v2lim::MAX_NAME + 1];
@@ -63,7 +67,12 @@ struct Theme {
     char sets[v2lim::MAX_SETS][v2lim::MAX_ID + 1];  // set ids (their blocks are copied into screens at load)
     char art[v2lim::MAX_ART_FILES][v2lim::MAX_FILE + 1];
     char fonts[v2lim::MAX_FONT_FILES][v2lim::MAX_FILE + 1];
-    int screenFor(Classic c) const;                 // the screen whose classic block draws c, or -1
+    int screenFor(Classic c) const;                 // the screen that wraps c (wraps(i) == c), or -1
+    int wraps(int screen) const {                   // the Classic a screen stands for (its classic block or its engine), or -1
+        const int cb = classicBlock(screen);
+        if (cb >= 0) return blocks[cb].classic;
+        return screen >= 0 && screen < nScreens && screens[screen].engine < C_N ? screens[screen].engine : -1;
+    }
     const char* str(uint16_t i) const { return i < nStrings ? strings + i : ""; }
     int classicBlock(int screen) const {            // the block index of the screen's classic block, or -1
         if (screen < 0 || screen >= nScreens) return -1;
