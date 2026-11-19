@@ -506,8 +506,13 @@ regress: $(BIN)
 bench_draw: bench.cpp packload.h $(SRC_NOMAIN) $(HDR)
 	$(CXX) $(CXXFLAGS) -o $@ bench.cpp $(SRC_NOMAIN) -lm
 
-bench: bench_draw
+# The 2.0 speed gate (plan decision 14): the built-in block Scan against v1's Scan engine; exits 1 on a regression.
+bench_v2_scan: bench_v2_scan.cpp scan_fixture.h ../ui/v2/frame.h ../ui/v2/runner.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.h ../ui/v2/scan_blocks.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/frame_present.h ../ui/scan_frame.h $(ENGINE_HDR) $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ bench_v2_scan.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
+
+bench: bench_draw bench_v2_scan
 	@./bench_draw 2000
+	@./bench_v2_scan
 
 .PHONY: bench run sheet clean test regress emblem-check sdput-check v2-builtin-check v2-nofloat-check
 
