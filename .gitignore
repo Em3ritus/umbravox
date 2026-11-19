@@ -121,6 +121,8 @@ sim/test_files_present
 sim/test_files_render
 sim/test_files_engine
 sim/test_router
+sim/test_v2_*
+!sim/test_v2_*.cpp
 sim/test_project
 
 sim/test_input_presentation
