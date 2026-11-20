@@ -1,7 +1,9 @@
-// lists.cpp -- see lists.h. Formats copied from codr::composeStrip and echr::composeStrip.
+// lists.cpp -- see lists.h. Formats copied from codr::, echr::, omnr:: and flsr::composeStrip.
 #include "lists.h"
 #include "../codex_render.h"
 #include "../echoes_render.h"
+#include "../omens_render.h"
+#include "../files_render.h"
 #include "../model.h"
 #include <stdio.h>
 
@@ -9,11 +11,19 @@ namespace v2list {
 
 using namespace v2data;
 
-static_assert(ui::MAX_SIGHTS == 8 && ui::MAX_ECHO_ROWS == 6, "v2data::listWindow");
+static_assert(ui::MAX_SIGHTS == 8 && ui::MAX_ECHO_ROWS == 6 && ui::MAX_OMEN_ROWS == 6, "v2list::spec windows");
+static_assert(ui::FILE_NAME_MAX == 64, "files.rows title buffer");
+
+namespace {
+// The columns v1 Files clips a row title to: (list.w - 12) / 6 at 480 wide (list.w 464).
+constexpr int FILE_TITLE_COLS = (464 - 12) / 6;
+}
 
 int rows(Src s, const Ctx& d) {
     if (s == S_CODEX_ROWS) return d.sc.codex && d.sc.codex->listTotal != 0 ? d.sc.codex->nRows : 0;
     if (s == S_ECHO_ROWS) return d.sc.echoes ? d.sc.echoes->nRows : 0;
+    if (s == S_OMEN_ROWS) return d.sc.omens && d.sc.omens->total != 0 && d.sc.omens->rows ? d.sc.omens->nRows : 0;
+    if (s == S_FILE_ROWS) return d.sc.files && d.sc.files->card && d.sc.files->rows && d.sc.files->nRows > 0 ? d.sc.files->nRows : 0;
     return 0;
 }
 
@@ -46,12 +56,70 @@ void field(Src s, const Ctx& d, int row, uint8_t f, char* out, size_t cap, int& 
         case EF_LINK: snprintf(out, cap, "%s", e.link && e.link[0] ? e.link : "NO OBSERVED AP LINK"); break;
         default: break;
         }
+        return;
+    }
+    if (s == S_OMEN_ROWS) {
+        if (row < 0 || row >= rows(s, d)) return;
+        const omnr::OmenRow& o = d.sc.omens->rows[row];
+        switch (f) {
+        case OF_OMEN: snprintf(out, cap, "%s", o.omen ? o.omen : ""); break;
+        case OF_SOURCE: snprintf(out, cap, "%s", o.source ? o.source : ""); break;
+        case OF_CONF:    // num: the row's colour (0 LOW, 1 MEDIUM, 2 HIGH, 3 a test row)
+            num = o.test ? 3 : o.conf >= 2 ? 2 : o.conf == 1 ? 1 : 0;
+            snprintf(out, cap, "%s", o.test ? "SIMULATED" : o.conf >= 2 ? "HIGH" : o.conf == 1 ? "MEDIUM" : "LOW");
+            break;
+        case OF_AGO: omnr::agoStr(out, (int)cap, o.agoS); break;
+        case OF_TEST: num = o.test ? 1 : 0; if (o.test) snprintf(out, cap, "TEST"); break;
+        case OF_LOCATED: num = o.located ? 1 : 0; if (o.located) snprintf(out, cap, "LOCATED"); break;
+        default: break;
+        }
+        return;
+    }
+    if (s == S_FILE_ROWS) {
+        if (row < 0 || row >= rows(s, d)) return;
+        const flsr::FileRowV& g = d.sc.files->rows[row];
+        switch (f) {
+        case FF_TITLE: {
+            char label[ui::FILE_NAME_MAX + 8], clipped[64];
+            flsr::fileTitle(g.name ? g.name : "", label, sizeof label);
+            snprintf(clipped, sizeof clipped, "%.*s", FILE_TITLE_COLS, label);
+            snprintf(out, cap, "%s", clipped);
+            break;
+        }
+        case FF_KIND: {
+            const bool organized = g.name && strstr(g.name, "umbravox/");
+            snprintf(out, cap, "%s", organized ? (strstr(g.name, "/captures/") ? "CAPTURES" : "SESSION FOLDER") : "LEGACY ROOT");
+            break;
+        }
+        case FF_SIZE: snprintf(out, cap, "%s", g.size ? g.size : ""); break;
+        case FF_ACTIVE: num = g.active ? 1 : 0; if (g.active) snprintf(out, cap, "IN USE"); break;
+        case FF_SELECTED: num = row == d.sc.files->sel ? 1 : 0; if (num) snprintf(out, cap, "SELECTED"); break;
+        default: break;
+        }
     }
 }
 
 const char* key(Src s, const Ctx& d, int row) {
+    if (s == S_OMEN_ROWS) return d.sc.omens && d.sc.omens->rows && row >= 0 && row < d.sc.omens->nRows ? d.sc.omens->rows[row].key : nullptr;
     if (s != S_CODEX_ROWS || !d.sc.codex || !d.sc.codex->rows || row < 0 || row >= d.sc.codex->nRows) return nullptr;
     return d.sc.codex->rows[row].key;
+}
+
+bool keyText(Src s, const Ctx& d, int row, char* out, size_t cap) {
+    if (!out || !cap) return false;
+    out[0] = 0;
+    if (s == S_FILE_ROWS) {
+        if (row < 0 || row >= rows(s, d)) return false;
+        snprintf(out, cap, "%d", d.sc.files->firstIndex + row);
+        return true;
+    }
+    if ((s == S_OMEN_ROWS || s == S_CODEX_ROWS) && row >= 0 && row < rows(s, d)) {
+        const char* k = key(s, d, row);
+        if (!k) return false;
+        snprintf(out, cap, "%s", k);
+        return true;
+    }
+    return false;
 }
 
 void page(Src s, const Ctx& d, int& offset, int& shown, int& total) {
@@ -64,6 +132,13 @@ void page(Src s, const Ctx& d, int& offset, int& shown, int& total) {
         offset = d.sc.echoes->offset;
         shown = d.sc.echoes->nRows;
         total = d.sc.echoes->total;
+    } else if (s == S_OMEN_ROWS && d.sc.omens) {
+        shown = rows(s, d);
+        total = d.sc.omens->total;
+    } else if (s == S_FILE_ROWS && d.sc.files) {
+        offset = d.sc.files->firstIndex;
+        shown = rows(s, d);
+        total = d.sc.files->total;
     }
 }
 
@@ -73,7 +148,18 @@ const char* emptyText(Src s, const Ctx& d) {
         if (!d.sc.echoes->available) return "PROBE CAPTURE UNAVAILABLE";
         if (!d.sc.echoes->total) return "NO PROBES HEARD";
     }
+    if (s == S_OMEN_ROWS && d.sc.omens && d.sc.omens->total == 0) return d.sc.omens->level == 3 ? "ALERTS DISABLED" : "NO MATCHES RECORDED";
+    if (s == S_FILE_ROWS && d.sc.files) return !d.sc.files->card ? "NO CARD" : d.sc.files->nRows == 0 ? "NO LOGS" : "";
     return "";
+}
+
+const char* emptyText2(Src s, const Ctx& d) {
+    if (s == S_OMEN_ROWS && d.sc.omens && d.sc.omens->total == 0) return d.sc.omens->level == 3 ? "CHANGE LEVEL IN SETTINGS" : "THIS BOOT / FILTERED HISTORY";
+    return "";
+}
+
+v2theme::Tone emptyTone(Src s, const Ctx& d) {
+    return s == S_FILE_ROWS && d.sc.files && !d.sc.files->card ? v2theme::T_ALERT : v2theme::T_NEUTRAL;
 }
 
 }  // namespace v2list

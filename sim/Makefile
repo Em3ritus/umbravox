@@ -129,7 +129,7 @@ test_v2_example: test_v2_example.cpp $(V2_FRAME_DEPS) $(wildcard ../docs/v2/exam
 v2_png: v2_png.cpp png_writer.h $(V2_FRAME_DEPS)
 	$(CXX) $(CXXFLAGS) -o $@ v2_png.cpp $(V2_FRAME_SRC) -lm
 
-test_v2_lists: test_v2_lists.cpp codex_fixture.h echoes_fixture.h ../ui/v2/lists.h ../ui/v2/lists.cpp ../ui/v2/context.h ../ui/v2/project.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/data.h ../ui/v2/theme.h ../ui/project.h ../ui/oui_data.inc $(ENGINE_HDR) $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp
+test_v2_lists: test_v2_lists.cpp codex_fixture.h echoes_fixture.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h ../ui/v2/lists.h ../ui/v2/lists.cpp ../ui/v2/context.h ../ui/v2/project.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/data.h ../ui/v2/theme.h ../ui/project.h ../ui/oui_data.inc $(ENGINE_HDR) $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_lists.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
 
 test_v2_list_draw: test_v2_list_draw.cpp v2_list_fixture.h codex_fixture.h echoes_fixture.h ../ui/v2/list_blocks.h ../ui/v2/list_blocks.cpp ../ui/v2/lists.h ../ui/v2/lists.cpp ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/loader.cpp ../ui/v2/json.cpp $(ENGINE_HDR) $(PAL_DEPS)

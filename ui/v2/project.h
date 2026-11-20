@@ -1,7 +1,8 @@
-// project.h -- the Codex and Echoes projections with the theme's row count (stage 4, plan decision 9). Copies of
-// uiproj::codex and uiproj::echoes (ui/project.h; v1 code is not touched) whose only change is `rows`: the list's
-// visible rows (v2run::Runner::listRows()) instead of v1's layout count. With v1's count they equal the v1 projection
-// (sim/test_v2_lists projection_matches_v1).
+// project.h -- the Codex, Echoes, Omens and Files projections with the theme's row count (stage 4, plan decision 9;
+// stage 4b). Copies of uiproj::codex, echoes, omens and files (ui/project.h; v1 code is not touched) whose only change is
+// `rows`: the list's visible rows (v2run::Runner::listRows()) instead of v1's layout count (Files' size text is
+// fmtSize, integer maths). With v1's count they equal the v1 projection (sim/test_v2_lists projection_matches_v1,
+// projection_rows).
 #pragma once
 #include "../project.h"
 
@@ -27,6 +28,62 @@ inline void echoes(echpres::EchoStore& st, const ui::State& s, const uiproj::Chr
         const auto& e=s.echoes[i];char who[18],link[40]="";macStr(who,e.mac);
         if(e.linked){char ap[18];macStr(ap,e.ap);snprintf(link,sizeof link,"SEEN WITH AP %s",ap);}
         st.addRow(e.ssid,who,e.randomised,e.agoS,e.rssi,e.chan,e.observations,e.wildcard,link);
+    }
+}
+
+// Omens: the rows the theme shows (the device's window holds at most ui::MAX_OMEN_ROWS, the store's capacity).
+inline void omens(omnpres::OmenStore& st, const ui::State& s, const uiproj::Chrome& c, int rows) {
+    st.begin(s.set.theme, c.now);
+    st.gps(c.gps);
+    st.status(ui::nodesLive(s), c.hasCell, c.batt, c.rec); st.header(s.set.bleBridge!=0,c.pmuOk,c.charging); st.poi(c.poi);st.storage(ui::storageState(s.sdOk,s.sdWriteError));
+    st.total(s.omenTotal);st.level(s.set.alertMin);
+    for (int i = 0; i < s.nOmens && i < rows; i++)
+        st.addRow(s.omens[i].test?"TEST ALERT":ui::threatName(s.omens[i].threat), s.omens[i].name, s.omens[i].conf, s.omens[i].agoS, s.omens[i].located,s.omens[i].test,s.omens[i].id);
+}
+
+// A byte count as v1 Files writes it (uiproj::fmtBytes), with integer maths: "NB" below 1 KiB, "NK" (truncated) below
+// 1 MiB, else "N.NM" with the tenth rounded to nearest, ties to even (what printf's %.1f does with the exact value
+// bytes / 2^20). Cut to cap-1 characters and always terminated; returns the length written (0 when cap is 0).
+inline size_t fmtSize(uint32_t bytes, char* out, size_t cap) {
+    if (!out || !cap) return 0;
+    char tmp[16];
+    int n;
+    if (bytes >= 1024u * 1024u) {
+        const uint64_t t = (uint64_t)bytes * 10u;
+        uint64_t q = t >> 20;
+        const uint64_t r = t & 0xFFFFFu, half = 0x80000u;
+        if (r > half || (r == half && (q & 1u))) ++q;
+        n = snprintf(tmp, sizeof tmp, "%u.%uM", (unsigned)(q / 10u), (unsigned)(q % 10u));
+    } else if (bytes >= 1024u) n = snprintf(tmp, sizeof tmp, "%uK", (unsigned)(bytes / 1024u));
+    else n = snprintf(tmp, sizeof tmp, "%uB", (unsigned)bytes);
+    size_t k = (size_t)n < cap - 1 ? (size_t)n : cap - 1;
+    memcpy(out, tmp, k);
+    out[k] = 0;
+    return k;
+}
+
+// Files: the window of rows the theme shows (the store holds at most 4, the State FILE_VIS).
+inline void files(flspres::FilesStore& st, const ui::State& s, const uiproj::Chrome& c, int rows) {
+    st.begin(s.set.theme, c.now);
+    st.gps(c.gps);
+    st.status(ui::nodesLive(s), c.hasCell, c.batt, c.rec); st.header(s.set.bleBridge!=0,c.pmuOk,c.charging); st.poi(c.poi);st.storage(ui::storageState(s.sdOk,s.sdWriteError));
+    const int visSel = (s.fileSel >= s.fileScroll && s.fileSel < s.fileScroll + s.nFileRows) ? (s.fileSel - s.fileScroll) : -1;
+    const bool deletable = (s.fileSel >= 0 && s.fileSel != s.fileActive);
+    st.list(s.fileCard, s.fileTotal, s.fileScroll, visSel, deletable);
+    char bar[24]; uint16_t ink = pal::DIM;
+    if (s.fileResult == 1) { snprintf(bar,sizeof bar,"DELETED"); ink = pal::GREEN; }
+    else if (s.fileResult == 2) { snprintf(bar,sizeof bar,"FAILED"); ink = pal::RED; }
+    else if (s.fileSel >= 0 && s.fileSel == s.fileActive) { snprintf(bar,sizeof bar,"IN USE"); ink = pal::AMBER; }
+    else if (s.fileSel >= 0) { fmtSize(s.fileSelSize, bar, sizeof bar); ink = pal::BRIGHT; }
+    else if (s.fileCard && s.fileTotal) { snprintf(bar,sizeof bar,"TAP A FILE"); ink = pal::DIM; }
+    else bar[0] = 0;
+    if(s.filePartial || s.fileFound>s.fileTotal){snprintf(bar,sizeof bar,"LIST INCOMPLETE");ink=pal::AMBER;}
+    st.bar(bar, ink);
+    char csize[12]; fmtSize(s.fileSelSize, csize, sizeof csize);
+    st.modal(s.fileConfirm, s.fileSelName, csize);
+    for (int i = 0; i < s.nFileRows && i < (int)ui::FILE_VIS && i < rows; i++) {
+        char sz[12]; fmtSize(s.fileRows[i].size, sz, sizeof sz);
+        st.addRow(s.fileRows[i].name, sz, s.fileRows[i].active || (s.fileScroll + i) == s.fileActive);
     }
 }
 

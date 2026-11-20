@@ -7,12 +7,89 @@
 #include "context.h"
 #include "../codex_render.h"
 #include "../echoes_render.h"
+#include "../omens_render.h"
+#include "../files_render.h"
+#include <algorithm>
 #include <stdio.h>
 #include <string.h>
 
 namespace v2data {
 
 using v2theme::Tone;
+
+namespace {
+
+// omnr::detailLines' splitter, copied loop for loop (ui/omens_render.h): every character kept, a break at the last space when
+// the line is full, a newline or one space dropped at each break. Returns the number of lines; copies line `want` to out.
+int omenSplit(const char* text, int cols, int want, char* out, size_t cap) {
+    int line = 0;
+    const char* p = text ? text : "";
+    if (out && cap) out[0] = 0;
+    while (*p) {
+        char buf[80];
+        int n = 0, lastSpace = -1;
+        while (p[n] && p[n] != '\n' && n < cols && n < 79) { if (p[n] == ' ') lastSpace = n; ++n; }
+        if (p[n] && p[n] != '\n' && lastSpace > 0) n = lastSpace;
+        for (int i = 0; i < n; i++) buf[i] = p[i];
+        p += n;
+        if (*p == '\n' || *p == ' ') ++p;
+        buf[n] = 0;
+        if (line == want && out && cap) snprintf(out, cap, "%s", buf);
+        ++line;
+    }
+    return line;
+}
+
+// Omens' detail pages: v1's count (detailLines at the block's columns, paged by the block's lines), the page clamped as v1.
+int omenPages(const Ctx& d, int lines) {
+    const int per = d.paraLines;
+    int pages = per > 0 ? (lines + per - 1) / per : 1;
+    return pages < 1 ? 1 : pages;
+}
+int omenPage(const Ctx& d, int pages) {
+    int page = d.sc.omens ? d.sc.omens->detailPage : 0;
+    if (page >= pages) page = pages - 1;
+    return page < 0 ? 0 : page;
+}
+
+}  // namespace
+
+int paraLine(Src s, const Ctx& d, int cols, int line, char* out, size_t cap) {
+    if (out && cap) out[0] = 0;
+    if (cols <= 0) return 0;
+    if (s == S_OMEN_DETAIL) {
+        if (!d.sc.omens || !d.sc.omens->detail) return 0;
+        const char* text = d.sc.omens->detail;
+        const int lines = omenSplit(text, cols, -1, nullptr, 0);
+        const int per = d.paraLines;
+        if (line < 0 || (per > 0 && line >= per)) return lines;
+        const int abs = per > 0 ? omenPage(d, omenPages(d, lines)) * per + line : line;
+        if (abs < lines) omenSplit(text, cols, abs, out, cap);
+        return lines;
+    }
+    if (s == S_FILE_CNAME) {
+        if (!d.sc.files) return 0;
+        const char* name = d.sc.files->confirmName ? d.sc.files->confirmName : "";
+        if (!*name) return 0;
+        // v1 Files' modal: two 64-byte buffers, the second holds what follows the first `cols` characters
+        char first[64], second[64];
+        snprintf(first, sizeof first, "%.*s", cols, name);
+        snprintf(second, sizeof second, "%s", strlen(name) > size_t(cols) ? name + cols : "");
+        if (out && cap && line == 0) snprintf(out, cap, "%s", first);
+        if (out && cap && line == 1) snprintf(out, cap, "%s", second);
+        return second[0] ? 2 : 1;
+    }
+    return 0;
+}
+
+bool modeOn(Mode m, const Ctx& d) {
+    switch (m) {
+    case M_NONE: return true;
+    case M_OMENS_DETAIL: return d.sc.omens && d.sc.omens->detail != nullptr;
+    case M_FILES_CONFIRM: return d.sc.files && d.sc.files->confirm;
+    default: return false;
+    }
+}
 
 void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
     if (!text || !cap) return;
@@ -71,6 +148,53 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
         case S_SEL_NAME: if (d.ctx && d.ctx->hasSel) snprintf(text, cap, "%.32s", d.ctx->selName); return;
         case S_SEL_BAND: if (d.ctx && d.ctx->hasSel && d.ctx->selBand < 3) snprintf(text, cap, "%s", kFilter[d.ctx->selBand]); return;
         default: return;
+        }
+    }
+    if (s >= S_OMEN_LEVEL && s <= S_FILE_CSIZE) {       // stage 4b: Omens and Files values (formats copied from their composeStrip)
+        switch (s) {
+        case S_OMEN_LEVEL: {
+            if (!d.sc.omens) return;
+            static const char* const kLevels[4] = {"LOW", "MEDIUM", "HIGH", "OFF"};
+            const uint8_t l = d.sc.omens->level;
+            snprintf(text, cap, "LEVEL %s", kLevels[l < 4 ? l : 3]);
+            if (l >= 3) tone = v2theme::T_WARN;
+            return;
+        }
+        case S_OMEN_DPAGE: {
+            if (!d.sc.omens || !d.sc.omens->detail) return;
+            const int pages = omenPages(d, omenSplit(d.sc.omens->detail, d.paraCols > 0 ? d.paraCols : 38, -1, nullptr, 0));
+            snprintf(text, cap, "%d / %d", omenPage(d, pages) + 1, pages);
+            return;
+        }
+        case S_FILE_STATUS: {
+            if (!d.sc.files) return;
+            const char* st = d.sc.files->status ? d.sc.files->status : "";
+            const bool deleted = !strcmp(st, "DELETED"), failed = !strcmp(st, "FAILED");
+            snprintf(text, cap, "%s", deleted || failed ? st : "REFRESH");
+            tone = deleted ? v2theme::T_GOOD : failed ? v2theme::T_ALERT : v2theme::T_NEUTRAL;
+            return;
+        }
+        case S_FILE_RANGE: {
+            if (!d.sc.files) return;
+            const flsr::FilesScene& f = *d.sc.files;
+            if (f.status && !strcmp(f.status, "LIST INCOMPLETE")) { snprintf(text, cap, "PARTIAL"); tone = v2theme::T_WARN; return; }
+            snprintf(text, cap, "%d-%d / %d", f.total ? f.firstIndex + 1 : 0, std::min(f.firstIndex + f.nRows, f.total), f.total);
+            return;
+        }
+        case S_FILE_DELETE: {
+            if (!d.sc.files) return;
+            snprintf(text, cap, "%s", d.sc.files->deletable || d.sc.files->sel < 0 ? "DELETE" : "IN USE");
+            tone = d.sc.files->deletable ? v2theme::T_ALERT : v2theme::T_OFF;
+            return;
+        }
+        case S_FILE_CSIZE: {
+            if (!d.sc.files) return;
+            char line[32];   // v1's buffer: a long size text is cut where v1 cuts it
+            snprintf(line, sizeof line, "%s - CANNOT UNDO", d.sc.files->confirmSize ? d.sc.files->confirmSize : "");
+            snprintf(text, cap, "%s", line);
+            return;
+        }
+        default: return;                                  // para sources (omens.detail, files.confirm_name) are not values
         }
     }
     if (!d.chrome) return;

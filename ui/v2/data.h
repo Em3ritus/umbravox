@@ -149,9 +149,20 @@ struct Ctx {
     const scanr::ChromeState* chrome = nullptr; Scenes sc; const v2pick::Picker* pick = nullptr; const v2ctx::Context* ctx = nullptr;
     int listRows = 0;    // the screen's list's visible rows (0: none known); Echoes' page text counts at most these (as v1)
     int paraLines = 0;   // the screen's para block's lines per page (0: none; stage 4b)
+    int paraCols = 38;   // its columns, for omens.detail_page's page count (v1 Omens: 38; the runner sets it from the block)
 };
 
 // The source's text (NUL-terminated, at most cap-1 chars) and its tone.
 void read(Src s, const Ctx& d, char* text, size_t cap, v2theme::Tone& tone);
+
+// A para source's text, wrapped to `cols` columns by the v1 splitter (Omens: omnr::detailLines, every character kept;
+// Files: v1's two-line name split, at most 2 lines). Returns the line count of the whole text (0: no scene, no text, not
+// a para source). `line` counts from the top of the page now shown (Omens: page = the scene's detail page clamped as v1
+// clamps it, lines per page = d.paraLines; Files: one page); a line out of range writes "".
+int paraLine(Src s, const Ctx& d, int cols, int line, char* out, size_t cap);
+
+// Whether a screen mode is on: M_NONE always; M_OMENS_DETAIL while the Omens scene has a detail; M_FILES_CONFIRM while the
+// Files scene's confirm is up; false with no scene (or for M_N).
+bool modeOn(Mode m, const Ctx& d);
 
 }  // namespace v2data
