@@ -13,6 +13,8 @@
 #include "scan_fixture.h"
 #include "menu_fixture.h"
 #include "codex_fixture.h"
+#include "echoes_fixture.h"
+#include "../ui/echoes_render.h"
 #include "../ui/codex_render.h"
 #include <map>
 #include <random>
@@ -1005,6 +1007,42 @@ static void filter_cells_selected() {
            "filter_cells_selected: filter:located -> OpenLocatedCodex");
 }
 
+// Task 9: the device loop's shape (sim/v2_loop.h) on the engine Codex and Echoes: frames finish, use regions, and the
+// mirror equals a full compose.
+static void device_loop_lists() {
+    {   ListH h;
+        struct Feed { ListH& h; int i = 0; bool present(v2run::Runner&) { ++i; if (i % 3 == 0) h.all[h.off + (i / 3) % 3].rssi -= 5; if (i % 50 == 0) h.off = (h.off + 1) % 10; h.present(); return true; } v2data::Ctx ctx() { return h.c(); } } f{h};
+        v2loop::Mirror m;
+        const v2loop::Stats st = v2loop::run(h.r, f, 600, 4, &m);
+        struct Idle { Feed& f; bool present(v2run::Runner&) { return false; } v2data::Ctx ctx() { return f.ctx(); } } idle{f};
+        v2loop::run(h.r, idle, 40, 4, &m);
+        int regions = 0; for (const auto& fr : st.frames) regions += fr.regions > 0;
+        printf("    codex: %zu frames, %d with regions\n", st.frames.size(), regions);
+        expect(st.frames.size() >= 100 && regions >= 50 && m.px == h.full(), "device_loop_completes_frames: Codex from blocks: frames finish, use regions, equal a full compose");
+    }
+    {   v2run::Runner r; r.begin(&builtin, &builtin); r.go(builtin.screenFor(v2theme::C_ECHOES));
+        echr::EchoRow rows[2] = {};
+        rows[0] = echr::EchoRow{"HOTEL-WIFI", "A0:A1:A2:A3:A4:A5", false, 12, -61, 6, 3, false, ""};
+        rows[1] = echr::EchoRow{"", "02:00:00:00:00:01", true, 240, -77, 11, 1, true, "SEEN WITH AP 00:11:22:33:44:55"};
+        echr::EchoScene sc = echfix::demo(pal::TH_UMBRAVOX);
+        sc.rows = rows; sc.nRows = 2;
+        scanr::ChromeState chrome;
+        v2esc::Detector esc;
+        struct Feed { v2run::Runner& r; echr::EchoScene& sc; echr::EchoRow* rows; scanr::ChromeState& ch; v2esc::Detector& esc; int i = 0;
+            v2data::Ctx ctx() { ch = v2draw::chromeOf(sc); v2data::Ctx d{&ch, nullptr, nullptr}; d.echoes = &sc; return d; }
+            bool present(v2run::Runner&) { ++i; if (i % 4 == 0) rows[i % 8 == 0].agoS += 1; sc.now += 16; r.present(ctx(), sc.now, false, -1, -1, false, esc, 0); return true; } } f{r, sc, rows, chrome, esc};
+        v2loop::Mirror m;
+        const v2loop::Stats st = v2loop::run(r, f, 600, 4, &m);
+        struct Idle { Feed& f; bool present(v2run::Runner&) { return false; } v2data::Ctx ctx() { return f.ctx(); } } idle{f};
+        v2loop::run(r, idle, 40, 4, &m);
+        std::vector<uint16_t> full((size_t)W * H), buf((size_t)W * 16);
+        for (int y = 0; y < H; y += 16) { scanr::S s(buf.data(), W, y, 16); r.compose(s, f.ctx()); memcpy(full.data() + (size_t)y * W, buf.data(), buf.size() * 2); }
+        int regions = 0; for (const auto& fr : st.frames) regions += fr.regions > 0;
+        printf("    echoes: %zu frames, %d with regions\n", st.frames.size(), regions);
+        expect(st.frames.size() >= 100 && regions >= 50 && m.px == full, "device_loop_completes_frames: Echoes from blocks: frames finish, use regions, equal a full compose");
+    }
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -1018,7 +1056,7 @@ int main() {
     pending_then_marks_rows(); fallback_flip_repaints(); tap_translation_scan(); back_skips_detail(); device_loop_completes_frames(); scene_clock_signs();
     if (!makeOverlap()) { printf("  FAIL overlap theme load\n"); return 1; }
     entry_composes_once(); regions_never_cost_more_than_rows(); entry_shown();
-    incremental_equals_full_lists(); one_row_marks_row(); page_then_drag(); filter_cells_selected();
+    incremental_equals_full_lists(); one_row_marks_row(); page_then_drag(); filter_cells_selected(); device_loop_lists();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

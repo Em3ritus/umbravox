@@ -1769,6 +1769,9 @@ void loop() {
     if(nav.screen==ui::SCR_ECHOES)visible=uieng::echoes(board::PANEL_W,board::PANEL_H).nRows;
     if(nav.screen==ui::SCR_CODEX)visible=uieng::codex(board::PANEL_W,board::PANEL_H).nRows;
 #endif
+#if defined(UMBRAVOX_V2)
+    if((nav.screen==ui::SCR_CODEX||nav.screen==ui::SCR_ECHOES)&&v2dev::listRows()>0)visible=v2dev::listRows();   // the theme's list rows
+#endif
     nav.maxScroll = (int16_t)(rows > visible ? rows - visible : 0);
     bool switched;
 #if defined(UMBRAVOX_SCAN_ENGINE)
@@ -2031,17 +2034,25 @@ void loop() {
     if (nav.screen == ui::SCR_CODEX) {
 #if defined(UMBRAVOX_SCAN_ENGINE)
         const int total=nav.filter==ui::F_LOCATED?cap::locatedCount():nav.filter==ui::F_BLE?blescan::sightCount():cap::sightCount(nav.filter==ui::F_5G);
-        nav.scroll=uiproj::pageOffset(total,nav.scroll,uieng::codex(board::PANEL_W,board::PANEL_H).nRows);
+        int per=uieng::codex(board::PANEL_W,board::PANEL_H).nRows;
+#if defined(UMBRAVOX_V2)
+        if(v2dev::listRows()>0)per=v2dev::listRows();   // the theme's list rows (a drag can stop between pages)
+#endif
+        nav.scroll=uiproj::pageOffset(total,nav.scroll,per);
         s.scroll=nav.scroll;
 #endif
         if (nav.filter == ui::F_BLE) blescan::fillSights(s,nav.scroll);
         else cap::fillSights(s,nav.scroll,nav.filter==ui::F_5G,nav.filter==ui::F_LOCATED);
     } else if (nav.screen == ui::SCR_ECHOES) {
 #if defined(UMBRAVOX_SCAN_ENGINE)
-        nav.scroll=uiproj::pageOffset(cap::echoCount(),nav.scroll,uieng::echoes(board::PANEL_W,board::PANEL_H).nRows);s.scroll=nav.scroll;
+        int per=uieng::echoes(board::PANEL_W,board::PANEL_H).nRows;
+#if defined(UMBRAVOX_V2)
+        if(v2dev::listRows()>0)per=v2dev::listRows();   // the theme's list rows: the echo window holds that many
+#endif
+        nav.scroll=uiproj::pageOffset(cap::echoCount(),nav.scroll,per);s.scroll=nav.scroll;
 #endif
 #if defined(UMBRAVOX_SCAN_ENGINE)
-        cap::fillEchoes(s, nav.scroll, millis(),uieng::echoes(board::PANEL_W,board::PANEL_H).nRows);
+        cap::fillEchoes(s, nav.scroll, millis(),per);
 #else
         cap::fillEchoes(s, nav.scroll, millis());
 #endif

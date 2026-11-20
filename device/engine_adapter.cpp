@@ -28,6 +28,7 @@
 #if defined(UMBRAVOX_V2)
 #include "../ui/v2/draw.h"      // v2draw::chromeOf
 #include "../ui/v2/frame.h"     // v2frame::slice
+#include "../ui/v2/project.h"   // v2proj::codex/echoes (the theme's row count)
 #endif
 #include "../ui/domain_present.h"
 #include "../ui/codex_present.h"
@@ -331,6 +332,9 @@ void leave() {
 }
 
 bool acceptsTouch() {
+#if defined(UMBRAVOX_V2)
+    if (v2Owned() && !v2_->entryShown()) return false;   // stage-3 minor M6: not before the runner's entry frame is shown
+#endif
     switch (cur_) {
         case uinav::Screen::Scan:   return eScan_.acceptsTouch();
         case uinav::Screen::Domain: return eDomain_.acceptsTouch();
@@ -383,11 +387,19 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
             eScan_.back().sweep(s.set.sweep); eScan_.commit();
             break;
         case uinav::Screen::Domain: uiproj::domain(eDomain_.back(), s, c, W_, H_); eDomain_.commit(); break;
-        case uinav::Screen::Codex:  uiproj::codex(eCodex_.back(), s, c, W_, H_);   eCodex_.commit();  break;
+        case uinav::Screen::Codex:
+#if defined(UMBRAVOX_V2)
+            if (v2_ && v2_->listRows() > 0) { v2proj::codex(eCodex_.back(), s, c, v2_->listRows()); eCodex_.commit(); break; }   // the theme's rows
+#endif
+            uiproj::codex(eCodex_.back(), s, c, W_, H_);   eCodex_.commit();  break;
         case uinav::Screen::Menu:   uiproj::menu(eMenu_.back(), s, c);     eMenu_.commit();   break;
         case uinav::Screen::Mesh:   uiproj::mesh(eMesh_.back(), s, c);     eMesh_.commit();   break;
         case uinav::Screen::Omens:  uiproj::omens(eOmens_.back(), s, c); if(alertDetailOpen_)eOmens_.back().detail(alertDetail_,alertDetailPage_); eOmens_.commit();  break;
-        case uinav::Screen::Echoes: uiproj::echoes(eEchoes_.back(), s, c); eEchoes_.commit(); break;
+        case uinav::Screen::Echoes:
+#if defined(UMBRAVOX_V2)
+            if (v2_ && v2_->listRows() > 0) { v2proj::echoes(eEchoes_.back(), s, c, v2_->listRows()); eEchoes_.commit(); break; }
+#endif
+            uiproj::echoes(eEchoes_.back(), s, c); eEchoes_.commit(); break;
         case uinav::Screen::Attune: {
             uiproj::attune(eAttune_.back(),s,c,0,1);
             settingsctl::Data d;d.view=settings_;d.settings=s.set;d.paused=s.discoveryPaused;d.netId=s.netId;
@@ -421,7 +433,8 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
             case uinav::Screen::Detail: cs = v2draw::chromeOf(eDetail_.scene()); break;
             case uinav::Screen::Files:  cs = v2draw::chromeOf(eFiles_.scene()); break;
         }
-        v2_->snapshot(cs, cur_ == uinav::Screen::Scan ? &eScan_.scene() : nullptr, v1Chrome_);
+        v2_->snapshot(cs, cur_ == uinav::Screen::Scan ? &eScan_.scene() : nullptr, cur_ == uinav::Screen::Codex ? &eCodex_.scene() : nullptr,
+                      cur_ == uinav::Screen::Echoes ? &eEchoes_.scene() : nullptr, v1Chrome_);
         if (v2Owned()) drainV1();   // the runner draws this screen: today's schedule is served without drawing
     }
 #endif
@@ -645,6 +658,9 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
         inputevents::Press p;
         if (touch::takePress(p) && p.epoch == inputEpoch_) {
             if (p.hold) holdToBridge_ = true;   // long press on the header chip
+#if defined(UMBRAVOX_V2)
+            else if (v2_ && v2_->listPress(p.x, p.y)) {}   // on the screen's list: the runner tracks it (tap on lift, drag)
+#endif
             else pendingHit_.observe(h, p.x, p.y, p.epoch);
         }
     }
@@ -664,6 +680,13 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
     } else {
         haveHit = pendingHit_.take(acceptsTouch(), inputEpoch_, h, hit);
     }
+#if defined(UMBRAVOX_V2)
+    if (v2_) {
+        if (!haveHit && acceptsTouch()) haveHit = v2_->takeListTap(hit);   // a list row tapped on lift (its key copied at touch-down)
+        const int rows = v2_->takeScroll();                                // a list drag: the offset the next pass projects
+        if (rows) nav.scroll = (int16_t)std::max(0, nav.scroll + rows);
+    }
+#endif
 #if defined(UMBRAVOX_V2)
     if (haveHit && v2_ && hit.slot && !strcmp(hit.slot, "v2")) {   // a block's tap: its action, as today's hit (or nothing)
         uieng::Hit out{};
@@ -694,7 +717,10 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
             case uieng::Action::MeshPage: nav.meshPage=uieng::meshNavigate(nav.meshPage,s.nNodes,hit.payload);break;
             case uieng::Action::DetailPage: nav.detailPage=(nav.detailPage+1)%(s.detail.band==ui::BAND_BLE?2:3); break;
             case uieng::Action::EchoPage: {
-                const int per=uieng::echoes(W_,H_).nRows;
+                int per=uieng::echoes(W_,H_).nRows;
+#if defined(UMBRAVOX_V2)
+                if (v2_ && v2_->listRows() > 0) per = v2_->listRows();   // "v2-page": the theme's rows
+#endif
                 nav.scroll=uiproj::pageOffset(s.echoTotal,s.scroll+(hit.payload<0?-per:per),per);break;
             }
             case uieng::Action::ClientPage: {
@@ -704,7 +730,10 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
             case uieng::Action::CodexFilter:       nav.filter = (uint8_t)hit.payload; nav.scroll = 0; break;
             case uieng::Action::OpenLocatedCodex:  nav.filter=ui::F_LOCATED; nav.scroll = 0; break;
             case uieng::Action::CodexPage: {
-                const int n=uieng::codex(W_,H_).nRows;
+                int n=uieng::codex(W_,H_).nRows;
+#if defined(UMBRAVOX_V2)
+                if (v2_ && v2_->listRows() > 0) n = v2_->listRows();     // "v2-page": the theme's rows
+#endif
                 nav.scroll=uiproj::pageOffset(s.totalSights,nav.scroll+(hit.payload<0?-n:n),n);
                 break;
             }

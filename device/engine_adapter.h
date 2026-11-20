@@ -10,6 +10,8 @@
 #include "../ui/scan_present.h"    // scanpres::PresentMetrics
 
 class Arduino_TFT;
+namespace codr { struct CodexScene; }
+namespace echr { struct EchoScene; }
 
 #include "../ui/alert_repeat.h"
 
@@ -75,8 +77,12 @@ bool takeFrame(FrameRec& out);     // true once per finished frame while on
 // A screen with no classic block (block-only, or an engine screen such as the stage-3 Scan) is drawn whole by the
 // runner outside the fallback: the v1 engine keeps committing (scene, fx history, touch gate) but its schedule is
 // drained without drawing, and service() composes the runner's regions (compose, regions).
+// Stage 4: an engine Codex/Echoes is projected with the runner's listRows(); a queued press on its list is the runner's
+// (listPress), its row taps (takeListTap) take the same path as a hit and its drags move nav.scroll (takeScroll);
+// "v2-page" pages by listRows(); touch waits for the runner's entry frame (entryShown, stage-3 minor M6).
 struct V2Hooks {
-    void (*snapshot)(const scanr::ChromeState& c, const scanr::ScanScene* scan, bool v1Chrome);   // after every snapshot(); scan: on Scan only
+    // after every snapshot(); scan / codex / echoes: that screen's served scene, on that screen only
+    void (*snapshot)(const scanr::ChromeState& c, const scanr::ScanScene* scan, const codr::CodexScene* codex, const echr::EchoScene* echoes, bool v1Chrome);
     void (*over)(scanr::S& s, bool v1Chrome);                        // after the classic's composeStrip, before staging
     bool (*blockOnly)();                                             // the current screen has no classic: skip its compose
     bool (*pending)();
@@ -87,6 +93,11 @@ struct V2Hooks {
     bool (*engine)();                                                // the current screen stands for a v1 screen it draws itself
     int (*regions)(uieng::Rect* out, int cap);                       // the runner's column regions (0: whole rows)
     void (*compose)(scanr::S& s);                                    // one strip (or region) of a screen with no classic
+    bool (*listPress)(int x, int y);                                 // a queued press landed on the screen's list: the runner's
+    int (*takeScroll)();                                             // list rows to scroll (signed, clamped)
+    bool (*takeListTap)(uieng::Hit& out);                            // a row tapped on lift: OpenDeviceDetail with its key
+    int (*listRows)();                                               // the list's visible rows on a screen the runner owns, else 0
+    bool (*entryShown)();                                            // the runner's entry frame was handed out
 };
 void setV2(const V2Hooks* h);   // nullptr: today's behaviour
 #endif
