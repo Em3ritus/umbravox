@@ -17,6 +17,8 @@ namespace codr { struct CodexScene; }
 namespace echr { struct EchoScene; }
 namespace omnr { struct OmenScene; }
 namespace flsr { struct FilesScene; }
+namespace mshr { struct MeshScene; struct PageText; }
+namespace domr { struct DomainScene; }
 namespace v2pick { class Picker; }
 namespace v2ctx { struct Context; }
 
@@ -61,6 +63,7 @@ enum CodexField : uint8_t { CF_NAME, CF_HIDDEN, CF_CHAN, CF_RSSI, CF_BAND, CF_TH
 enum EchoField : uint8_t { EF_SEEKING, EF_WHO, EF_STATS, EF_LINK, EF_N };
 enum OmenField : uint8_t { OF_OMEN, OF_SOURCE, OF_CONF, OF_AGO, OF_TEST, OF_LOCATED, OF_N };     // stage 4b, plan decision 9
 enum FileField : uint8_t { FF_TITLE, FF_KIND, FF_SIZE, FF_ACTIVE, FF_SELECTED, FF_N };
+enum DomainField : uint8_t { DOF_LABEL, DOF_BAND, DOF_RSSI, DOF_CHAN, DOF_MAC, DOF_KEY, DOF_N };   // stage 5, plan decision 8: no threat field
 
 // A screen mode (stage 4b, plan decision 1): a block's "when" shows it only while the mode is on (or off, negated).
 // M_NONE (0, so a zeroed Block has no mode): always shown. M_N: the count. Stage 5 (plan decision 3): Mesh's page kinds;
@@ -111,6 +114,7 @@ inline const Spec* spec(v2data::Src s) {
     static const char* const kEcho[EF_N] = {"seeking", "who", "stats", "link"};
     static const char* const kOmen[OF_N] = {"omen", "source", "conf", "ago", "test", "located"};
     static const char* const kFile[FF_N] = {"title", "kind", "size", "active", "selected"};
+    static const char* const kDomain[DOF_N] = {"label", "band", "rssi", "chan", "mac", "key"};
     static const Spec kSpecs[] = {
         {S_CODEX_ROWS, v2theme::C_CODEX, 8, true, CF_N, kCodex, (1u << CF_RSSI) | (1u << CF_BAND) | (1u << CF_THREAT), v2nav::ACT_OPEN_ROW, false, "band"},
         {S_ECHO_ROWS, v2theme::C_ECHOES, 6, false, EF_N, kEcho, 0, v2nav::ACT_NONE, false, nullptr},
@@ -118,6 +122,9 @@ inline const Spec* spec(v2data::Src s) {
         {S_OMEN_ROWS, v2theme::C_OMENS, 6, true, OF_N, kOmen, (1u << OF_TEST) | (1u << OF_LOCATED), v2nav::ACT_OPEN_ROW, false, "conf"},
         // window: FilesStore MAXROWS; keyed by the absolute row index at touch-down (FileSelect, plan decision 3)
         {S_FILE_ROWS, v2theme::C_FILES, 4, false, FF_N, kFile, (1u << FF_ACTIVE) | (1u << FF_SELECTED), v2nav::ACT_SELECT, true, nullptr},
+        // window: v1's row bands at 56 px, 1 + (216 - 44) / 56 - 1 = 3 (sim/test_v2_lists domain_rows_spec checks it); keyed by the contact key.
+        // band is the row's colour (a number); rssi, chan, mac and key are text.
+        {S_DOMAIN_ROWS, v2theme::C_DOMAIN, 3, true, DOF_N, kDomain, 1u << DOF_BAND, v2nav::ACT_OPEN_ROW, false, "band"},
     };
     for (const Spec& p : kSpecs) if (p.src == s) return &p;
     return nullptr;
@@ -160,6 +167,7 @@ inline bool fieldIsFlag(Src list, uint8_t f) { const v2list::Spec* p = v2list::s
 struct Scenes {
     const scanr::ScanScene* scan = nullptr; const codr::CodexScene* codex = nullptr; const echr::EchoScene* echoes = nullptr;
     const omnr::OmenScene* omens = nullptr; const flsr::FilesScene* files = nullptr;
+    const mshr::MeshScene* mesh = nullptr; const domr::DomainScene* domain = nullptr;   // stage 5
 };
 
 // What the sources read: the current screen's chrome state, its engine scenes (sc; each null off that engine screen),
@@ -169,6 +177,8 @@ struct Ctx {
     int listRows = 0;    // the screen's list's visible rows (0: none known); Echoes' page text counts at most these (as v1)
     int paraLines = 0;   // the screen's para block's lines per page (0: none; stage 4b)
     int omenOffset = 0;  // Omens' list offset (State::omenScroll; the device sets it): omens.rows' page offset
+    const mshr::PageText* mpage = nullptr;   // the Mesh page's text, formatted once per present by the runner (null: the sources
+                                             // format it from sc.mesh themselves, slower but equal)
     int paraCols = 38;   // its columns, for omens.detail_page's page count (v1 Omens: 38; the runner sets it from the block)
 };
 
@@ -182,7 +192,9 @@ void read(Src s, const Ctx& d, char* text, size_t cap, v2theme::Tone& tone);
 int paraLine(Src s, const Ctx& d, int cols, int line, char* out, size_t cap);
 
 // Whether a screen mode is on: M_NONE always; M_OMENS_DETAIL while the Omens scene has a detail; M_FILES_CONFIRM while the
-// Files scene's confirm is up; false with no scene (or for M_N).
+// Files scene's confirm is up; Mesh's (stage 5): from the page kind of mshr::pageText (handheld / node / network; on a node page
+// scanning or connection, and node_ok or node_stale by v1's amber rule), pairing while the enroll window is open; false with no
+// scene (or for M_N).
 bool modeOn(Mode m, const Ctx& d);
 
 }  // namespace v2data

@@ -9,6 +9,8 @@
 #include "../echoes_render.h"
 #include "../omens_render.h"
 #include "../files_render.h"
+#include "../mesh_render.h"
+#include "../domain_render.h"
 #include <algorithm>
 #include <stdio.h>
 #include <string.h>
@@ -53,6 +55,63 @@ int omenPage(const Ctx& d, int pages) {
     return page < 0 ? 0 : page;
 }
 
+// Mesh's page text (stage 5): the runner's, formatted once per present (d.mpage), else formatted here from the scene (the
+// result is equal; it only costs the formatting per read). Null with no Mesh scene. `local` is the caller's storage.
+const mshr::PageText* meshText(const Ctx& d, mshr::PageText& local) {
+    if (!d.sc.mesh) return nullptr;
+    if (d.mpage) return d.mpage;
+    mshr::pageText(*d.sc.mesh, local);
+    return &local;
+}
+
+// mesh.title / hint / line0 / enroll (values). title, hint and enroll hold at most 31 characters in pageText; line0 is the
+// handheld's BRIGHT line only (node pages never draw line 0). enroll is read on the network page only.
+void meshValue(Src s, const Ctx& d, char* text, size_t cap) {
+    mshr::PageText local;
+    const mshr::PageText* t = meshText(d, local);
+    if (!t) return;
+    switch (s) {
+    case S_MESH_TITLE: snprintf(text, cap, "%s", t->title); break;
+    case S_MESH_HINT: snprintf(text, cap, "%s", t->hint); break;
+    case S_MESH_LINE0: if (t->kind == 0) snprintf(text, cap, "%s", t->line[0]); break;
+    case S_MESH_ENROLL: if (t->kind == 3) snprintf(text, cap, "%s", t->enroll); break;
+    default: break;
+    }
+}
+
+// mesh.lines (lines 1-4 of the page: node pages and the handheld) and mesh.help (the network page's one line).
+int meshPara(Src s, const Ctx& d, int line, char* out, size_t cap) {
+    mshr::PageText local;
+    const mshr::PageText* t = meshText(d, local);
+    if (!t) return 0;
+    if (s == S_MESH_HELP) {
+        if (t->kind != 3) return 0;
+        if (line == 0 && out && cap) snprintf(out, cap, "%s", t->help);
+        return 1;
+    }
+    if (t->kind == 3) return 0;
+    if (line >= 0 && line < 4 && out && cap) snprintf(out, cap, "%s", t->line[line + 1]);
+    return 4;
+}
+
+bool meshMode(Mode m, const Ctx& d) {
+    mshr::PageText local;
+    const mshr::PageText* t = meshText(d, local);
+    if (!t) return false;
+    const bool node = t->kind == 1 || t->kind == 2;
+    switch (m) {
+    case M_MESH_HANDHELD: return t->kind == 0;
+    case M_MESH_NODE: return node;
+    case M_MESH_NODE_OK: return node && !t->stale;
+    case M_MESH_NODE_STALE: return node && t->stale;
+    case M_MESH_NETWORK: return t->kind == 3;
+    case M_MESH_SCANNING: return t->kind == 1;
+    case M_MESH_CONNECTION: return t->kind == 2;
+    case M_MESH_PAIRING: return t->pairing;
+    default: return false;
+    }
+}
+
 }  // namespace
 
 int paraLine(Src s, const Ctx& d, int cols, int line, char* out, size_t cap) {
@@ -68,6 +127,7 @@ int paraLine(Src s, const Ctx& d, int cols, int line, char* out, size_t cap) {
         if (abs < lines) omenSplit(text, cols, abs, out, cap);
         return lines;
     }
+    if (s == S_MESH_LINES || s == S_MESH_HELP) return meshPara(s, d, line, out, cap);
     if (s == S_FILE_CNAME) {
         if (!d.sc.files) return 0;
         const char* name = d.sc.files->confirmName ? d.sc.files->confirmName : "";
@@ -88,6 +148,8 @@ bool modeOn(Mode m, const Ctx& d) {
     case M_NONE: return true;
     case M_OMENS_DETAIL: return d.sc.omens && d.sc.omens->detail != nullptr;
     case M_FILES_CONFIRM: return d.sc.files && d.sc.files->confirm;
+    case M_MESH_HANDHELD: case M_MESH_NODE: case M_MESH_NODE_OK: case M_MESH_NODE_STALE: case M_MESH_NETWORK:
+    case M_MESH_SCANNING: case M_MESH_CONNECTION: case M_MESH_PAIRING: return meshMode(m, d);
     default: return false;
     }
 }
@@ -198,6 +260,8 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
         default: return;                                  // para sources (omens.detail, files.confirm_name) are not values
         }
     }
+    if (s == S_MESH_TITLE || s == S_MESH_HINT || s == S_MESH_LINE0 || s == S_MESH_ENROLL) { meshValue(s, d, text, cap); return; }   // stage 5
+    if (s == S_DOMAIN_RANGE) { if (d.sc.domain) snprintf(text, cap, "%dM", d.sc.domain->rangeM); return; }   // v1's range label
     if (!d.chrome) return;
     const scanr::ChromeState& c = *d.chrome;
     switch (s) {

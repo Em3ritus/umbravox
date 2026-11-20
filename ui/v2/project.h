@@ -87,4 +87,29 @@ inline void files(flspres::FilesStore& st, const ui::State& s, const uiproj::Chr
     }
 }
 
+// Domain: the map's dots and track rescaled to `radius`, the map block's radius (v2dev::mapRadius(); v1's is 65), and at most
+// `rows` located rows (the theme's list window). With v1's 3 rows and radius 65 the scene equals uiproj::domain's (sim/test_v2_lists
+// projection_matches_v1). v1 builds it from the layout's radius; a themed map rect has its own.
+inline void domain(dompres::DomainStore& st, const ui::State& s, const uiproj::Chrome& c, int rows, int radius) {
+    using uiproj::contactKey; using uiproj::macStr;
+    st.begin(s.set.theme,c.now);st.gps(c.gps);st.status(ui::nodesLive(s),c.hasCell,c.batt,c.rec); st.header(s.set.bleBridge!=0,c.pmuOk,c.charging); st.poi(c.poi);st.storage(ui::storageState(s.sdOk,s.sdWriteError));
+    auto scale=[&](int x){if(!s.plotRadius || s.plotRadius==radius)return x;
+        const int v=x*radius;return (v+(v<0?-(int)s.plotRadius/2:(int)s.plotRadius/2))/s.plotRadius;};
+    const bool fresh=scanr::gpsState(c.gps)==scanr::GpsState::Fresh;
+    st.counts(fresh?s.nPlots:0,s.plotTotal,fresh?s.plotBeyond:0,s.rangeM);
+    if(fresh) {
+        for(int i=0;i<s.nPlots;++i)st.addDot(scale(s.plots[i].dx),scale(s.plots[i].dy),s.plots[i].band,s.plots[i].threat!=ui::TH_NONE);
+        for(int i=0;i<s.nTrack;++i)st.addTrack(scale(s.track[i].dx),scale(s.track[i].dy));
+    }
+    const int n=std::max(0,std::min({(int)s.nSights,rows,dompres::DomainStore::MAXROWS}));
+    for(int i=0;i<n;++i){const auto& row=s.sights[i];char key[20];contactKey(key,sizeof key,row.band,row.mac);
+        char mac[18];macStr(mac,row.mac);
+        st.addRow(key,row.ssid[0]?row.ssid:"<HIDDEN>",row.band,row.rssi,row.chan,mac);}
+    st.page(n?1:0,n,s.totalSights);
+}
+
+// Mesh: v1's projection unchanged (the page, the nodes and their diagnostics are the Mesh screen's own; no theme setting
+// changes what is projected). One function per screen, so the runner reads like the others.
+inline void mesh(mshpres::MeshStore& st, const ui::State& s, const uiproj::Chrome& c) { uiproj::mesh(st, s, c); }
+
 }  // namespace v2proj

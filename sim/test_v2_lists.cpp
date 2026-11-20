@@ -8,6 +8,7 @@
 #include "codex_fixture.h"
 #include "echoes_fixture.h"
 #include "v2_omens_files_fixture.h"
+#include "v2_mesh_domain_fixture.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -561,10 +562,315 @@ static void file_title_bound() {
     expect(labels && (int)strlen(title) <= v2list::FILE_TITLE_MAX, "file_title_bound: every label <= FILE_LABEL_MAX; a long path's title (" + std::to_string(strlen(title)) + ") <= FILE_TITLE_MAX");
 }
 
+// ---- stage 5: Mesh and Domain -----------------------------------------------------------------------------------------
+// A para source's line `line` (cap 96, as the para block's buffer) and the count.
+static std::string paraOf(Src s, const Ctx& d, int line, int* count = nullptr) {
+    char out[96];
+    const int n = paraLine(s, d, 38, line, out, sizeof out);
+    if (count) *count = n;
+    return out;
+}
+static bool modesAre(const Ctx& d, std::initializer_list<Mode> on) {
+    for (int m = M_MESH_HANDHELD; m <= M_MESH_PAIRING; ++m) {
+        bool want = false;
+        for (Mode o : on) want |= o == (Mode)m;
+        if (modeOn((Mode)m, d) != want) return false;
+    }
+    return true;
+}
+
+static void mesh_sources_per_page() {
+    using namespace v2md;
+    bool ok = true;
+    for (int st = 0; st < MS_N; ++st) {
+        const mshr::MeshScene sc = mesh((MeshState)st);
+        mshr::PageText pt;
+        mshr::pageText(sc, pt);
+        Ctx fromScene{}; fromScene.sc.mesh = &sc;           // no PageText handed in: the sources compute it
+        Ctx fromPage{}; fromPage.sc.mesh = &sc; fromPage.mpage = &pt;
+        for (const Ctx* d : {&fromScene, &fromPage}) {
+            const bool hand = pt.kind == 0;
+            ok &= value(S_MESH_TITLE, *d) == pt.title && value(S_MESH_HINT, *d) == pt.hint && value(S_MESH_ENROLL, *d) == (pt.kind == 3 ? pt.enroll : "");
+            ok &= value(S_MESH_LINE0, *d) == (hand ? pt.line[0] : "");
+            int n = -1;
+            paraOf(S_MESH_LINES, *d, 0, &n);
+            ok &= n == (pt.kind == 3 ? 0 : 4);
+            for (int i = 0; i < 4; ++i) ok &= paraOf(S_MESH_LINES, *d, i) == (pt.kind == 3 ? "" : pt.line[i + 1]);
+            ok &= paraOf(S_MESH_LINES, *d, 4) == "";
+            paraOf(S_MESH_HELP, *d, 0, &n);
+            ok &= n == (pt.kind == 3 ? 1 : 0) && paraOf(S_MESH_HELP, *d, 0) == (pt.kind == 3 ? pt.help : "") && paraOf(S_MESH_HELP, *d, 1) == "";
+        }
+        if (!ok) printf("  state %s\n", meshName((MeshState)st));
+        // the modes: one page kind, one of scanning / connection and one of ok / stale on a node page, pairing as the window
+        const bool stale = st == MS_SCAN_STALE || st == MS_SCAN_UNKNOWN || st == MS_CONN_STALE || st == MS_CONN_UNKNOWN || st == MS_SCAN_LONGEST || st == MS_CONN_LONGEST;
+        const bool pairing = st == MS_NET_OPEN || st == MS_NET_OPEN_255 || st == MS_NET_PAIRING_ID0;
+        const bool scan = st == MS_SCAN_FRESH || st == MS_SCAN_STALE || st == MS_SCAN_UNKNOWN || st == MS_SCAN_LONGEST || st == MS_NODE16_SCAN;
+        const bool node = st >= MS_SCAN_FRESH && st <= MS_NODE16_CONN, net = st >= MS_NET_CLOSED;
+        Mode want[4]; int nw = 0;
+        want[nw++] = node ? M_MESH_NODE : net ? M_MESH_NETWORK : M_MESH_HANDHELD;
+        if (node) { want[nw++] = scan ? M_MESH_SCANNING : M_MESH_CONNECTION; want[nw++] = stale ? M_MESH_NODE_STALE : M_MESH_NODE_OK; }
+        if (pairing) want[nw++] = M_MESH_PAIRING;
+        bool modesOk = true;
+        for (const Ctx* d : {&fromScene, &fromPage})
+            for (int m = M_MESH_HANDHELD; m <= M_MESH_PAIRING; ++m) {
+                bool w = false;
+                for (int i = 0; i < nw; ++i) w |= want[i] == (Mode)m;
+                modesOk &= modeOn((Mode)m, *d) == w;
+            }
+        if (!modesOk) printf("  modes wrong for %s\n", meshName((MeshState)st));
+        ok &= modesOk;
+    }
+    expect(ok, "mesh_sources_per_page: every fixture page: sources equal pageText, exactly the right modes on");
+
+    // literal spot checks, not derived from pageText
+    {
+        const mshr::MeshScene h = mesh(MS_HANDHELD);
+        Ctx d{}; d.sc.mesh = &h;
+        expect(value(S_MESH_TITLE, d) == "THIS HANDHELD" && value(S_MESH_HINT, d) == "DEVICE 1/3 - LOCAL STATUS" && value(S_MESH_LINE0, d) == "LOCAL ACTIVE 220MS" &&
+                   paraOf(S_MESH_LINES, d, 0) == "SCANS 120 DONE 118" && paraOf(S_MESH_LINES, d, 1) == "SCANFAIL 1 OMIT 2" &&
+                   paraOf(S_MESH_LINES, d, 2) == "BRIDGE WDGO LINK Q3" && paraOf(S_MESH_LINES, d, 3) == "RXDROP 4 TXRETRY 5" && value(S_MESH_ENROLL, d) == "",
+               "mesh_sources_per_page: handheld literals (line 0 apart from lines 1-4)");
+        expect(modesAre(d, {M_MESH_HANDHELD}), "mesh_sources_per_page: handheld: only mesh.handheld");
+        const mshr::MeshScene n = mesh(MS_SCAN_FRESH);
+        Ctx e{}; e.sc.mesh = &n;
+        expect(value(S_MESH_TITLE, e) == "NODE 10:AA:01" && value(S_MESH_HINT, e) == "DEVICE 2/3 - SCANNING" && value(S_MESH_LINE0, e) == "" &&
+                   paraOf(S_MESH_LINES, e, 0) == "ASSIGNED 1 6 11" && paraOf(S_MESH_LINES, e, 1) == "APPLIED ACTIVE 220MS CAMP" &&
+                   paraOf(S_MESH_LINES, e, 2) == "TARGET ACTIVE 220MS TRACK" && paraOf(S_MESH_LINES, e, 3) == "MATCH / TRACK / STATUS 3S",
+               "mesh_sources_per_page: node scanning literals; line 0 is empty (v1 never draws it)");
+        expect(modesAre(e, {M_MESH_NODE, M_MESH_SCANNING, M_MESH_NODE_OK}), "mesh_sources_per_page: node scanning fresh: node, scanning, node_ok");
+        const mshr::MeshScene c = mesh(MS_CONN_FRESH);
+        Ctx f{}; f.sc.mesh = &c;
+        expect(value(S_MESH_HINT, f) == "DEVICE 2/3 - CONNECTION" && paraOf(S_MESH_LINES, f, 0) == "REPORT 2S / HEARD 3S" &&
+                   paraOf(S_MESH_LINES, f, 1) == "Q 3/16 PEAK 9 DROP 4" && paraOf(S_MESH_LINES, f, 2) == "DELIVERY FAIL 2 API REJECT 1" &&
+                   paraOf(S_MESH_LINES, f, 3) == "SCANFAIL 5 LOSS 0% ",
+               "mesh_sources_per_page: node connection literals");
+        const mshr::MeshScene w = mesh(MS_NET_OPEN);
+        Ctx g{}; g.sc.mesh = &w;
+        expect(value(S_MESH_TITLE, g) == "NETWORK" && value(S_MESH_HINT, g) == "NET 2" && value(S_MESH_ENROLL, g) == "PAIR 120S" &&
+                   paraOf(S_MESH_HELP, g, 0) == "ENROLL ADOPTS NODES / RESET OPENS THE NETWORK" && modesAre(g, {M_MESH_NETWORK, M_MESH_PAIRING}),
+               "mesh_sources_per_page: network open literals and modes");
+        const mshr::MeshScene w2 = mesh(MS_NET_CLOSED);
+        Ctx g2{}; g2.sc.mesh = &w2;
+        expect(value(S_MESH_ENROLL, g2) == "ENROLL NODES" && modesAre(g2, {M_MESH_NETWORK}), "mesh_sources_per_page: network closed: ENROLL NODES, no pairing");
+    }
+    // a mesh source reads only the Mesh scene; a stale PageText is not used without a scene
+    const codr::CodexScene cx = codfix::demo(pal::TH_UMBRAVOX);
+    Ctx other{}; other.sc.codex = &cx;
+    bool none = true;
+    for (Src s : {S_MESH_TITLE, S_MESH_HINT, S_MESH_LINE0, S_MESH_ENROLL}) none &= value(s, other) == "";
+    none &= paraOf(S_MESH_LINES, other, 0) == "" && paraOf(S_MESH_HELP, other, 0) == "";
+    int n = -1; paraOf(S_MESH_LINES, other, 0, &n); none &= n == 0;
+    for (int m = M_MESH_HANDHELD; m <= M_MESH_PAIRING; ++m) none &= !modeOn((Mode)m, other);
+    Ctx nothing{};
+    for (int m = M_MESH_HANDHELD; m <= M_MESH_PAIRING; ++m) none &= !modeOn((Mode)m, nothing);
+    expect(none, "mesh_sources_per_page: no Mesh scene: every mesh source reads empty, every mesh mode is off");
+}
+
+static void mesh_longest_strings() {
+    using namespace v2md;
+    // The node lines: measured over every fixture page, then the two longest pinned as literals.
+    size_t longestLine = 0; std::string which;
+    bool whole = true;
+    for (int st = 0; st < MS_N; ++st) {
+        const mshr::MeshScene sc = mesh((MeshState)st);
+        mshr::PageText pt; mshr::pageText(sc, pt);
+        Ctx d{}; d.sc.mesh = &sc;
+        for (int i = 0; i < 4 && pt.kind != 3; ++i) {
+            const std::string got = paraOf(S_MESH_LINES, d, i);
+            whole &= got == pt.line[i + 1];
+            if (got.size() > longestLine) { longestLine = got.size(); which = got; }
+        }
+    }
+    printf("  measured: longest node line %zu chars: \"%s\"\n", longestLine, which.c_str());
+    const mshr::MeshScene conn = mesh(MS_CONN_LONGEST), scan = mesh(MS_SCAN_LONGEST);
+    Ctx c{}; c.sc.mesh = &conn;
+    Ctx a{}; a.sc.mesh = &scan;
+    const std::string delivery = "DELIVERY FAIL 4294967295 API REJECT 4294967295";
+    expect(paraOf(S_MESH_LINES, c, 2) == delivery && delivery.size() == 46, "mesh_longest_strings: the delivery line, 46 chars, whole");
+    expect(paraOf(S_MESH_LINES, c, 0) == "REPORT 4294967295S / HEARD 4294967295S" && paraOf(S_MESH_LINES, c, 1) == "Q 65535/65535 PEAK 65535 DROP 4294967295" &&
+               paraOf(S_MESH_LINES, c, 3) == "SCANFAIL 4294967295 LOSS 255% STALE",
+           "mesh_longest_strings: the other connection lines at their extremes, whole");
+    const std::string assigned = "ASSIGNED 149 150 151 152 153 154 155 156 157 158";
+    expect(paraOf(S_MESH_LINES, a, 0) == assigned && assigned.size() == 48 && longestLine == 48,
+           "mesh_longest_strings: ten 3-digit channels, 48 chars, whole; it is the longest node line");
+    expect(whole, "mesh_longest_strings: every page's lines equal pageText's, never cut");
+    // the help line (45 chars) is a para line, not a value
+    const mshr::MeshScene net = mesh(MS_NET_CLOSED);
+    Ctx n{}; n.sc.mesh = &net;
+    const std::string help = "ENROLL ADOPTS NODES / RESET OPENS THE NETWORK";
+    expect(help.size() == 45 && paraOf(S_MESH_HELP, n, 0) == help, "mesh_longest_strings: the 45-char help line is whole");
+    // PAIR 120S and the largest pairing window, a value read into the 32-byte value buffer
+    const mshr::MeshScene p120 = mesh(MS_NET_OPEN), p255 = mesh(MS_NET_OPEN_255);
+    Ctx p{}; p.sc.mesh = &p120;
+    Ctx q{}; q.sc.mesh = &p255;
+    expect(value(S_MESH_ENROLL, p) == "PAIR 120S" && value(S_MESH_ENROLL, q) == "PAIR 255S" && value(S_MESH_HINT, q) == "NET 255", "mesh_longest_strings: PAIR 120S, PAIR 255S, NET 255");
+    // the hints: the handheld's with a 4-digit node count, and the longest any real device can make
+    mshr::MeshScene h4 = mesh(MS_COORD_NODES);
+    h4.meshCoords = 2; h4.coordNodes = 1234;
+    Ctx h{}; h.sc.mesh = &h4;
+    expect(value(S_MESH_HINT, h) == "2 COORD - 1234 NODES VIA COORD", "mesh_longest_strings: a 4-digit node count in the hint, whole");
+    // The device keeps at most 2 coordinators (device/main.cpp coords_[2]) whose carried counts are <= 65535 between them and
+    // at most MAX_NODE_ROWS (16) nodes: measure every hint that can be made, at v1's own length (no cut).
+    size_t longestHint = 0; std::string hintWhich;
+    for (int coords = 0; coords <= 2; ++coords)
+        for (int cn = 0; cn <= 65535; ++cn) {
+            mshr::MeshScene s = mesh(MS_COORD_NODES);
+            s.meshCoords = coords; s.coordNodes = cn;
+            char full[64];
+            mshr::handheldHint(s, full, sizeof full);
+            if (strlen(full) > longestHint) { longestHint = strlen(full); hintWhich = full; }
+            if (cn % 4099 == 0 || cn == 65535) {   // a sample through the value source
+                Ctx x{}; x.sc.mesh = &s;
+                if (value(S_MESH_HINT, x) != full) { expect(false, "mesh_longest_strings: coordinator hint differs from v1 at " + std::to_string(cn)); }
+            }
+        }
+    for (int n = 0; n <= ui::MAX_NODE_ROWS; ++n) {
+        mshr::MeshScene s = mesh(MS_HANDHELD); s.nRows = n;
+        char full[64]; mshr::handheldHint(s, full, sizeof full);
+        if (strlen(full) > longestHint) { longestHint = strlen(full); hintWhich = full; }
+    }
+    for (int page = 1; page <= 2 * ui::MAX_NODE_ROWS; ++page) {
+        mshr::MeshScene s = mesh(MS_SCAN_FRESH); s.nRows = ui::MAX_NODE_ROWS; s.page = page;
+        mshr::PageText pt; mshr::pageText(s, pt);
+        if (strlen(pt.hint) > longestHint) { longestHint = strlen(pt.hint); hintWhich = pt.hint; }
+    }
+    printf("  measured: longest real hint %zu chars: \"%s\"\n", longestHint, hintWhich.c_str());
+    expect(longestHint == 31,
+           "mesh_longest_strings: no real hint passes 31 chars, so %.31s never cuts one");
+    mshr::MeshScene hmax = mesh(MS_COORD_NODES);
+    hmax.meshCoords = 2; hmax.coordNodes = 65535;
+    Ctx hm{}; hm.sc.mesh = &hmax;
+    char full[64]; mshr::handheldHint(hmax, full, sizeof full);
+    expect(value(S_MESH_HINT, hm) == full && strlen(full) == 31, "mesh_longest_strings: the longest coordinator hint (31 chars) equals what v1 paints");
+}
+
+static void domain_rows_spec() {
+    const v2list::Spec* p = v2list::spec(S_DOMAIN_ROWS);
+    const int bands = uieng::domainRowBands(uieng::domain(480, 320)) - 1;   // v1's row bands at 56 px
+    expect(p && p->engine == v2theme::C_DOMAIN && p->keyed && !p->indexKey && p->rowAction == v2nav::ACT_OPEN_ROW && p->nFields == DOF_N,
+           "domain_rows_spec: domain screen, keyed, opens a row, 6 fields");
+    expect(p && p->window == bands && bands == 3 && listWindow(S_DOMAIN_ROWS) == 3 && listSrc(S_DOMAIN_ROWS) && listKeyed(S_DOMAIN_ROWS),
+           "domain_rows_spec: the window is v1's 3 row bands at 56 px");
+    const char* names[6] = {"label", "band", "rssi", "chan", "mac", "key"};
+    bool ok = p != nullptr;
+    for (uint8_t f = 0; ok && f < 6; ++f) { uint8_t back = 0xFF; ok &= !strcmp(fieldName(S_DOMAIN_ROWS, f), names[f]) && fieldFrom(S_DOMAIN_ROWS, names[f], back) && back == f; }
+    uint8_t none = 0;
+    ok &= !fieldFrom(S_DOMAIN_ROWS, "threat", none) && !fieldFrom(S_DOMAIN_ROWS, "stats", none);
+    expect(ok, "domain_rows_spec: fields label, band, rssi, chan, mac, key in that order; no threat field");
+    expect(p && p->rowColour && !strcmp(p->rowColour, "band") && fieldIsFlag(S_DOMAIN_ROWS, DOF_BAND) && !fieldIsFlag(S_DOMAIN_ROWS, DOF_LABEL),
+           "domain_rows_spec: rows are coloured by band; band is read as a number");
+    expect(engineOf(S_DOMAIN_ROWS) == v2theme::C_DOMAIN && engineOf(S_DOMAIN_RANGE) == v2theme::C_DOMAIN && !paraSrc(S_DOMAIN_ROWS), "domain_rows_spec: the sources belong to the Domain screen");
+}
+
+static void domain_fields() {
+    using namespace v2md;
+    const domr::DomainScene sc = domain(DS_ROWS3);
+    Ctx d{}; d.sc.domain = &sc;
+    int n = -1;
+    expect(v2list::rows(S_DOMAIN_ROWS, d) == 3, "domain_fields: 3 rows");
+    expect(fieldOf(S_DOMAIN_ROWS, d, 0, DOF_LABEL) == "FLOCK-CAM" && fieldOf(S_DOMAIN_ROWS, d, 2, DOF_LABEL) == "TILE-TAG", "domain_fields: label");
+    expect(fieldOf(S_DOMAIN_ROWS, d, 0, DOF_BAND, &n) == "2.4G" && n == 0 && fieldOf(S_DOMAIN_ROWS, d, 1, DOF_BAND, &n) == "5G" && n == 1 &&
+               fieldOf(S_DOMAIN_ROWS, d, 2, DOF_BAND, &n) == "2.4G" && n == 2,
+           "domain_fields: band words are v1's (BLE reads 2.4G), the number is the band");
+    expect(fieldOf(S_DOMAIN_ROWS, d, 0, DOF_RSSI, &n) == "-52 dBm" && fieldOf(S_DOMAIN_ROWS, d, 1, DOF_CHAN) == "CH44" && fieldOf(S_DOMAIN_ROWS, d, 2, DOF_CHAN) == "CH0",
+           "domain_fields: rssi and chan as v1's stats string writes them");
+    expect(fieldOf(S_DOMAIN_ROWS, d, 1, DOF_MAC) == "11:22:33:44:55:66" && fieldOf(S_DOMAIN_ROWS, d, 1, DOF_KEY) == "w:112233445566", "domain_fields: mac and key");
+    expect(fieldOf(S_DOMAIN_ROWS, d, 3, DOF_LABEL) == "" && fieldOf(S_DOMAIN_ROWS, d, -1, DOF_LABEL) == "" && fieldOf(S_DOMAIN_ROWS, d, 0, DOF_N) == "", "domain_fields: out of range reads empty");
+    const char* k = v2list::key(S_DOMAIN_ROWS, d, 1);
+    char kt[24];
+    expect(k && !strcmp(k, "w:112233445566") && v2list::keyText(S_DOMAIN_ROWS, d, 2, kt, sizeof kt) && !strcmp(kt, "b:665544332211") &&
+               v2list::key(S_DOMAIN_ROWS, d, 3) == nullptr && !v2list::keyText(S_DOMAIN_ROWS, d, 3, kt, sizeof kt),
+           "domain_fields: the row's key is the contact key");
+    int off = 9, shown = 9, total = 9;
+    v2list::page(S_DOMAIN_ROWS, d, off, shown, total);
+    expect(off == 0 && shown == 3 && total == 9, "domain_fields: page 0, 3 shown, total 9");
+    expect(!strcmp(v2list::emptyText(S_DOMAIN_ROWS, d), "") && v2list::emptyTone(S_DOMAIN_ROWS, d) == v2theme::T_NEUTRAL, "domain_fields: no list empty words (the theme draws v1's three lines itself)");
+    expect(value(S_DOMAIN_RANGE, d) == "250M", "domain_fields: domain.range 250M");
+    const domr::DomainScene e = domain(DS_EMPTY);
+    Ctx de{}; de.sc.domain = &e;
+    expect(v2list::rows(S_DOMAIN_ROWS, de) == 0 && fieldOf(S_DOMAIN_ROWS, de, 0, DOF_LABEL) == "", "domain_fields: an empty scene has no rows");
+    const domr::DomainScene hid = domain(DS_HIDDEN);
+    Ctx dh{}; dh.sc.domain = &hid;
+    expect(fieldOf(S_DOMAIN_ROWS, dh, 0, DOF_LABEL) == "<HIDDEN>", "domain_fields: the projection's <HIDDEN> label passes through");
+    domr::DomRow nul = {"w:aabbccddeeff", nullptr, 0};
+    domr::DomainScene ns = sc; ns.rows = &nul; ns.nRows = 1;
+    Ctx dn{}; dn.sc.domain = &ns;
+    expect(fieldOf(S_DOMAIN_ROWS, dn, 0, DOF_LABEL) == "<HIDDEN>" && fieldOf(S_DOMAIN_ROWS, dn, 0, DOF_MAC) == "", "domain_fields: a null label reads <HIDDEN> (v1), a null mac reads empty");
+    Ctx none{}; none.sc.codex = nullptr;
+    const codr::CodexScene cx = codfix::demo(pal::TH_UMBRAVOX);
+    Ctx wrong{}; wrong.sc.codex = &cx;
+    int o2 = 9, s2 = 9, t2 = 9; v2list::page(S_DOMAIN_ROWS, wrong, o2, s2, t2);
+    expect(v2list::rows(S_DOMAIN_ROWS, none) == 0 && v2list::rows(S_DOMAIN_ROWS, wrong) == 0 && value(S_DOMAIN_RANGE, none) == "" && value(S_DOMAIN_RANGE, wrong) == "" &&
+               o2 == 0 && s2 == 0 && t2 == 0 && v2list::key(S_DOMAIN_ROWS, wrong, 0) == nullptr,
+           "domain_fields: no Domain scene reads nothing");
+}
+
+static bool sameDomain(const domr::DomainScene& a, const domr::DomainScene& b) {
+    bool ok = a.nDots == b.nDots && a.nTrack == b.nTrack && a.nRows == b.nRows && a.plotShown == b.plotShown && a.plotTotal == b.plotTotal &&
+              a.plotBeyond == b.plotBeyond && a.rangeM == b.rangeM && a.pageLo == b.pageLo && a.pageHi == b.pageHi && a.listTotal == b.listTotal &&
+              a.theme == b.theme && a.now == b.now && a.nodes == b.nodes && a.battPct == b.battPct && a.rec == b.rec && a.sd == b.sd &&
+              a.gps.valid == b.gps.valid && a.gps.ageMs == b.gps.ageMs;
+    for (int i = 0; ok && i < a.nDots; ++i) ok = a.dots[i].dx == b.dots[i].dx && a.dots[i].dy == b.dots[i].dy && a.dots[i].band == b.dots[i].band && a.dots[i].threat == b.dots[i].threat;
+    for (int i = 0; ok && i < a.nTrack; ++i) ok = a.track[i].dx == b.track[i].dx && a.track[i].dy == b.track[i].dy;
+    for (int i = 0; ok && i < a.nRows; ++i)
+        ok = !strcmp(a.rows[i].key, b.rows[i].key) && !strcmp(a.rows[i].label, b.rows[i].label) && a.rows[i].band == b.rows[i].band &&
+             a.rows[i].rssi == b.rows[i].rssi && a.rows[i].chan == b.rows[i].chan && !strcmp(a.rows[i].mac, b.rows[i].mac);
+    return ok;
+}
+
+static void projection_matches_v1_mesh_domain() {
+    uiproj::Chrome ch; ch.now = 7000; ch.batt = 64; ch.hasCell = true; ch.gps = {true, 3, 9, 800};
+    ui::State s = listState(8, 2);
+    s.plotRadius = 100; s.nPlots = 5; s.nTrack = 4; s.plotTotal = 11; s.plotBeyond = 2; s.rangeM = 500;
+    for (int i = 0; i < 5; ++i) s.plots[i] = ui::Plot{(int16_t)(i * 17 - 40), (int16_t)(33 - i * 21), (uint8_t)(i % 3), (uint8_t)(i == 3 ? ui::TH_FLOCK : ui::TH_NONE)};
+    for (int i = 0; i < 4; ++i) s.track[i] = ui::Plot{(int16_t)(i * 9 - 30), (int16_t)(i * 5), 0, 0};
+    const int radius = domr::radarGeom(uieng::domain(480, 320).map).r;
+    static dompres::DomainStore a, b;
+    uiproj::domain(a, s, ch);
+    v2proj::domain(b, s, ch, uieng::domainRowBands(uieng::domain(480, 320)) - 1, radius);
+    expect(radius == 65 && sameDomain(a.scene(), b.scene()) && b.scene().nRows == 3 && b.scene().nDots == 5 && b.scene().nTrack == 4,
+           "projection_matches_v1: domain at v1's 3 rows and radius 65 equals uiproj::domain (plots rescaled from plotRadius 100)");
+    s.plotRadius = 65;
+    uiproj::domain(a, s, ch);
+    v2proj::domain(b, s, ch, 3, 65);
+    expect(sameDomain(a.scene(), b.scene()) && b.scene().dots[1].dx == s.plots[1].dx, "projection_matches_v1: domain with plotRadius 65 is not rescaled");
+    s.plotRadius = 0;
+    uiproj::domain(a, s, ch);
+    v2proj::domain(b, s, ch, 3, 65);
+    expect(sameDomain(a.scene(), b.scene()), "projection_matches_v1: domain with plotRadius 0 (v1: no rescale) equals uiproj::domain");
+    s.plotRadius = 130;
+    v2proj::domain(b, s, ch, 3, 40);
+    expect(b.scene().dots[1].dx == (s.plots[1].dx * 40 + (s.plots[1].dx < 0 ? -65 : 65)) / 130, "projection_matches_v1: a map radius of 40 rescales the dots by 40 / plotRadius");
+    v2proj::domain(b, s, ch, 2, 65);
+    expect(b.scene().nRows == 2 && b.scene().pageHi == 2 && b.scene().listTotal == s.totalSights, "projection_matches_v1: domain with 2 rows: 2 rows, page 1-2");
+    v2proj::domain(b, s, ch, 20, 65);
+    expect(b.scene().nRows == 8 && b.scene().pageHi == 8, "projection_matches_v1: domain with more rows than sightings: all 8");
+    ch.gps = {true, 3, 9, 9000};
+    uiproj::domain(a, s, ch);
+    v2proj::domain(b, s, ch, 3, 65);
+    expect(sameDomain(a.scene(), b.scene()) && b.scene().nDots == 0 && b.scene().nTrack == 0 && b.scene().plotShown == 0,
+           "projection_matches_v1: domain with a stale fix equals v1 (no dots, no track)");
+    // Mesh
+    ui::State m;
+    m.set.theme = pal::TH_BAPH0MAU5; m.nNodes = 3; m.meshPage = 3; m.meshCoords = 1; m.meshCoordNodes = 7; m.netId = 4; m.enrollSecs = 30;
+    for (int i = 0; i < 3; ++i) { m.nodes[i].id[0] = 0x10; m.nodes[i].id[2] = (uint8_t)i; m.nodes[i].ageS = 4u * i; m.nodes[i].lossPct = (uint8_t)(i * 6); m.nodes[i].live = true; m.nodes[i].diag = v2md::knownDiag(4u * i); }
+    m.localDiag.valid = true; m.localDiag.dwellMs = 220;
+    static mshpres::MeshStore ma, mb;
+    uiproj::mesh(ma, m, ch);
+    v2proj::mesh(mb, m, ch);
+    bool st = true, body = true;
+    mshpres::sceneDirty(ma.scene(), mb.scene(), st, body);
+    mshr::PageText pa, pb;
+    mshr::pageText(ma.scene(), pa); mshr::pageText(mb.scene(), pb);
+    expect(!st && !body && ma.scene().nRows == 3 && mb.scene().nRows == 3 && mb.scene().page == 3 && !memcmp(&pa, &pb, sizeof pa),
+           "projection_matches_v1: mesh equals uiproj::mesh (same scene, same page text)");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     codex_fields(); echo_fields(); page_values(); empty_text(); null_scene_reads_empty(); projection_matches_v1(); context_sources(); spec_table();
     omen_fields(); file_fields(); omen_keys(); file_keys(); para_omens(); para_files_name(); values(); list_words(); modes(); fmt_size_matches_v1(); projection_rows(); file_title_bound();
+    mesh_sources_per_page(); mesh_longest_strings(); domain_rows_spec(); domain_fields(); projection_matches_v1_mesh_domain();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

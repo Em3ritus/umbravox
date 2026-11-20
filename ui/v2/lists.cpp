@@ -4,6 +4,7 @@
 #include "../echoes_render.h"
 #include "../omens_render.h"
 #include "../files_render.h"
+#include "../domain_render.h"
 #include "../model.h"
 #include <stdio.h>
 
@@ -27,6 +28,7 @@ int rows(Src s, const Ctx& d) {
     if (s == S_ECHO_ROWS) return d.sc.echoes ? d.sc.echoes->nRows : 0;
     if (s == S_OMEN_ROWS) return d.sc.omens && d.sc.omens->total != 0 && d.sc.omens->rows ? d.sc.omens->nRows : 0;
     if (s == S_FILE_ROWS) return d.sc.files && d.sc.files->card && d.sc.files->rows && d.sc.files->nRows > 0 ? d.sc.files->nRows : 0;
+    if (s == S_DOMAIN_ROWS) return d.sc.domain && d.sc.domain->rows && d.sc.domain->nRows > 0 ? d.sc.domain->nRows : 0;
     return 0;
 }
 
@@ -78,6 +80,20 @@ void field(Src s, const Ctx& d, int row, uint8_t f, char* out, size_t cap, int& 
         }
         return;
     }
+    if (s == S_DOMAIN_ROWS) {   // the stats pieces are v1's: "<5G|2.4G> CH<n>  <rssi> dBm" (ui/domain_render.h)
+        if (row < 0 || row >= rows(s, d)) return;
+        const domr::DomRow& g = d.sc.domain->rows[row];
+        switch (f) {
+        case DOF_LABEL: snprintf(out, cap, "%s", g.label ? g.label : "<HIDDEN>"); break;
+        case DOF_BAND: num = g.band; snprintf(out, cap, "%s", g.band == 1 ? "5G" : "2.4G"); break;
+        case DOF_RSSI: num = g.rssi; snprintf(out, cap, "%d dBm", g.rssi); break;
+        case DOF_CHAN: num = g.chan; snprintf(out, cap, "CH%d", g.chan); break;
+        case DOF_MAC: snprintf(out, cap, "%s", g.mac ? g.mac : ""); break;
+        case DOF_KEY: snprintf(out, cap, "%s", g.key ? g.key : ""); break;
+        default: break;
+        }
+        return;
+    }
     if (s == S_FILE_ROWS) {
         if (row < 0 || row >= rows(s, d)) return;
         const flsr::FileRowV& g = d.sc.files->rows[row];
@@ -104,6 +120,7 @@ void field(Src s, const Ctx& d, int row, uint8_t f, char* out, size_t cap, int& 
 
 const char* key(Src s, const Ctx& d, int row) {
     if (s == S_OMEN_ROWS) return d.sc.omens && d.sc.omens->rows && row >= 0 && row < d.sc.omens->nRows ? d.sc.omens->rows[row].key : nullptr;
+    if (s == S_DOMAIN_ROWS) return d.sc.domain && d.sc.domain->rows && row >= 0 && row < d.sc.domain->nRows ? d.sc.domain->rows[row].key : nullptr;
     if (s != S_CODEX_ROWS || !d.sc.codex || !d.sc.codex->rows || row < 0 || row >= d.sc.codex->nRows) return nullptr;
     return d.sc.codex->rows[row].key;
 }
@@ -116,7 +133,7 @@ bool keyText(Src s, const Ctx& d, int row, char* out, size_t cap) {
         snprintf(out, cap, "%d", d.sc.files->firstIndex + row);
         return true;
     }
-    if ((s == S_OMEN_ROWS || s == S_CODEX_ROWS) && row >= 0 && row < rows(s, d)) {
+    if ((s == S_OMEN_ROWS || s == S_CODEX_ROWS || s == S_DOMAIN_ROWS) && row >= 0 && row < rows(s, d)) {
         const char* k = key(s, d, row);
         if (!k) return false;
         snprintf(out, cap, "%s", k);
@@ -139,6 +156,10 @@ void page(Src s, const Ctx& d, int& offset, int& shown, int& total) {
         offset = d.omenOffset > 0 ? d.omenOffset : 0;
         shown = rows(s, d);
         total = d.sc.omens->total;
+    } else if (s == S_DOMAIN_ROWS && d.sc.domain) {   // v1's Domain list has no paging: it shows the first rows of the located list
+        offset = 0;
+        shown = rows(s, d);
+        total = d.sc.domain->listTotal;
     } else if (s == S_FILE_ROWS && d.sc.files) {
         offset = d.sc.files->firstIndex;
         shown = rows(s, d);
