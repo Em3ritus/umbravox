@@ -370,7 +370,7 @@ bool listRules(Ctx& c, Block& b, int bi, uint64_t seen) {
             if (!v2data::fieldFrom(src, name, *dst[w])) return say(c.why, c.whyCap, "%s: block %d: unknown field \"%s\"", c.label, bi, name);
         }
         if ((cl.kind == CK_TEXT || cl.kind == CK_METER) && cl.field == 0xFF) return say(c.why, c.whyCap, "%s: block %d: cell %d: missing \"field\"", c.label, bi, k);
-        if (cl.before != 0xFF && (cl.kind != CK_TEXT || v2data::fieldIsFlag(src, cl.before)))
+        if (cl.before != 0xFF && (cl.kind != CK_TEXT || cl.before == cl.field || v2data::fieldIsFlag(src, cl.before)))
             return say(c.why, c.whyCap, "%s: block %d: cell %d: bad before", c.label, bi, k);
         for (int i = 0; i < 2; ++i)   // "band" / "conf": only on the source whose row colour it names (plan decision 4)
             if ((c.cellRowColour[k] >> i & 1u) && !(sp.rowColour && !strcmp(sp.rowColour, kRowColour[i])))

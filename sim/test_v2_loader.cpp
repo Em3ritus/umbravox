@@ -813,6 +813,8 @@ static void list_ext_keys() {
     refuses(withFiles(fileList(fileCell(""), ",\"empty_y2\":130")), "screen \"files\": block 0: empty_y2 outside the block", "list_ext_keys: empty_y2 past the list");
     refuses(withFiles(fileList(fileCell(",\"before\":\"active\""))), "screen \"files\": block 0: cell 0: bad before", "list_ext_keys: before names a flag field");
     refuses(withFiles(fileList("{\"kind\":\"box\",\"rect\":[0,0,4,4],\"before\":\"size\"}")), "screen \"files\": block 0: cell 0: bad before", "list_ext_keys: before on a box");
+    refuses(withFiles(fileList("{\"kind\":\"text\",\"rect\":[0,25,458,7],\"field\":\"size\",\"before\":\"size\"}")),
+            "screen \"files\": block 0: cell 0: bad before", "list_ext_keys: before names its own field");
     refuses(withFiles(fileList(fileCell(",\"before\":\"sz\""))), "screen \"files\": block 0: unknown field \"sz\"", "list_ext_keys: before unknown field");
     refuses(withFiles(fileList(fileCell(",\"before\":\"size\",\"gap\":33"))), "screen \"files\": block 0: bad gap", "list_ext_keys: gap 33");
     refuses(withFiles(fileList(fileCell(",\"when\":\"!sz\""))), "screen \"files\": block 0: unknown field \"sz\"", "list_ext_keys: negated unknown field");
