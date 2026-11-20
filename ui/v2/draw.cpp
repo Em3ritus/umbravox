@@ -355,9 +355,49 @@ uint16_t colour(const Color& c, uint16_t fallback) {
     return c.kind == 2 ? c.v : c.kind == 1 ? scanr::roleColor(c.v) : fallback;
 }
 
+uint8_t modeBits(const v2data::Ctx& d) {
+    uint8_t bits = 1u << v2data::M_NONE;
+    for (int m = v2data::M_NONE + 1; m < v2data::M_N; ++m) if (v2data::modeOn((v2data::Mode)m, d)) bits |= (uint8_t)(1u << m);
+    return bits;
+}
+
+bool shownUnder(const Theme& t, int bi, uint8_t modes) {
+    for (int guard = 0; bi >= 0 && bi < t.nBlocks && guard < v2lim::MAX_BLOCKS; ++guard) {   // the block, then its groups
+        const Block& b = t.blocks[bi];
+        if (b.mode != v2data::M_NONE && b.mode < v2data::M_N && ((modes >> b.mode & 1u) != 0) == b.modeNot) return false;
+        bi = b.group;
+    }
+    return true;
+}
+
+int paraCols(const Block& b) {
+    const int scale = b.scale ? b.scale : 1;
+    return (b.r.w - 2 * b.para.textX) / (6 * scale);
+}
+
+void para(S& s0, const Block& b, const v2data::Ctx& d0) {
+    S s = clipTo(s0, b.r);
+    if (s.h <= 0 || s.hi <= s.lo) return;
+    v2data::Ctx d = d0;
+    d.paraLines = b.para.lines;           // this block's page size and columns (the runner sets the same)
+    const int cols = paraCols(b), scale = b.scale ? b.scale : 1;
+    d.paraCols = cols;
+    const uint16_t ink = colour(b.ink, pal::TEXT);
+    for (int k = 0; k < b.para.lines; ++k) {
+        const int y = b.r.y + k * b.para.lineH;
+        if (y >= b.r.y + b.r.h) break;
+        if (y >= s.y0 + s.h) break;                        // below this strip
+        if (y + scanr::lineH(scale) <= s.y0) continue;      // above it (each line re-splits the text: only the strip's)
+        char line[96];
+        if (v2data::paraLine((v2data::Src)b.source, d, cols, k, line, sizeof line) == 0) return;
+        if (line[0]) scanr::txt(s, b.r.x + b.para.textX, y, line, scale, ink);
+    }
+}
+
 void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data::Ctx& d, const Assets& a) {
     const Block& b = t.blocks[bi];
     if (b.type == B_CLASSIC) return;
+    if (!shown(t, bi, d)) return;
     if (b.type == B_LIST) {
         v2listdraw::list(s0, t, b, d, b.frame.art < v2lim::MAX_ART_FILES ? a.art[b.frame.art] : nullptr);
         return;
@@ -397,6 +437,7 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
     const scanr::ChromeState& c = d.chrome ? *d.chrome : kNoChrome;
     const fontpack::Font* font = b.font < v2lim::MAX_FONT_FILES ? a.font[b.font] : nullptr;
     scanr::FontScope fs(font, urect(b.r));
+    if (b.type == B_PARA) { para(s0, b, d); return; }
     if (b.type == B_VALUE && b.show != SH_TEXT) {
         switch (b.show) {
         case SH_TITLE: title(s, b.r, c); break;

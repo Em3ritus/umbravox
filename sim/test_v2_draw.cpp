@@ -4,6 +4,8 @@
 #include "../ui/v2/draw.h"
 #include "artfix.h"
 #include "fontfix.h"
+#include "v2_omens_files_fixture.h"
+#include "../ui/omens_render.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -282,9 +284,71 @@ static void ring_steps() {
         expect(n == track0, "ring_steps: a corner ring is drawn whole, moved inside"); }
 }
 
+// ---- stage 4b: modes and para blocks ----
+static bool untouched(const Frame& f) { for (uint16_t p : f.px) if (p != 0x1234) return false; return true; }
+static Frame drawOne(int bi, const v2data::Ctx& d) {
+    Frame f(0, 320);
+    scanr::S s = f.s();
+    v2draw::drawBlock(s, T, bi, st0(), d, noAssets());
+    return f;
+}
+static void hidden_block_draws_nothing() {
+    reset();
+    const int on = mk(B_TEXT, {20, 20, 100, 20}, "SURE?");
+    T.blocks[on].bg = Color{1, themepack::R_PANEL};
+    T.blocks[on].mode = v2data::M_FILES_CONFIRM;
+    const int off = mk(B_TEXT, {20, 60, 100, 20}, "LIST");
+    T.blocks[off].bg = Color{1, themepack::R_PANEL};
+    T.blocks[off].mode = v2data::M_FILES_CONFIRM; T.blocks[off].modeNot = true;
+    const int grp = mk(B_GROUP, {200, 20, 200, 100});
+    T.blocks[grp].mode = v2data::M_FILES_CONFIRM;
+    const int child = mk(B_TEXT, {210, 30, 100, 20}, "CHILD");   // no mode of its own
+    T.blocks[child].bg = Color{1, themepack::R_PANEL}; T.blocks[child].group = (int16_t)grp;
+    const int lst = mk(B_LIST, {20, 140, 200, 88});
+    T.blocks[lst].bg = Color{1, themepack::R_PANEL}; T.blocks[lst].source = v2data::S_FILE_ROWS; T.blocks[lst].rowH = 44;
+    T.blocks[lst].mode = v2data::M_FILES_CONFIRM;
+    flsr::FilesScene sc = v2omf::files(v2omf::F_LIST3);
+    v2data::Ctx d{}; d.sc.files = &sc;
+    const bool hidden = untouched(drawOne(on, d)) && !untouched(drawOne(off, d)) && untouched(drawOne(child, d)) && untouched(drawOne(lst, d));
+    sc.confirm = true;
+    const bool shown = !untouched(drawOne(on, d)) && untouched(drawOne(off, d)) && !untouched(drawOne(child, d)) && !untouched(drawOne(lst, d));
+    v2data::Ctx none{};
+    expect(hidden && shown && untouched(drawOne(on, none)) && !untouched(drawOne(off, none)),
+           "hidden_block_draws_nothing: a when block off its mode (or under a hidden group) leaves its rect untouched; !mode the reverse; no scene: off");
+}
+static void para_page() {
+    reset();
+    const int bi = mk(B_PARA, {8, 76, 464, 232});
+    Block& b = T.blocks[bi];
+    b.source = v2data::S_OMEN_DETAIL; b.scale = 2; b.para.lineH = 18; b.para.lines = 8; b.para.textX = 4;
+    std::string text;
+    for (int i = 1; i <= 20; ++i) { char l[16]; snprintf(l, sizeof l, "LINE %02d\n", i); text += l; }
+    bool ok = true, below = true;
+    for (int page = 0; page < 3; ++page) {
+        omnr::OmenScene sc = v2omf::omens(v2omf::O_LIST3);
+        sc.detail = text.c_str(); sc.detailPage = page;
+        v2data::Ctx d{}; d.sc.omens = &sc; d.paraLines = 8;
+        const Frame got = drawOne(bi, d);
+        Frame want(0, 320);
+        scanr::S s = want.s();
+        omnr::detailLines(sc.detail, 38, page * 8, 8, &s, 12, 76, 2);   // v1's splitter and placement
+        ok &= got.px == want.px;
+        for (int y = 76 + 8 * 18; y < 320; ++y) for (int x = 0; x < W; ++x) below &= got.at(x, y) == 0x1234;
+    }
+    // The fixture's long detail (14 lines at 38 columns, breaks at spaces): page 2 is lines 9-14.
+    omnr::OmenScene p2 = v2omf::omens(v2omf::O_DETAIL_P2);
+    v2data::Ctx d{}; d.sc.omens = &p2; d.paraLines = 8;
+    Frame want(0, 320);
+    scanr::S s = want.s();
+    omnr::detailLines(p2.detail, 38, 8, 8, &s, 12, 76, 2);
+    ok &= drawOne(bi, d).px == want.px;
+    expect(ok && below, "para_page: page 2 draws lines 9-16 (v1 omnr::detailLines' lines and places), nothing below `lines`");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     sources_text_and_tone(); text_align(); text_clipped_to_rect(); underline_when(); button_looks(); picture_frames(); ring_steps();
+    hidden_block_draws_nothing(); para_page();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

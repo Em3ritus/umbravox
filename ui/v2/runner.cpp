@@ -2,16 +2,43 @@
 #include "runner.h"
 #include "lists.h"
 #include "list_blocks.h"
+#include "../omens_render.h"
+#include "../files_render.h"
 #include "../codex_render.h"
 #include "../echoes_render.h"
 #include <stdio.h>
 
 namespace v2run {
 
-int Runner::listBlock() const {
-    const v2theme::Screen& sc = theme_->screens[screen_];
-    for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].type == v2theme::B_LIST) return i;
+namespace {
+int firstShown(const v2theme::Theme& t, int screen, v2theme::BlockType type, uint8_t modes) {
+    const v2theme::Screen& sc = t.screens[screen];
+    for (int i = 0; i < sc.n; ++i)
+        if (t.blocks[sc.first + i].type == type && v2draw::shownUnder(t, sc.first + i, modes)) return i;
     return -1;
+}
+}  // namespace
+
+int Runner::listBlock() const { return firstShown(*theme_, screen_, v2theme::B_LIST, modeBits_); }
+int Runner::paraBlock() const { return firstShown(*theme_, screen_, v2theme::B_PARA, modeBits_); }
+
+int Runner::paraLines() const {
+    const int i = paraBlock();
+    return i < 0 ? 0 : theme_->blocks[theme_->screens[screen_].first + i].para.lines;
+}
+
+v2data::Ctx Runner::withPick(const v2data::Ctx& d) const {
+    v2data::Ctx o = d;
+    if (!o.pick) o.pick = &pick_;
+    if (!o.ctx) o.ctx = &ctx_;
+    if (!o.listRows) o.listRows = listRows();
+    const int p = paraBlock();
+    if (p >= 0) {
+        const v2theme::Block& b = theme_->blocks[theme_->screens[screen_].first + p];
+        o.paraLines = b.para.lines;
+        o.paraCols = v2draw::paraCols(b);
+    }
+    return o;
 }
 
 int Runner::listRows() const {
@@ -66,7 +93,13 @@ void Runner::listSample(const v2data::Ctx& d, bool down, int x, int y, uint32_t 
     const int i = listBlock();
     if (i >= 0) {   // the last presented page: what takeScroll clamps against
         int shown = 0;
-        v2list::page((v2data::Src)theme_->blocks[theme_->screens[screen_].first + i].source, d, listOff_, shown, listTotal_);
+        v2list::page((v2data::Src)theme_->blocks[theme_->screens[screen_].first + i].source, d, listRaw_, shown, listTotal_);
+        // An offset past the end (Omens: alerts expired under the list; review focus 5) counts as the last page, so the
+        // next takeScroll moves the device's offset back into the list. A short last page (offset < total) is kept.
+        const int most = listTotal_ - listRows() > 0 ? listTotal_ - listRows() : 0;
+        listOff_ = listRaw_ > 0 && listRaw_ >= listTotal_ ? most : listRaw_;
+    } else {
+        listOff_ = listRaw_;   // no list shown (or hidden by its mode): nothing to correct
     }
     if (!gesture_.active() || i < 0) return;
     const v2theme::Block& b = theme_->blocks[theme_->screens[screen_].first + i];
@@ -79,10 +112,10 @@ void Runner::listSample(const v2data::Ctx& d, bool down, int x, int y, uint32_t 
 int Runner::takeScroll() {
     const int rows = scrollRows_;
     scrollRows_ = 0;
-    if (!rows) return 0;
-    const int to = v2touch::clampScroll(listTotal_, listRows(), listOff_, listOff_ + rows);
-    const int delta = to - listOff_;
-    listOff_ = to;   // until the next present reads the re-projected page
+    if (!rows && listOff_ == listRaw_) return 0;
+    const int to = rows ? v2touch::clampScroll(listTotal_, listRows(), listOff_, listOff_ + rows) : listOff_;
+    const int delta = to - listRaw_;   // from the device's offset (past the end: back to the clamped one)
+    listOff_ = listRaw_ = to;   // until the next present reads the re-projected page
     return delta;
 }
 
@@ -115,6 +148,8 @@ uint32_t paletteOf(v2data::Src src, const v2data::Ctx& d) {
     if (!sp) return 0xFF;
     if (sp->engine == v2theme::C_CODEX) return d.sc.codex ? d.sc.codex->theme : 0xFF;
     if (sp->engine == v2theme::C_ECHOES) return d.sc.echoes ? d.sc.echoes->theme : 0xFF;
+    if (sp->engine == v2theme::C_OMENS) return d.sc.omens ? d.sc.omens->theme : 0xFF;
+    if (sp->engine == v2theme::C_FILES) return d.sc.files ? d.sc.files->theme : 0xFF;
     return 0xFF;
 }
 }  // namespace
@@ -127,6 +162,8 @@ uint32_t Runner::listMeta(const v2theme::Block& b, const v2data::Ctx& d) const {
     v2list::page(src, d, off, shown, total);
     f.mix((uint32_t)off); f.mix((uint32_t)shown); f.mix((uint32_t)total); f.mix((uint32_t)v2listdraw::shown(b, d));
     f.str(v2list::emptyText(src, d));
+    f.str(v2list::emptyText2(src, d));
+    f.mix(v2list::emptyTone(src, d));
     f.mix(paletteOf(src, d));
     return f.h | 1u;
 }
@@ -147,6 +184,23 @@ void Runner::signRows(const v2theme::Block& b, const v2data::Ctx& d, bool whole)
         if (!whole && sig != rowSig_[i]) mark(v2theme::Rect16{b.r.x, (int16_t)(b.r.y + i * b.rowH), b.r.w, b.rowH});
         rowSig_[i] = sig;
     }
+}
+
+// A para block's look: its signed look (bg, ink, frame) with the text of every line of the page it shows.
+uint32_t Runner::paraSig(const v2theme::Block& b, const v2data::Ctx& d0, uint32_t look) const {
+    v2data::Ctx d = d0;
+    d.paraLines = b.para.lines;
+    const int cols = v2draw::paraCols(b);
+    Fnv f;
+    f.mix(look);
+    char line[96];
+    const int n = v2data::paraLine((v2data::Src)b.source, d, cols, 0, line, sizeof line);
+    f.mix((uint32_t)n);
+    for (int k = 0; k < b.para.lines && n > 0; ++k) {
+        v2data::paraLine((v2data::Src)b.source, d, cols, k, line, sizeof line);
+        f.str(line);
+    }
+    return f.h | 1u;
 }
 
 }  // namespace v2run

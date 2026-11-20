@@ -15,6 +15,10 @@
 // Stage 4: a press that lands on the screen's list belongs to the runner (listPress), not to the hit list: it is
 // tracked by a v2touch::ListGesture sampled in present (drag by whole rows -> takeScroll, tap on lift -> takeListTap),
 // and the screen context (filter, selected row) lives here. Those members are in runner.cpp.
+//
+// Stage 4b: a block whose mode ("when") is off is hidden: it draws nothing, and is not the screen's list or para (listRows,
+// paraLines, list presses). A group's "when" hides every block under it. The runner keeps the mode bits of the last
+// present; when they change the whole panel is repainted once (plan decision 1).
 #pragma once
 #include <string.h>
 #include "theme.h"
@@ -85,6 +89,7 @@ public:
     // A row tap on lift: {slot "v2-row", OpenDeviceDetail, row, key copied at touch-down}; sets the context's selection.
     bool takeListTap(const v2data::Ctx& d, uieng::Hit& out);
     int listRows() const;                                   // the screen's list's visible rows (0: no list)
+    int paraLines() const;                                  // the screen's para block's lines per page (0: none shown; stage 4b)
     const v2ctx::Context& context() const { return ctx_; }
     void syncContext(const v2data::Ctx& d);                 // the Codex scene's filter (plan decision 14)
 
@@ -104,6 +109,9 @@ public:
     // touchDowns: the sampler's touch-down count (the list gesture's lift between samples). A drag on the list disarms
     // esc for that press (plan decision 5).
     void present(const v2data::Ctx& d0, uint32_t now, bool down, int x, int y, bool v1Chrome, v2esc::Detector& esc, uint32_t touchDowns = 0) {
+        const uint8_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
+        const bool flip = bits != modeBits_;
+        modeBits_ = bits;
         const v2data::Ctx d = withPick(d0);
         syncContext(d);
         if (!v1Chrome) listSample(d, down, x, y, touchDowns, esc);
@@ -113,10 +121,12 @@ public:
         if (!presentPending_) { nreg_ = 0; regionsOk_ = theme_->classicBlock(screen_) < 0; }
         fresh_ = false;
         if (v1Chrome != lastV1_) { lastV1_ = v1Chrome; invalidateAll(); }
+        if (flip) invalidateAll();                          // a mode flip: the whole panel, once (plan decision 1)
         const v2theme::Screen& sc = theme_->screens[screen_];
         for (int i = 0; i < sc.n && !v1Chrome; ++i) {
             const int bi = sc.first + i;
             const v2theme::Block& b = theme_->blocks[bi];
+            if (!v2draw::shownUnder(*theme_, bi, modeBits_)) { memset(&st_[i], 0, sizeof st_[i]); continue; }   // shown again: sig 0 differs
             v2draw::BlockState n = st_[i];
             v2draw::stateOf(*theme_, screen_, bi, d, n);
             n.pressed = down && b.type == v2theme::B_BUTTON && x >= b.r.x && x < b.r.x + b.r.w && y >= b.r.y && y < b.r.y + b.r.h;
@@ -135,6 +145,7 @@ public:
             // Scan's parts are drawn at the scene's own clock (sc.now), not at present's: sign them at it too.
             const uint32_t clk = d.sc.scan && b.type >= v2theme::B_COUNT && b.type <= v2theme::B_SPECTRUM ? d.sc.scan->now : now;
             n.sig = sign(n, b, c, d.sc.scan, clk);
+            if (b.type == v2theme::B_PARA) n.sig = paraSig(b, d, n.sig);
             n.motion = motion(b, d.sc.scan, clk);
             n.at = st_[i].at;
             if (n.sig != st_[i].sig) { mark(b.r); n.at = clk; }
@@ -276,8 +287,12 @@ private:
         for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].hold.kind) return i;
         return -1;
     }
-    v2data::Ctx withPick(const v2data::Ctx& d) const { v2data::Ctx o = d; if (!o.pick) o.pick = &pick_; if (!o.ctx) o.ctx = &ctx_; if (!o.listRows) o.listRows = listRows(); return o; }
-    int listBlock() const;                                  // the screen-relative index of the screen's list, or -1
+    // The context the blocks read: the picker, the screen context, the list's rows and (stage 4b) the shown para block's
+    // lines per page and columns.
+    v2data::Ctx withPick(const v2data::Ctx& d) const;
+    int listBlock() const;                                  // the screen-relative index of the screen's shown list, or -1
+    int paraBlock() const;                                  // the same for its first shown para block, or -1
+    uint32_t paraSig(const v2theme::Block& b, const v2data::Ctx& d, uint32_t look) const;
     void listSample(const v2data::Ctx& d, bool down, int x, int y, uint32_t touchDowns, v2esc::Detector& esc);
     void listEnded(v2touch::ListGesture::Ev ev);
     uint32_t listMeta(const v2theme::Block& b, const v2data::Ctx& d) const;
@@ -306,6 +321,7 @@ private:
         gesture_.cancel();
         tapPending_ = false;
         scrollRows_ = 0;
+        listOff_ = listRaw_ = listTotal_ = 0;   // stage 4b: no offset correction carried to another screen
         fresh_ = true;
         entryShown_ = false;
     }
@@ -465,6 +481,8 @@ private:
     v2ctx::Context ctx_ = {};
     bool tapPending_ = false;
     int tapRow_ = -1, scrollRows_ = 0, listOff_ = 0, listTotal_ = 0;
+    int listRaw_ = 0;            // the device's offset as presented (listOff_: the same, clamped when past the end)
+    uint8_t modeBits_ = 1;       // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";
     uint8_t pressBand_ = 0, tapBand_ = 0;
     uint32_t rowSig_[v2lim::MAX_LIST_ROWS] = {};

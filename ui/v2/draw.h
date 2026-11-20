@@ -27,7 +27,20 @@ scanr::S clipTo(const scanr::S& s, const v2theme::Rect16& r);
 
 uint16_t colour(const v2theme::Color& c, uint16_t fallback);   // kinds 1-3 (a band, kind 4, reads as fallback here)
 
-// d: what the block's sources and Scan parts read (v2data::Ctx).
+// Stage 4b (plan decision 1): the screen modes on now, bit m for v2data::Mode m (M_NONE's bit always set).
+uint8_t modeBits(const v2data::Ctx& d);
+// Whether block `block` (theme-wide index) shows under those modes: its own "when" and every enclosing group's (a hidden
+// group hides everything under it). A hidden block draws nothing.
+bool shownUnder(const v2theme::Theme& t, int block, uint8_t modes);
+inline bool shown(const v2theme::Theme& t, int block, const v2data::Ctx& d) { return shownUnder(t, block, modeBits(d)); }
+
+// A para block (plan decision 2): the para source's lines on the page the scene shows, `lines` of them, line_h apart,
+// from (r.x + text_x, r.y), in its ink (default text) and scale; columns = (w - 2 * text_x) / (6 * scale). Clipped to r.
+// The page is the scene's (v2data::paraLine: Omens' detailPage clamped as v1), not a parameter.
+int paraCols(const v2theme::Block& b);
+void para(scanr::S& s, const v2theme::Block& b, const v2data::Ctx& d);
+
+// d: what the block's sources and Scan parts read (v2data::Ctx). A block hidden by its mode (shown()) draws nothing.
 void drawBlock(scanr::S& s, const v2theme::Theme& t, int block, const BlockState& st, const v2data::Ctx& d, const Assets& a);
 
 // The way-out feedback: a ring under the finger, filling clockwise from 12 o'clock in 16 steps.

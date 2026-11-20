@@ -7,6 +7,10 @@
 #include "codex_fixture.h"
 #include "echoes_fixture.h"
 #include "v2_list_fixture.h"
+#include "v2_omens_files_fixture.h"
+#include "../ui/v2/runner.h"
+#include "../ui/omens_render.h"
+#include "../ui/files_render.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -205,6 +209,222 @@ static void button_edge_disabled() {
            "button_edge_disabled: edge frame in edge, label at text_x, disabled ink dim (= v1's PREV)");
 }
 
+// ---- stage 4b: Omens and Files lists (plan decisions 4-7, review focus 5) ----
+static std::string jsonNum(int v) { return std::to_string(v); }
+// v1 Omens' row (omnr::composeStrip): rows drawn 2 px below the row's top, colours by confidence.
+static std::string omensCells() {
+    return "[{\"kind\":\"box\",\"rect\":[2,3,2,40],\"ink\":\"conf\"},"
+           "{\"kind\":\"text\",\"rect\":[7,3,300,7],\"field\":\"omen\",\"ink\":\"conf\"},"
+           "{\"kind\":\"text\",\"rect\":[7,18,300,7],\"field\":\"source\",\"ink\":\"text\"},"
+           "{\"kind\":\"text\",\"rect\":[0,3,462,7],\"field\":\"ago\",\"ink\":\"dim\",\"align\":\"right\"},"
+           "{\"kind\":\"text\",\"rect\":[7,31,300,7],\"field\":\"conf\",\"ink\":\"conf\"},"
+           "{\"kind\":\"box\",\"rect\":[4,2,456,1],\"ink\":\"mix:panel,edge,1/2\",\"skip_first\":true}]";
+}
+static std::string omensList(const std::string& rect, int rowH, const std::string& cells, const std::string& extra = "") {
+    return "{\"type\":\"list\",\"rect\":" + rect + ",\"source\":\"omens.rows\",\"row_h\":" + jsonNum(rowH) +
+           ",\"bg\":\"mix:void,panel,1/3\",\"ink\":\"dim\",\"rows\":" + cells + extra + "}";
+}
+static std::string filesList(const std::string& cells, const std::string& extra = "") {
+    return "{\"type\":\"list\",\"rect\":[8,52,464,172],\"source\":\"files.rows\",\"row_h\":44,\"bg\":\"mix:void,panel,1/3\",\"ink\":\"dim\",\"rows\":" +
+           cells + extra + "}";
+}
+static const v2theme::Block* loadOne(v2theme::Theme& t, const char* engine, const std::string& blocks, v2theme::Classic c, const char* what) {
+    char why[96];
+    if (!v2lfix::loadEngines(t, {{engine, blocks}}, why)) { expect(false, std::string(what) + ": loads (" + why + ")"); return nullptr; }
+    return &listOf(t, c);
+}
+static std::vector<uint16_t> v1Omens(const omnr::OmenScene& sc) { return v1Frame(sc, [](scanr::S& s, const omnr::OmenScene& c) { omnr::composeStrip(s, W, H, c); }); }
+static std::vector<uint16_t> v1Files(const flsr::FilesScene& sc) { return v1Frame(sc, [](scanr::S& s, const flsr::FilesScene& c) { flsr::composeStrip(s, W, H, c); }); }
+
+static void scrollbar_matches_v1() {
+    static v2theme::Theme t;
+    const v2theme::Block* b = loadOne(t, "files", filesList("[{\"kind\":\"text\",\"rect\":[6,7,400,7],\"field\":\"title\"},"
+                                      "{\"kind\":\"box\",\"rect\":[2,0,460,1],\"ink\":\"mix:panel,edge,1/2\",\"skip_first\":true}]", ",\"scrollbar\":{\"x\":-3,\"w\":2}"),
+                                      v2theme::C_FILES, "scrollbar_matches_v1");
+    if (!b) return;
+    const uieng::Rect L = uieng::files(W, H).list;
+    const v2theme::Rect16 bar{(int16_t)(L.x + L.w - 3), (int16_t)L.y, 2, (int16_t)L.h};
+    int same = 0, all = 0;
+    for (uint8_t th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme(th);
+        for (int off : {0, 3, 6, -1}) {   // -1: the list of 3 (no bar)
+            flsr::FilesScene sc = v2omf::files(off < 0 ? v2omf::F_LIST3 : v2omf::F_NINE_AT_6, th);
+            if (off >= 0) sc.firstIndex = off;
+            else { sc.sel = -1; sc.deletable = false; }   // no highlight over the bar's column (the template has none)
+            v2data::Ctx d{}; d.sc.files = &sc;
+            ++all;
+            same += sameIn(drawList(t, *b, d), v1Files(sc), bar, (std::string(pal::header(th)) + " offset " + std::to_string(off)).c_str());
+        }
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    expect(same == all, "scrollbar_matches_v1: " + std::to_string(same) + "/" + std::to_string(all) + " bars (9 files at 0, 3, 6; none for 3) equal v1's");
+}
+
+static void empty_two_lines() {
+    static v2theme::Theme t, u, f;
+    const v2theme::Block* b = loadOne(t, "omens", omensList("[8,84,464,140]", 44, omensCells(), ",\"ink2\":\"edgeLit\",\"empty_y\":64,\"empty_y2\":74"),
+                                      v2theme::C_OMENS, "empty_two_lines");
+    const v2theme::Block* bd = loadOne(u, "omens", omensList("[8,84,464,140]", 44, omensCells(), ",\"ink2\":\"edgeLit\""), v2theme::C_OMENS,
+                                       "empty_two_lines (default places)");
+    const v2theme::Block* bf = loadOne(f, "files", filesList("[{\"kind\":\"text\",\"rect\":[6,7,400,7],\"field\":\"title\"}]"), v2theme::C_FILES,
+                                       "empty_two_lines (files)");
+    if (!b || !bd || !bf) return;
+    int same = 0, all = 0;
+    for (uint8_t th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme(th);
+        for (v2omf::OmensState st : {v2omf::O_EMPTY, v2omf::O_EMPTY_OFF}) {
+            omnr::OmenScene sc = v2omf::omens(st, th);
+            v2data::Ctx d{}; d.sc.omens = &sc;
+            const auto v1 = v1Omens(sc);
+            all += 2;
+            same += sameIn(drawList(t, *b, d), v1, b->r, (std::string(pal::header(th)) + " " + v2omf::omensName(st)).c_str());
+            same += sameIn(drawList(u, *bd, d), v1, bd->r, (std::string(pal::header(th)) + " default " + v2omf::omensName(st)).c_str());
+        }
+        for (v2omf::FilesState st : {v2omf::F_NO_CARD, v2omf::F_NO_LOGS}) {
+            flsr::FilesScene sc = v2omf::files(st, th);
+            v2data::Ctx d{}; d.sc.files = &sc;
+            ++all;
+            same += sameIn(drawList(f, *bf, d), v1Files(sc), bf->r, (std::string(pal::header(th)) + " " + v2omf::filesName(st)).c_str());
+        }
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    expect(same == all, "empty_two_lines: " + std::to_string(same) + "/" + std::to_string(all) +
+           " (Omens at level 2 and OFF, set and default places; Files NO CARD red, NO LOGS) list rects equal v1");
+}
+
+static void before_cell() {
+    static v2theme::Theme t;
+    const v2theme::Block* b = loadOne(t, "files", filesList(
+        "[{\"kind\":\"text\",\"rect\":[6,25,300,7],\"field\":\"kind\",\"ink\":\"dim\"},"
+        "{\"kind\":\"text\",\"rect\":[0,25,458,7],\"field\":\"size\",\"ink\":\"dim\",\"align\":\"right\"},"
+        "{\"kind\":\"text\",\"rect\":[0,25,458,7],\"field\":\"active\",\"when\":\"active\",\"before\":\"size\",\"ink\":\"red\",\"align\":\"right\"}]"),
+        v2theme::C_FILES, "before_cell");
+    if (!b) return;
+    const char* sizes[] = {"8", "8K", "82K", "820K", "12.3M"};
+    int same = 0;
+    for (const char* sz : sizes) {
+        flsr::FileRowV rows[1] = {{"umbravox/sessions/WD-20260127-153012.csv", sz, true}};
+        flsr::FilesScene sc = v2omf::files(v2omf::F_NO_SEL);
+        sc.rows = rows; sc.nRows = 1; sc.total = 1;
+        v2data::Ctx d{}; d.sc.files = &sc;
+        same += sameIn(drawList(t, *b, d), v1Files(sc), v2theme::Rect16{8, 52 + 25, 464, 7}, sz);
+    }
+    expect(same == 5, "before_cell: IN USE ends 8 px left of the size text for sizes of 1-5 characters (= v1 Files' row, " + std::to_string(same) + "/5)");
+}
+
+static void conf_colour() {
+    static v2theme::Theme t;
+    const v2theme::Block* b = loadOne(t, "omens", omensList("[8,84,464,140]", 44, omensCells()), v2theme::C_OMENS, "conf_colour");
+    if (!b) return;
+    int same = 0, all = 0;
+    for (uint8_t th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme(th);
+        for (v2omf::OmensState st : {v2omf::O_LIST3, v2omf::O_TOTAL9, v2omf::O_TEST_FIRST}) {
+            omnr::OmenScene sc = v2omf::omens(st, th);
+            v2data::Ctx d{}; d.sc.omens = &sc; d.omenOffset = v2omf::omensOffset(st);
+            ++all;
+            same += sameIn(drawList(t, *b, d), v1Omens(sc), b->r, (std::string(pal::header(th)) + " " + v2omf::omensName(st)).c_str());
+        }
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    expect(same == all, "conf_colour: " + std::to_string(same) + "/" + std::to_string(all) + " (HIGH, MEDIUM, LOW, the test row) Omens rows equal v1");
+}
+
+static void omens_rows_window() {
+    static v2theme::Theme t;
+    const std::string cells = "[{\"kind\":\"box\",\"rect\":[2,1,2,20],\"ink\":\"conf\"}]";
+    const v2theme::Block* b = loadOne(t, "omens", omensList("[8,84,464,132]", 22, cells), v2theme::C_OMENS, "omens_rows_window");
+    if (!b) return;
+    omnr::OmenRow rows[6];
+    char keys[6][4];
+    for (int i = 0; i < 6; ++i) { snprintf(keys[i], 4, "%d", 9 - i); rows[i] = omnr::OmenRow{"OMEN", "src", (uint8_t)(i % 3), 10, false, i == 5, keys[i]}; }
+    omnr::OmenScene sc = v2omf::omens(v2omf::O_LIST3);
+    sc.rows = rows; sc.nRows = 6; sc.total = 9;
+    v2data::Ctx d{}; d.sc.omens = &sc;
+    auto stripes = [&](const std::vector<uint16_t>& fb) {
+        int n = 0;
+        for (int i = 0; i < 6; ++i) {
+            const uint16_t want = rows[i].test ? pal::ICE : omnr::confColor(rows[i].conf);
+            n += fb[(size_t)(b->r.y + i * 22 + 5) * W + b->r.x + 2] == want;
+        }
+        return n;
+    };
+    const auto fb6 = drawList(t, *b, d);
+    expect(stripes(fb6) == 6 && sameOutside(fb6, 0x1234, b->r), "omens_rows_window: 6 rows of 22 px: 6 drawn, nothing outside the rect");
+    sc.nRows = 1;
+    const auto fb1 = drawList(t, *b, d);
+    const uint16_t bg = ui::Canvas::mix(pal::VOID, pal::PANEL, 1, 3);
+    bool rest = true;
+    for (int i = 1; i < 6; ++i) rest &= fb1[(size_t)(b->r.y + i * 22 + 5) * W + b->r.x + 2] == bg;
+    expect(stripes(fb1) == 1 && rest, "omens_rows_window: 1 row projected: 1 drawn, the rest bg");
+    // An offset past the end (alerts expired under the list): the device projects nothing there; rows drawn = 0, no empty
+    // words (the log is not empty), and the runner's next scroll brings the offset back to the last page.
+    sc.rows = nullptr; sc.nRows = 0; sc.total = 9;
+    d.omenOffset = 20;
+    const auto fb0 = drawList(t, *b, d);
+    bool blank = true;
+    for (int y = b->r.y; y < b->r.y + b->r.h; ++y) for (int x = b->r.x; x < b->r.x + b->r.w; ++x) blank &= fb0[(size_t)y * W + x] == bg;
+    expect(blank, "omens_rows_window: offset past the end: no rows, no empty words");
+    v2run::Runner r;
+    r.begin(&t, &t);
+    r.go(t.screenFor(v2theme::C_OMENS));
+    v2esc::Detector esc;
+    r.present(d, 1000, false, -1, -1, false, esc);
+    const int delta = r.takeScroll();
+    d.omenOffset += delta;
+    r.present(d, 1020, false, -1, -1, false, esc);
+    expect(delta == -17 && r.takeScroll() == 0, "omens_rows_window: offset 20 of 9 (6 shown) clamps to 3 (delta " + std::to_string(delta) + "), once");
+}
+
+// The runner: a mode flip marks the whole panel once; paraLines() and listRows() follow the visible blocks.
+static void drainAll(v2run::Runner& r, int& y0, int& y1) {
+    y0 = H; y1 = 0;
+    while (r.pending()) { const auto sl = r.nextSlice(1000); y0 = std::min(y0, sl.y0); y1 = std::max(y1, sl.y1); if (sl.done) break; }
+}
+static void mode_flip_repaints() {
+    static v2theme::Theme t;
+    const std::string blocks = filesList("[{\"kind\":\"text\",\"rect\":[6,7,400,7],\"field\":\"title\"}]") +
+                               ",{\"type\":\"text\",\"rect\":[8,240,100,20],\"text\":\"SURE?\",\"when\":\"files.confirm\"}";
+    char why[96];
+    if (!v2lfix::loadEngines(t, {{"files", blocks}}, why)) { expect(false, std::string("mode_flip_repaints: loads ") + why); return; }
+    v2run::Runner r;
+    r.begin(&t, &t);
+    r.go(t.screenFor(v2theme::C_FILES));
+    v2esc::Detector esc;
+    flsr::FilesScene sc = v2omf::files(v2omf::F_LIST3);
+    v2data::Ctx d{}; d.sc.files = &sc;
+    int y0, y1;
+    r.present(d, 1000, false, -1, -1, false, esc); drainAll(r, y0, y1);
+    r.present(d, 1020, false, -1, -1, false, esc);
+    const bool still = !r.pending();
+    sc.confirm = true; sc.confirmName = "x.csv"; sc.confirmSize = "1K";
+    r.present(d, 1040, false, -1, -1, false, esc);
+    uieng::Rect rg[12];
+    const int nr = r.regions(rg, 12);
+    drainAll(r, y0, y1);
+    r.present(d, 1060, false, -1, -1, false, esc);
+    expect(still && nr == 0 && y0 == 0 && y1 == H && !r.pending(), "mode_flip_repaints: confirm on: the next present marks the whole panel (rows " +
+           std::to_string(y0) + "-" + std::to_string(y1) + "), once");
+}
+static void para_lines_follow_mode() {
+    static v2theme::Theme t;
+    const std::string blocks = omensList("[8,84,464,132]", 44, omensCells(), ",\"when\":\"!omens.detail\"") +
+        ",{\"type\":\"para\",\"rect\":[8,76,464,148],\"source\":\"omens.detail\",\"scale\":2,\"text_x\":4,\"line_h\":18,\"lines\":8,\"when\":\"omens.detail\"}";
+    char why[96];
+    if (!v2lfix::loadEngines(t, {{"omens", blocks}}, why)) { expect(false, std::string("para_lines_follow_mode: loads ") + why); return; }
+    v2run::Runner r;
+    r.begin(&t, &t);
+    r.go(t.screenFor(v2theme::C_OMENS));
+    v2esc::Detector esc;
+    omnr::OmenScene list = v2omf::omens(v2omf::O_LIST3), detail = v2omf::omens(v2omf::O_DETAIL_P1);
+    v2data::Ctx d{}; d.sc.omens = &list;
+    r.present(d, 1000, false, -1, -1, false, esc);
+    const bool inList = r.paraLines() == 0 && r.listRows() == 3;
+    d.sc.omens = &detail;
+    r.present(d, 1020, false, -1, -1, false, esc);
+    expect(inList && r.paraLines() == 8 && r.listRows() == 0, "para_lines_follow_mode: paraLines 0 / listRows 3 on the list, 8 / 0 in the detail");
+}
+
 int main() {
     char why[96];
     if (!v2lfix::load(T, v2lfix::codexList(), v2lfix::echoList(), why)) { printf("  FAIL theme: %s\n", why); return 1; }
@@ -213,6 +433,7 @@ int main() {
         printf("  FAIL five-row theme: %s\n", why); return 1;
     }
     codex_rows_match_v1(); echo_rows_match_v1(); more_rows_than_v1(); cells_clipped(); mix_and_band_colours(); button_edge_disabled();
+    scrollbar_matches_v1(); empty_two_lines(); before_cell(); conf_colour(); omens_rows_window(); mode_flip_repaints(); para_lines_follow_mode();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
