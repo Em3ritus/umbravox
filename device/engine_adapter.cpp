@@ -806,9 +806,9 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
                 nav.fileSel=-1;nav.fileConfirm=false;cancelInput();break;
             }
             case uieng::Action::FileSelect:        nav.fileSel = (int8_t)(nav.scroll + hit.payload); break;
-            case uieng::Action::FileDelete:        nav.fileConfirm = true; break;
-            case uieng::Action::FileConfirmYes:    nav.fileDeleteRequested = true; nav.fileDeleteIdx = nav.fileSel; nav.fileConfirm = false; break;
-            case uieng::Action::FileConfirmNo:     nav.fileConfirm = false; break;
+            case uieng::Action::FileDelete:        ui::filesConfirmOpen(nav); break;
+            case uieng::Action::FileConfirmYes:    ui::filesConfirmAnswer(nav, true); break;
+            case uieng::Action::FileConfirmNo:     ui::filesConfirmAnswer(nav, false); break;
             default: break;
         }
         // one-shot side effects + settings steps the router raised

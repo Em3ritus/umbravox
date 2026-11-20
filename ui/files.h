@@ -34,6 +34,14 @@ enum FileResult : uint8_t { FR_NONE = 0, FR_DELETED = 1, FR_FAILED = 2 };
 // The clock and the timeouts. Call once per poll, before navTouch.
 void filesTick(Nav& n, uint32_t nowMs);
 
+// The YES / NO confirmation, shared by the touch path (filesTap) and the
+// engine path (device/engine_adapter.cpp actions). Both use n.nowMs, set by
+// filesTick. Open: only for a selected file that is not the active session;
+// starts the 10 s clock. Answer: ignored inside CONFIRM_ARM_MS (returns false,
+// the card stays up); otherwise closes, and YES requests the delete.
+void filesConfirmOpen(Nav& n);
+bool filesConfirmAnswer(Nav& n, bool yes);
+
 // Open the screen (resets selection, scroll and confirm; asks for a scan),
 // and leave it (back to ATTUNE page 2, everything cancelled).
 void filesEnter(Nav& n);

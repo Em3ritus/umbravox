@@ -77,6 +77,27 @@ void filesTick(Nav& n, uint32_t nowMs) {
     if (n.fileResult != FR_NONE && nowMs - n.fileResultAt >= RESULT_MS) n.fileResult = FR_NONE;
 }
 
+namespace {
+bool deletable(const Nav& n) { return n.fileSel >= 0 && n.fileSel < n.filesN && n.fileSel != n.filesActive; }
+}
+
+void filesConfirmOpen(Nav& n) {
+    if (!deletable(n)) return;
+    n.fileConfirm = true;
+    n.fileConfirmAt = n.nowMs;
+}
+
+bool filesConfirmAnswer(Nav& n, bool yes) {
+    if (!n.fileConfirm) return false;
+    if (n.nowMs - n.fileConfirmAt < CONFIRM_ARM_MS) return false;
+    cancelConfirm(n);
+    if (yes && deletable(n)) {
+        n.fileDeleteRequested = true;
+        n.fileDeleteIdx = n.fileSel;
+    }
+    return true;
+}
+
 void filesEnter(Nav& n) {
     n.screen = SCR_FILES;
     n.fileSel = -1;
@@ -116,19 +137,11 @@ bool tapIn(Nav& n, int x, int y, const Geo& g) {
     if (n.fileConfirm) {
         // Inside the arm time a tap means nothing: a bounce of DELETE must
         // neither confirm nor cancel.
-        if (n.nowMs - n.fileConfirmAt < CONFIRM_ARM_MS) return false;
-        cancelConfirm(n);
-        if (!hit(x, y, g.yesX, g.yesY, g.yesW, g.yesH)) return false;   // NO
-        if (n.fileSel < 0 || n.fileSel >= n.filesN || n.fileSel == n.filesActive) return false;
-        n.fileDeleteRequested = true;
-        n.fileDeleteIdx = n.fileSel;
+        filesConfirmAnswer(n, hit(x, y, g.yesX, g.yesY, g.yesW, g.yesH));   // anywhere else is NO
         return false;
     }
     if (hit(x, y, g.delX, g.barY, g.delW, g.barH)) {
-        if (n.fileSel >= 0 && n.fileSel < n.filesN && n.fileSel != n.filesActive) {
-            n.fileConfirm = true;
-            n.fileConfirmAt = n.nowMs;
-        }
+        filesConfirmOpen(n);
         return false;
     }
     if (hit(x, y, g.rowX, g.rowY, g.rowW, FILE_VIS * g.rowH)) {

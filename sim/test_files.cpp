@@ -715,6 +715,50 @@ int main() {
         check("prevState: an unknown id falls back to SCAN's slot", &prevState(200) == &prevState(SCR_SCAN));
     }
 
+    // ---- The engine path (Waveshare): DELETE / YES / NO arrive as actions --------
+    // device/engine_adapter.cpp turns the hits into these calls; filesTick runs
+    // every loop pass first, so the confirm needs its clock set when it opens.
+    {
+        FileList L = makeList(5);
+        Nav n = openWith(5, L);
+        filesTick(n, 20000);                    // well past 10 s of uptime
+        filesConfirmOpen(n);
+        check("engine: DELETE with nothing selected opens nothing", !n.fileConfirm);
+        n.fileSel = 2;
+        filesConfirmOpen(n);
+        check("engine: DELETE opens the confirm, clock set", n.fileConfirm && n.fileConfirmAt == 20000);
+        filesTick(n, 20001);
+        check("engine: the next loop pass keeps it up", n.fileConfirm);
+        filesTick(n, 20000 + CONFIRM_ARM_MS - 1);
+        filesConfirmAnswer(n, true);
+        check("engine: YES inside 400 ms is ignored", n.fileConfirm && !n.fileDeleteRequested);
+        filesConfirmAnswer(n, false);
+        check("engine: NO inside 400 ms is ignored", n.fileConfirm);
+        filesTick(n, 20000 + CONFIRM_ARM_MS);
+        filesConfirmAnswer(n, true);
+        check("engine: YES after 400 ms deletes the selected file",
+              !n.fileConfirm && n.fileDeleteRequested && n.fileDeleteIdx == 2);
+
+        Nav m = openWith(5, L);
+        filesTick(m, 30000);
+        m.fileSel = 1;
+        filesConfirmOpen(m);
+        filesTick(m, 30000 + CONFIRM_ARM_MS);
+        filesConfirmAnswer(m, false);
+        check("engine: NO cancels, selection kept", !m.fileConfirm && !m.fileDeleteRequested && m.fileSel == 1);
+        filesConfirmOpen(m);
+        filesTick(m, 30000 + CONFIRM_ARM_MS + CONFIRM_MS - 1);
+        check("engine: still up at 9.999 s", m.fileConfirm);
+        filesTick(m, 30000 + CONFIRM_ARM_MS + CONFIRM_MS);
+        check("engine: cancels itself at 10 s", !m.fileConfirm);
+
+        Nav a = openWith(5, L);
+        filesTick(a, 40000);
+        a.filesActive = 3; a.fileSel = 3;
+        filesConfirmOpen(a);
+        check("engine: the active file never confirms", !a.fileConfirm);
+    }
+
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }
