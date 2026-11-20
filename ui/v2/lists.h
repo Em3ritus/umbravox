@@ -27,4 +27,9 @@ v2theme::Tone emptyTone(v2data::Src s, const v2data::Ctx& d);
 // (out is "") when the row is out of range or the source has no keys (Echoes).
 bool keyText(v2data::Src s, const v2data::Ctx& d, int row, char* out, size_t cap);
 
+// The longest files.rows title v1's flsr::fileTitle can produce: the longest capturepaths::label ("CLIENT CSV", 10), a space,
+// and its identity (id[40]: at most 39). sim/test_v2_lists checks every label against FILE_LABEL_MAX.
+constexpr int FILE_LABEL_MAX = 10;
+constexpr int FILE_TITLE_MAX = FILE_LABEL_MAX + 1 + 39;
+
 }  // namespace v2list

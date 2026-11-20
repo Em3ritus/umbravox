@@ -1177,34 +1177,87 @@ static void alert_test_moves_to_scan() {
            "alert_test_moves_to_scan: TEST ALERT -> AlertTest; the runner follows the device to Scan; back reaches the theme's Omens");
 }
 
-static void detail_survives_evict() {
-    OFR m(false);
-    m.om = v2omf::omens(v2omf::O_DETAIL_P1); m.om.total = 9; m.omenOff = 3;
-    m.present();
-    const int pg = m.value(v2data::S_OMEN_DPAGE);
-    const bool before = pg >= 0 && !strcmp(m.r.state(pg).text, "1 / 2") && m.r.paraLines() == 8;
-    m.om.rows = nullptr; m.om.nRows = 0; m.om.total = 3;   // the log evicts the alert (and more): the device's copy stays
-    m.present();
-    const bool after = !strcmp(m.r.state(pg).text, "1 / 2") && m.r.paraLines() == 8 && m.r.listRows() == 0 && m.r.takeScroll() == 0;
-    uieng::Hit o{};
-    const bool close = m.r.tap(m.block(v2nav::ACT_ALERT_CLOSE, 0, true), m.c(), o) && o.action == uieng::Action::AlertClose;
-    m.om = v2omf::omens(v2omf::O_TOTAL9); m.om.total = 9;   // closed: the list at its offset 3
-    m.present();
-    expect(before && after && close && m.r.listRows() == 3 && m.r.takeScroll() == 0 && m.omenOff == 3,
-           "detail_survives_evict: the detail and its 1 / 2 stay while the log evicts; BACK returns to the list at offset 3");
+// The device's alert log and the detail copy v1 holds (engine_adapter.cpp alertDetail_, filled by alertlog::find at
+// AlertOpen): the detail text is built into the copy; the log's storage is what eviction overwrites.
+struct OmenLog {
+    char text[3][1100];         // the log's entries (the alert's text as the log holds it)
+    char copy[1100];            // the adapter's detail copy (omens_present.h builds up to 1024 B)
+    void fill() { for (int i = 0; i < 3; ++i) snprintf(text[i], sizeof text[i], "%s", v2omf::longDetail()); }
+    const char* open(int i) { snprintf(copy, sizeof copy, "%s", text[i]); return copy; }
+    void evict() { for (auto& t : text) snprintf(t, sizeof t, "%s", "X\nEVICTED"); }   // the slot reused by a newer alert
+};
+// The para block's lines on the page shown, as the runner's para draws and signs them (paraLine with the block's columns).
+static std::string paraPage(OFR& m) {
+    const v2theme::Screen& sc = OF.screens[m.r.screen()];
+    std::string out;
+    for (int i = 0; i < sc.n; ++i) {
+        const v2theme::Block& b = OF.blocks[sc.first + i];
+        if (b.type != v2theme::B_PARA) continue;
+        v2data::Ctx d = m.c(); d.paraLines = b.para.lines;
+        char line[96];
+        for (int k = 0; k < b.para.lines; ++k) { v2data::paraLine((v2data::Src)b.source, d, v2draw::paraCols(b), k, line, sizeof line); out += line; out += '|'; }
+    }
+    return out;
 }
 
-static void page_in_detail() {
+// Review focus 1: the alert behind an open detail leaves the log. The detail keeps the copy, its text, its page and its
+// page count; the list offset the runner hands the device is never moved while the detail is up, and BACK shows the list
+// at the device's offset. Control: a detail read straight from the log (no copy) changes on eviction, so the text check
+// can fail.
+static void detail_survives_evict() {
+    static OmenLog log;
+    log.fill();
     OFR m(false);
     m.om = v2omf::omens(v2omf::O_DETAIL_P1); m.om.total = 9; m.omenOff = 3;
+    m.om.detail = log.open(1);
+    m.present();
+    const int pg = m.value(v2data::S_OMEN_DPAGE);
+    const std::string text0 = paraPage(m);
+    const bool before = pg >= 0 && !strcmp(m.r.state(pg).text, "1 / 2") && m.r.paraLines() == 8 && text0.find("FLOCK-CAM") == 0;
+    // The log evicts every entry and shrinks to 2 alerts: the offset 3 is now past its end.
+    log.evict();
+    m.om.rows = nullptr; m.om.nRows = 0; m.om.total = 2;
+    m.present();
+    const int scrollInDetail = m.r.takeScroll();
+    const bool after = !strcmp(m.r.state(pg).text, "1 / 2") && m.r.paraLines() == 8 && paraPage(m) == text0 && scrollInDetail == 0;
+    expect(before && after, "detail_survives_evict: evicted under the detail: same text, 1 / 2, 8 lines; the runner moves no offset (past the end) while it is up");
+    {   // control: the same eviction under a detail that points into the log shows the eviction
+        static OmenLog raw;
+        raw.fill();
+        OFR c(false);
+        c.om = v2omf::omens(v2omf::O_DETAIL_P1); c.om.detail = raw.text[1];
+        c.present();
+        const std::string t0 = paraPage(c);
+        raw.evict();
+        c.present();
+        expect(paraPage(c) != t0, "detail_survives_evict: control: a detail with no copy changes on eviction (the text check can fail)");
+    }
+    uieng::Hit o{};
+    const bool close = m.r.tap(m.block(v2nav::ACT_ALERT_CLOSE, 0, true), m.c(), o) && o.action == uieng::Action::AlertClose;
+    m.om.detail = nullptr;                                 // the device closes the detail; the log holds 2: offset 3 is past the end
+    m.present();
+    const int back = m.r.takeScroll();
+    expect(close && m.r.listRows() == 3 && back == -3, "detail_survives_evict: BACK -> AlertClose; the list again owns the offset: 3 of 2 clamps to 0 (-3) on the list, not before");
+}
+
+// page:next in the detail: AlertPage +1 from the detail's own button; the list's twin (hidden) taps nothing; and the
+// runner moves no list offset, even with the device's offset past the end, which the list would clamp (control below).
+static void page_in_detail() {
+    OFR m(false);
+    m.om = v2omf::omens(v2omf::O_DETAIL_P1); m.om.total = 9; m.omenOff = 20;
     m.present();
     uieng::Hit o{};
     const bool hit = m.r.tap(m.block(v2nav::ACT_PAGE, 1, true), m.c(), o) && o.action == uieng::Action::AlertPage && o.payload == 1 && !strcmp(o.slot, "v2-page");
-    if (hit && m.om.detail) ++m.om.detailPage;             // the device: AlertPage pages the detail while it is open
+    const bool twin = !m.r.tap(m.block(v2nav::ACT_PAGE, 1, false), m.c(), o);
+    const int s0 = m.r.takeScroll();
+    m.om.detailPage = 1;                                   // the device: AlertPage pages the open detail
     m.present();
-    const int pg = m.value(v2data::S_OMEN_DPAGE);
-    expect(hit && m.r.takeScroll() == 0 && m.omenOff == 3 && pg >= 0 && !strcmp(m.r.state(pg).text, "2 / 2"),
-           "page_in_detail: > in the detail -> AlertPage +1 (page 2 / 2); the list offset stays 3");
+    const int s1 = m.r.takeScroll();
+    expect(hit && twin && s0 == 0 && s1 == 0, "page_in_detail: > in the detail -> AlertPage +1; the hidden list > taps nothing; no list offset move (offset 20 of 9)");
+    OFR l(false);   // control: the list shown with the same offset: the runner does move it (to 6 of 9: -14)
+    l.om = v2omf::omens(v2omf::O_TOTAL9); l.omenOff = 20;
+    l.present();
+    expect(l.r.takeScroll() == -14, "page_in_detail: control: the list shown at offset 20 of 9 clamps it (the offset check can fail)");
 }
 
 int main() {

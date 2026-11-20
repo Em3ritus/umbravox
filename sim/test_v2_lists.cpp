@@ -551,10 +551,20 @@ static void projection_rows() {
     expect(sameFiles(c.scene(), e.scene()), "projection_rows: files bar with the active row selected equals v1");
 }
 
+// lists.cpp's static_assert on the files.rows title length rests on the labels' length: check every label, and that the
+// longest title (a 39-character identity) stays within FILE_TITLE_MAX.
+static void file_title_bound() {
+    bool labels = true;
+    for (int k = capturepaths::None; k <= capturepaths::Pcap; ++k) labels &= strlen(capturepaths::label((capturepaths::Kind)k)) <= (size_t)v2list::FILE_LABEL_MAX;
+    char title[ui::FILE_NAME_MAX + 8];
+    flsr::fileTitle("umbravox/sessions/WD-20260127-144500-clients-probes-part-1/x.csv", title, sizeof title);
+    expect(labels && (int)strlen(title) <= v2list::FILE_TITLE_MAX, "file_title_bound: every label <= FILE_LABEL_MAX; a long path's title (" + std::to_string(strlen(title)) + ") <= FILE_TITLE_MAX");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     codex_fields(); echo_fields(); page_values(); empty_text(); null_scene_reads_empty(); projection_matches_v1(); context_sources(); spec_table();
-    omen_fields(); file_fields(); omen_keys(); file_keys(); para_omens(); para_files_name(); values(); list_words(); modes(); fmt_size_matches_v1(); projection_rows();
+    omen_fields(); file_fields(); omen_keys(); file_keys(); para_omens(); para_files_name(); values(); list_words(); modes(); fmt_size_matches_v1(); projection_rows(); file_title_bound();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

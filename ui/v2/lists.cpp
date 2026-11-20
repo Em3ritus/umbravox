@@ -17,6 +17,9 @@ static_assert(ui::FILE_NAME_MAX == 64, "files.rows title buffer");
 namespace {
 // The columns v1 Files clips a row title to: (list.w - 12) / 6 at 480 wide (list.w 464).
 constexpr int FILE_TITLE_COLS = (464 - 12) / 6;
+// v1 clips a title to FILE_TITLE_COLS (75) into a 64-byte buffer, so its real clip is 63 characters; no title reaches
+// either bound, so the 72-byte buffer below draws exactly v1's text.
+static_assert(FILE_TITLE_MAX <= 63 && FILE_TITLE_MAX <= FILE_TITLE_COLS, "a files.rows title fits v1's 63-character clip");
 }
 
 int rows(Src s, const Ctx& d) {
@@ -80,7 +83,7 @@ void field(Src s, const Ctx& d, int row, uint8_t f, char* out, size_t cap, int& 
         const flsr::FileRowV& g = d.sc.files->rows[row];
         switch (f) {
         case FF_TITLE: {
-            char label[ui::FILE_NAME_MAX + 8], clipped[sizeof label];   // all FILE_TITLE_COLS (75) fit
+            char label[ui::FILE_NAME_MAX + 8], clipped[sizeof label];   // 71 chars: FILE_TITLE_MAX (50) fits
             flsr::fileTitle(g.name ? g.name : "", label, sizeof label);
             snprintf(clipped, sizeof clipped, "%.*s", FILE_TITLE_COLS, label);
             snprintf(out, cap, "%s", clipped);
