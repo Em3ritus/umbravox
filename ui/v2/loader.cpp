@@ -121,7 +121,7 @@ const uint64_t kAllowed[] = {K_TYPE | K_RECT | K_SCREEN, COMMON | TEXTF | K_TEXT
                              COMMON | TEXTF | K_LABEL | K_ICON | K_PRESSED | K_SELECTED | K_EDGE | K_DISABLED, COMMON | K_BLOCKS,
                              COMMON | K_SOURCE | K_LABEL | K_ACCENT, COMMON, COMMON, COMMON, COMMON,
                              COMMON | K_SOURCE | K_INK | K_ROW_H | K_ROWS | K_EMPTY_Y | K_EMPTY_Y2 | K_INK2 | K_SCROLLBAR,
-                             K_TYPE | K_RECT | K_BG | K_FRAME | K_WHEN | K_SOURCE | K_INK | K_FONT | K_SCALE | K_TEXT_X | K_LINE_H | K_LINES};
+                             K_TYPE | K_RECT | K_BG | K_FRAME | K_WHEN | K_SOURCE | K_INK | K_FONT | K_SCALE | K_TEXT_X | K_LINE_H | K_LINES | K_ALIGN};
 static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_PARA + 1, "one key set per block type");
 // Scan's parts (stage 3, plan decision 5): the smallest w x h each draws in (the radar: square, MIN..MAX_RADAR_BOX).
 struct MinSize { uint8_t w, h; };
@@ -387,6 +387,7 @@ bool paraRules(Ctx& c, Block& b, int bi, uint64_t seen) {
     if (!(seen & K_LINE_H)) return say(c.why, c.whyCap, "%s: block %d: line_h must be %d to %d", c.label, bi, v2lim::MIN_LINE_H, v2lim::MAX_LINE_H);
     if (!(seen & K_LINES)) return say(c.why, c.whyCap, "%s: block %d: lines must be 1 to %d", c.label, bi, v2lim::MAX_PARA_LINES);
     b.para.textX = b.textX == 0xFF ? 0 : b.textX;
+    if (!(seen & K_ALIGN)) b.align = AL_LEFT;   // a para is left-aligned unless it says (a text block: centre)
     if ((b.r.w - 2 * b.para.textX) / (6 * b.scale) < 1) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);   // no column fits
     return true;
 }

@@ -787,6 +787,18 @@ static void para_keys() {
     refuses(withOmens(para("omens.detail", 20, 8, ",\"on_tap\":\"menu\"")), "screens/omens.json: unknown key \"on_tap\"", "para_keys: no taps");
 }
 
+// A para's "align" (Task 7): each line on its own; left by default; refused on any other word.
+static void para_align() {
+    if (loads(withFiles(para("files.confirm_name", 12, 2)), "para_align: no align loads"))
+        expect(first("files").align == AL_LEFT, "para_align: left by default");
+    const char* const words[3] = {"left", "center", "right"};
+    for (int i = 0; i < 3; ++i)
+        if (loads(withFiles(para("files.confirm_name", 12, 2, std::string(",\"align\":\"") + words[i] + "\"")), std::string("para_align: ") + words[i] + " loads"))
+            expect(first("files").align == (Align)i, std::string("para_align: ") + words[i] + " stored");
+    refuses(withFiles(para("files.confirm_name", 12, 2, ",\"align\":\"middle\"")), "screen \"files\": block 0: bad align", "para_align: a bad word");
+    refusesPrefix(withFiles(para("files.confirm_name", 12, 2, ",\"align\":3")), "screens/files.json", "para_align: not a string");
+}
+
 static void list_ext_keys() {
     const std::string scroll = ",\"empty_y\":40,\"empty_y2\":60,\"ink2\":\"dim\",\"scrollbar\":{\"x\":-3,\"w\":2,\"track\":\"edge\",\"thumb\":\"witchHi\"}";
     if (loads(withFiles(fileList(fileCell("") + ",{\"kind\":\"text\",\"rect\":[0,25,458,7],\"field\":\"kind\",\"before\":\"size\",\"gap\":10,\"when\":\"!selected\"}", scroll)),
@@ -868,7 +880,7 @@ int main() {
     engine_screen_loads(); engine_rules(); scan_only_on_engine(); scan_block_sizes(); count_defaults(); parse_new_actions();
     text_y_bounds(); underline_bounds(); names_19();
     list_loads(); engine_codex_echoes(); list_rules(); list_needs_engine(); colour_forms(); button_edge_disabled(); parse_list_actions(); stage3_messages();
-    engine_omens_files(); mode_keys(); para_keys(); list_ext_keys(); row_actions(); new_actions_need_screen();
+    engine_omens_files(); mode_keys(); para_keys(); para_align(); list_ext_keys(); row_actions(); new_actions_need_screen();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

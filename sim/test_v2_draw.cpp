@@ -316,11 +316,37 @@ static void hidden_block_draws_nothing() {
     expect(hidden && shown && untouched(drawOne(on, none)) && !untouched(drawOne(off, none)),
            "hidden_block_draws_nothing: a when block off its mode (or under a hidden group) leaves its rect untouched; !mode the reverse; no scene: off");
 }
+// A para's align (Task 7): each line on its own, between text_x margins; centre as x + (inner - tw) / 2.
+static void para_align() {
+    reset();
+    const int bi = mk(B_PARA, {9, 74, 463, 24});
+    Block& b = T.blocks[bi];
+    b.source = v2data::S_FILE_CNAME; b.para.lineH = 12; b.para.lines = 2; b.para.textX = 6;
+    flsr::FilesScene sc = v2omf::files(v2omf::F_CONFIRM64);
+    sc.confirmName = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXYZ";   // 75 + 3: two lines
+    v2data::Ctx d{}; d.sc.files = &sc;
+    bool ok = true;
+    for (int a = 0; a < 3; ++a) {
+        b.align = (Align)a;
+        const Frame got = drawOne(bi, d);
+        Frame want(0, 320);
+        scanr::S s = want.s();
+        const char* lines[2] = {"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "XYZ"};   // v1's first buffer keeps 63
+        for (int k = 0; k < 2; ++k) {
+            const int tw = scanr::textW(lines[k], 1), inner = 463 - 12;
+            const int x = 15 + (a == AL_RIGHT ? inner - tw : a == AL_CENTER ? (inner - tw) / 2 : 0);
+            scanr::txt(s, x, 74 + 12 * k, lines[k], 1, pal::TEXT);
+        }
+        if (got.px != want.px) { ok = false; int n = 0, fx = -1, fy = -1; for (int i = 0; i < (int)got.px.size(); ++i) if (got.px[i] != want.px[i]) { if (!n) { fx = i % W; fy = i / W; } ++n; } printf("    align %d: %d px differ, first (%d,%d)\n", a, n, fx, fy); }
+    }
+    expect(ok, "para_align: left, centre and right place each line on its own between the text_x margins");
+}
 static void para_page() {
     reset();
     const int bi = mk(B_PARA, {8, 76, 464, 232});
     Block& b = T.blocks[bi];
     b.source = v2data::S_OMEN_DETAIL; b.scale = 2; b.para.lineH = 18; b.para.lines = 8; b.para.textX = 4;
+    b.align = AL_LEFT;   // the loader's default for a para (mk gives a text block's centre)
     std::string text;
     for (int i = 1; i <= 20; ++i) { char l[16]; snprintf(l, sizeof l, "LINE %02d\n", i); text += l; }
     bool ok = true, below = true;
@@ -348,7 +374,7 @@ static void para_page() {
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     sources_text_and_tone(); text_align(); text_clipped_to_rect(); underline_when(); button_looks(); picture_frames(); ring_steps();
-    hidden_block_draws_nothing(); para_page();
+    hidden_block_draws_nothing(); para_page(); para_align();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

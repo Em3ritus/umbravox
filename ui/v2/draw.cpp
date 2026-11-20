@@ -390,7 +390,10 @@ void para(S& s0, const Block& b, const v2data::Ctx& d0) {
         if (y + scanr::lineH(scale) <= s.y0) continue;      // above it (each line re-splits the text: only the strip's)
         char line[96];
         if (v2data::paraLine((v2data::Src)b.source, d, cols, k, line, sizeof line) == 0) return;
-        if (line[0]) scanr::txt(s, b.r.x + b.para.textX, y, line, scale, ink);
+        if (!line[0]) continue;
+        const int tw = scanr::textW(line, scale), inner = b.r.w - 2 * b.para.textX;   // each line aligned on its own
+        const int x = b.r.x + b.para.textX + (b.align == AL_RIGHT ? inner - tw : b.align == AL_CENTER ? (inner - tw) / 2 : 0);
+        scanr::txt(s, x, y, line, scale, ink);
     }
 }
 

@@ -70,7 +70,8 @@ struct Block {
         // list (stage 4b, plan decisions 5, 7): the empty words' second line top from r.y (0xFF none) and ink (kind 0:
         // the block's ink); the scrollbar: its left is x px from the list's right edge, w 1..4 wide, the list's height.
         struct { uint8_t empty2Y; Color ink2; struct { int8_t x; uint8_t w; Color track, thumb; bool on; } bar; } list;
-        // para (stage 4b, plan decision 2): line height 8..64, lines per page 1..16, the text's left from r.x
+        // para (stage 4b, plan decision 2): line height 8..64, lines per page 1..16, the text's left from r.x (and right
+        // margin); each line is aligned on its own by the block's align (left by default for a para) between the margins
         struct { uint8_t lineH, lines, textX; } para;
     };
     uint8_t rowH, nCells;
