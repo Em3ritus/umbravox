@@ -20,7 +20,8 @@ using v2theme::Tone;
 namespace {
 
 // omnr::detailLines' splitter, copied loop for loop (ui/omens_render.h): every character kept, a break at the last space when
-// the line is full, a newline or one space dropped at each break. Returns the number of lines; copies line `want` to out.
+// the line is full, a newline or one space dropped at each break. omnr::detailLines only draws (it cannot hand the text
+// back), so the text of line `want` comes from this copy; the line COUNT is always omnr::detailLines'. Returns the count.
 int omenSplit(const char* text, int cols, int want, char* out, size_t cap) {
     int line = 0;
     const char* p = text ? text : "";
@@ -60,7 +61,7 @@ int paraLine(Src s, const Ctx& d, int cols, int line, char* out, size_t cap) {
     if (s == S_OMEN_DETAIL) {
         if (!d.sc.omens || !d.sc.omens->detail) return 0;
         const char* text = d.sc.omens->detail;
-        const int lines = omenSplit(text, cols, -1, nullptr, 0);
+        const int lines = omnr::detailLines(text, cols);
         const int per = d.paraLines;
         if (line < 0 || (per > 0 && line >= per)) return lines;
         const int abs = per > 0 ? omenPage(d, omenPages(d, lines)) * per + line : line;
@@ -157,12 +158,12 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
             static const char* const kLevels[4] = {"LOW", "MEDIUM", "HIGH", "OFF"};
             const uint8_t l = d.sc.omens->level;
             snprintf(text, cap, "LEVEL %s", kLevels[l < 4 ? l : 3]);
-            if (l >= 3) tone = v2theme::T_WARN;
+            if (l == 3) tone = v2theme::T_WARN;
             return;
         }
         case S_OMEN_DPAGE: {
             if (!d.sc.omens || !d.sc.omens->detail) return;
-            const int pages = omenPages(d, omenSplit(d.sc.omens->detail, d.paraCols > 0 ? d.paraCols : 38, -1, nullptr, 0));
+            const int pages = omenPages(d, omnr::detailLines(d.sc.omens->detail, d.paraCols > 0 ? d.paraCols : 38));
             snprintf(text, cap, "%d / %d", omenPage(d, pages) + 1, pages);
             return;
         }

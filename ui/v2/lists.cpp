@@ -133,6 +133,7 @@ void page(Src s, const Ctx& d, int& offset, int& shown, int& total) {
         shown = d.sc.echoes->nRows;
         total = d.sc.echoes->total;
     } else if (s == S_OMEN_ROWS && d.sc.omens) {
+        offset = d.omenOffset > 0 ? d.omenOffset : 0;
         shown = rows(s, d);
         total = d.sc.omens->total;
     } else if (s == S_FILE_ROWS && d.sc.files) {

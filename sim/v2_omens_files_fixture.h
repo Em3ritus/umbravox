@@ -25,6 +25,9 @@ inline const char* longDetail() {
 }
 inline const char* shortDetail() { return "TEST ALERT\nSIMULATED - NO RF\nNo device identity or vendor.\nNot exported as a detection."; }
 
+// The list offset an Omens state shows (the scene has none; the device's State::omenScroll): 3 for total9, else 0.
+inline int omensOffset(OmensState st) { return st == O_TOTAL9 ? 3 : 0; }
+
 inline omnr::OmenScene omens(OmensState st, uint8_t theme = 0, uint32_t now = 5000) {
     static omnr::OmenRow testRows[3] = {
         { "TEST ALERT", "SIMULATED", 2, 3, false, true, "7" },

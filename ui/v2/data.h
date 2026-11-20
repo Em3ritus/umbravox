@@ -149,6 +149,7 @@ struct Ctx {
     const scanr::ChromeState* chrome = nullptr; Scenes sc; const v2pick::Picker* pick = nullptr; const v2ctx::Context* ctx = nullptr;
     int listRows = 0;    // the screen's list's visible rows (0: none known); Echoes' page text counts at most these (as v1)
     int paraLines = 0;   // the screen's para block's lines per page (0: none; stage 4b)
+    int omenOffset = 0;  // Omens' list offset (State::omenScroll; the device sets it): omens.rows' page offset
     int paraCols = 38;   // its columns, for omens.detail_page's page count (v1 Omens: 38; the runner sets it from the block)
 };
 

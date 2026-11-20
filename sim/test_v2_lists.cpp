@@ -380,7 +380,7 @@ static void values() {
     for (int l = 0; l < 4; ++l) { o.level = (uint8_t)l; ok &= value(S_OMEN_LEVEL, d, &t) == lv[l] && t == (l == 3 ? v2theme::T_WARN : v2theme::T_NEUTRAL); }
     expect(ok, "values: omens.level at each level, warn only at OFF");
     o.level = 9;
-    expect(value(S_OMEN_LEVEL, d, &t) == "LEVEL OFF", "values: omens.level out of range reads OFF as v1");
+    expect(value(S_OMEN_LEVEL, d, &t) == "LEVEL OFF" && t == v2theme::T_NEUTRAL, "values: omens.level out of range reads OFF as v1 but warns only at 3 (v1 inks amber at == 3)");
     o = v2omf::omens(v2omf::O_LIST3);
     expect(value(S_OMEN_DPAGE, d) == "", "values: omens.detail_page off the detail reads empty");
     expect(value(S_OMEN_DETAIL, d) == "", "values: a para source is not a value");
@@ -433,9 +433,10 @@ static void list_words() {
     expect(!strcmp(v2list::emptyText(S_OMEN_ROWS, d), "ALERTS DISABLED") && !strcmp(v2list::emptyText2(S_OMEN_ROWS, d), "CHANGE LEVEL IN SETTINGS"), "list_words: omens empty at OFF");
     e = v2omf::omens(v2omf::O_TOTAL9);
     int off = 9, shown = 9, total = 9;
+    d.omenOffset = v2omf::omensOffset(v2omf::O_TOTAL9);
     v2list::page(S_OMEN_ROWS, d, off, shown, total);
-    expect(!strcmp(v2list::emptyText(S_OMEN_ROWS, d), "") && !strcmp(v2list::emptyText2(S_OMEN_ROWS, d), "") && off == 0 && shown == 3 && total == 9 && v2list::rows(S_OMEN_ROWS, d) == 3,
-           "list_words: omens with rows: no words; page 0, 3 of 9");
+    expect(!strcmp(v2list::emptyText(S_OMEN_ROWS, d), "") && !strcmp(v2list::emptyText2(S_OMEN_ROWS, d), "") && off == 3 && shown == 3 && total == 9 && v2list::rows(S_OMEN_ROWS, d) == 3,
+           "list_words: omens with rows: no words; offset 3, 3 of 9");
     expect(!strcmp(v2list::emptyText2(S_CODEX_ROWS, d), "") && !strcmp(v2list::emptyText2(S_ECHO_ROWS, d), ""), "list_words: sources without a second line return empty");
     flsr::FilesScene f = v2omf::files(v2omf::F_NO_CARD);
     Ctx fd{}; fd.sc.files = &f;
