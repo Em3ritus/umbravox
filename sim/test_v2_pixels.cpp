@@ -30,7 +30,9 @@
 #include "files_fixture.h"
 #include "../ui/v2/runner.h"
 #include "v2_omens_files_fixture.h"
+#include "v2_loop.h"
 #include <cstdio>
+#include <memory>
 #include <set>
 #include <map>
 #include <type_traits>
@@ -238,6 +240,64 @@ static void files_matches_v1() {
         }
     }
     expect(n == pal::TH_COUNT * v2omf::F_N && same == n, "files_matches_v1: " + std::to_string(same) + "/" + std::to_string(n) + " states x palettes equal composeStrip");
+}
+
+// Stage 4b Task 8: a mode flip repaints only the blocks the flip turns on or off (the speed gate holds it to v1's body
+// band). Driven through the board's loop: after every frame the panel mirror (the PSRAM frame, built from regions and
+// strips) equals the whole-panel draw of that state.
+struct FlipFeed {
+    v2run::Runner* r;
+    std::vector<omnr::OmenScene> om; std::vector<flsr::FilesScene> fl; std::vector<int> off;
+    v2loop::Mirror* mirror = nullptr;
+    scanr::ChromeState chrome;
+    int i = 0, bad = 0, checked = 0, last = 0;
+    v2esc::Detector esc;
+    bool files() const { return !fl.empty(); }
+    size_t n() const { return files() ? fl.size() : om.size(); }
+    bool present(v2run::Runner& run) {
+        if (i > 0 && i != last && mirror->valid) {
+            last = i;   // the previous state's frame has finished
+            const Fb want = files() ? filesBlocksFrame(fl[i - 1]) : omensBlocksFrame(om[i - 1], off[i - 1]);
+            ++checked;
+            if (memcmp(want.data(), mirror->px.data(), want.size() * 2) != 0) ++bad;
+        }
+        if ((size_t)i >= n()) return false;
+        chrome = files() ? v2draw::chromeOf(fl[i]) : v2draw::chromeOf(om[i]);
+        ++i;
+        run.present(ctx(), 5000, false, -1, -1, false, esc, 0);
+        return true;
+    }
+    v2data::Ctx ctx() {
+        const size_t k = (size_t)(i ? i - 1 : 0);
+        v2data::Ctx d{&chrome, {}, nullptr};
+        if (files()) d.sc.files = &fl[k]; else { d.sc.omens = &om[k]; d.omenOffset = off[k]; }
+        return d;
+    }
+};
+static void mode_flip_pixels() {
+    int bad = 0, checked = 0;
+    for (int th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme((uint8_t)th);
+        {
+            FlipFeed f; v2loop::Mirror m; f.mirror = &m;
+            const v2omf::OmensState seq[] = {v2omf::O_LIST3, v2omf::O_DETAIL_P1, v2omf::O_DETAIL_P2, v2omf::O_DETAIL_P1, v2omf::O_LIST3, v2omf::O_DETAIL_ONE, v2omf::O_TOTAL9, v2omf::O_LIST3};
+            for (auto st : seq) { f.om.push_back(v2omf::omens(st, (uint8_t)th)); f.off.push_back(v2omf::omensOffset(st)); }
+            std::unique_ptr<v2run::Runner> r(new v2run::Runner()); f.r = r.get();
+            r->begin(&builtin, &builtin); r->go(builtin.screenFor(C_OMENS));
+            v2loop::run(*r, f, 400, 4, &m);
+            bad += f.bad; checked += f.checked;
+        }
+        {
+            FlipFeed f; v2loop::Mirror m; f.mirror = &m;
+            const v2omf::FilesState seq[] = {v2omf::F_LIST3, v2omf::F_CONFIRM64, v2omf::F_LIST3, v2omf::F_ACTIVE_SEL, v2omf::F_CONFIRM64, v2omf::F_NO_SEL};
+            for (auto st : seq) f.fl.push_back(v2omf::files(st, (uint8_t)th));
+            std::unique_ptr<v2run::Runner> r(new v2run::Runner()); f.r = r.get();
+            r->begin(&builtin, &builtin); r->go(builtin.screenFor(C_FILES));
+            v2loop::run(*r, f, 400, 4, &m);
+            bad += f.bad; checked += f.checked;
+        }
+    }
+    expect(bad == 0 && checked == pal::TH_COUNT * 14, "mode_flip_pixels: " + std::to_string(checked) + " frames across detail/confirm flips, " + std::to_string(bad) + " differ from the whole-panel draw");
 }
 
 static void menu_listed_difference() {
@@ -560,7 +620,7 @@ int main() {
     for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].type != B_CLASSIC && moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
     bare = builtin;
     for (int i = 0; i < bare.nScreens; ++i) bare.screens[i].n = 1;
-    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); menu_listed_difference(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
+    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mode_flip_pixels(); menu_listed_difference(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

@@ -376,7 +376,7 @@ static void omens_rows_window() {
     expect(delta == -17 && r.takeScroll() == 0, "omens_rows_window: offset 20 of 9 (6 shown) clamps to 3 (delta " + std::to_string(delta) + "), once");
 }
 
-// The runner: a mode flip marks the whole panel once; paraLines() and listRows() follow the visible blocks.
+// The runner: a mode flip marks the blocks it turns on or off once (Task 8: not the whole panel); paraLines() and listRows() follow the visible blocks.
 static void drainAll(v2run::Runner& r, int& y0, int& y1) {
     y0 = H; y1 = 0;
     while (r.pending()) { const auto sl = r.nextSlice(1000); y0 = std::min(y0, sl.y0); y1 = std::max(y1, sl.y1); if (sl.done) break; }
@@ -403,7 +403,7 @@ static void mode_flip_repaints() {
     const int nr = r.regions(rg, 12);
     drainAll(r, y0, y1);
     r.present(d, 1060, false, -1, -1, false, esc);
-    expect(still && nr == 0 && y0 == 0 && y1 == H && !r.pending(), "mode_flip_repaints: confirm on: the next present marks the whole panel (rows " +
+    expect(still && nr >= 0 && y0 == 240 && y1 == 272 && !r.pending(), "mode_flip_repaints: confirm on: the next present marks the SURE? block's rows only (rows " +
            std::to_string(y0) + "-" + std::to_string(y1) + "), once");
 }
 static void para_lines_follow_mode() {

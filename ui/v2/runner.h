@@ -130,6 +130,7 @@ public:
     void present(const v2data::Ctx& d0, uint32_t now, bool down, int x, int y, bool v1Chrome, v2esc::Detector& esc, uint32_t touchDowns = 0) {
         const uint8_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
         const bool flip = bits != modeBits_;
+        const uint8_t wasBits = modeBits_;
         modeBits_ = bits;
         if (flip) {   // the press in progress ends: nothing on the new mode fires until the finger lifts (review focus 2)
             gesture_.cancel();
@@ -146,12 +147,17 @@ public:
         if (!presentPending_) { nreg_ = 0; regionsOk_ = theme_->classicBlock(screen_) < 0; }
         fresh_ = false;
         if (v1Chrome != lastV1_) { lastV1_ = v1Chrome; invalidateAll(); }
-        if (flip) invalidateAll();                          // a mode flip: the whole panel, once (plan decision 1)
+        // A mode flip repaints what the flip changes, once: a block that turns on is signed from zero below (so it is marked),
+        // a block that turns off is marked here; blocks shown in both modes (the chrome) are not touched (v1 repaints its
+        // body band only; the speed gate, Task 8, holds the flip to that).
         const v2theme::Screen& sc = theme_->screens[screen_];
         for (int i = 0; i < sc.n && !v1Chrome; ++i) {
             const int bi = sc.first + i;
             const v2theme::Block& b = theme_->blocks[bi];
-            if (!v2draw::shownUnder(*theme_, bi, modeBits_)) { memset(&st_[i], 0, sizeof st_[i]); continue; }   // shown again: sig 0 differs
+            if (!v2draw::shownUnder(*theme_, bi, modeBits_)) {
+                if (flip && v2draw::shownUnder(*theme_, bi, wasBits)) mark(b.r);   // turned off: its rect repaints
+                memset(&st_[i], 0, sizeof st_[i]); continue;
+            }   // (turned on: its sig 0 differs, so it is marked below)
             v2draw::BlockState n = st_[i];
             v2draw::stateOf(*theme_, screen_, bi, d, n);
             n.pressed = down && b.type == v2theme::B_BUTTON && x >= b.r.x && x < b.r.x + b.r.w && y >= b.r.y && y < b.r.y + b.r.h;
