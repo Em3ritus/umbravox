@@ -18,6 +18,9 @@ struct Entry {
     bool     located;
     bool     used;
     bool     test;
+#if defined(UMBRAVOX_V2)
+    bool     demo;       // OMENSDEMO's fake row (fits the padding before `id`: the ring does not grow)
+#endif
     uint32_t id;
     uint8_t mac[6];
     ui::AlertAddress address;
@@ -32,6 +35,9 @@ uint32_t newId(){if(++nextId==0)++nextId;return nextId;}
 
 bool sameAs(const Entry& e, const ui::AlertRec& a) {
     if (e.test || e.threat != a.threat || e.address!=a.address) return false;
+#if defined(UMBRAVOX_V2)
+    if (e.demo) return false;
+#endif
     if(a.address!=ui::AlertAddress::Missing && memcmp(e.mac,a.mac,6))return false;
     for (int i = 0; i < ui::SSID_MAX; i++) {
         if (e.name[i] != a.name[i]) return false;
@@ -68,10 +74,41 @@ void push(const ui::AlertRec& a, uint32_t nowMs, uint32_t epoch,
     e.located = located;
     e.used    = true;
     e.test    = false;e.id=newId();e.address=a.address;memcpy(e.mac,a.mac,6);
+#if defined(UMBRAVOX_V2)
+    e.demo    = false;
+#endif
     snprintf(e.why,sizeof e.why,"%s",a.why?a.why:"");
     head = (head + 1) % DEPTH;
     if (total < 0xFFFF) total++;
 }
+
+#if defined(UMBRAVOX_V2)
+int pushDemo(uint32_t nowMs, int n) {
+    // Bench-only fake rows for paging Omens and its detail: in RAM, named DEMO, no address, fix or time, never exported
+    // (the log has no exporter) and never joined by a real alert. Ages step back 37 s per row, newest first.
+    struct Kind { uint8_t threat, conf; const char* why; };
+    static const Kind K[] = {
+        {ui::TH_FLOCK, ui::CONF_HIGH, "DEMO - NO RF"}, {ui::TH_GLASSES, ui::CONF_MED, "DEMO - NO RF"},
+        {ui::TH_CAMERA, ui::CONF_LOW, "DEMO - NO RF"}, {ui::TH_DEAUTH, ui::CONF_HIGH, "DEMO - NO RF"},
+        {ui::TH_ROGUE, ui::CONF_MED, "DEMO - NO RF"},  {ui::TH_FOLLOW, ui::CONF_LOW, "DEMO - NO RF"},
+    };
+    constexpr int KN = (int)(sizeof K / sizeof K[0]);
+    if (n <= 0) return 0;
+    if (n > DEPTH) n = DEPTH;
+    for (int i = n - 1; i >= 0; i--) {                    // oldest first, so row 0 is DEMO 1
+        Entry& e = ring[head];
+        e = Entry{};
+        const Kind& k = K[i % KN];
+        e.threat = k.threat; e.conf = k.conf; e.used = true; e.demo = true; e.id = newId();
+        e.atMs = nowMs - (uint32_t)i * 37000u;
+        snprintf(e.name, sizeof e.name, "DEMO %d", i + 1);
+        snprintf(e.why, sizeof e.why, "%s", k.why);
+        head = (head + 1) % DEPTH;
+        if (total < 0xFFFF) total++;
+    }
+    return n;
+}
+#endif
 
 static bool liveTestRequested = false;
 void requestLiveTest() { liveTestRequested = true; }

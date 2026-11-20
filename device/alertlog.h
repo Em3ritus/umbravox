@@ -25,6 +25,10 @@ void pushTest(uint32_t nowMs); // explicit synthetic history test; never a detec
 void requestLiveTest();
 bool takeLiveTestRequest();
 
+#if defined(UMBRAVOX_V2)
+// Console OMENSDEMO: n fake rows (1..DEPTH; returns how many) so Omens can be paged on a bench. Never a detection.
+int pushDemo(uint32_t nowMs, int n);
+#endif
 void fill(ui::State& s, int offset, uint32_t nowMs);
 bool find(uint32_t id,uint32_t nowMs,ui::Omen& out);
 uint16_t count();

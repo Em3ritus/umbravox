@@ -1148,6 +1148,11 @@ bool pollConsole() {
 #else
                 Serial.println("framelog: engine builds only");
 #endif
+#if defined(UMBRAVOX_V2)
+            } else if (!strncmp(line, "OMENSDEMO", 9)) {          // bench only: fake Omens rows to page (no RF, never logged)
+                const int want = line[9] ? atoi(line + 9) : 9;
+                Serial.printf("omensdemo: %d fake rows\n", alertlog::pushDemo(millis(), want));
+#endif
             } else if (!strncmp(line, "TEST", 4)) {
                 testStep = 0;
                 testAt   = millis();
