@@ -14,6 +14,8 @@
 #include "menu_fixture.h"
 #include "codex_fixture.h"
 #include "echoes_fixture.h"
+#include "v2_list_fixture.h"
+#include "v2_omens_files_fixture.h"
 #include "../ui/echoes_render.h"
 #include "../ui/codex_render.h"
 #include <map>
@@ -1080,6 +1082,131 @@ static void device_loop_lists() {
     }
 }
 
+// ---- stage 4b: Omens' and Files' taps (plan decisions 1, 3, 8; review focus 1, 2, 4) ----
+static v2theme::Theme OF;
+// The device's Omens and Files state the scenes are projected from (as engine_adapter.cpp's AlertPage / AlertClose).
+struct OFR {
+    v2run::Runner r;
+    omnr::OmenScene om = v2omf::omens(v2omf::O_LIST3);
+    flsr::FilesScene fs = v2omf::files(v2omf::F_LIST3);
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    bool files;
+    int omenOff = 0;
+    uint32_t now = 10000;
+    explicit OFR(bool onFiles) : files(onFiles) {
+        r.begin(&OF, &builtin);
+        r.go(OF.screenFor(files ? v2theme::C_FILES : v2theme::C_OMENS));
+        present();
+    }
+    v2data::Ctx c() {
+        v2data::Ctx d{&chrome, {}, nullptr};
+        if (files) d.sc.files = &fs; else { d.sc.omens = &om; d.omenOffset = omenOff; }
+        return d;
+    }
+    void present() { now += 20; r.present(c(), now, false, -1, -1, false, esc, 0); }
+    int block(uint8_t kind, uint8_t arg, bool modeOn) {
+        const v2theme::Screen& sc = OF.screens[r.screen()];
+        for (int i = 0; i < sc.n; ++i) {
+            const v2theme::Block& b = OF.blocks[sc.first + i];
+            if (b.tap.kind == kind && b.tap.arg == arg && b.mode != v2data::M_NONE && b.modeNot != modeOn) return i;
+        }
+        return -1;
+    }
+    int value(v2data::Src src) {
+        const v2theme::Screen& sc = OF.screens[r.screen()];
+        for (int i = 0; i < sc.n; ++i) if (OF.blocks[sc.first + i].type == v2theme::B_VALUE && OF.blocks[sc.first + i].source == src) return i;
+        return -1;
+    }
+    bool listed(const uieng::Rect& want) {
+        uieng::HitList hl; r.hits(hl, false);
+        for (int i = 0; i < hl.count; ++i) if (hl.items[i].rect == want) return true;
+        return false;
+    }
+};
+
+static void hidden_blocks_have_no_taps() {
+    using A = uieng::Action;
+    OFR f(true);
+    const uieng::Rect del{384, 224, 88, 44}, yes{8, 224, 228, 44}, no{244, 224, 228, 44};
+    const int bDel = f.block(v2nav::ACT_FILES_DELETE, 0, false), bYes = f.block(v2nav::ACT_FILES_YES, 0, true), bNo = f.block(v2nav::ACT_FILES_NO, 0, true);
+    uieng::Hit o{};
+    expect(f.listed(del) && !f.listed(yes) && !f.listed(no), "hidden_blocks_have_no_taps: the list mode lists DELETE, not YES / NO");
+    expect(f.r.tap(bDel, f.c(), o) && o.action == A::FileDelete, "hidden_blocks_have_no_taps: DELETE with a deletable selection -> FileDelete");
+    expect(!f.r.tap(bYes, f.c(), o), "hidden_blocks_have_no_taps: a hidden YES taps nothing");
+    f.fs = v2omf::files(v2omf::F_CONFIRM64);
+    f.present();
+    expect(!f.listed(del) && f.listed(yes) && f.listed(no), "hidden_blocks_have_no_taps: in the confirm DELETE's rect is not listed; YES and NO are");
+    expect(!f.r.tap(bDel, f.c(), o), "hidden_blocks_have_no_taps: in the confirm DELETE taps nothing");
+    const bool y = f.r.tap(bYes, f.c(), o) && o.action == A::FileConfirmYes;
+    const bool n = f.r.tap(bNo, f.c(), o) && o.action == A::FileConfirmNo;
+    expect(y && n, "hidden_blocks_have_no_taps: YES -> FileConfirmYes, NO -> FileConfirmNo");
+    f.fs = v2omf::files(v2omf::F_NO_SEL);
+    f.present();
+    expect(f.r.state(bDel).disabled && !f.r.tap(bDel, f.c(), o), "hidden_blocks_have_no_taps: DELETE with nothing deletable looks disabled, taps nothing");
+    f.fs = v2omf::files(v2omf::F_LIST3);
+    f.present();
+    expect(!f.r.state(bDel).disabled, "hidden_blocks_have_no_taps: DELETE with a deletable selection is enabled");
+    const int bRef = f.block(v2nav::ACT_FILES_REFRESH, 0, false);
+    expect(f.r.tap(bRef, f.c(), o) && o.action == A::FileRefresh, "hidden_blocks_have_no_taps: REFRESH -> FileRefresh");
+    // Files' < > follow first > 0 / first + shown < total (decision 8); FilePage +-1.
+    f.fs = v2omf::files(v2omf::F_NINE_AT_6);
+    f.present();
+    const int bPrev = f.block(v2nav::ACT_PAGE, 0, false), bNext = f.block(v2nav::ACT_PAGE, 1, false);
+    expect(!f.r.state(bPrev).disabled && f.r.state(bNext).disabled && !f.r.tap(bNext, f.c(), o) && f.r.tap(bPrev, f.c(), o) && o.action == A::FilePage && o.payload == -1,
+           "hidden_blocks_have_no_taps: Files at 7-9 / 9: > disabled, < -> FilePage -1");
+    // Omens' < > are never disabled (v1 draws them the same), in either mode.
+    OFR m(false);
+    const int lPrev = m.block(v2nav::ACT_PAGE, 0, false), dPrev = m.block(v2nav::ACT_PAGE, 0, true), dNext = m.block(v2nav::ACT_PAGE, 1, true);
+    const bool listPrev = !m.r.state(lPrev).disabled && m.r.tap(lPrev, m.c(), o) && o.action == A::AlertPage && o.payload == -1;
+    m.om = v2omf::omens(v2omf::O_DETAIL_ONE);
+    m.present();
+    expect(listPrev && !m.r.state(dPrev).disabled && !m.r.state(dNext).disabled && !m.r.tap(lPrev, m.c(), o),
+           "hidden_blocks_have_no_taps: Omens' < at offset 0 is enabled (AlertPage -1); the detail's pair too; the list's < is hidden in the detail");
+}
+
+static void alert_test_moves_to_scan() {
+    OFR m(false);
+    const int omens = m.r.screen();
+    uieng::Hit o{};
+    const bool hit = m.r.tap(m.block(v2nav::ACT_ALERT_TEST, 0, false), m.c(), o) && o.action == uieng::Action::AlertTest;
+    const bool stays = m.r.screen() == omens;          // the device moves to Scan (v1 AlertTest); the runner follows it
+    const bool followed = m.r.follow(Screen::Scan) && m.r.screen() == OF.screenFor(v2theme::C_SCAN);
+    m.r.back();
+    expect(hit && stays && followed && m.r.screen() == omens && m.r.engine(),
+           "alert_test_moves_to_scan: TEST ALERT -> AlertTest; the runner follows the device to Scan; back reaches the theme's Omens");
+}
+
+static void detail_survives_evict() {
+    OFR m(false);
+    m.om = v2omf::omens(v2omf::O_DETAIL_P1); m.om.total = 9; m.omenOff = 3;
+    m.present();
+    const int pg = m.value(v2data::S_OMEN_DPAGE);
+    const bool before = pg >= 0 && !strcmp(m.r.state(pg).text, "1 / 2") && m.r.paraLines() == 8;
+    m.om.rows = nullptr; m.om.nRows = 0; m.om.total = 3;   // the log evicts the alert (and more): the device's copy stays
+    m.present();
+    const bool after = !strcmp(m.r.state(pg).text, "1 / 2") && m.r.paraLines() == 8 && m.r.listRows() == 0 && m.r.takeScroll() == 0;
+    uieng::Hit o{};
+    const bool close = m.r.tap(m.block(v2nav::ACT_ALERT_CLOSE, 0, true), m.c(), o) && o.action == uieng::Action::AlertClose;
+    m.om = v2omf::omens(v2omf::O_TOTAL9); m.om.total = 9;   // closed: the list at its offset 3
+    m.present();
+    expect(before && after && close && m.r.listRows() == 3 && m.r.takeScroll() == 0 && m.omenOff == 3,
+           "detail_survives_evict: the detail and its 1 / 2 stay while the log evicts; BACK returns to the list at offset 3");
+}
+
+static void page_in_detail() {
+    OFR m(false);
+    m.om = v2omf::omens(v2omf::O_DETAIL_P1); m.om.total = 9; m.omenOff = 3;
+    m.present();
+    uieng::Hit o{};
+    const bool hit = m.r.tap(m.block(v2nav::ACT_PAGE, 1, true), m.c(), o) && o.action == uieng::Action::AlertPage && o.payload == 1 && !strcmp(o.slot, "v2-page");
+    if (hit && m.om.detail) ++m.om.detailPage;             // the device: AlertPage pages the detail while it is open
+    m.present();
+    const int pg = m.value(v2data::S_OMEN_DPAGE);
+    expect(hit && m.r.takeScroll() == 0 && m.omenOff == 3 && pg >= 0 && !strcmp(m.r.state(pg).text, "2 / 2"),
+           "page_in_detail: > in the detail -> AlertPage +1 (page 2 / 2); the list offset stays 3");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -1094,6 +1221,9 @@ int main() {
     if (!makeOverlap()) { printf("  FAIL overlap theme load\n"); return 1; }
     entry_composes_once(); regions_never_cost_more_than_rows(); entry_shown();
     incremental_equals_full_lists(); one_row_marks_row(); page_then_drag(); disabled_page_does_nothing(); offset_after_shrink(); filter_cells_selected(); device_loop_lists();
+    {   char why[96] = "";
+        if (!v2lfix::loadEngines(OF, {{"omens", v2omf::omensTouchBlocks()}, {"files", v2omf::filesTouchBlocks()}}, why)) { printf("  FAIL omens/files theme: %s\n", why); return 1; } }
+    hidden_blocks_have_no_taps(); alert_test_moves_to_scan(); detail_survives_evict(); page_in_detail();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

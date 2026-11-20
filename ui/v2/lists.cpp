@@ -80,7 +80,7 @@ void field(Src s, const Ctx& d, int row, uint8_t f, char* out, size_t cap, int& 
         const flsr::FileRowV& g = d.sc.files->rows[row];
         switch (f) {
         case FF_TITLE: {
-            char label[ui::FILE_NAME_MAX + 8], clipped[64];
+            char label[ui::FILE_NAME_MAX + 8], clipped[sizeof label];   // all FILE_TITLE_COLS (75) fit
             flsr::fileTitle(g.name ? g.name : "", label, sizeof label);
             snprintf(clipped, sizeof clipped, "%.*s", FILE_TITLE_COLS, label);
             snprintf(out, cap, "%s", clipped);

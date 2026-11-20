@@ -6,6 +6,7 @@
 #include "../ui/v2/builtin.h"
 #include "codex_fixture.h"
 #include "v2_list_fixture.h"
+#include "v2_omens_files_fixture.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -206,6 +207,136 @@ static void open_sets_selected() {
     expect(h.r.listRows() == 3, "open_sets_selected: listRows is the list's 3 visible rows");
 }
 
+// ---- stage 4b: Omens' and Files' rows (plan decisions 1, 3, 8; review focus 2, 3) ----
+static v2theme::Theme OF;
+// One engine screen of OF, its scene, and the device's state the scene is projected from (Omens' offset).
+struct OFH {
+    v2run::Runner r;
+    omnr::OmenScene om = v2omf::omens(v2omf::O_LIST3);
+    flsr::FilesScene fs = v2omf::files(v2omf::F_LIST3);
+    bool files;
+    int omenOff = 0;
+    v2esc::Detector esc;
+    uint32_t now = 10000, downs = 0;
+    explicit OFH(bool onFiles) : files(onFiles) {
+        r.begin(&OF, &builtin);
+        r.go(OF.screenFor(files ? v2theme::C_FILES : v2theme::C_OMENS));
+        pass(false, -1, -1);
+    }
+    v2data::Ctx c() { v2data::Ctx d{}; if (files) d.sc.files = &fs; else { d.sc.omens = &om; d.omenOffset = omenOff; } return d; }
+    bool press(int x, int y) { ++downs; return r.listPress(x, y, c()); }
+    void pass(bool down, int x, int y) { now += 20; r.present(c(), now, down, x, y, false, esc, downs); }
+    bool tap(uieng::Hit& h) { return r.takeListTap(c(), h); }
+    // The screen's "v2" hit on block b (screen-relative) as the hit list holds it now, or -1 (not in the list).
+    int payloadOf(int b) {
+        uieng::HitList hl; r.hits(hl, false);
+        for (int i = 0; i < hl.count; ++i) if (!strcmp(hl.items[i].slot, "v2") && (hl.items[i].payload & 0xFF) == b) return hl.items[i].payload;
+        return -1;
+    }
+};
+static int omenY(int row) { return 84 + row * 44 + 20; }
+static int fileY(int row) { return 52 + row * 44 + 20; }
+// The block on OF's screen s whose on_tap is kind (arg) and whose "when" is mode (negated or not).
+static int ofBlock(int s, uint8_t kind, uint8_t arg, bool modeOn) {
+    const v2theme::Screen& sc = OF.screens[s];
+    for (int i = 0; i < sc.n; ++i) {
+        const v2theme::Block& b = OF.blocks[sc.first + i];
+        if (b.tap.kind == kind && b.tap.arg == arg && b.mode != v2data::M_NONE && b.modeNot != modeOn) return i;
+    }
+    return -1;
+}
+
+static void omen_row_opens_by_id() {
+    OFH h(false);
+    const bool mine = h.press(200, omenY(1));
+    h.pass(true, 200, omenY(1));
+    uieng::Hit hit{};
+    const bool early = h.tap(hit);
+    h.pass(false, -1, -1);
+    const bool one = h.tap(hit);
+    expect(mine && !early && one && hit.action == uieng::Action::AlertOpen && hit.payload == 1 && hit.key && !strcmp(hit.key, "2") && !strcmp(hit.slot, "v2-row"),
+           "omen_row_opens_by_id: row 1 -> AlertOpen, payload 1, key \"2\" (the alert id), on lift");
+    expect(h.r.screen() == OF.screenFor(v2theme::C_OMENS) && !h.r.context().hasSel, "omen_row_opens_by_id: the runner stays on Omens; the Codex selection is untouched");
+    OFH t(false);
+    t.om = v2omf::omens(v2omf::O_TEST_FIRST);
+    t.pass(false, -1, -1);
+    t.press(200, omenY(0)); t.pass(false, -1, -1);
+    uieng::Hit th{};
+    expect(t.tap(th) && th.action == uieng::Action::AlertOpen && !strcmp(th.key, "7"), "omen_row_opens_by_id: the test row opens by its id \"7\"");
+}
+static void file_row_selects_on_lift() {
+    OFH h(true);
+    h.press(200, fileY(1));
+    h.pass(true, 200, fileY(1));
+    uieng::Hit hit{};
+    const bool early = h.tap(hit);
+    h.pass(false, -1, -1);
+    const bool one = h.tap(hit);
+    expect(!early && one && hit.action == uieng::Action::FileSelect && hit.payload == 1 && hit.key && !strcmp(hit.key, "1") &&
+           v2run::fileSelectIndex(hit, 0, 3) == 1, "file_row_selects_on_lift: row 1 -> FileSelect payload 1, key \"1\", on lift; the device selects 1");
+    OFH n(true);
+    n.fs = v2omf::files(v2omf::F_NINE_AT_6);
+    n.pass(false, -1, -1);
+    n.press(200, fileY(2)); n.pass(false, -1, -1);
+    uieng::Hit nh{};
+    expect(n.tap(nh) && nh.payload == 2 && !strcmp(nh.key, "8") && v2run::fileSelectIndex(nh, 6, 9) == 8,
+           "file_row_selects_on_lift: 9 files at offset 6, row 2 -> key \"8\", the device selects 8");
+}
+static void select_after_page() {
+    OFH h(true);
+    h.fs.total = 9;
+    h.pass(false, -1, -1);
+    h.press(200, fileY(1)); h.pass(true, 200, fileY(1));
+    h.fs.firstIndex = 3;                          // the device paged between touch-down and lift
+    h.pass(true, 200, fileY(1));
+    h.pass(false, -1, -1);
+    uieng::Hit hit{};
+    const bool got = h.tap(hit);
+    expect(got && hit.action == uieng::Action::FileSelect && v2run::fileSelectIndex(hit, 3, 9) < 0 && v2run::fileSelectIndex(hit, 0, 9) == 1, "select_after_page: a page between down and lift: the lift's FileSelect (key 1) selects nothing at offset 3");
+}
+static void select_after_shrink() {
+    OFH h(true);
+    h.fs = v2omf::files(v2omf::F_NINE_AT_6);
+    h.pass(false, -1, -1);
+    h.press(200, fileY(2)); h.pass(true, 200, fileY(2));
+    h.fs.total = 7; h.fs.nRows = 1;               // a rescan: 7 files, row 8 gone; the offset is still 6
+    h.pass(true, 200, fileY(2));
+    h.pass(false, -1, -1);
+    uieng::Hit hit{};
+    const bool got = h.tap(hit);
+    expect(got && !strcmp(hit.key, "8") && v2run::fileSelectIndex(hit, 6, 7) < 0, "select_after_shrink: filesN drops to 7 under index 8: the lift's FileSelect selects nothing");
+    uieng::Hit bad{"v2-row", {}, uieng::Action::FileSelect, 1, "x1", ""}, none{"v2-row", {}, uieng::Action::FileSelect, 1, nullptr, ""};
+    uieng::Hit big{"v2-row", {}, uieng::Action::FileSelect, 1, "99999999999", ""}, neg{"v2-row", {}, uieng::Action::FileSelect, -1, "0", ""};
+    expect(v2run::fileSelectIndex(bad, 0, 9) < 0 && v2run::fileSelectIndex(none, 0, 9) < 0 && v2run::fileSelectIndex(big, 0, 9) < 0 &&
+           v2run::fileSelectIndex(neg, 1, 9) < 0, "select_after_shrink: a malformed, missing, huge key or a negative payload selects nothing");
+}
+static void mode_flip_cancels_press() {
+    OFH h(false);
+    h.press(200, omenY(0)); h.pass(true, 200, omenY(0));
+    h.om = v2omf::omens(v2omf::O_DETAIL_P1);    // the detail opens under the finger
+    h.pass(true, 200, omenY(0));
+    h.pass(false, -1, -1);
+    uieng::Hit hit{};
+    expect(!h.tap(hit) && !h.press(200, omenY(0)), "mode_flip_cancels_press: a list press ends with the mode flip; the hidden list takes no new press");
+    OFH f(true);
+    const int del = ofBlock(f.r.screen(), v2nav::ACT_FILES_DELETE, 0, false), yes = ofBlock(f.r.screen(), v2nav::ACT_FILES_YES, 0, true);
+    const int pDel = f.payloadOf(del);
+    f.fs = v2omf::files(v2omf::F_CONFIRM64);     // DELETE committed: the confirm appears where the finger is
+    f.pass(true, 420, 240);
+    uieng::Hit o{};
+    const bool stale = f.r.tapHit(pDel, f.c(), o);
+    const int pYes = f.payloadOf(yes);
+    f.pass(false, -1, -1);
+    const bool fresh = pYes >= 0 && f.r.tapHit(pYes, f.c(), o) && o.action == uieng::Action::FileConfirmYes;
+    expect(pDel >= 0 && !stale && fresh, "mode_flip_cancels_press: a DELETE hit taken before the confirm does nothing; YES from the new hit list does");
+    f.fs = v2omf::files(v2omf::F_LIST3);
+    f.pass(false, -1, -1);
+    const int pYesOld = pYes;
+    f.fs = v2omf::files(v2omf::F_CONFIRM64);
+    f.pass(false, -1, -1);
+    expect(!f.r.tapHit(pYesOld, f.c(), o), "mode_flip_cancels_press: confirm -> list -> confirm: a YES hit from the first confirm does nothing");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     tap_within_slop(); jitter_then_back_is_not_tap(); drag_rows(); direction_constant(); unsampled_tap(); fast_double_tap_tracker(); key_copied(); clamp_scroll();
@@ -216,6 +347,8 @@ int main() {
     if (!v2lfix::load(T, v2lfix::codexList() + "," + filter, v2lfix::echoList(), why)) { printf("  FAIL theme: %s\n", why); return 1; }
     slow_drag_never_escapes(); still_hold_escapes_no_tap(); unsampled_tap_opens_row(); fast_double_tap(); key_snapshot(); screen_change_cancels();
     press_outside_list(); drag_leaves_list(); scroll_clamps(); filter_sets_context(); context_follows_scene_filter(); open_sets_selected();
+    if (!v2lfix::loadEngines(OF, {{"omens", v2omf::omensTouchBlocks()}, {"files", v2omf::filesTouchBlocks()}}, why)) { printf("  FAIL omens/files theme: %s\n", why); return 1; }
+    omen_row_opens_by_id(); file_row_selects_on_lift(); select_after_page(); select_after_shrink(); mode_flip_cancels_press();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

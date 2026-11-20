@@ -14,6 +14,7 @@
 #include "lists.h"
 #include "context.h"
 #include "../codex_render.h"
+#include "../files_render.h"
 
 namespace v2draw {
 
@@ -39,7 +40,8 @@ inline void applyTemplate(const char* tmpl, const char* value, char* out, size_t
 // The present step's state of one block of `screen` (everything but sig, pressed and frame):
 // a value's formatted text and tone, on (the source reads on), selected (a button whose on_tap
 // opens the current screen; stage 4: a filter:k button when the filter is k), disabled (stage 4: page:prev at the
-// top of the screen's list, page:next at its end).
+// top of the screen's shown list, page:next at its end; stage 4b, plan decision 8: never on Omens, which v1 draws the
+// same either way; files.delete while nothing deletable is selected).
 inline void stateOf(const v2theme::Theme& t, int screen, int block, const v2data::Ctx& d, BlockState& out) {
     const v2theme::Block& b = t.blocks[block];
     out.text[0] = 0;
@@ -59,11 +61,13 @@ inline void stateOf(const v2theme::Theme& t, int screen, int block, const v2data
         const int f = d.sc.codex ? d.sc.codex->filter : d.ctx ? d.ctx->filter : -1;
         out.selected = f == b.tap.arg;
     }
-    if (b.tap.kind == v2nav::ACT_PAGE) {
+    if (b.tap.kind == v2nav::ACT_FILES_DELETE) out.disabled = !(d.sc.files && d.sc.files->deletable);
+    if (b.tap.kind == v2nav::ACT_PAGE && t.wraps(screen) != v2theme::C_OMENS) {
         const v2theme::Screen& sc = t.screens[screen];
+        const uint8_t modes = modeBits(d);
         for (int i = 0; i < sc.n; ++i) {
             const v2theme::Block& l = t.blocks[sc.first + i];
-            if (l.type != v2theme::B_LIST) continue;
+            if (l.type != v2theme::B_LIST || !shownUnder(t, sc.first + i, modes)) continue;   // a list hidden by its mode pages nothing
             int off = 0, shown = 0, total = 0;
             v2list::page((v2data::Src)l.source, d, off, shown, total);
             out.disabled = b.tap.arg == 0 ? off <= 0 : off + shown >= total;

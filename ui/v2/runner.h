@@ -17,8 +17,11 @@
 // and the screen context (filter, selected row) lives here. Those members are in runner.cpp.
 //
 // Stage 4b: a block whose mode ("when") is off is hidden: it draws nothing, and is not the screen's list or para (listRows,
-// paraLines, list presses). A group's "when" hides every block under it. The runner keeps the mode bits of the last
-// present; when they change the whole panel is repainted once (plan decision 1).
+// paraLines, list presses), nor in the hit list, nor a tap or hold. A group's "when" hides every block under it. The runner
+// keeps the mode bits of the last present; when they change the whole panel is repainted once and the press in progress
+// ends (plan decision 1): a list press taps nothing, and a "v2" hit listed before the flip is refused (its payload
+// carries the mode generation). Row taps by the list's spec: Codex OpenDeviceDetail, Omens AlertOpen (key = the alert id),
+// Files FileSelect (payload = the visible row, key = its absolute index; the device applies it by fileSelectIndex).
 #pragma once
 #include <string.h>
 #include "theme.h"
@@ -40,6 +43,20 @@ static_assert((int)v2theme::C_SCAN == (int)uinav::Screen::Scan && (int)v2theme::
               (int)v2theme::C_ASPECT == (int)uinav::Screen::Aspect && (int)v2theme::C_DETAIL == (int)uinav::Screen::Detail &&
               (int)v2theme::C_FILES == (int)uinav::Screen::Files && (int)v2theme::C_N == (int)uinav::Screen::Files + 1,
               "v2theme::Classic must list the engine screens in uinav::Screen order");
+
+// The device's rule for a Files row tap (plan decision 3, review focus 3): the absolute index a FileSelect hit selects,
+// or -1 when it no longer names the row it went down on: the key (the absolute index at touch-down, decimal) is
+// missing or malformed, the offset moved since (offset + payload is no longer that index), or the list shrank below
+// it (index >= filesN).
+inline int fileSelectIndex(const uieng::Hit& h, int offset, int filesN) {
+    if (!h.key || !h.key[0] || h.payload < 0) return -1;
+    int idx = 0, n = 0;
+    for (const char* p = h.key; *p; ++p, ++n) {
+        if (*p < '0' || *p > '9' || n >= 6) return -1;
+        idx = idx * 10 + (*p - '0');
+    }
+    return idx < filesN && offset + h.payload == idx ? idx : -1;
+}
 
 constexpr uint32_t RING_FROM_MS = 1000, RING_STEP_MS = 125;   // the ring shows from 1 s of a still hold, 16 steps to 3 s
 static_assert(RING_FROM_MS + v2draw::RING_STEPS * RING_STEP_MS == v2esc::HOLD_MS, "the ring fills exactly when the way out fires");
@@ -86,7 +103,9 @@ public:
     // Rows to scroll (signed, plan decision 1), clamped (v2touch::clampScroll) against the last presented page; the
     // device adds them to the list's offset and re-projects.
     int takeScroll();
-    // A row tap on lift: {slot "v2-row", OpenDeviceDetail, row, key copied at touch-down}; sets the context's selection.
+    // A row tap on lift: {slot "v2-row", the source's row action, row, key copied at touch-down}: codex.filtered
+    // OpenDeviceDetail (sets the context's selection), omens.rows AlertOpen (key = the alert id), files.rows FileSelect
+    // (key = the absolute index).
     bool takeListTap(const v2data::Ctx& d, uieng::Hit& out);
     int listRows() const;                                   // the screen's list's visible rows (0: no list)
     int paraLines() const;                                  // the screen's para block's lines per page (0: none shown; stage 4b)
@@ -112,6 +131,12 @@ public:
         const uint8_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
         const bool flip = bits != modeBits_;
         modeBits_ = bits;
+        if (flip) {   // the press in progress ends: nothing on the new mode fires until the finger lifts (review focus 2)
+            gesture_.cancel();
+            tapPending_ = false;
+            scrollRows_ = 0;
+            ++modeGen_;
+        }
         const v2data::Ctx d = withPick(d0);
         syncContext(d);
         if (!v1Chrome) listSample(d, down, x, y, touchDowns, esc);
@@ -228,7 +253,8 @@ public:
     }
 
     // The screen's hit list (plan decision 8): v1 hits outside the classic rect dropped (all of them on a
-    // block-only screen), then the tap blocks topmost first as {"v2", OrientToggle, screen << 8 | block index}.
+    // block-only screen), then the shown tap blocks topmost first as {"v2", OrientToggle, mode generation << 16 |
+    // screen << 8 | block index}.
     void hits(uieng::HitList& h, bool v1Chrome) const {
         if (v1Chrome) return;
         constexpr int CAP = (int)(sizeof h.items / sizeof h.items[0]);
@@ -247,7 +273,8 @@ public:
             const v2theme::Block& b = theme_->blocks[sc.first + i];
             if (!b.tap.kind && !b.hold.kind) continue;
             if (b.type == v2theme::B_LIST) continue;           // its presses go through listPress
-            h.add("v2", uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}, uieng::Action::OrientToggle, screen_ << 8 | i, nullptr, "v2 block");
+            if (!v2draw::shownUnder(*theme_, sc.first + i, modeBits_)) continue;   // hidden by its mode: no tap
+            h.add("v2", uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}, uieng::Action::OrientToggle, payloadOf(i), nullptr, "v2 block");
         }
     }
 
@@ -257,11 +284,13 @@ public:
         const v2theme::Screen& sc = theme_->screens[screen_];
         if (block < 0 || block >= sc.n) return false;
         const v2theme::Block& b = theme_->blocks[sc.first + block];
-        return act(b.tap, b.r, c, out);
+        if (!v2draw::shownUnder(*theme_, sc.first + block, modeBits_)) return false;   // hidden by its mode
+        return act(b.tap, b.r, c, out, block);
     }
-    // A committed "v2" hit from hits(): refused when it was taken on another screen (a press queued before a change).
+    // A committed "v2" hit from hits(): refused when it was taken on another screen or under other modes (a press
+    // queued before a change; a mode flip ends the press).
     bool tapHit(int payload, const v2data::Ctx& c, uieng::Hit& out) {
-        if ((payload >> 8) != screen_) return false;
+        if (payload < 0 || (payload & ~0xFF) != (payloadOf(0) & ~0xFF)) return false;
         return tap(payload & 0xFF, c, out);
     }
     // The touch sampler's hold fired on holdRect(): the screen's on_hold block, or today's bridge chip in the fallback.
@@ -284,9 +313,10 @@ private:
 
     int holdBlock() const {
         const v2theme::Screen& sc = theme_->screens[screen_];
-        for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].hold.kind) return i;
+        for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].hold.kind && v2draw::shownUnder(*theme_, sc.first + i, modeBits_)) return i;
         return -1;
     }
+    int payloadOf(int block) const { return (int)(modeGen_ & 0x7F) << 16 | screen_ << 8 | block; }
     // The context the blocks read: the picker, the screen context, the list's rows and (stage 4b) the shown para block's
     // lines per page and columns.
     v2data::Ctx withPick(const v2data::Ctx& d) const;
@@ -310,6 +340,7 @@ private:
     }
     void enter(int s) {
         screen_ = s;
+        modeBits_ = 1;                                       // no mode known on the new screen until its first present
         const int w = theme_->wraps(s);                      // an engine screen: the router is on its classic (Scan)
         if (w >= 0) lastClassic_ = w;
         memset(st_, 0, sizeof st_);
@@ -362,7 +393,8 @@ private:
         return true;
     }
 
-    bool act(const v2theme::Action& a, const v2theme::Rect16& r16, const v2data::Ctx& d, uieng::Hit& out) {
+    // block: the screen-relative block whose on_tap this is (-1: a hold), for its disabled look.
+    bool act(const v2theme::Action& a, const v2theme::Rect16& r16, const v2data::Ctx& d, uieng::Hit& out, int block = -1) {
         static const scanr::ChromeState kNoChrome{};
         const scanr::ChromeState& c = d.chrome ? *d.chrome : kNoChrome;
         using A = uieng::Action;
@@ -396,19 +428,38 @@ private:
             return true;
         case v2nav::ACT_OPEN_THREAT: out = hit("v2-threat", r, A::OpenThreatDetail, 0); return true;   // the device attaches the matched key
         case v2nav::ACT_PAGE: {   // the device pages the screen's list by listRows() (it handles "v2-page" itself)
-            v2draw::BlockState st{};
-            const v2theme::Screen& sc = theme_->screens[screen_];
-            for (int i = 0; i < sc.n; ++i)
-                if (theme_->blocks[sc.first + i].tap.kind == a.kind && theme_->blocks[sc.first + i].tap.arg == a.arg) { v2draw::stateOf(*theme_, screen_, sc.first + i, withPick(d), st); break; }
-            if (st.disabled) return false;   // final review I1: a page button that looks disabled does nothing
-            out = hit("v2-page", r, theme_->wraps(screen_) == v2theme::C_ECHOES ? A::EchoPage : A::CodexPage, a.arg ? 1 : -1);
+            if (disabled(a, block, d)) return false;   // final review I1: a page button that looks disabled does nothing
+            // Omens: v1 AlertPage (the detail's text while it is open, else the list); Files: v1 FilePage.
+            const int w = theme_->wraps(screen_);
+            const A pa = w == v2theme::C_ECHOES ? A::EchoPage : w == v2theme::C_OMENS ? A::AlertPage : w == v2theme::C_FILES ? A::FilePage : A::CodexPage;
+            out = hit("v2-page", r, pa, a.arg ? 1 : -1);
             return true;
         }
+        // Stage 4b (plan decision 8): Omens' and Files' taps, v1's actions (the loader keeps them on their engine screen).
+        // alert.test: the device pushes the test alert and moves to Scan; the runner follows it (follow), as stage 3's moved.
+        case v2nav::ACT_ALERT_TEST: out = hit("v2-alert", r, A::AlertTest, 0); return true;
+        case v2nav::ACT_ALERT_CLOSE: out = hit("v2-alert", r, A::AlertClose, 0); return true;
+        case v2nav::ACT_FILES_REFRESH: out = hit("v2-files", r, A::FileRefresh, 0); return true;
+        case v2nav::ACT_FILES_DELETE: if (disabled(a, block, d)) return false; out = hit("v2-files", r, A::FileDelete, 0); return true;
+        case v2nav::ACT_FILES_YES: out = hit("v2-files", r, A::FileConfirmYes, 0); return true;
+        case v2nav::ACT_FILES_NO: out = hit("v2-files", r, A::FileConfirmNo, 0); return true;
         case v2nav::ACT_THEME_PREV: pick_.step(-1); return false;
         case v2nav::ACT_THEME_NEXT: pick_.step(1); return false;
         case v2nav::ACT_THEME_USE: { v2pick::Use u{}; if (pick_.use(u)) { use_ = u; useWanted_ = true; } return false; }
         default: return false;
         }
+    }
+    // The tapped block's disabled look (block -1, a hold: the first shown block with that on_tap).
+    bool disabled(const v2theme::Action& a, int block, const v2data::Ctx& d) const {
+        const v2theme::Screen& sc = theme_->screens[screen_];
+        for (int i = block >= 0 ? block : 0; i < sc.n; ++i) {
+            const v2theme::Block& b = theme_->blocks[sc.first + i];
+            if (block < 0 && (b.tap.kind != a.kind || b.tap.arg != a.arg || !v2draw::shownUnder(*theme_, sc.first + i, modeBits_))) continue;
+            v2draw::BlockState st{};
+            v2draw::stateOf(*theme_, screen_, sc.first + i, withPick(d), st);
+            return st.disabled;
+        }
+        return false;
     }
 
     // FNV-1a over what the block shows; indicators also draw from raw chrome fields, Scan's parts from the scene.
@@ -483,6 +534,7 @@ private:
     int tapRow_ = -1, scrollRows_ = 0, listOff_ = 0, listTotal_ = 0;
     int listRaw_ = 0;            // the device's offset as presented (listOff_: the same, clamped when past the end)
     uint8_t modeBits_ = 1;       // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
+    uint8_t modeGen_ = 0;        // stage 4b: mode flips so far (in "v2" hit payloads: a hit from before a flip is refused)
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";
     uint8_t pressBand_ = 0, tapBand_ = 0;
     uint32_t rowSig_[v2lim::MAX_LIST_ROWS] = {};

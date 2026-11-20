@@ -78,6 +78,10 @@ bool Runner::listPress(int x, int y, const v2data::Ctx& d0) {
     int row = (y - b.r.y) / b.rowH;
     if (row >= v2listdraw::shown(b, d)) row = -1;
     pressName_[0] = 0; pressBand_ = 0;
+    // The row's key at touch-down (Codex, Omens: its id; Files: its absolute index, plan decision 3); a row with none taps nothing.
+    char key[sizeof tapKey_] = "";
+    if (row >= 0 && !v2list::keyText(src, d, row, key, sizeof key)) row = -1;
+    // Codex: the name and band the screen context's selection shows (selected.name / selected.band) after the open.
     if (row >= 0 && src == v2data::S_CODEX_ROWS) {
         int band = 0, n = 0;
         char t[8];
@@ -85,7 +89,7 @@ bool Runner::listPress(int x, int y, const v2data::Ctx& d0) {
         v2list::field(src, d, row, v2data::CF_BAND, t, sizeof t, band);
         pressBand_ = (uint8_t)band;
     }
-    gesture_.press(x, y, row, row >= 0 ? v2list::key(src, d, row) : nullptr);
+    gesture_.press(x, y, row, row >= 0 ? key : nullptr);
     return true;
 }
 
@@ -126,12 +130,23 @@ bool Runner::takeListTap(const v2data::Ctx& d, uieng::Hit& out) {
     const int i = listBlock();
     if (i < 0) return false;
     const v2theme::Block& b = theme_->blocks[theme_->screens[screen_].first + i];
-    ctx_.hasSel = true;
+    const v2list::Spec* sp = v2list::spec((v2data::Src)b.source);
+    if (!sp) return false;
+    const uieng::Rect r{b.r.x, b.r.y + tapRow_ * b.rowH, b.r.w, b.rowH};
+    if (sp->indexKey) {   // Files: payload = the visible row, key = its absolute index at touch-down (plan decision 3)
+        out = uieng::Hit{"v2-row", r, uieng::Action::FileSelect, tapRow_, tapKey_, "v2 list row"};
+        return true;
+    }
+    if (sp->engine == v2theme::C_OMENS) {   // v1 AlertOpen: the detail on Omens itself, key = the alert id
+        out = uieng::Hit{"v2-row", r, uieng::Action::AlertOpen, tapRow_, tapKey_, "v2 list row"};
+        return true;
+    }
+    ctx_.hasSel = true;   // Codex: Detail shows the opened row (the screen context, plan decision 14)
     ctx_.selKind = b.source;
     ctx_.selBand = tapBand_;
     snprintf(ctx_.selKey, sizeof ctx_.selKey, "%s", tapKey_);
     snprintf(ctx_.selName, sizeof ctx_.selName, "%s", tapName_);
-    out = uieng::Hit{"v2-row", uieng::Rect{b.r.x, b.r.y + tapRow_ * b.rowH, b.r.w, b.rowH}, uieng::Action::OpenDeviceDetail, tapRow_, ctx_.selKey, "v2 list row"};
+    out = uieng::Hit{"v2-row", r, uieng::Action::OpenDeviceDetail, tapRow_, ctx_.selKey, "v2 list row"};
     return true;
 }
 

@@ -5,6 +5,7 @@
 #include "omens_fixture.h"
 #include "files_fixture.h"
 #include <cstring>
+#include <string>
 
 namespace v2omf {
 
@@ -86,6 +87,34 @@ inline flsr::FilesScene files(FilesState st, uint8_t theme = 0, uint32_t now = 5
     default: break;
     }
     return s;
+}
+
+// Engine screens for the touch tests (Task 5), v1 Waveshare geometry: Omens' list (on_tap open) and its bar, then the
+// detail (para, its page value, unframed < > and BACK): two button pairs, one per mode. Files' list (on_tap select) and
+// bar (< > REFRESH DELETE), hidden in the confirm, which shows YES / NO over the bar.
+inline std::string omensTouchBlocks() {
+    const std::string L = ",\"when\":\"!omens.detail\"}", D = ",\"when\":\"omens.detail\"}";
+    return "{\"type\":\"list\",\"rect\":[8,84,464,132],\"source\":\"omens.rows\",\"row_h\":44,\"on_tap\":\"open\",\"rows\":"
+           "[{\"kind\":\"text\",\"rect\":[7,1,300,7],\"field\":\"omen\"}]" + L +
+           ",{\"type\":\"button\",\"rect\":[8,224,44,44],\"label\":\"<\",\"on_tap\":\"page:prev\"" + L +
+           ",{\"type\":\"button\",\"rect\":[428,224,44,44],\"label\":\">\",\"on_tap\":\"page:next\"" + L +
+           ",{\"type\":\"button\",\"rect\":[56,224,368,44],\"label\":\"TEST ALERT\",\"on_tap\":\"alert.test\"" + L +
+           ",{\"type\":\"para\",\"rect\":[8,76,464,148],\"source\":\"omens.detail\",\"scale\":2,\"text_x\":4,\"line_h\":18,\"lines\":8" + D +
+           ",{\"type\":\"value\",\"rect\":[200,250,80,10],\"source\":\"omens.detail_page\"" + D +
+           ",{\"type\":\"button\",\"rect\":[8,224,44,44],\"label\":\"<\",\"on_tap\":\"page:prev\"" + D +
+           ",{\"type\":\"button\",\"rect\":[428,224,44,44],\"label\":\">\",\"on_tap\":\"page:next\"" + D +
+           ",{\"type\":\"button\",\"rect\":[56,224,368,44],\"label\":\"BACK TO OMENS\",\"on_tap\":\"alert.close\"" + D;
+}
+inline std::string filesTouchBlocks() {
+    const std::string L = ",\"when\":\"!files.confirm\"}", C = ",\"when\":\"files.confirm\"}";
+    return "{\"type\":\"list\",\"rect\":[8,52,464,172],\"source\":\"files.rows\",\"row_h\":44,\"on_tap\":\"select\",\"rows\":"
+           "[{\"kind\":\"text\",\"rect\":[6,7,400,7],\"field\":\"title\"}]" + L +
+           ",{\"type\":\"button\",\"rect\":[8,224,44,44],\"label\":\"<\",\"on_tap\":\"page:prev\"" + L +
+           ",{\"type\":\"button\",\"rect\":[56,224,44,44],\"label\":\">\",\"on_tap\":\"page:next\"" + L +
+           ",{\"type\":\"button\",\"rect\":[104,224,276,44],\"label\":\"REFRESH\",\"on_tap\":\"files.refresh\"" + L +
+           ",{\"type\":\"button\",\"rect\":[384,224,88,44],\"label\":\"DELETE\",\"on_tap\":\"files.delete\"" + L +
+           ",{\"type\":\"button\",\"rect\":[8,224,228,44],\"label\":\"YES\",\"on_tap\":\"files.yes\"" + C +
+           ",{\"type\":\"button\",\"rect\":[244,224,228,44],\"label\":\"NO\",\"on_tap\":\"files.no\"" + C;
 }
 
 }  // namespace v2omf
