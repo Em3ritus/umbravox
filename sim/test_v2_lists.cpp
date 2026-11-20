@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 using namespace v2data;
 
 static int fails = 0, checks = 0;
@@ -747,16 +748,16 @@ static void mesh_longest_strings() {
 static void domain_rows_spec() {
     const v2list::Spec* p = v2list::spec(S_DOMAIN_ROWS);
     const int bands = uieng::domainRowBands(uieng::domain(480, 320)) - 1;   // v1's row bands at 56 px
-    expect(p && p->engine == v2theme::C_DOMAIN && p->keyed && !p->indexKey && p->rowAction == v2nav::ACT_OPEN_ROW && p->nFields == DOF_N,
-           "domain_rows_spec: domain screen, keyed, opens a row, 6 fields");
+    expect(p && p->engine == v2theme::C_DOMAIN && p->keyed && !p->indexKey && p->rowAction == v2nav::ACT_OPEN_ROW && p->nFields == DOF_N && DOF_N == 7,
+           "domain_rows_spec: domain screen, keyed, opens a row, 7 fields");
     expect(p && p->window == bands && bands == 3 && listWindow(S_DOMAIN_ROWS) == 3 && listSrc(S_DOMAIN_ROWS) && listKeyed(S_DOMAIN_ROWS),
            "domain_rows_spec: the window is v1's 3 row bands at 56 px");
-    const char* names[6] = {"label", "band", "rssi", "chan", "mac", "key"};
+    const char* names[7] = {"label", "band", "rssi", "chan", "mac", "key", "stats"};
     bool ok = p != nullptr;
-    for (uint8_t f = 0; ok && f < 6; ++f) { uint8_t back = 0xFF; ok &= !strcmp(fieldName(S_DOMAIN_ROWS, f), names[f]) && fieldFrom(S_DOMAIN_ROWS, names[f], back) && back == f; }
+    for (uint8_t f = 0; ok && f < 7; ++f) { uint8_t back = 0xFF; ok &= !strcmp(fieldName(S_DOMAIN_ROWS, f), names[f]) && fieldFrom(S_DOMAIN_ROWS, names[f], back) && back == f; }
     uint8_t none = 0;
-    ok &= !fieldFrom(S_DOMAIN_ROWS, "threat", none) && !fieldFrom(S_DOMAIN_ROWS, "stats", none);
-    expect(ok, "domain_rows_spec: fields label, band, rssi, chan, mac, key in that order; no threat field");
+    ok &= !fieldFrom(S_DOMAIN_ROWS, "threat", none);
+    expect(ok, "domain_rows_spec: fields label, band, rssi, chan, mac, key, stats in that order; no threat field");
     expect(p && p->rowColour && !strcmp(p->rowColour, "band") && fieldIsFlag(S_DOMAIN_ROWS, DOF_BAND) && !fieldIsFlag(S_DOMAIN_ROWS, DOF_LABEL),
            "domain_rows_spec: rows are coloured by band; band is read as a number");
     expect(engineOf(S_DOMAIN_ROWS) == v2theme::C_DOMAIN && engineOf(S_DOMAIN_RANGE) == v2theme::C_DOMAIN && !paraSrc(S_DOMAIN_ROWS), "domain_rows_spec: the sources belong to the Domain screen");
@@ -803,6 +804,47 @@ static void domain_fields() {
     expect(v2list::rows(S_DOMAIN_ROWS, none) == 0 && v2list::rows(S_DOMAIN_ROWS, wrong) == 0 && value(S_DOMAIN_RANGE, none) == "" && value(S_DOMAIN_RANGE, wrong) == "" &&
                o2 == 0 && s2 == 0 && t2 == 0 && v2list::key(S_DOMAIN_ROWS, wrong, 0) == nullptr,
            "domain_fields: no Domain scene reads nothing");
+}
+
+// v1 paints the stats line at (16, rowY + 46) in the band colour (ui/domain_render.h composeStrip). Overdrawing the field's text
+// at that spot on v1's own frame must change nothing: the glyphs land on the glyphs v1 already drew.
+static void domain_stats() {
+    using namespace v2md;
+    const domr::DomainScene sc = domain(DS_ROWS3);
+    Ctx d{}; d.sc.domain = &sc;
+    expect(fieldOf(S_DOMAIN_ROWS, d, 0, DOF_STATS) == "2.4G CH6  -52 dBm" && fieldOf(S_DOMAIN_ROWS, d, 1, DOF_STATS) == "5G CH44  -67 dBm" &&
+               fieldOf(S_DOMAIN_ROWS, d, 2, DOF_STATS) == "2.4G CH0  -80 dBm",
+           "domain_stats: stats is v1's line (2.4G, 5G, BLE reads 2.4G; two spaces before the RSSI)");
+    char want[40];
+    bool same = true;
+    for (int i = 0; i < 3; ++i) { domr::rowStats(sc.rows[i], want, sizeof want); same &= fieldOf(S_DOMAIN_ROWS, d, i, DOF_STATS) == want; }
+    expect(same, "domain_stats: equals domr::rowStats, the call composeStrip makes");
+    // the longest line: 5G, the widest channel and RSSI the types allow
+    domr::DomRow big = {"w:aabbccddeeff", "X", 1, -2147483647 - 1, 2147483647, "AA:BB:CC:DD:EE:FF"};
+    domr::DomainScene bs = sc; bs.rows = &big; bs.nRows = 1;
+    Ctx db{}; db.sc.domain = &bs;
+    domr::rowStats(big, want, sizeof want);
+    const std::string got = fieldOf(S_DOMAIN_ROWS, db, 0, DOF_STATS);
+    printf("  measured: longest stats %zu chars: \"%s\"\n", got.size(), got.c_str());
+    expect(got == want && got.size() < sizeof want - 1, "domain_stats: the longest line the types allow is whole");
+    // pixels: v1's frame with the field's text drawn over it again is unchanged, for 0, 1 and a full list
+    bool px = true;
+    for (DomainState st : {DS_DEMO2, DS_HIDDEN, DS_ROWS3, DS_LONG_NAMES}) {
+        const domr::DomainScene v = domain(st);
+        std::vector<uint16_t> a((size_t)480 * 320, 0), b;
+        scanr::S s(a.data(), 480, 0, 320);
+        domr::composeStrip(s, 480, 320, v);
+        b = a;
+        scanr::S s2(b.data(), 480, 0, 320);
+        Ctx dv{}; dv.sc.domain = &v;
+        const uieng::DomainLayout L = uieng::domain(480, 320);
+        for (int i = 0; i < v.nRows && i < uieng::domainRowBands(L) - 1; ++i) {
+            const uieng::Rect rr = uieng::domainRow(L, i);
+            scanr::txt(s2, L.contacts.x + 8, rr.y + rr.h - 10, fieldOf(S_DOMAIN_ROWS, dv, i, DOF_STATS).c_str(), 1, domr::bandColor(v.rows[i].band));
+        }
+        px &= a == b;
+    }
+    expect(px, "domain_stats: the field's text over v1's frame changes no pixel (0 rows is vacuous: 1, 2, 3 rows and long names)");
 }
 
 static bool sameDomain(const domr::DomainScene& a, const domr::DomainScene& b) {
@@ -870,7 +912,7 @@ int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     codex_fields(); echo_fields(); page_values(); empty_text(); null_scene_reads_empty(); projection_matches_v1(); context_sources(); spec_table();
     omen_fields(); file_fields(); omen_keys(); file_keys(); para_omens(); para_files_name(); values(); list_words(); modes(); fmt_size_matches_v1(); projection_rows(); file_title_bound();
-    mesh_sources_per_page(); mesh_longest_strings(); domain_rows_spec(); domain_fields(); projection_matches_v1_mesh_domain();
+    mesh_sources_per_page(); mesh_longest_strings(); domain_rows_spec(); domain_fields(); domain_stats(); projection_matches_v1_mesh_domain();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

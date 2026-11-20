@@ -80,7 +80,7 @@ void field(Src s, const Ctx& d, int row, uint8_t f, char* out, size_t cap, int& 
         }
         return;
     }
-    if (s == S_DOMAIN_ROWS) {   // the stats pieces are v1's: "<5G|2.4G> CH<n>  <rssi> dBm" (ui/domain_render.h)
+    if (s == S_DOMAIN_ROWS) {   // band, rssi and chan are the pieces of v1's stats line; stats is the line itself (domr::rowStats)
         if (row < 0 || row >= rows(s, d)) return;
         const domr::DomRow& g = d.sc.domain->rows[row];
         switch (f) {
@@ -90,6 +90,7 @@ void field(Src s, const Ctx& d, int row, uint8_t f, char* out, size_t cap, int& 
         case DOF_CHAN: num = g.chan; snprintf(out, cap, "CH%d", g.chan); break;
         case DOF_MAC: snprintf(out, cap, "%s", g.mac ? g.mac : ""); break;
         case DOF_KEY: snprintf(out, cap, "%s", g.key ? g.key : ""); break;
+        case DOF_STATS: { char buf[40]; domr::rowStats(g, buf, sizeof buf); snprintf(out, cap, "%s", buf); break; }   // v1's own, buffer and all
         default: break;
         }
         return;

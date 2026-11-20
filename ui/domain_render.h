@@ -81,6 +81,12 @@ struct MapDot  { int dx, dy; uint8_t band; bool threat; };
 struct TrackDot{ int dx, dy; };
 struct DomRow { const char* key; const char* label; uint8_t band; int rssi=0; int chan=0; const char* mac=""; };
 
+// The stats line under a located row's MAC: "<5G|2.4G> CH<n>  <rssi> dBm" (two spaces before the RSSI). composeStrip paints it and
+// the v2 engine's domain.rows `stats` field reads it, so there is one copy of the wording.
+inline void rowStats(const DomRow& row, char* out, size_t n) {
+    snprintf(out, n, "%s CH%d  %d dBm", row.band == 1 ? "5G" : "2.4G", row.chan, row.rssi);
+}
+
 struct DomainScene {
     // status chrome (projected by scanr::gpsLabel / recLabel, same as SCAN)
     GnssFix  gps;
@@ -221,7 +227,7 @@ inline void composeStrip(scanr::S& s, int W, int H, const DomainScene& sc) {
         if(name[split])
             txt(s,cc.x+8,ry+4+scanr::lineH(scale)+2,name+split+(name[split]==' '),scale,pal::BRIGHT);
         txt(s,cc.x+8,ry+rh-20,row.mac?row.mac:"",1,pal::DIM);
-        snprintf(buf,sizeof buf,"%s CH%d  %d dBm",row.band==1?"5G":"2.4G",row.chan,row.rssi);
+        rowStats(row,buf,sizeof buf);
         txt(s,cc.x+8,ry+rh-10,buf,1,bandColor(row.band));
     }
     if(!sc.nRows) {

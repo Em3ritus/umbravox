@@ -34,6 +34,7 @@
 #include "../router.h"
 #include "../scan_present.h"
 #include "../omens_render.h"   // omnr::detailLines (alertDetailPage)
+#include "../mesh_render.h"    // mshr::PageText: one per present on the Mesh screen
 
 namespace v2run {
 
@@ -142,7 +143,13 @@ public:
     // is marked: today's screen is drawn and scheduled by v1 (plan decision 3).
     // touchDowns: the sampler's touch-down count (the list gesture's lift between samples). A drag on the list disarms
     // esc for that press (plan decision 5).
-    void present(const v2data::Ctx& d0, uint32_t now, bool down, int x, int y, bool v1Chrome, v2esc::Detector& esc, uint32_t touchDowns = 0) {
+    void present(const v2data::Ctx& in, uint32_t now, bool down, int x, int y, bool v1Chrome, v2esc::Detector& esc, uint32_t touchDowns = 0) {
+        // Stage 5 (plan decision 4): the Mesh page's text is formatted ONCE per present, here, and every source and mode of the
+        // frame (this present, the compose slices and taps that follow it) reads that one PageText through Ctx::mpage.
+        v2data::Ctx d0 = in;
+        if (d0.sc.mesh && !d0.mpage) { mshr::pageText(*d0.sc.mesh, meshText_); meshOk_ = true; }
+        else if (!d0.sc.mesh) meshOk_ = false;
+        if (meshOk_ && d0.sc.mesh && !d0.mpage) d0.mpage = &meshText_;
         const uint16_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
         const bool flip = bits != modeBits_;
         const uint16_t wasBits = modeBits_;
@@ -554,6 +561,8 @@ private:
     bool tapPending_ = false;
     int tapRow_ = -1, scrollRows_ = 0, listOff_ = 0, listTotal_ = 0;
     int listRaw_ = 0;            // the device's offset as presented (listOff_: the same, clamped when past the end)
+    mshr::PageText meshText_{};  // stage 5: the Mesh page's text of the last present (the runner lives in PSRAM; ~700 B)
+    bool meshOk_ = false;        // meshText_ was formatted from a Mesh scene
     uint16_t modeBits_ = 1;      // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
     uint8_t modeGen_ = 0;        // stage 4b: mode flips so far (in "v2" hit payloads: a hit from before a flip is refused)
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";

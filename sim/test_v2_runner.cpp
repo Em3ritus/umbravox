@@ -16,6 +16,7 @@
 #include "echoes_fixture.h"
 #include "v2_list_fixture.h"
 #include "v2_omens_files_fixture.h"
+#include "v2_mesh_domain_fixture.h"
 #include "../ui/echoes_render.h"
 #include "../ui/codex_render.h"
 #include <map>
@@ -1301,6 +1302,52 @@ static void window_rows_in_mode() {
            "window_rows_in_mode: Omens' detail and Files' confirm hide the list (listRows 0); windowRows keeps its 3 rows");
 }
 
+// ---- stage 5 fix round: one Mesh PageText per present ----
+static v2theme::Theme MD;
+static std::vector<uint16_t> meshFrame(v2run::Runner& r, const v2data::Ctx& d) {
+    std::vector<uint16_t> fb((size_t)480 * 320, 0), buf((size_t)480 * 16);
+    for (int y = 0; y < 320; y += 16) { scanr::S s(buf.data(), 480, y, 16); r.compose(s, d); memcpy(fb.data() + (size_t)y * 480, buf.data(), buf.size() * 2); }
+    return fb;
+}
+static void mesh_one_page_text_per_present() {
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    mshr::MeshScene sc = v2md::mesh(v2md::MS_SCAN_FRESH);
+    v2run::Runner r;
+    r.begin(&MD, &builtin);
+    r.go(MD.screenFor(v2theme::C_MESH));
+    v2data::Ctx d{&chrome, {}, nullptr};
+    d.sc.mesh = &sc;
+    r.present(d, 10020, false, -1, -1, false, esc, 0);
+    auto blockOf = [&](v2data::Src src) { const v2theme::Screen& s = MD.screens[r.screen()]; for (int i = 0; i < s.n; ++i) if (MD.blocks[s.first + i].source == src) return i; return -1; };
+    const int title = blockOf(v2data::S_MESH_TITLE), hint = blockOf(v2data::S_MESH_HINT);
+    expect(title >= 0 && !strcmp(r.state(title).text, "NODE 10:AA:01") && !strcmp(r.state(hint).text, "DEVICE 2/3 - SCANNING"),
+           "mesh_one_page_text_per_present: the values read the node page");
+    const std::vector<uint16_t> before = meshFrame(r, d);
+    // The scene changes in place (the page, and the node's telemetry) with NO present: the compose slices of this frame still read
+    // the page text formatted at the present, so they draw the page the present signed, not a second formatting of the new scene.
+    sc.page = 0; sc.nRows = 0; sc.rows = nullptr;
+    const std::vector<uint16_t> during = meshFrame(r, d);
+    expect(during == before, "mesh_one_page_text_per_present: compose after an in-place scene change draws the present's page (one pageText per present)");
+    r.present(d, 10040, false, -1, -1, false, esc, 0);
+    expect(!strcmp(r.state(title).text, "THIS HANDHELD") && !strcmp(r.state(hint).text, "DEVICE 1/1 - LOCAL STATUS"),
+           "mesh_one_page_text_per_present: the next present formats the new page");
+    const std::vector<uint16_t> after = meshFrame(r, d);
+    expect(after != before, "mesh_one_page_text_per_present: and the frame follows it");
+    // Modes agree with the sources after the node count changes between presents (a node drops off while its page shows).
+    mshr::MeshScene s2 = v2md::mesh(v2md::MS_SCAN_FRESH);
+    s2.nRows = 1; s2.page = 3;             // node 1's connection page of a single node: clamps to its page 1... (v1 clamp)
+    v2data::Ctx d2{&chrome, {}, nullptr};
+    d2.sc.mesh = &s2;
+    r.present(d2, 10060, false, -1, -1, false, esc, 0);
+    mshr::PageText pt; mshr::pageText(s2, pt);
+    expect(!strcmp(r.state(title).text, pt.title) && !strcmp(r.state(hint).text, pt.hint), "mesh_one_page_text_per_present: sources equal pageText of the clamped page");
+    // A caller that hands its own PageText wins; and a scene-less present clears the runner's copy.
+    v2data::Ctx none{&chrome, {}, nullptr};
+    r.present(none, 10080, false, -1, -1, false, esc, 0);
+    expect(!strcmp(r.state(title).text, ""), "mesh_one_page_text_per_present: with no Mesh scene the sources read empty");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -1317,6 +1364,12 @@ int main() {
     incremental_equals_full_lists(); one_row_marks_row(); page_then_drag(); disabled_page_does_nothing(); offset_after_shrink(); filter_cells_selected(); device_loop_lists();
     {   char why[96] = "";
         if (!v2lfix::loadEngines(OF, {{"omens", v2omf::omensTouchBlocks()}, {"files", v2omf::filesTouchBlocks()}}, why)) { printf("  FAIL omens/files theme: %s\n", why); return 1; } }
+    {   char why[96] = "";
+        const std::string mdBlocks = "{\"type\":\"value\",\"rect\":[8,60,200,10],\"source\":\"mesh.title\"},"
+                                      "{\"type\":\"value\",\"rect\":[8,76,200,10],\"source\":\"mesh.hint\"},"
+                                      "{\"type\":\"para\",\"rect\":[8,100,464,120],\"source\":\"mesh.lines\",\"scale\":1,\"text_x\":4,\"line_h\":22,\"lines\":4}";
+        if (!v2lfix::loadEngines(MD, {{"mesh", mdBlocks}}, why)) { printf("  FAIL mesh theme: %s\n", why); return 1; } }
+    mesh_one_page_text_per_present();
     hidden_blocks_have_no_taps(); alert_test_moves_to_scan(); detail_survives_evict(); page_in_detail(); detail_page_step(); window_rows_in_mode();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

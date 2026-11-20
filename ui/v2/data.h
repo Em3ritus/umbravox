@@ -63,7 +63,7 @@ enum CodexField : uint8_t { CF_NAME, CF_HIDDEN, CF_CHAN, CF_RSSI, CF_BAND, CF_TH
 enum EchoField : uint8_t { EF_SEEKING, EF_WHO, EF_STATS, EF_LINK, EF_N };
 enum OmenField : uint8_t { OF_OMEN, OF_SOURCE, OF_CONF, OF_AGO, OF_TEST, OF_LOCATED, OF_N };     // stage 4b, plan decision 9
 enum FileField : uint8_t { FF_TITLE, FF_KIND, FF_SIZE, FF_ACTIVE, FF_SELECTED, FF_N };
-enum DomainField : uint8_t { DOF_LABEL, DOF_BAND, DOF_RSSI, DOF_CHAN, DOF_MAC, DOF_KEY, DOF_N };   // stage 5, plan decision 8: no threat field
+enum DomainField : uint8_t { DOF_LABEL, DOF_BAND, DOF_RSSI, DOF_CHAN, DOF_MAC, DOF_KEY, DOF_STATS, DOF_N };   // stage 5, plan decision 8: no threat field; stats is v1's whole stats line (domr::rowStats)
 
 // A screen mode (stage 4b, plan decision 1): a block's "when" shows it only while the mode is on (or off, negated).
 // M_NONE (0, so a zeroed Block has no mode): always shown. M_N: the count. Stage 5 (plan decision 3): Mesh's page kinds;
@@ -114,7 +114,7 @@ inline const Spec* spec(v2data::Src s) {
     static const char* const kEcho[EF_N] = {"seeking", "who", "stats", "link"};
     static const char* const kOmen[OF_N] = {"omen", "source", "conf", "ago", "test", "located"};
     static const char* const kFile[FF_N] = {"title", "kind", "size", "active", "selected"};
-    static const char* const kDomain[DOF_N] = {"label", "band", "rssi", "chan", "mac", "key"};
+    static const char* const kDomain[DOF_N] = {"label", "band", "rssi", "chan", "mac", "key", "stats"};
     static const Spec kSpecs[] = {
         {S_CODEX_ROWS, v2theme::C_CODEX, 8, true, CF_N, kCodex, (1u << CF_RSSI) | (1u << CF_BAND) | (1u << CF_THREAT), v2nav::ACT_OPEN_ROW, false, "band"},
         {S_ECHO_ROWS, v2theme::C_ECHOES, 6, false, EF_N, kEcho, 0, v2nav::ACT_NONE, false, nullptr},
@@ -123,7 +123,7 @@ inline const Spec* spec(v2data::Src s) {
         // window: FilesStore MAXROWS; keyed by the absolute row index at touch-down (FileSelect, plan decision 3)
         {S_FILE_ROWS, v2theme::C_FILES, 4, false, FF_N, kFile, (1u << FF_ACTIVE) | (1u << FF_SELECTED), v2nav::ACT_SELECT, true, nullptr},
         // window: v1's row bands at 56 px, 1 + (216 - 44) / 56 - 1 = 3 (sim/test_v2_lists domain_rows_spec checks it); keyed by the contact key.
-        // band is the row's colour (a number); rssi, chan, mac and key are text.
+        // band is the row's colour (a number); rssi, chan, mac, key and stats are text.
         {S_DOMAIN_ROWS, v2theme::C_DOMAIN, 3, true, DOF_N, kDomain, 1u << DOF_BAND, v2nav::ACT_OPEN_ROW, false, "band"},
     };
     for (const Spec& p : kSpecs) if (p.src == s) return &p;
