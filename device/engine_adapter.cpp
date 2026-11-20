@@ -818,16 +818,19 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
                 int pages=omnr::detailPageCount(W_,H_,eOmens_.scene().detail);
                 alertDetailPage_+=hit.payload<0?-1:1;if(alertDetailPage_<0)alertDetailPage_=0;if(alertDetailPage_>=pages)alertDetailPage_=pages>0?pages-1:0;
                 cancelInput();break;
-            }int per=uieng::omens(W_,H_).nRows;
+            }
 #if defined(UMBRAVOX_V2)
-                if (v2_ && v2_->listRows() > 0) per = v2_->listRows();   // "v2-page": the theme's rows
+                int per=uieng::omens(W_,H_).nRows; if (v2_ && v2_->listRows() > 0) per = v2_->listRows();   // "v2-page": the theme's rows
+#else
+                const int per=uieng::omens(W_,H_).nRows;
 #endif
                 nav.scroll=uiproj::pageOffset(alertlog::count(),nav.scroll+(hit.payload<0?-per:per),per);cancelInput();break;}
             case uieng::Action::FileRefresh: nav.filesScanRequested=true;cancelInput();break;
             case uieng::Action::FilePage: {
-                int per=uieng::files(W_,H_).nRows;
 #if defined(UMBRAVOX_V2)
-                if (v2_ && v2_->listRows() > 0) per = v2_->listRows();   // "v2-page": the theme's rows
+                int per=uieng::files(W_,H_).nRows; if (v2_ && v2_->listRows() > 0) per = v2_->listRows();   // "v2-page": the theme's rows
+#else
+                const int per=uieng::files(W_,H_).nRows;
 #endif
                 nav.scroll=uiproj::pageOffset(nav.filesN,nav.scroll+(hit.payload<0?-per:per),per);
                 nav.fileSel=-1;nav.fileConfirm=false;cancelInput();break;
