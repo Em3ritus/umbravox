@@ -103,26 +103,30 @@ enum Key : uint64_t {
     K_ROW_H = 1ull << 28, K_ROWS = 1ull << 29, K_EMPTY_Y = 1ull << 30, K_EDGE = 1ull << 31, K_DISABLED = 1ull << 32, K_TEXT_X = 1ull << 33,
     // stage 4b
     K_WHEN = 1ull << 34, K_LINE_H = 1ull << 35, K_LINES = 1ull << 36, K_EMPTY_Y2 = 1ull << 37, K_INK2 = 1ull << 38, K_SCROLLBAR = 1ull << 39,
+    // stage 5
+    K_INKS = 1ull << 40,
 };
 const char* const kKeys[] = {"type", "rect", "screen", "bg", "frame", "on_tap", "on_hold", "text", "ink", "font", "scale",
                              "fit", "align", "valign", "underline", "source", "template", "tones", "show", "art", "label",
                              "icon", "pressed", "selected", "blocks", "include", "text_y", "accent",
                              "row_h", "rows", "empty_y", "edge", "disabled", "text_x",
-                             "when", "line_h", "lines", "empty_y2", "ink2", "scrollbar"};
+                             "when", "line_h", "lines", "empty_y2", "ink2", "scrollbar",
+                             "inks"};
 constexpr int kNKeys = sizeof kKeys / sizeof kKeys[0];
 static_assert(kNKeys <= 64, "one bit per key");
 constexpr uint64_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD | K_WHEN;
 constexpr uint64_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE | K_TEXT_Y | K_TEXT_X;
 const char* const kTypes[] = {"classic", "text", "value", "picture", "button", "group",   // BlockType order
-                               "count", "badge", "channel", "radar", "spectrum", "list", "para"};
+                               "count", "badge", "channel", "radar", "spectrum", "list", "para", "map"};
 constexpr int kNTypes = sizeof kTypes / sizeof kTypes[0];
 const uint64_t kAllowed[] = {K_TYPE | K_RECT | K_SCREEN, COMMON | TEXTF | K_TEXT,
                              COMMON | TEXTF | K_SOURCE | K_TEMPLATE | K_TONES | K_SHOW, COMMON | K_ART,
                              COMMON | TEXTF | K_LABEL | K_ICON | K_PRESSED | K_SELECTED | K_EDGE | K_DISABLED, COMMON | K_BLOCKS,
                              COMMON | K_SOURCE | K_LABEL | K_ACCENT, COMMON, COMMON, COMMON, COMMON,
                              COMMON | K_SOURCE | K_INK | K_ROW_H | K_ROWS | K_EMPTY_Y | K_EMPTY_Y2 | K_INK2 | K_SCROLLBAR,
-                             K_TYPE | K_RECT | K_BG | K_FRAME | K_WHEN | K_SOURCE | K_INK | K_FONT | K_SCALE | K_TEXT_X | K_LINE_H | K_LINES | K_ALIGN};
-static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_PARA + 1, "one key set per block type");
+                             K_TYPE | K_RECT | K_BG | K_FRAME | K_WHEN | K_SOURCE | K_INK | K_FONT | K_SCALE | K_FIT | K_TEXT_X | K_LINE_H | K_LINES | K_ALIGN,
+                             K_TYPE | K_RECT | K_INKS};   // map (plan decision 9): its rect and its inks only
+static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_MAP + 1, "one key set per block type");
 // Scan's parts (stage 3, plan decision 5): the smallest w x h each draws in (the radar: square, MIN..MAX_RADAR_BOX).
 struct MinSize { uint8_t w, h; };
 constexpr MinSize kScanMin[5] = {{48, 44}, {24, 24}, {100, 24}, {v2lim::MIN_RADAR_BOX, v2lim::MIN_RADAR_BOX}, {42, 22}};
@@ -130,7 +134,7 @@ constexpr MinSize kScanMin[5] = {{48, 44}, {24, 24}, {100, 24}, {v2lim::MIN_RADA
 const char* const kRoles[20] = {"void", "panel", "grid", "edge", "edgeLit", "dim", "text", "bright",   // = themepack::ROLE_KEYS
                                 "witch", "witchHi", "bone", "sweep", "sweepHi", "live", "liveHi",       // (sim/test_v2_loader
                                 "magenta", "ice", "green", "amber", "red"};                            //  checks they match)
-enum : uint16_t { R_EDGE = 3, R_DIM = 5, R_TEXT = 6, R_BRIGHT = 7, R_WITCHHI = 9, R_MAGENTA = 15, R_ICE = 16, R_GREEN = 17, R_AMBER = 18, R_RED = 19 };
+enum : uint16_t { R_PANEL = 1, R_GRID = 2, R_EDGE = 3, R_EDGELIT = 4, R_DIM = 5, R_TEXT = 6, R_BRIGHT = 7, R_WITCHHI = 9, R_MAGENTA = 15, R_ICE = 16, R_GREEN = 17, R_AMBER = 18, R_RED = 19 };
 
 int pick(const char* s, const char* const* names, int n) {
     for (int i = 0; i < n; ++i) if (!strcmp(s, names[i])) return i;
@@ -170,14 +174,15 @@ struct Ctx {
 const char* const kRowColour[2] = {"band", "conf"};
 
 // Scan's parts and the engine sources only on their engine screen; one radar and one list per screen (stage 3, plan
-// decisions 5, 11; stage 4, plan decisions 8, 16).
+// decisions 5, 11; stage 4, plan decisions 8, 16). Stage 5 (plan decision 9): one map, on the domain screen only.
 bool engineRules(Ctx& c, const Screen& sc) {
-    int radars = 0, lists = 0;
+    int radars = 0, lists = 0, maps = 0;
     for (int i = 0; i < sc.n; ++i) {
         const Block& b = c.out.blocks[sc.first + i];
         const v2data::Src src = (v2data::Src)b.source;
         const bool part = b.type >= B_COUNT && b.type <= B_SPECTRUM;
         if (part && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
+        if (b.type == B_MAP && sc.engine != C_DOMAIN) return say(c.why, c.whyCap, "%s: block %d: map needs the domain screen", c.label, i);
         const bool reads = b.type == B_VALUE || b.type == B_COUNT || b.type == B_LIST || b.type == B_PARA;
         if (reads && v2data::engineOf(src) < C_N && v2data::engineOf(src) != sc.engine)
             return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::srcName(src), kClassic[v2data::engineOf(src)]);
@@ -190,13 +195,15 @@ bool engineRules(Ctx& c, const Screen& sc) {
         for (const Action& a : acts) {
             const Classic need = v2nav::actionEngine(a.kind);
             if (need < C_N && need != sc.engine)
-                return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2nav::actionName(a.kind), kClassic[need]);
+                return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2nav::actionName(a.kind, a.arg), kClassic[need]);
         }
         radars += b.type == B_RADAR;
         lists += b.type == B_LIST;
+        maps += b.type == B_MAP;
     }
     if (radars > 1) return say(c.why, c.whyCap, "%s: more than one radar", c.label);
     if (lists > 1) return say(c.why, c.whyCap, "%s: more than one list", c.label);
+    if (maps > 1) return say(c.why, c.whyCap, "%s: more than one map", c.label);
     return true;
 }
 
@@ -449,6 +456,20 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
         b.list.bar.on = true;
         return true;
     }
+    case K_INKS: {   // {"panel"?, "edge"?, "grid"?, "ring"?, "text"?, "dim"?: colour}, each at most once (a map; plan decision 9)
+        static const char* const v[] = {"panel", "edge", "grid", "ring", "text", "dim"};
+        Color* const dst[6] = {&b.map.panel, &b.map.edge, &b.map.grid, &b.map.ring, &b.map.text, &b.map.dim};
+        char key[32];
+        unsigned got = 0;
+        if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: bad inks", c.label, bi);
+        while (r.nextKey(key, sizeof key)) {
+            const int i = pick(key, v, 6);
+            if (i < 0 || (got >> i & 1u)) return say(c.why, c.whyCap, "%s: block %d: bad inks", c.label, bi);
+            got |= 1u << i;
+            if (!readColour(c, r, bi, *dst[i])) return false;
+        }
+        return r.ok() || jsonFail(c.why, c.whyCap, c.path, r);
+    }
     case K_ROW_H: {
         long v;
         if (!r.integer(v) || v < v2lim::MIN_ROW_H || v > v2lim::MAX_ROW_H)
@@ -472,7 +493,13 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
         return say(c.why, c.whyCap, "font \"%s\" not listed", v);
     }
     case K_SCALE: return readSmall(c, r, bi, "scale", 1, 4, b.scale);
-    case K_FIT: return readSmall(c, r, bi, "fit", 1, 4, b.fit);
+    case K_FIT: {   // an integer 1..4 (text, value, button), or true / false (a para, stage 5): marked 0x80 until the type is known
+        if (r.peek() != 't' && r.peek() != 'f') return readSmall(c, r, bi, "fit", 1, 4, b.fit);
+        bool v;
+        if (!r.boolean(v)) return say(c.why, c.whyCap, "%s: block %d: bad fit", c.label, bi);
+        b.fit = (uint8_t)(0x80 | v);
+        return true;
+    }
     case K_TEXT_Y: return readSmall(c, r, bi, "text_y", 0, 127, b.textY);
     case K_ALIGN: { static const char* const v[] = {"left", "center", "right"}; uint8_t o; if (!readChoice(c, r, bi, "align", v, 3, o)) return false; b.align = (Align)o; return true; }
     case K_VALIGN: { static const char* const v[] = {"top", "middle", "bottom"}; uint8_t o; if (!readChoice(c, r, bi, "valign", v, 3, o)) return false; b.valign = (VAlign)o; return true; }
@@ -636,7 +663,12 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     if (b.type == B_TEXT && !(seen & K_TEXT)) return say(c.why, c.whyCap, "%s: block %d: missing \"text\"", c.label, bi);
     if (b.type == B_VALUE && !(seen & K_SOURCE)) return say(c.why, c.whyCap, "%s: block %d: missing \"source\"", c.label, bi);
     if (b.type == B_PICTURE && !(seen & K_ART)) return say(c.why, c.whyCap, "%s: block %d: missing \"art\"", c.label, bi);
-    if ((seen & K_SCALE) && (seen & K_FIT)) return say(c.why, c.whyCap, "%s: block %d: bad fit", c.label, bi);
+    if (seen & K_FIT) {   // stage 5: a para's fit is true / false, every other block's an integer
+        const bool asBool = (b.fit & 0x80) != 0;
+        if (asBool != (b.type == B_PARA)) return say(c.why, c.whyCap, "%s: block %d: bad fit", c.label, bi);
+        if (asBool) { b.para.fit = (b.fit & 1) != 0; b.fit = 0; }
+    }
+    if ((seen & K_SCALE) && (seen & K_FIT) && b.type != B_PARA) return say(c.why, c.whyCap, "%s: block %d: bad fit", c.label, bi);
     if (b.type == B_VALUE) {
         if (!(seen & K_TEMPLATE) && !addString(c, "{}", b.str)) return false;
         static const uint16_t kTone[T_N] = {0, R_GREEN, R_AMBER, R_DIM, R_BRIGHT, R_RED};
@@ -657,6 +689,15 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     } else if (b.type >= B_COUNT && b.type <= B_SPECTRUM) {
         const MinSize m = kScanMin[b.type - B_COUNT];
         if (b.r.w < m.w || b.r.h < m.h) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);
+    }
+    if (b.type == B_MAP) {   // stage 5 (plan decision 9; the bounds: ui/v2/limits.h); inks default to v1's
+        if (b.r.w < v2lim::MIN_MAP_W || b.r.w > v2lim::MAX_MAP_W || b.r.h < v2lim::MIN_MAP_H || b.r.h > v2lim::MAX_MAP_H)
+            return say(c.why, c.whyCap, "%s: block %d: map must be %d to %d px wide, %d to %d tall", c.label, bi, v2lim::MIN_MAP_W, v2lim::MAX_MAP_W,
+                       v2lim::MIN_MAP_H, v2lim::MAX_MAP_H);
+        static const uint16_t kInk[6] = {R_PANEL, R_EDGE, R_GRID, R_EDGELIT, R_TEXT, R_DIM};
+        Color* const ink[6] = {&b.map.panel, &b.map.edge, &b.map.grid, &b.map.ring, &b.map.text, &b.map.dim};
+        for (int i = 0; i < 6; ++i) if (!ink[i]->kind) *ink[i] = Color{1, kInk[i]};
+        return true;
     }
     const int minSide = b.type == B_GROUP ? 1 : b.type == B_PICTURE ? 1 : v2lim::MIN_BLOCK;   // picture: its art's size (assets)
     if (b.r.w < minSide || b.r.h < minSide) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);
@@ -703,10 +744,10 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
         if (isEngine) {
             char v[16];
             if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
-            static const Classic kEngines[] = {C_SCAN, C_CODEX, C_ECHOES, C_OMENS, C_FILES};   // stage 4b: omens, files
+            static const Classic kEngines[] = {C_SCAN, C_CODEX, C_ECHOES, C_OMENS, C_FILES, C_MESH, C_DOMAIN};   // 4b: omens, files; 5: mesh, domain
             Classic e = C_N;
             for (Classic k : kEngines) if (!strcmp(v, kClassic[k])) e = k;
-            if (e == C_N) return say(c.why, c.whyCap, "%s: bad engine \"%s\" (scan, codex, echoes, omens, files)", c.label, v);
+            if (e == C_N) return say(c.why, c.whyCap, "%s: bad engine \"%s\" (scan, codex, echoes, omens, files, mesh, domain)", c.label, v);
             *engine = e;
             continue;
         }

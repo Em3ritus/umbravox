@@ -26,13 +26,17 @@ namespace v2data {
 // picker's state (ui/v2/picker.h; any screen). Stage 4: the Codex and Echoes lists (list blocks only), their page
 // values (their engine screen only) and the screen context (ui/v2/context.h; any screen). Stage 4b (plan decisions 9,
 // 10): the Omens and Files lists, their values and their para sources (S_OMEN_DETAIL, S_FILE_CNAME), each on its own
-// engine screen only.
+// engine screen only. Stage 5 (plan decisions 4, 8): Mesh's page text (values; mesh.lines and mesh.help are para sources)
+// and Domain's list and range, each on its own engine screen only. The prefixes "mesh.node.", "mesh.local." and "mesh.net."
+// are reserved for later per-number sources (the B door): no name here uses them, so the loader refuses them as unknown.
 enum Src : uint8_t { S_GPS_FIX, S_MESH_NODES, S_BRIDGE, S_BATTERY, S_SD, S_REC, S_POI, S_TITLE,
                      S_WIFI, S_WIFI5, S_BLE, S_CHANNEL, S_PICK, S_ACTIVE, S_PSTATUS,
                      S_CODEX_ROWS, S_ECHO_ROWS, S_CODEX_RANGE, S_CODEX_TOTAL, S_CODEX_FILTER,
                      S_ECHO_PAGE, S_ECHO_DROPS, S_ECHO_COUNT, S_SEL_NAME, S_SEL_BAND,
                      S_OMEN_ROWS, S_FILE_ROWS, S_OMEN_LEVEL, S_OMEN_DETAIL, S_OMEN_DPAGE,
-                     S_FILE_STATUS, S_FILE_RANGE, S_FILE_DELETE, S_FILE_CNAME, S_FILE_CSIZE, S_N };
+                     S_FILE_STATUS, S_FILE_RANGE, S_FILE_DELETE, S_FILE_CNAME, S_FILE_CSIZE,
+                     S_MESH_TITLE, S_MESH_HINT, S_MESH_LINE0, S_MESH_LINES, S_MESH_ENROLL, S_MESH_HELP,
+                     S_DOMAIN_ROWS, S_DOMAIN_RANGE, S_N };
 
 inline const char* srcName(Src s) {
     static const char* const k[S_N] = {"gps.fix", "mesh.nodes", "bridge.state", "power.battery",
@@ -42,7 +46,9 @@ inline const char* srcName(Src s) {
                                        "codex.filtered", "echoes.rows", "codex.range", "codex.total", "codex.filter",
                                        "echoes.page", "echoes.drops", "echoes.count", "selected.name", "selected.band",
                                        "omens.rows", "files.rows", "omens.level", "omens.detail", "omens.detail_page",
-                                       "files.status", "files.range", "files.delete", "files.confirm_name", "files.confirm_size"};
+                                       "files.status", "files.range", "files.delete", "files.confirm_name", "files.confirm_size",
+                                       "mesh.title", "mesh.hint", "mesh.line0", "mesh.lines", "mesh.enroll", "mesh.help",
+                                       "domain.rows", "domain.range"};
     return s < S_N ? k[s] : "";
 }
 inline bool srcFrom(const char* name, Src& out) {
@@ -57,10 +63,16 @@ enum OmenField : uint8_t { OF_OMEN, OF_SOURCE, OF_CONF, OF_AGO, OF_TEST, OF_LOCA
 enum FileField : uint8_t { FF_TITLE, FF_KIND, FF_SIZE, FF_ACTIVE, FF_SELECTED, FF_N };
 
 // A screen mode (stage 4b, plan decision 1): a block's "when" shows it only while the mode is on (or off, negated).
-// M_NONE (0, so a zeroed Block has no mode): always shown. M_N: the count.
-enum Mode : uint8_t { M_NONE, M_OMENS_DETAIL, M_FILES_CONFIRM, M_N };
+// M_NONE (0, so a zeroed Block has no mode): always shown. M_N: the count. Stage 5 (plan decision 3): Mesh's page kinds;
+// node_ok / node_stale split node by v1's amber rule (!known || ageS >= 10), since a block has one "when".
+enum Mode : uint8_t { M_NONE, M_OMENS_DETAIL, M_FILES_CONFIRM,
+                      M_MESH_HANDHELD, M_MESH_NODE, M_MESH_NODE_OK, M_MESH_NODE_STALE, M_MESH_NETWORK,
+                      M_MESH_SCANNING, M_MESH_CONNECTION, M_MESH_PAIRING, M_N };
+static_assert(M_N <= 16, "the runner's mode mask (modeBits) is 16 bits");
 inline const char* modeName(Mode m) {
-    static const char* const k[M_N] = {"", "omens.detail", "files.confirm"};
+    static const char* const k[M_N] = {"", "omens.detail", "files.confirm",
+                                       "mesh.handheld", "mesh.node", "mesh.node_ok", "mesh.node_stale", "mesh.network",
+                                       "mesh.scanning", "mesh.connection", "mesh.pairing"};
     return m < M_N ? k[m] : "";
 }
 inline bool modeFrom(const char* name, Mode& out) {
@@ -68,7 +80,12 @@ inline bool modeFrom(const char* name, Mode& out) {
     return false;
 }
 // The engine screen a mode belongs to (refused at load on any other screen).
-inline v2theme::Classic engineOf(Mode m) { return m == M_OMENS_DETAIL ? v2theme::C_OMENS : m == M_FILES_CONFIRM ? v2theme::C_FILES : v2theme::C_N; }
+inline v2theme::Classic engineOf(Mode m) {
+    if (m == M_OMENS_DETAIL) return v2theme::C_OMENS;
+    if (m == M_FILES_CONFIRM) return v2theme::C_FILES;
+    if (m >= M_MESH_HANDHELD && m <= M_MESH_PAIRING) return v2theme::C_MESH;
+    return v2theme::C_N;
+}
 
 }  // namespace v2data
 
@@ -118,10 +135,12 @@ inline v2theme::Classic engineOf(Src s) {
     if (s >= S_ECHO_PAGE && s <= S_ECHO_COUNT) return v2theme::C_ECHOES;
     if (s >= S_OMEN_LEVEL && s <= S_OMEN_DPAGE) return v2theme::C_OMENS;
     if (s >= S_FILE_STATUS && s <= S_FILE_CSIZE) return v2theme::C_FILES;
+    if (s >= S_MESH_TITLE && s <= S_MESH_HELP) return v2theme::C_MESH;
+    if (s == S_DOMAIN_ROWS || s == S_DOMAIN_RANGE) return v2theme::C_DOMAIN;
     return v2theme::C_N;
 }
 // A para source: only a para block reads it (firmware multi-line text, plan decision 2), never a value block.
-inline bool paraSrc(Src s) { return s == S_OMEN_DETAIL || s == S_FILE_CNAME; }
+inline bool paraSrc(Src s) { return s == S_OMEN_DETAIL || s == S_FILE_CNAME || s == S_MESH_LINES || s == S_MESH_HELP; }
 // A list source: only a list block reads it (rows through a row template), never a value block.
 inline bool listSrc(Src s) { return v2list::spec(s) != nullptr; }
 // The most rows a list source holds at once, 0 for any other source.

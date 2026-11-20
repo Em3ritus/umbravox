@@ -16,16 +16,30 @@ enum ActionKind : uint8_t { ACT_NONE, ACT_GO, ACT_BACK, ACT_MENU, ACT_MARK_POI, 
                             // stage 4: a list row opens its detail; the screen's list pages (arg 0 prev, 1 next)
                             ACT_OPEN_ROW, ACT_PAGE,
                             // stage 4b (plan decision 8): Omens' and Files' taps (their engine screen only) and the Files row action
-                            ACT_ALERT_TEST, ACT_ALERT_CLOSE, ACT_FILES_REFRESH, ACT_FILES_DELETE, ACT_FILES_YES, ACT_FILES_NO, ACT_SELECT };
+                            ACT_ALERT_TEST, ACT_ALERT_CLOSE, ACT_FILES_REFRESH, ACT_FILES_DELETE, ACT_FILES_YES, ACT_FILES_NO, ACT_SELECT,
+                            // stage 5 (plan decisions 6, 7): Mesh's commands (arg = kMeshActs index; the Mesh engine screen only),
+                            // Domain's range step (arg 0 -, 1 +; the Domain engine screen only), and FLEET SETTINGS (Attune on its
+                            // NODES tab, as v1's node-tune; any screen)
+                            ACT_MESH, ACT_RANGE, ACT_OPEN_FLEET };
 
-// Stage 4b: the screen-bound actions' names and the engine screen each needs (C_N: any screen).
-inline const char* actionName(uint8_t kind) {
+// Stage 5: ACT_MESH's args in order (plan decision 7) and ACT_RANGE's.
+inline constexpr const char* kMeshActs[] = {"mesh:prev", "mesh:next", "mesh:scanning", "mesh:connection", "mesh:network", "mesh:enroll", "mesh:reset"};
+inline constexpr int kNMeshActs = sizeof kMeshActs / sizeof kMeshActs[0];
+inline constexpr const char* kRangeActs[] = {"range:-", "range:+"};
+
+// Stage 4b: the screen-bound actions' names and the engine screen each needs (C_N: any screen). Stage 5: Mesh's and
+// Domain's, named by their arg.
+inline const char* actionName(uint8_t kind, uint8_t arg = 0) {
     static const char* const k[] = {"alert.test", "alert.close", "files.refresh", "files.delete", "files.yes", "files.no"};
+    if (kind == ACT_MESH) return arg < kNMeshActs ? kMeshActs[arg] : "";
+    if (kind == ACT_RANGE) return arg < 2 ? kRangeActs[arg] : "";
     return kind >= ACT_ALERT_TEST && kind <= ACT_FILES_NO ? k[kind - ACT_ALERT_TEST] : "";
 }
 inline v2theme::Classic actionEngine(uint8_t kind) {
     if (kind == ACT_ALERT_TEST || kind == ACT_ALERT_CLOSE) return v2theme::C_OMENS;
     if (kind >= ACT_FILES_REFRESH && kind <= ACT_FILES_NO) return v2theme::C_FILES;
+    if (kind == ACT_MESH) return v2theme::C_MESH;
+    if (kind == ACT_RANGE) return v2theme::C_DOMAIN;
     return v2theme::C_N;
 }
 
@@ -48,6 +62,11 @@ inline bool parseAction(const char* s, const char* const* ids, int nIds, v2theme
     if (!strcmp(s, "select")) { out = v2theme::Action{ACT_SELECT, 0}; return true; }
     if (!strcmp(s, "page:prev")) { out = v2theme::Action{ACT_PAGE, 0}; return true; }
     if (!strcmp(s, "page:next")) { out = v2theme::Action{ACT_PAGE, 1}; return true; }
+    for (int i = 0; i < kNMeshActs; ++i)
+        if (!strcmp(s, kMeshActs[i])) { out = v2theme::Action{ACT_MESH, (uint8_t)i}; return true; }
+    for (int i = 0; i < 2; ++i)
+        if (!strcmp(s, kRangeActs[i])) { out = v2theme::Action{ACT_RANGE, (uint8_t)i}; return true; }
+    if (!strcmp(s, "open:fleet")) { out = v2theme::Action{ACT_OPEN_FLEET, 0}; return true; }
     if (!strncmp(s, "go:", 3)) {
         for (int i = 0; i < nIds; ++i)
             if (!strcmp(s + 3, ids[i])) { out = v2theme::Action{ACT_GO, (uint8_t)i}; return true; }
@@ -87,7 +106,7 @@ inline constexpr uint8_t kBodyHits[C_N] = {
 // A full-panel classic also draws today's header and footer, with their taps: MENU, NODES and the tabs.
 inline constexpr uint16_t kChromeEdges = classicBit(C_SCAN) | classicBit(C_DOMAIN) | classicBit(C_CODEX) | classicBit(C_MENU) | classicBit(C_MESH);
 
-// The screen an action opens (go, menu, filter, a row's open, alert.test), else -1. Omens' open shows the alert's detail
+// The screen an action opens (go, menu, filter, a row's open, alert.test, open:fleet), else -1. Omens' open shows the alert's detail
 // on Omens itself (v1 AlertOpen); alert.test moves to Scan (v1 AlertTest).
 inline int target(const v2theme::Theme& t, int screen, const v2theme::Action& a) {
     if (a.kind == ACT_GO) return a.arg < t.nScreens ? a.arg : -1;
@@ -95,6 +114,7 @@ inline int target(const v2theme::Theme& t, int screen, const v2theme::Action& a)
     if (a.kind == ACT_FILTER) return t.screenFor(v2theme::C_CODEX);
     if (a.kind == ACT_OPEN_ROW) return t.wraps(screen) == v2theme::C_OMENS ? -1 : t.screenFor(v2theme::C_DETAIL);
     if (a.kind == ACT_ALERT_TEST) return t.screenFor(v2theme::C_SCAN);
+    if (a.kind == ACT_OPEN_FLEET) return t.screenFor(v2theme::C_ATTUNE);
     return -1;
 }
 

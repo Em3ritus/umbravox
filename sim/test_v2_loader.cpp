@@ -438,7 +438,7 @@ static void engine_screen_loads() {
 }
 
 static void engine_rules() {
-    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\" (scan, codex, echoes, omens, files)", "engine_rules: engine menu");
+    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\" (scan, codex, echoes, omens, files, mesh, domain)", "engine_rules: engine menu");
     refuses(withEngine(body("scan") + "," + blk("badge", 124, 0, 62, 40)), "screen \"scan\": an engine screen cannot hold a classic block",
             "engine_rules: a classic block on an engine screen");
     {   Files f = withX(scanBlocks());
@@ -677,7 +677,7 @@ static void parse_list_actions() {
 
 static void stage3_messages() {
     refuses(withX(blk("radar", 0, 0, 101, 101)), "screen \"x\": block 0: radar needs the scan screen", "stage3_messages: radar on x");
-    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\" (scan, codex, echoes, omens, files)", "stage3_messages: engine menu");
+    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\" (scan, codex, echoes, omens, files, mesh, domain)", "stage3_messages: engine menu");
     Files f = withX(scanBlocks());
     f["screens/x.json"] = "{\"engine\":\"scan\",\"blocks\":[" + scanBlocks() + "]}";
     refuses(f, "scan is wrapped twice", "stage3_messages: scan wrapped twice");
@@ -712,7 +712,7 @@ static void engine_omens_files() {
         expect(T.screens[indexOf("omens")].engine == C_OMENS && T.screenFor(C_OMENS) == indexOf("omens"), "engine_omens_files: omens wraps C_OMENS");
     if (loads(withFiles(text(8, 52, 100, 20, "FILES")), "engine_omens_files: a files engine screen loads"))
         expect(T.screens[indexOf("files")].engine == C_FILES && T.screenFor(C_FILES) == indexOf("files"), "engine_omens_files: files wraps C_FILES");
-    refuses(withEngine(scanBlocks(), "mesh"), "screen \"scan\": bad engine \"mesh\" (scan, codex, echoes, omens, files)", "engine_omens_files: engine mesh");
+    refuses(withEngine(scanBlocks(), "detail"), "screen \"scan\": bad engine \"detail\" (scan, codex, echoes, omens, files, mesh, domain)", "engine_omens_files: engine detail");
     expect(v2data::engineOf(v2data::S_OMEN_LEVEL) == C_OMENS && v2data::engineOf(v2data::S_OMEN_ROWS) == C_OMENS &&
            v2data::engineOf(v2data::S_FILE_CSIZE) == C_FILES && v2data::engineOf(v2data::S_FILE_ROWS) == C_FILES &&
            v2data::engineOf(v2data::M_OMENS_DETAIL) == C_OMENS && v2data::engineOf(v2data::M_FILES_CONFIRM) == C_FILES,
@@ -872,6 +872,165 @@ static void new_actions_need_screen() {
             "screen \"omens\": block 0: files.yes needs the files screen", "new_actions_need_screen: files.yes on_hold on omens");
 }
 
+// ---- stage 5: mesh/domain engine screens, their sources, modes and actions, the map block, para "fit" ----
+static Files withMesh(const std::string& blocks) {
+    Files f = valid();
+    f["screens/mesh.json"] = "{\"engine\":\"mesh\",\"blocks\":[" + blocks + "]}";
+    return f;
+}
+static Files withDomain(const std::string& blocks) {
+    Files f = valid();
+    f["screens/domain.json"] = "{\"engine\":\"domain\",\"blocks\":[" + blocks + "]}";
+    return f;
+}
+static std::string button(const std::string& act, const std::string& rect = "[8,224,96,44]") {
+    return "{\"type\":\"button\",\"rect\":" + rect + ",\"label\":\"B\",\"on_tap\":\"" + act + "\"}";
+}
+static const char kEngineList[] = "(scan, codex, echoes, omens, files, mesh, domain)";
+static const char kMapSize[] = "map must be 104 to 464 px wide, 80 to 216 tall";
+
+static void engine_mesh_domain() {
+    if (loads(withMesh(text(8, 52, 100, 20, "MESH")), "engine_mesh_domain: a mesh engine screen loads"))
+        expect(T.screens[indexOf("mesh")].engine == C_MESH && T.screenFor(C_MESH) == indexOf("mesh"), "engine_mesh_domain: mesh wraps C_MESH");
+    if (loads(withDomain(text(8, 52, 100, 20, "DOMAIN")), "engine_mesh_domain: a domain engine screen loads"))
+        expect(T.screens[indexOf("domain")].engine == C_DOMAIN && T.screenFor(C_DOMAIN) == indexOf("domain"), "engine_mesh_domain: domain wraps C_DOMAIN");
+    refuses(withEngine(scanBlocks(), "attune"), (std::string("screen \"scan\": bad engine \"attune\" ") + kEngineList).c_str(), "engine_mesh_domain: engine attune");
+}
+
+static void mesh_modes() {
+    const char* names[] = {"mesh.handheld", "mesh.node", "mesh.node_ok", "mesh.node_stale", "mesh.network", "mesh.scanning", "mesh.connection", "mesh.pairing"};
+    const v2data::Mode modes[] = {v2data::M_MESH_HANDHELD, v2data::M_MESH_NODE, v2data::M_MESH_NODE_OK, v2data::M_MESH_NODE_STALE,
+                                  v2data::M_MESH_NETWORK, v2data::M_MESH_SCANNING, v2data::M_MESH_CONNECTION, v2data::M_MESH_PAIRING};
+    for (int i = 0; i < 8; ++i) {
+        v2data::Mode m;
+        expect(v2data::modeFrom(names[i], m) && m == modes[i] && v2data::engineOf(m) == C_MESH && !strcmp(v2data::modeName(m), names[i]),
+               std::string("mesh_modes: ") + names[i] + " names its mode, on mesh");
+    }
+    expect(v2data::M_N <= 16, "mesh_modes: the modes fit the 16-bit mask");
+    if (loads(withMesh(text(8, 52, 100, 20, "A", ",\"when\":\"mesh.node_stale\"")), "mesh_modes: mesh.node_stale loads"))
+        expect(first("mesh").mode == v2data::M_MESH_NODE_STALE && !first("mesh").modeNot, "mesh_modes: stored");
+    loads(withMesh(text(8, 52, 100, 20, "A", ",\"when\":\"!mesh.pairing\"")), "mesh_modes: !mesh.pairing loads");
+    refuses(withDomain(text(8, 52, 100, 20, "A", ",\"when\":\"mesh.node\"")), "screen \"domain\": block 0: mesh.node needs the mesh screen",
+            "mesh_modes: mesh.node on domain");
+    refuses(withX(text(8, 52, 100, 20, "A", ",\"when\":\"!mesh.handheld\"")), "screen \"x\": block 0: mesh.handheld needs the mesh screen",
+            "mesh_modes: mesh.handheld on a plain screen");
+    refuses(withMesh(text(8, 52, 100, 20, "A", ",\"when\":\"mesh.stale\"")), "screen \"mesh\": block 0: bad when", "mesh_modes: no mesh.stale mode");
+}
+
+static void mesh_sources() {
+    const char* names[] = {"mesh.title", "mesh.hint", "mesh.line0", "mesh.lines", "mesh.enroll", "mesh.help", "domain.rows", "domain.range"};
+    const v2data::Src srcs[] = {v2data::S_MESH_TITLE, v2data::S_MESH_HINT, v2data::S_MESH_LINE0, v2data::S_MESH_LINES, v2data::S_MESH_ENROLL,
+                                v2data::S_MESH_HELP, v2data::S_DOMAIN_ROWS, v2data::S_DOMAIN_RANGE};
+    for (int i = 0; i < 8; ++i) {
+        v2data::Src s;
+        expect(v2data::srcFrom(names[i], s) && s == srcs[i] && v2data::engineOf(s) == (i < 6 ? C_MESH : C_DOMAIN),
+               std::string("mesh_sources: ") + names[i] + " on its screen");
+    }
+    expect(v2data::paraSrc(v2data::S_MESH_LINES) && v2data::paraSrc(v2data::S_MESH_HELP) && !v2data::paraSrc(v2data::S_MESH_TITLE) &&
+           !v2data::paraSrc(v2data::S_MESH_LINE0) && !v2data::paraSrc(v2data::S_DOMAIN_RANGE), "mesh_sources: paraSrc");
+    refuses(withMesh(blk("value", 8, 52, 100, 20, ",\"source\":\"mesh.lines\"")), "screen \"mesh\": block 0: bad source", "mesh_sources: mesh.lines on a value");
+    refuses(withMesh(blk("value", 8, 52, 100, 20, ",\"source\":\"mesh.help\"")), "screen \"mesh\": block 0: bad source", "mesh_sources: mesh.help on a value");
+    loads(withMesh(para("mesh.help", 12, 1)), "mesh_sources: mesh.help on a para");
+    loads(withMesh(para("mesh.lines", 16, 4)), "mesh_sources: mesh.lines on a para");
+    refuses(withMesh(para("mesh.title", 12, 1)), "screen \"mesh\": block 0: bad source", "mesh_sources: mesh.title on a para");
+    for (const char* v : {"mesh.title", "mesh.hint", "mesh.line0", "mesh.enroll"})
+        loads(withMesh(blk("value", 8, 52, 100, 20, std::string(",\"source\":\"") + v + "\"")), std::string("mesh_sources: ") + v + " on a value");
+    loads(withDomain(blk("value", 8, 52, 100, 20, ",\"source\":\"domain.range\"")), "mesh_sources: domain.range on a value");
+    refuses(withDomain(blk("value", 8, 52, 100, 20, ",\"source\":\"mesh.title\"")), "screen \"domain\": block 0: mesh.title needs the mesh screen",
+            "mesh_sources: mesh.title on domain");
+    refuses(withMesh(blk("value", 8, 52, 100, 20, ",\"source\":\"domain.range\"")), "screen \"mesh\": block 0: domain.range needs the domain screen",
+            "mesh_sources: domain.range on mesh");
+    for (const char* v : {"mesh.node.dwell", "mesh.local.ch", "mesh.net.peers", "mesh.node", "mesh.lines "})   // the B door stays shut
+        refuses(withMesh(blk("value", 8, 52, 100, 20, std::string(",\"source\":\"") + v + "\"")),
+                (std::string("screen \"mesh\": block 0: unknown source \"") + v + "\"").c_str(), std::string("mesh_sources: ") + v + " unknown");
+}
+
+static void screen_actions() {
+    const char* ids[] = {"scan"};
+    const char* mesh[] = {"mesh:prev", "mesh:next", "mesh:scanning", "mesh:connection", "mesh:network", "mesh:enroll", "mesh:reset"};
+    for (int i = 0; i < 7; ++i) {
+        Action a{0, 0}; char why[64] = "";
+        expect(v2nav::parseAction(mesh[i], ids, 1, a, why, sizeof why) && a.kind == v2nav::ACT_MESH && a.arg == i &&
+               v2nav::actionEngine(a.kind) == C_MESH && !strcmp(v2nav::actionName(a.kind, a.arg), mesh[i]),
+               std::string("screen_actions: ") + mesh[i] + " parses (arg " + std::to_string(i) + "), needs mesh");
+        loads(withMesh(button(mesh[i])), std::string("screen_actions: ") + mesh[i] + " on mesh");
+    }
+    const char* range[] = {"range:-", "range:+"};
+    for (int i = 0; i < 2; ++i) {
+        Action a{0, 0}; char why[64] = "";
+        expect(v2nav::parseAction(range[i], ids, 1, a, why, sizeof why) && a.kind == v2nav::ACT_RANGE && a.arg == i &&
+               v2nav::actionEngine(a.kind) == C_DOMAIN && !strcmp(v2nav::actionName(a.kind, a.arg), range[i]),
+               std::string("screen_actions: ") + range[i] + " parses, needs domain");
+        loads(withDomain(button(range[i])), std::string("screen_actions: ") + range[i] + " on domain");
+    }
+    {   Action a{0, 0}; char why[64] = "";
+        expect(v2nav::parseAction("open:fleet", ids, 1, a, why, sizeof why) && a.kind == v2nav::ACT_OPEN_FLEET && v2nav::actionEngine(a.kind) == C_N,
+               "screen_actions: open:fleet parses, any screen");
+        for (const char* bad : {"mesh:", "mesh:page", "range:", "range:0", "open:fleets", "mesh:enroll "})
+            expect(!v2nav::parseAction(bad, ids, 1, a, why, sizeof why), std::string("screen_actions: \"") + bad + "\" refused"); }
+    refuses(withCodex(codexList() + "," + button("mesh:enroll", "[400,224,76,44]")), "screen \"codex\": block 1: mesh:enroll needs the mesh screen",
+            "screen_actions: mesh:enroll on codex");
+    refuses(withMesh(button("range:+")), "screen \"mesh\": block 0: range:+ needs the domain screen", "screen_actions: range:+ on mesh");
+    refuses(withDomain("{\"type\":\"button\",\"rect\":[8,224,96,44],\"label\":\"B\",\"on_tap\":\"menu\",\"on_hold\":\"mesh:reset\"}"),
+            "screen \"domain\": block 0: mesh:reset needs the mesh screen", "screen_actions: mesh:reset on_hold on domain");
+    refuses(withMesh(button("mesh:pair")), "screen \"mesh\": block 0: unknown action \"mesh:pair\"", "screen_actions: unknown mesh action");
+    loads(withX(button("open:fleet")), "screen_actions: open:fleet on a plain screen");
+    loads(withMesh(button("open:fleet")), "screen_actions: open:fleet on mesh");
+    loads(withCodex(codexList() + "," + button("open:fleet", "[400,224,76,44]")), "screen_actions: open:fleet on codex");
+    if (loads(withMesh(button("open:fleet")), "screen_actions: open:fleet reaches attune"))
+        expect(v2nav::target(T, indexOf("mesh"), first("mesh").tap) == indexOf("attune"), "screen_actions: open:fleet targets the attune screen");
+}
+
+static std::string mapBlk(int x, int y, int w, int h, const std::string& extra = "") { return blk("map", x, y, w, h, extra); }
+static void map_keys() {
+    if (loads(withDomain(mapBlk(328, 52, 144, 168)), "map_keys: v1's map rect loads")) {
+        const Block& b = first("domain");
+        expect(b.type == B_MAP && rectIs(b.r, 328, 52, 144, 168), "map_keys: a map block at its rect");
+        expect(b.map.panel.kind == 1 && b.map.panel.v == themepack::R_PANEL && b.map.edge.v == themepack::R_EDGE && b.map.grid.v == themepack::R_GRID &&
+               b.map.ring.v == themepack::R_EDGELIT && b.map.text.v == themepack::R_TEXT && b.map.dim.v == themepack::R_DIM &&
+               b.map.edge.kind == 1 && b.map.grid.kind == 1 && b.map.ring.kind == 1 && b.map.text.kind == 1 && b.map.dim.kind == 1,
+               "map_keys: inks default to v1's (panel, edge, grid, edgeLit, text, dim)");
+    }
+    if (loads(withDomain(mapBlk(8, 52, 104, 80, ",\"inks\":{\"ring\":\"witch\",\"panel\":\"#102030\",\"dim\":\"mix:dim,void,1/2\"}")), "map_keys: 104 x 80 with inks loads")) {
+        const Block& b = first("domain");
+        expect(b.map.ring.kind == 1 && b.map.ring.v == themepack::R_WITCH && b.map.panel.kind == 2 && b.map.dim.kind == 3 &&
+               b.map.edge.v == themepack::R_EDGE, "map_keys: inks stored, the rest default");
+    }
+    loads(withDomain(mapBlk(8, 52, 464, 216)), "map_keys: the whole body loads");
+    refuses(withDomain(mapBlk(328, 52, 103, 168)), (std::string("screen \"domain\": block 0: ") + kMapSize).c_str(), "map_keys: width 103");
+    refuses(withDomain(mapBlk(8, 52, 465, 168)), (std::string("screen \"domain\": block 0: ") + kMapSize).c_str(), "map_keys: width beyond the body");
+    refuses(withDomain(mapBlk(328, 52, 144, 79)), (std::string("screen \"domain\": block 0: ") + kMapSize).c_str(), "map_keys: height 79");
+    refuses(withDomain(mapBlk(328, 52, 144, 217)), (std::string("screen \"domain\": block 0: ") + kMapSize).c_str(), "map_keys: height beyond the body");
+    refuses(withDomain(mapBlk(8, 52, 144, 168) + "," + mapBlk(328, 52, 144, 168)), "screen \"domain\": more than one map", "map_keys: two maps");
+    refuses(withX(mapBlk(8, 52, 144, 168)), "screen \"x\": block 0: map needs the domain screen", "map_keys: a map on a plain screen");
+    refuses(withMesh(mapBlk(8, 52, 144, 168)), "screen \"mesh\": block 0: map needs the domain screen", "map_keys: a map on mesh");
+    refuses(withDomain(mapBlk(328, 52, 144, 168, ",\"inks\":{\"track\":\"witch\"}")), "screen \"domain\": block 0: bad inks", "map_keys: unknown ink");
+    refuses(withDomain(mapBlk(328, 52, 144, 168, ",\"inks\":{\"ring\":\"plaid\"}")), "screen \"domain\": block 0: bad colour \"plaid\"", "map_keys: bad ink colour");
+    refuses(withDomain(mapBlk(328, 52, 144, 168, ",\"inks\":[\"edge\"]")), "screen \"domain\": block 0: bad inks", "map_keys: inks not an object");
+    refuses(withDomain(mapBlk(328, 52, 144, 168, ",\"inks\":{\"ring\":\"edge\",\"ring\":\"dim\"}")), "screen \"domain\": block 0: bad inks", "map_keys: an ink twice");
+    for (const char* k : {"\"bg\":\"void\"", "\"on_tap\":\"menu\"", "\"when\":\"mesh.node\"", "\"ink\":\"dim\""})
+        refuses(withDomain(mapBlk(328, 52, 144, 168, std::string(",") + k)),
+                (std::string("screens/domain.json: unknown key \"") + std::string(k).substr(1, std::string(k).find('"', 1) - 1) + "\"").c_str(),
+                std::string("map_keys: ") + k + " refused on a map");
+    refuses(withX(text(8, 52, 100, 20, "A", ",\"inks\":{}")), "screens/x.json: unknown key \"inks\"", "map_keys: inks only on a map");
+}
+
+static void para_fit() {
+    if (loads(withMesh(para("mesh.lines", 16, 4, ",\"fit\":true,\"scale\":2")), "para_fit: \"fit\": true loads (with scale)")) {
+        const Block& b = first("mesh");
+        expect(b.para.fit && b.scale == 2 && b.fit == 0 && b.para.lineH == 16 && b.para.lines == 4, "para_fit: para.fit set, scale kept");
+    }
+    if (loads(withMesh(para("mesh.lines", 16, 4, ",\"fit\":false")), "para_fit: \"fit\": false loads"))
+        expect(!first("mesh").para.fit, "para_fit: false stored");
+    if (loads(withMesh(para("mesh.lines", 16, 4)), "para_fit: no fit loads"))
+        expect(!first("mesh").para.fit, "para_fit: off by default");
+    for (const char* bad : {"1", "0", "\"true\"", "null"})
+        refuses(withMesh(para("mesh.lines", 16, 4, std::string(",\"fit\":") + bad)), "screen \"mesh\": block 0: bad fit", std::string("para_fit: fit ") + bad);
+    refuses(withX(text(8, 52, 100, 20, "A", ",\"fit\":true")), "screen \"x\": block 0: bad fit", "para_fit: true on a text block");
+    if (loads(withX(text(8, 52, 100, 20, "A", ",\"fit\":2")), "para_fit: a text block's fit 2 still loads"))
+        expect(T.blocks[T.screens[indexOf("x")].first].fit == 2, "para_fit: text fit stored");
+}
+
 int main() {
     valid_theme_loads(); start_not_first(); classic_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
@@ -881,6 +1040,7 @@ int main() {
     text_y_bounds(); underline_bounds(); names_19();
     list_loads(); engine_codex_echoes(); list_rules(); list_needs_engine(); colour_forms(); button_edge_disabled(); parse_list_actions(); stage3_messages();
     engine_omens_files(); mode_keys(); para_keys(); para_align(); list_ext_keys(); row_actions(); new_actions_need_screen();
+    engine_mesh_domain(); mesh_modes(); mesh_sources(); screen_actions(); map_keys(); para_fit();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

@@ -185,6 +185,12 @@ bool Reader::skipAt(int depth) {
 
 bool Reader::skip() { return skipAt(depth_); }
 
+char Reader::peek() {
+    if (err_) return 0;
+    ws();
+    return i_ < n_ ? s_[i_] : 0;
+}
+
 bool Reader::end() {
     if (err_) return false;
     ws();

@@ -45,4 +45,12 @@ constexpr int MAX_LINE_H = 64;
 constexpr int MAX_PARA_LINES = 16;           // a para block's lines per page
 constexpr int MAX_CELL_GAP = 32;             // a cell's "gap" before another field
 constexpr int MAX_SCROLLBAR_W = 4;
+// Stage 5 (plan decision 9): the map block's size. The narrowest v1 map is 104 wide (uieng::domain below 352 px of
+// body). Height: domr::radarGeom gives r = min(w, h - 28) / 2 - 5; at h 80 that is 21 (rings 7/14/21), the GPS and
+// NO LOCATIONS words (rows cy + 12 to cy + 20) still end above the range label (h - 10), which needs h > 60, and v1's
+// smallest map is 88 tall (CYD 320x240). The most: the body (464 x 216, uieng::chrome at 480x320).
+constexpr int MIN_MAP_W = 104;
+constexpr int MIN_MAP_H = 80;
+constexpr int MAX_MAP_W = 464;
+constexpr int MAX_MAP_H = 216;
 }  // namespace v2lim

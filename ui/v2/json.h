@@ -29,6 +29,8 @@ public:
     bool str(char* out, size_t cap);          // a string value; longer than cap-1 is an error
     bool integer(long& v);                    // -?[0-9]+ within [-2^31, 2^31-1]
     bool boolean(bool& v);                    // true or false (stage 4: a cell's skip_first)
+    char peek();                              // the next value's first character, 0 at the end or after an error (stage 5:
+                                              // a key whose value may be true/false or an integer, e.g. "fit")
     bool skip();                              // any one value
     bool end();                               // only whitespace remains
 

@@ -13,7 +13,8 @@
 // "engine": "scan" (stage 3; docs/v2/format.md). Stage 4: list draws a list source's visible rows through a row
 // template (cells in Theme::cells), on the codex or echoes engine screen. Shared chrome sets are copied into screens at load.
 // Stage 4b: "omens" and "files" engine screens; para draws a para source's firmware multi-line text, paged; any block
-// may name a screen mode ("when"), shown only while the mode is on (or off, "!").
+// may name a screen mode ("when"), shown only while the mode is on (or off, "!"). Stage 5: "mesh" and "domain" engine
+// screens; map draws Domain's map (v1's domr::drawMap) in its rect, on the domain engine screen only; para "fit": true.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -28,7 +29,8 @@ bool classicFrom(const char* name, Classic& out);
 enum BlockType : uint8_t { B_CLASSIC, B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP,
                            B_COUNT, B_BADGE, B_CHANNEL, B_RADAR, B_SPECTRUM,     // stage 3: Scan's parts (engine screen only)
                            B_LIST,                                              // stage 4: a list source's rows
-                           B_PARA };                                            // stage 4b: a para source's lines, paged
+                           B_PARA,                                              // stage 4b: a para source's lines, paged
+                           B_MAP };                                             // stage 5: Domain's map (domain screen only)
 
 struct Rect16 { int16_t x, y, w, h; };
 // kind 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef), 3 mix (stage 4: "mix:a,b,n/d" = Canvas::mix of two
@@ -71,8 +73,12 @@ struct Block {
         // the block's ink); the scrollbar: its left is x px from the list's right edge, w 1..4 wide, the list's height.
         struct { uint8_t empty2Y; Color ink2; struct { int8_t x; uint8_t w; Color track, thumb; bool on; } bar; } list;
         // para (stage 4b, plan decision 2): line height 8..64, lines per page 1..16, the text's left from r.x (and right
-        // margin); each line is aligned on its own by the block's align (left by default for a para) between the margins
-        struct { uint8_t lineH, lines, textX; } para;
+        // margin); each line is aligned on its own by the block's align (left by default for a para) between the margins.
+        // Stage 5 (plan decision 5): fit ("fit": true): each line at scanr::fitScale(line, r.w - 2 * textX, scale).
+        struct { uint8_t lineH, lines, textX; bool fit; } para;
+        // map (stage 5, plan decision 9): its inks ("inks": {...}), each defaulting to v1's: the panel, its frame, the
+        // lattice, the rings and crosshair (edgeLit), the range label (text) and the N and counts (dim).
+        struct { Color panel, edge, grid, ring, text, dim; } map;
     };
     uint8_t rowH, nCells;
     uint16_t firstCell;
@@ -88,7 +94,7 @@ enum CellKind : uint8_t { CK_TEXT, CK_BOX, CK_FRAME, CK_METER };
 struct Cell { CellKind kind; uint8_t field, when; bool skipFirst; Rect16 r; uint8_t scale, fit, wrap; Align align; Color ink, off;
               bool whenNot; uint8_t before, gap; };
 // blocks[first .. first+n). engine: C_N, or the classic a block screen stands for ("engine": "scan" | "codex" | "echoes" |
-// "omens" | "files").
+// "omens" | "files" | "mesh" | "domain").
 struct Screen { char id[v2lim::MAX_ID + 1]; uint16_t first; uint8_t n; Color bg; uint8_t engine; };
 
 struct Theme {
