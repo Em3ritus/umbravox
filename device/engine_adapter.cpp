@@ -28,7 +28,8 @@
 #if defined(UMBRAVOX_V2)
 #include "../ui/v2/draw.h"      // v2draw::chromeOf
 #include "../ui/v2/frame.h"     // v2frame::slice
-#include "../ui/v2/project.h"   // v2proj::codex/echoes (the theme's row count)
+#include "../ui/v2/project.h"   // v2proj::codex/echoes/omens/files (the theme's row count)
+#include "../ui/v2/runner.h"    // v2run::fileSelectIndex, v2run::alertDetailPage (stage 4b)
 #endif
 #include "../ui/domain_present.h"
 #include "../ui/codex_present.h"
@@ -394,7 +395,12 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
             uiproj::codex(eCodex_.back(), s, c, W_, H_);   eCodex_.commit();  break;
         case uinav::Screen::Menu:   uiproj::menu(eMenu_.back(), s, c);     eMenu_.commit();   break;
         case uinav::Screen::Mesh:   uiproj::mesh(eMesh_.back(), s, c);     eMesh_.commit();   break;
-        case uinav::Screen::Omens:  uiproj::omens(eOmens_.back(), s, c); if(alertDetailOpen_)eOmens_.back().detail(alertDetail_,alertDetailPage_); eOmens_.commit();  break;
+        case uinav::Screen::Omens:
+#if defined(UMBRAVOX_V2)
+            if (v2_ && v2_->listRows() > 0) v2proj::omens(eOmens_.back(), s, c, v2_->listRows()); else   // the theme's rows
+#endif
+            uiproj::omens(eOmens_.back(), s, c);
+            if(alertDetailOpen_)eOmens_.back().detail(alertDetail_,alertDetailPage_); eOmens_.commit();  break;
         case uinav::Screen::Echoes:
 #if defined(UMBRAVOX_V2)
             if (v2_ && v2_->listRows() > 0) { v2proj::echoes(eEchoes_.back(), s, c, v2_->listRows()); eEchoes_.commit(); break; }
@@ -413,7 +419,11 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
             if(display_.editor==4){const auto p=touch::observed();displayctl::sample(display_,W_,H_,p.any,p.panelX,p.panelY);}
             uiproj::aspect(eAspect_.back(), s, c);eAspect_.back().controls(display_,s.set);eAspect_.commit();break;
         case uinav::Screen::Detail: uiproj::detail(eDetail_.back(), s, c); eDetail_.commit(); break;
-        case uinav::Screen::Files:  uiproj::files(eFiles_.back(), s, c);   eFiles_.commit();  break;
+        case uinav::Screen::Files:
+#if defined(UMBRAVOX_V2)
+            if (v2_ && v2_->listRows() > 0) { v2proj::files(eFiles_.back(), s, c, v2_->listRows()); eFiles_.commit(); break; }   // the theme's rows
+#endif
+            uiproj::files(eFiles_.back(), s, c);   eFiles_.commit();  break;
     }
 #if defined(UMBRAVOX_V2)
     if (v2_) {
@@ -433,11 +443,13 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
             case uinav::Screen::Detail: cs = v2draw::chromeOf(eDetail_.scene()); break;
             case uinav::Screen::Files:  cs = v2draw::chromeOf(eFiles_.scene()); break;
         }
-        v2data::Scenes scenes;   // omens / files: not served to the runner yet (stage 4b, later tasks)
+        v2data::Scenes scenes;   // each engine scene on its own screen only
         if (cur_ == uinav::Screen::Scan) scenes.scan = &eScan_.scene();
         if (cur_ == uinav::Screen::Codex) scenes.codex = &eCodex_.scene();
         if (cur_ == uinav::Screen::Echoes) scenes.echoes = &eEchoes_.scene();
-        v2_->snapshot(cs, scenes, v1Chrome_);
+        if (cur_ == uinav::Screen::Omens) scenes.omens = &eOmens_.scene();
+        if (cur_ == uinav::Screen::Files) scenes.files = &eFiles_.scene();
+        v2_->snapshot(cs, scenes, s.omenScroll, v1Chrome_);
         if (v2Owned()) drainV1();   // the runner draws this screen: today's schedule is served without drawing
     }
 #endif
@@ -797,18 +809,38 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
             case uieng::Action::AlertClose:alertDetailOpen_=false;cancelInput();break;
             case uieng::Action::AlertDismiss:alertGate_.dismiss(s.alertThreat,s.alertName);if(auto* t=alertRepeatTable())t->dismissCurrent(millis());cancelInput();break;
             case uieng::Action::AlertPage: {if(alertDetailOpen_){
+#if defined(UMBRAVOX_V2)
+                if (v2_ && v2_->paraLines() > 0) {   // the theme's detail: its para block's pages (columns, lines)
+                    alertDetailPage_ = v2run::alertDetailPage(alertDetailPage_, hit.payload, eOmens_.scene().detail, v2_->paraCols(), v2_->paraLines());
+                    cancelInput(); break;
+                }
+#endif
                 int pages=omnr::detailPageCount(W_,H_,eOmens_.scene().detail);
                 alertDetailPage_+=hit.payload<0?-1:1;if(alertDetailPage_<0)alertDetailPage_=0;if(alertDetailPage_>=pages)alertDetailPage_=pages>0?pages-1:0;
                 cancelInput();break;
-            }const int per=uieng::omens(W_,H_).nRows;
+            }int per=uieng::omens(W_,H_).nRows;
+#if defined(UMBRAVOX_V2)
+                if (v2_ && v2_->listRows() > 0) per = v2_->listRows();   // "v2-page": the theme's rows
+#endif
                 nav.scroll=uiproj::pageOffset(alertlog::count(),nav.scroll+(hit.payload<0?-per:per),per);cancelInput();break;}
             case uieng::Action::FileRefresh: nav.filesScanRequested=true;cancelInput();break;
             case uieng::Action::FilePage: {
-                const int per=uieng::files(W_,H_).nRows;
+                int per=uieng::files(W_,H_).nRows;
+#if defined(UMBRAVOX_V2)
+                if (v2_ && v2_->listRows() > 0) per = v2_->listRows();   // "v2-page": the theme's rows
+#endif
                 nav.scroll=uiproj::pageOffset(nav.filesN,nav.scroll+(hit.payload<0?-per:per),per);
                 nav.fileSel=-1;nav.fileConfirm=false;cancelInput();break;
             }
-            case uieng::Action::FileSelect:        nav.fileSel = (int8_t)(nav.scroll + hit.payload); break;
+            case uieng::Action::FileSelect:
+#if defined(UMBRAVOX_V2)
+                if (hit.slot && !strcmp(hit.slot, "v2-row")) {   // a theme's row, keyed at touch-down (plan decision 3)
+                    const int idx = v2run::fileSelectIndex(hit, nav.scroll, nav.filesN);
+                    if (idx >= 0) nav.fileSel = (int8_t)idx;   // else the list moved or shrank under the finger: nothing
+                    break;
+                }
+#endif
+                nav.fileSel = (int8_t)(nav.scroll + hit.payload); break;
             case uieng::Action::FileDelete:        ui::filesConfirmOpen(nav); break;
             case uieng::Action::FileConfirmYes:    ui::filesConfirmAnswer(nav, true); break;
             case uieng::Action::FileConfirmNo:     ui::filesConfirmAnswer(nav, false); break;

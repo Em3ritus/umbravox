@@ -1770,7 +1770,7 @@ void loop() {
     if(nav.screen==ui::SCR_CODEX)visible=uieng::codex(board::PANEL_W,board::PANEL_H).nRows;
 #endif
 #if defined(UMBRAVOX_V2)
-    if((nav.screen==ui::SCR_CODEX||nav.screen==ui::SCR_ECHOES)&&v2dev::listRows()>0)visible=v2dev::listRows();   // the theme's list rows
+    if((nav.screen==ui::SCR_CODEX||nav.screen==ui::SCR_ECHOES||nav.screen==ui::SCR_OMENS||nav.screen==ui::SCR_FILES)&&v2dev::listRows()>0)visible=v2dev::listRows();   // the theme's list rows
 #endif
     nav.maxScroll = (int16_t)(rows > visible ? rows - visible : 0);
     bool switched;
@@ -2057,6 +2057,8 @@ void loop() {
         cap::fillEchoes(s, nav.scroll, millis());
 #endif
     } else if (nav.screen == ui::SCR_OMENS) {
+        // The fill holds ui::MAX_OMEN_ROWS (the omens.rows window, so every theme's rows); v2proj::omens keeps the
+        // theme's listRows(). An offset past the end (alerts expired) is the runner's: takeScroll pulls it back.
         alertlog::fill(s, nav.scroll, millis());
         s.omenScroll = nav.scroll;
     } else if (nav.screen == ui::SCR_DOMAIN) {
@@ -2092,7 +2094,15 @@ void loop() {
     } else if (nav.screen == ui::SCR_FILES) {
         if (files::L) {
 #if defined(UMBRAVOX_SCAN_ENGINE)
-            ui::filesPublish(s,nav,*files::L,uieng::files(board::PANEL_W,board::PANEL_H).nRows);
+            int fileRows=uieng::files(board::PANEL_W,board::PANEL_H).nRows;
+#if defined(UMBRAVOX_V2)
+            if(v2dev::listRows()>0)fileRows=v2dev::listRows();   // the theme's list rows
+#endif
+            ui::filesPublish(s,nav,*files::L,fileRows);
+#if defined(UMBRAVOX_V2)
+            // The theme's rows are keyed by nav.scroll + row (plan decision 3): keep it the clamped offset they show.
+            if(v2dev::listRows()>0)nav.scroll=s.fileScroll;
+#endif
 #else
             ui::filesPublish(s,nav,*files::L);
 #endif

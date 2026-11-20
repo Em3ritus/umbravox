@@ -27,6 +27,11 @@ int Runner::paraLines() const {
     return i < 0 ? 0 : theme_->blocks[theme_->screens[screen_].first + i].para.lines;
 }
 
+int Runner::paraCols() const {
+    const int i = paraBlock();
+    return i < 0 ? 0 : v2draw::paraCols(theme_->blocks[theme_->screens[screen_].first + i]);
+}
+
 v2data::Ctx Runner::withPick(const v2data::Ctx& d) const {
     v2data::Ctx o = d;
     if (!o.pick) o.pick = &pick_;
@@ -46,6 +51,17 @@ int Runner::listRows() const {
     if (i < 0) return 0;
     const v2theme::Block& b = theme_->blocks[theme_->screens[screen_].first + i];
     return b.rowH ? b.r.h / b.rowH : 0;
+}
+
+int Runner::windowRows() const {
+    const int shown = listRows();
+    if (shown) return shown;
+    const v2theme::Screen& sc = theme_->screens[screen_];
+    for (int i = 0; i < sc.n; ++i) {
+        const v2theme::Block& b = theme_->blocks[sc.first + i];
+        if (b.type == v2theme::B_LIST) return b.rowH ? b.r.h / b.rowH : 0;
+    }
+    return 0;
 }
 
 void Runner::syncContext(const v2data::Ctx& d) {

@@ -37,9 +37,10 @@ struct Live {
     v2assets::Loaded assets;                 // the SD theme's pictures and fonts (none for the built-in)
     scanr::ChromeState chrome;               // the last snapshot's chrome state, for taps
     v2data::Scenes scenes;                   // the engine screens' served scenes (refreshed every snapshot; each null off its screen)
+    int omenOffset = 0;                      // State::omenScroll at the last snapshot (omens.rows' page offset)
     char configured[v2pick::NAME] = "";      // /themes/v2.txt as read at boot ("" = the built-in theme)
     bool v1Chrome = false, shownV1 = false;
-    v2data::Ctx ctx() const { v2data::Ctx d; d.chrome = &chrome; d.sc = scenes; return d; }   // the runner adds its picker and context
+    v2data::Ctx ctx() const { v2data::Ctx d; d.chrome = &chrome; d.sc = scenes; d.omenOffset = omenOffset; return d; }   // the runner adds its picker and context
     uint8_t lastNav = 0xFF;                  // nav.screen at the last tick (follow only on a change)
 };
 Live* live_ = nullptr;
@@ -69,9 +70,10 @@ long sizeSd(void* ctx, const char* path) {
 }
 
 // --- the engine adapter's hooks (engineadapter::V2Hooks) ---
-void hookSnapshot(const scanr::ChromeState& c, const v2data::Scenes& scenes, bool v1Chrome) {
+void hookSnapshot(const scanr::ChromeState& c, const v2data::Scenes& scenes, int omenOffset, bool v1Chrome) {
     live_->chrome = c;
     live_->scenes = scenes;
+    live_->omenOffset = omenOffset;
     live_->v1Chrome = v1Chrome;
     const uint32_t downs = touch::touchDowns();
     const touch::Point p = touch::observed();
@@ -80,7 +82,10 @@ void hookSnapshot(const scanr::ChromeState& c, const v2data::Scenes& scenes, boo
 bool hookListPress(int x, int y) { return live_->runner.listPress(x, y, live_->ctx()); }
 int hookTakeScroll() { return live_->runner.takeScroll(); }
 bool hookTakeListTap(uieng::Hit& out) { return live_->runner.takeListTap(live_->ctx(), out); }
-int hookListRows() { return live_->runner.engine() && !live_->v1Chrome ? live_->runner.listRows() : 0; }
+// The projection and paging window: the shown list's rows, or the rows it shows when its mode brings it back (windowRows).
+int hookListRows() { return live_->runner.engine() && !live_->v1Chrome ? live_->runner.windowRows() : 0; }
+int hookParaLines() { return live_->runner.engine() && !live_->v1Chrome ? live_->runner.paraLines() : 0; }
+int hookParaCols() { return live_->runner.engine() && !live_->v1Chrome ? live_->runner.paraCols() : 0; }
 bool hookEntryShown() { return live_->runner.entryShown(); }
 void hookOver(scanr::S& s, bool v1Chrome) { live_->runner.over(s, live_->ctx(), v1Chrome); }
 bool hookEngine() { return live_->runner.engine(); }
@@ -100,7 +105,7 @@ bool hookTap(int payload, uieng::Hit& out, bool& moved) {
 bool hookHold(bool v1Chrome, uieng::Hit& out) { return live_->runner.hold(live_->ctx(), v1Chrome, out); }
 const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookBlockOnly, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold,
                                        &hookEngine, &hookRegions, &hookCompose, &hookListPress, &hookTakeScroll, &hookTakeListTap,
-                                       &hookListRows, &hookEntryShown};
+                                       &hookListRows, &hookEntryShown, &hookParaLines, &hookParaCols};
 
 // --- the theme picker (MENU > THEMES): list the card, write the choice ---
 struct Listing { char (*names)[v2pick::NAME]; int n, cap; };

@@ -83,9 +83,12 @@ bool takeFrame(FrameRec& out);     // true once per finished frame while on
 // Stage 4: an engine Codex/Echoes is projected with the runner's listRows(); a queued press on its list is the runner's
 // (listPress), its row taps (takeListTap) take the same path as a hit and its drags move nav.scroll (takeScroll);
 // "v2-page" pages by listRows(); touch waits for the runner's entry frame (entryShown, stage-3 minor M6).
+// Stage 4b: the same for an engine Omens/Files (listRows() also while the list is hidden by its mode); AlertPage pages
+// an open detail by the para block (paraLines, paraCols); a Files row tap selects by v2run::fileSelectIndex.
 struct V2Hooks {
     // after every snapshot(); scenes: each engine screen's served scene, on that screen only (null elsewhere)
-    void (*snapshot)(const scanr::ChromeState& c, const v2data::Scenes& scenes, bool v1Chrome);
+    // omenOffset: State::omenScroll (omens.rows' page offset)
+    void (*snapshot)(const scanr::ChromeState& c, const v2data::Scenes& scenes, int omenOffset, bool v1Chrome);
     void (*over)(scanr::S& s, bool v1Chrome);                        // after the classic's composeStrip, before staging
     bool (*blockOnly)();                                             // the current screen has no classic: skip its compose
     bool (*pending)();
@@ -101,6 +104,8 @@ struct V2Hooks {
     bool (*takeListTap)(uieng::Hit& out);                            // a row tapped on lift: OpenDeviceDetail with its key
     int (*listRows)();                                               // the list's visible rows on a screen the runner owns, else 0
     bool (*entryShown)();                                            // the runner's entry frame was handed out
+    int (*paraLines)();                                              // the shown para block's lines per page (Omens' detail), else 0
+    int (*paraCols)();                                               // its columns, else 0
 };
 void setV2(const V2Hooks* h);   // nullptr: today's behaviour
 #endif

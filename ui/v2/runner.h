@@ -33,6 +33,7 @@
 #include "context.h"
 #include "../router.h"
 #include "../scan_present.h"
+#include "../omens_render.h"   // omnr::detailLines (alertDetailPage)
 
 namespace v2run {
 
@@ -56,6 +57,17 @@ inline int fileSelectIndex(const uieng::Hit& h, int offset, int filesN) {
         idx = idx * 10 + (*p - '0');
     }
     return idx < filesN && offset + h.payload == idx ? idx : -1;
+}
+
+// The device's AlertPage on an open detail the runner draws (task 10): v1's step (engine_adapter.cpp: +-1, clamped to
+// the pages) over the para block's pages: omnr::detailLines at its columns, paged by its lines. 0 with no text, columns
+// or lines. With v1's 38 columns and 8 lines it is v1's (sim/test_v2_runner detail_page_step).
+inline int alertDetailPage(int page, int dir, const char* text, int cols, int lines) {
+    if (!text || cols <= 0 || lines <= 0) return 0;
+    const int pages = (omnr::detailLines(text, cols) + lines - 1) / lines;
+    page += dir < 0 ? -1 : 1;
+    if (page >= pages) page = pages - 1;
+    return page < 0 ? 0 : page;
 }
 
 constexpr uint32_t RING_FROM_MS = 1000, RING_STEP_MS = 125;   // the ring shows from 1 s of a still hold, 16 steps to 3 s
@@ -109,6 +121,9 @@ public:
     bool takeListTap(const v2data::Ctx& d, uieng::Hit& out);
     int listRows() const;                                   // the screen's list's visible rows (0: no list)
     int paraLines() const;                                  // the screen's para block's lines per page (0: none shown; stage 4b)
+    int paraCols() const;                                   // its columns (0: none shown; the device's alertDetailPage)
+    int windowRows() const;                                 // listRows(), or with every list hidden by its mode the first
+                                                            // list's rows (the device's projection window; 0: no list)
     const v2ctx::Context& context() const { return ctx_; }
     void syncContext(const v2data::Ctx& d);                 // the Codex scene's filter (plan decision 14)
 

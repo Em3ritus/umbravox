@@ -16,7 +16,7 @@ void boot();                           // after themeload::scan(); never fails (
 int  skipped();                        // 0 or 1: a named SD theme was refused (added to s.packsSkipped)
 bool rebootWanted();                   // THEMES > USE wrote /themes/v2.txt: the caller restarts (as the console REBOOT)
 bool tick(ui::Nav& nav, uint32_t now); // true when it changed nav.screen (the caller then enters it)
-int  listRows();                       // the runner's list's visible rows on a screen it draws (Codex, Echoes), else 0
+int  listRows();                       // the runner's list's visible rows on a screen it draws (Codex, Echoes, Omens, Files), else 0
 
 }  // namespace v2dev
 #endif

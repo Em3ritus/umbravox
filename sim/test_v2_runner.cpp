@@ -1260,6 +1260,47 @@ static void page_in_detail() {
     expect(l.r.takeScroll() == -14, "page_in_detail: control: the list shown at offset 20 of 9 clamps it (the offset check can fail)");
 }
 
+// The device's AlertPage on an open detail the runner draws (task 10): the page steps and clamps as v1, but over the
+// para block's pages (its columns and lines). With v1's 38 columns and 8 lines it equals v1's detailPageCount stepping
+// on every page and direction; with 4 lines it reaches further and still clamps; paraCols is the shown para's columns.
+static void detail_page_step() {
+    const char* text = v2omf::longDetail();
+    const int v1Pages = omnr::detailPageCount(480, 320, text);
+    bool same = v1Pages >= 2;
+    for (int p = 0; p < v1Pages; ++p)
+        for (int dir = -1; dir <= 1; dir += 2) {
+            int v1 = p + dir; if (v1 < 0) v1 = 0; if (v1 >= v1Pages) v1 = v1Pages > 0 ? v1Pages - 1 : 0;   // engine_adapter AlertPage
+            same = same && v2run::alertDetailPage(p, dir, text, 38, 8) == v1;
+        }
+    expect(same, "detail_page_step: 38 columns, 8 lines: every step equals v1's AlertPage over detailPageCount");
+    const int lines = omnr::detailLines(text, 38), pages4 = (lines + 3) / 4;
+    expect(v2run::alertDetailPage(pages4 - 2, 1, text, 38, 4) == pages4 - 1 && v2run::alertDetailPage(pages4 - 1, 1, text, 38, 4) == pages4 - 1 &&
+           v2run::alertDetailPage(0, -1, text, 38, 4) == 0 && pages4 > v1Pages,
+           "detail_page_step: 4 lines per page: more pages, the last clamps, page 0 clamps");
+    expect(v2run::alertDetailPage(3, 1, nullptr, 38, 8) == 0 && v2run::alertDetailPage(2, 1, text, 0, 8) == 0 && v2run::alertDetailPage(2, 1, text, 38, 0) == 0,
+           "detail_page_step: no text, no columns or no lines: page 0");
+    OFR m(false);
+    const bool list = m.r.paraCols() == 0;
+    m.om = v2omf::omens(v2omf::O_DETAIL_P1);
+    m.present();
+    expect(list && m.r.paraCols() == 38 && m.r.paraLines() == 8, "detail_page_step: paraCols 0 on the list, 38 with the detail open (and 8 lines)");
+}
+
+// The device's projection window (task 10): the shown list's rows, or with the list hidden by its mode (Omens' detail,
+// Files' confirm) the rows it shows when it comes back, so the frame after the mode flips back is projected right.
+static void window_rows_in_mode() {
+    OFR m(false);
+    const bool list = m.r.windowRows() == 3 && m.r.listRows() == 3;
+    m.om = v2omf::omens(v2omf::O_DETAIL_P1);
+    m.present();
+    const bool detail = m.r.listRows() == 0 && m.r.windowRows() == 3;
+    OFR f(true);
+    f.fs = v2omf::files(v2omf::F_CONFIRM64);
+    f.present();
+    expect(list && detail && f.r.listRows() == 0 && f.r.windowRows() == 3,
+           "window_rows_in_mode: Omens' detail and Files' confirm hide the list (listRows 0); windowRows keeps its 3 rows");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -1276,7 +1317,7 @@ int main() {
     incremental_equals_full_lists(); one_row_marks_row(); page_then_drag(); disabled_page_does_nothing(); offset_after_shrink(); filter_cells_selected(); device_loop_lists();
     {   char why[96] = "";
         if (!v2lfix::loadEngines(OF, {{"omens", v2omf::omensTouchBlocks()}, {"files", v2omf::filesTouchBlocks()}}, why)) { printf("  FAIL omens/files theme: %s\n", why); return 1; } }
-    hidden_blocks_have_no_taps(); alert_test_moves_to_scan(); detail_survives_evict(); page_in_detail();
+    hidden_blocks_have_no_taps(); alert_test_moves_to_scan(); detail_survives_evict(); page_in_detail(); detail_page_step(); window_rows_in_mode();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
