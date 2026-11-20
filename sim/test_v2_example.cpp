@@ -97,6 +97,41 @@ int main(int, char** argv) {
             expect(stray == 0 && swatches == 5, "example_codex_list: five rows drawn (" + std::to_string(swatches) + " band swatches), " + std::to_string(stray) + " stray px");
         }
     }
+    // Stage 4b: the demo's Omens and Files are engine screens with a look of their own (compact 44 px rows; Omens' age placed
+    // by "before"; Files with a 4 px scrollbar); in every mode they draw only inside their blocks' rects, and each mode
+    // draws something the other does not.
+    for (const Classic cl : {C_OMENS, C_FILES}) {
+        const int sx = T.screenFor(cl);
+        const char* nm = classicName(cl);
+        const Block* list = nullptr; bool hasPara = false, hasModeBlock = false, bar4 = false, before = false;
+        for (int i = 0; i < T.screens[sx].n; ++i) {
+            const Block& b = T.blocks[T.screens[sx].first + i];
+            if (b.type == B_LIST) { list = &b; bar4 = b.list.bar.on && b.list.bar.w == 4;
+                for (int k = 0; k < b.nCells; ++k) before |= T.cells[b.firstCell + k].before != 0xFF; }
+            hasPara |= b.type == B_PARA;
+            hasModeBlock |= b.mode != v2data::M_NONE;
+        }
+        expect(T.screens[sx].engine == cl && T.classicBlock(sx) < 0 && list && hasPara && hasModeBlock && (cl == C_OMENS ? before : bar4),
+               std::string("example_") + nm + "_engine: an engine screen with a list, a para and a mode; " + (cl == C_OMENS ? "age by before" : "4 px scrollbar"));
+        std::vector<uint16_t> fr[2];
+        bool clean = true;
+        for (int mode = 0; mode < 2; ++mode) {
+            fr[mode] = v2frames::frame(&T, sx, cl, pal::TH_UMBRAVOX, L.view, mode);
+            const uint16_t bg = v2draw::colour(T.screens[sx].bg, pal::VOID);
+            int stray = 0, drawn = 0;
+            for (int y = 44; y < 274; ++y) for (int x = 0; x < 480; ++x) {   // the body band: the header and footer are the set's
+                bool in = false;
+                for (int i = 0; i < T.screens[sx].n && !in; ++i) { const Rect16& r = T.blocks[T.screens[sx].first + i].r; in = x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
+                const uint16_t p = fr[mode][(size_t)y * 480 + x];
+                stray += !in && p != bg;
+                drawn += p != bg;
+            }
+            printf("    %s mode %d: %d stray, %d drawn px\n", nm, mode, stray, drawn);
+            clean &= stray == 0 && drawn > 2000;
+        }
+        int diff = 0; for (size_t i = 0; i < fr[0].size(); ++i) diff += fr[0][i] != fr[1][i];
+        expect(clean && diff > 2000, std::string("example_") + nm + "_modes: both modes draw inside the blocks' rects and differ (" + std::to_string(diff) + " px)");
+    }
     bool every = true;
     for (int s = 0; s < T.nScreens; ++s) {
         const int w = T.wraps(s);

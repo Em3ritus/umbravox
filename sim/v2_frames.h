@@ -28,6 +28,7 @@
 #include "aspect_fixture.h"
 #include "detail_fixture.h"
 #include "files_fixture.h"
+#include "v2_omens_files_fixture.h"
 #include <sys/stat.h>
 #include <cstdio>
 #include <cstring>
@@ -78,10 +79,14 @@ template <class F> void withScene(v2theme::Classic c, uint8_t theme, F f) {
 // The frame of theme screen `screen` (t null: the v1 frame of classic c). A screen with no classic block is composed
 // whole from its blocks (v2draw::compose) with classic c's fixture: an engine Scan, Codex or Echoes screen reads that
 // fixture's scene; the themes.* sources read a picker with the built-in theme configured and no folders.
-inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme::Classic c, uint8_t theme, const v2draw::Assets& a) {
+// mode 1: the screen's mode on (Omens: the alert detail; Files: the delete confirm); no effect on other screens.
+inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme::Classic c, uint8_t theme, const v2draw::Assets& a, int mode = 0) {
     std::vector<uint16_t> fb((size_t)W * H, 0);
     const bool blockOnly = t && t->classicBlock(screen) < 0;
-    withScene(c, theme, [&](const auto& sc, auto compose) {
+    withScene(c, theme, [&](const auto& sc0, auto compose) {
+        auto sc = sc0;                                  // a copy: a mode edits it
+        if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, omnr::OmenScene>) { if (mode) sc.detail = v2omf::longDetail(); }
+        if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, flsr::FilesScene>) { if (mode) sc = flsfix::confirm(theme); }
         std::vector<uint16_t> buf((size_t)W * STRIP);
         v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
         const scanr::ChromeState cs = v2draw::chromeOf(sc);
@@ -92,6 +97,8 @@ inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme:
         v2data::Ctx d{&cs, {scan}, &pick};
         if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, codr::CodexScene>) d.sc.codex = &sc;   // stage 4: the list screens
         if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, echr::EchoScene>) d.sc.echoes = &sc;
+        if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, omnr::OmenScene>) d.sc.omens = &sc;   // stage 4b
+        if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, flsr::FilesScene>) d.sc.files = &sc;
         if (t) for (int i = 0; i < t->screens[screen].n; ++i)
             if (t->blocks[t->screens[screen].first + i].type == v2theme::B_LIST) d.listRows = t->blocks[t->screens[screen].first + i].r.h / t->blocks[t->screens[screen].first + i].rowH;
         if (t) for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, d, st[i]);

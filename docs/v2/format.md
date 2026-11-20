@@ -1,6 +1,6 @@
 # UMBRAVOX 2.0 theme format (format 2)
 
-Status: **stage 4a** (lists: Codex and Echoes from blocks). This page grows with each stage of the 2.0 plan
+Status: **stage 4b** (lists: Codex, Echoes, Omens and Files from blocks; screen modes; para blocks). This page grows with each stage of the 2.0 plan
 (`docs/superpowers/specs/2026-11-19-v2-theme-engine-design.md`). Only the `ws-c5-35-v2` Waveshare build reads
 format 2. v1 firmware refuses a format-2 `theme.json` ("pack format is newer than this firmware") and keeps going.
 A worked example: `docs/v2/examples/blocks-demo/` (preview a screen with `make -C sim v2_png && sim/v2_png <dir> <screen> out.png`).
@@ -39,8 +39,9 @@ The folder name follows the v1 rule: 1-31 letters, digits, `-` or `_`.
 { "bg": "void", "blocks": [ {"type": "classic", "rect": [0, 44, 480, 230], "screen": "scan"}, {"include": "bars"} ] }
 ```
 
-`bg` (optional, default `void`) fills whatever no block covers. `engine` (optional: `"scan"`, `"codex"` or
-`"echoes"`): an engine screen stands for that screen of today without a classic block (see Scan blocks, Lists). Blocks draw in file order (later blocks on top) and
+`bg` (optional, default `void`) fills whatever no block covers. `engine` (optional: `"scan"`, `"codex"`,
+`"echoes"`, `"omens"` or `"files"`; any other value is refused and the message lists these names): an engine screen
+stands for that screen of today without a classic block (see Scan blocks, Lists, Engine screens and modes). Blocks draw in file order (later blocks on top) and
 may overlap. A set file is `{"blocks": [...]}`; `{"include": "<id>"}` copies its blocks into the screen at that
 position (they count against the screen's limits). A set cannot hold a classic block or an include.
 
@@ -48,7 +49,7 @@ position (they count against the screen's limits). A set cannot hold a classic b
 
 Every block has `type` and `rect` (`[x, y, w, h]`, inside the 480x320 panel). Common optional keys: `bg` (colour),
 `frame` (`{"art": file, "slice": [l, t, r, b]}`: the art's frame 0 stretched over the rect by repeating its edges and
-middle, nine-slice), `on_tap`, `on_hold` (actions). Unknown keys are refused.
+middle, nine-slice), `on_tap`, `on_hold` (actions), `when` (a screen mode, see Engine screens and modes). Unknown keys are refused.
 
 | type | keys | notes |
 |---|---|---|
@@ -59,7 +60,8 @@ middle, nine-slice), `on_tap`, `on_hold` (actions). Unknown keys are refused.
 | `button` | `label`, `icon`, `pressed`, `selected` + text keys | `on_tap` required |
 | `group` | `blocks` | children's rects are relative to the group and inside it; no group in a group |
 | `count` `badge` `channel` `radar` `spectrum` | see Scan blocks | the scan engine screen only |
-| `list` | `source`, `row_h`, `rows`, `empty_y`, `ink` | see Lists; the codex or echoes engine screen |
+| `list` | `source`, `row_h`, `rows`, `empty_y`, `empty_y2`, `ink`, `ink2`, `scrollbar` | see Lists; an engine screen with a list source |
+| `para` | `source`, `line_h`, `lines`, `align` + text keys | firmware multi-line text (see Para blocks); the omens or files engine screen |
 
 Text keys: `ink` (colour, default `text`), `font` (`"5x7"` default, or a listed font), `scale` (1-4, default 1) or
 `fit` (1-4: the largest scale up to `fit` that fits `w - 8`), `align` (`left center right`, default `center`:
@@ -112,25 +114,43 @@ a v1 layout pack is active, today's whole Scan shows instead (the alert is never
 All take the common keys. Everything they draw stays inside their rect. Scan blocks and the scan sources are refused
 on any other screen (`... needs the scan screen`).
 
-### Lists (stage 4)
+### Lists (stages 4 and 4b)
 
 A `list` block draws a firmware list through a row template. `source`: `codex.filtered` (on `"engine": "codex"`, at
-most 8 rows) or `echoes.rows` (on `"engine": "echoes"`, at most 6). `row_h` (12-160; 44 or more with `on_tap`): rows
+most 8 rows), `echoes.rows` (on `"engine": "echoes"`, at most 6), `omens.rows` (on `"engine": "omens"`, at most 6)
+or `files.rows` (on `"engine": "files"`, at most 4). `row_h` (12-160; 44 or more with `on_tap`): rows
 shown = `h / row_h`, and the device projects exactly that many. `rows`: up to 12 cells (256 per theme), each
 `{"kind": "text|box|frame|meter", "rect": [x, y, w, h]}` relative to the row and inside it, drawn in order and never
-outside its row. `field` names a row field (text, meter; required), `when` a field that must be non-empty / true,
-`skip_first` (true: not on the first row, for dividers), `ink`, `off` (a meter's unlit bars, default `edge`). Text
-cells: `scale` or `fit` (fits the cell's `w`), `wrap` (1 or 2 lines, split at a space as v1's names), `align`. A meter
+outside its row. `field` names a row field (text, meter; required), `when` a field that must be non-empty / true (`"!selected"`:
+empty / false), `skip_first` (true: not on the first row, for dividers), `ink`, `off` (a meter's unlit bars, default
+`edge`). Text cells: `scale` or `fit` (fits the cell's `w`), `wrap` (1 or 2 lines, split at a space as v1's names),
+`align`, and `before` + `gap`: `"before": "size"` puts this cell's text so that it ends `gap` px (0-32, default 8) left
+of where the field `size` starts when that field is right-aligned in the same rect. Give both cells the same rect and
+the same right edge. `before` needs a text cell and a text field (not the cell's own field, not a flag). A meter
 is v1's four stepped bars (5 px wide, 4-16 px tall, on the cell's bottom). With no rows the source's words (`NOTHING
-YET`, `NO PROBES HEARD`, `PROBE CAPTURE UNAVAILABLE`) are centred in `ink` at `empty_y` (default: the middle). One
-list per screen; no block with a tap may overlap it; a list has no `on_hold`; its `on_tap` can only be `open`.
+YET`, `NO PROBES HEARD`, `PROBE CAPTURE UNAVAILABLE`) are centred in `ink` at `empty_y` (default: the middle). Omens
+has a second line (`NO MATCHES RECORDED` or, at level OFF, `ALERTS DISABLED`, over a hint): `empty_y2` is its top (default: 10 px below the first) and `ink2` its
+colour (default: `ink`). One list per screen; no block with a tap may overlap it; a list has no `on_hold`. Its `on_tap`
+is `open` (Omens, Codex: the row's detail) or `select` (Files: marks the row for DELETE; the row is the one under the finger at touch-down). A list with an
+`on_tap` needs `row_h` of 44 or more, so a tappable list has tall rows; a list with no `on_tap` can have rows as
+low as 12 and cannot be opened. A bad pairing is refused (`files.rows rows cannot be opened`).
+
+`scrollbar`: `{"x": dx, "w": 1-4, "track": colour, "thumb": colour}` draws a bar when the source holds more rows than
+the list shows. `x` is an offset from the list's right edge to the bar's left, so it is negative to sit inside the list
+(`-6` with `w` 4 leaves 2 px of margin); the bar is clipped to the list's rect, so a bar outside it is not drawn.
+`track` defaults to `edge`, `thumb` to `witchHi`. The thumb is at least 6 px tall.
+
+Cell colours: besides a role, `#rrggbb` or `mix:`, a cell's `ink` can be `band` (Codex) or `conf` (Omens: the row's
+confidence colour: red HIGH, amber MEDIUM, witch LOW, ice for the test alert, as v1 draws it). Each is refused on the other source.
 
 | source | fields |
 |---|---|
 | `codex.filtered` | `name` (SSID, empty when hidden), `hidden` (`<HIDDEN>` or empty), `chan` (`CH6`, `BLE`), `rssi` (meter), `band` (`WIFI` `5 GHZ` `BLE`), `threat` (true on a signature match) |
+| `omens.rows` | `omen` (the alert's name), `source`, `conf` (`HIGH` `MEDIUM` `LOW`, `SIMULATED` on the test alert; the row's `conf` colour), `ago` (`42S`, `5M`, `2H`), `test` (flag: the test alert), `located` (flag) |
+| `files.rows` | `title` (the file's title, cut to fit), `size` (`1.2M`), `active` (`IN USE` while this file is being written), `kind` (`CAPTURES` `SESSION FOLDER` `LEGACY ROOT`), `selected` (flag) |
 | `echoes.rows` | `seeking` (`<ANY NETWORK>` for a wildcard), `who` (`<mac> / LOCAL MAC`), `stats` (`-61 dBm CH6 / 12S / 3 REQ`), `link` (or `NO OBSERVED AP LINK`) |
 
-Touch: a press on a list belongs to it. Drag up or down by more than 6 px and the rows follow the finger, one row per
+Para blocks and engine screens are described after this section. Touch: a press on a list belongs to it. Drag up or down by more than 6 px and the rows follow the finger, one row per
 `row_h` of travel (never past the list's ends); a drag never opens a row and never starts the 3 s way out. Lift within
 6 px of where the finger went down and the row opens (the row it went down on, even if the list moved since). Paging
 (`page:prev|next`) moves by the rows shown. Repainting: a changed row repaints only its own rect.
@@ -154,8 +174,56 @@ Touch: a press on a list belongs to it. Drag up or down by more than 6 px and th
 | `themes.status` | empty, `NO CARD`, `IN USE`, `WRITE FAILED`, `RESTARTING` | warn for `NO CARD` and `WRITE FAILED` |
 | `codex.range` `codex.total` | `4-6`, `/ 14`; codex engine screen only | neutral |
 | `echoes.page` `echoes.drops` `echoes.count` | `1-2 / 11`; `QDROP 0 / EVICT 0`; `4 MACS` (or the total when more than shown, or empty); echoes engine screen only | drops: warn when either is above 0 |
+| `omens.level` | `LEVEL LOW` `LEVEL MEDIUM` `LEVEL HIGH` `LEVEL OFF`; omens engine screen only | warn at OFF |
+| `omens.detail_page` | `1 / 2` (empty with no detail open); omens engine screen only | neutral |
+| `files.status` | `REFRESH`, or `DELETED` / `FAILED` after a delete; files engine screen only | good / alert |
+| `files.range` | `1-3 / 9`, or `PARTIAL` when the card list is incomplete; files engine screen only | warn for `PARTIAL` |
+| `files.delete` | `DELETE`, or `IN USE` for the logging file; files engine screen only | alert when deletable, off otherwise |
+| `files.confirm_size` | the confirm's size line (`820K - CANNOT UNDO`); files engine screen only | neutral |
 | `codex.filter` | `WIFI` `5 GHZ` `BLE` `LOCATED` (the screen context: set by `filter:*`, and by today's screens) | neutral |
 | `selected.name` `selected.band` | the last opened row's name and band (empty before one is opened) | neutral |
+
+## Para blocks and screen modes (stage 4b)
+
+A `para` block draws firmware text that has several lines. `source`: `omens.detail` (the open alert's text, on the omens
+screen) or `files.confirm_name` (the file named in the delete confirm, on the files screen); no other block reads them.
+Keys: `line_h` (8-64: px from one line's top to the next), `lines` (1-16: lines per page), `align` (`left` default,
+`center`, `right`: the same spelling as a text block, but a para is left unless it says), `text_x` (0-127: the margin
+inside the rect on both sides), `scale`, `ink`, `bg`. The column count is `(w - 2 x text_x) / (6 x scale)`; one column
+must fit. Text wraps by v1's rules (long words are broken, every character is kept). `omens.detail` pages: with more
+lines than `lines`, `page:prev` and `page:next` turn the pages and `omens.detail_page` shows `1 / 2`.
+Lines never draw outside the rect.
+
+```json
+{"type": "para", "rect": [8, 74, 464, 150], "source": "omens.detail", "text_x": 8, "line_h": 12, "lines": 12, "when": "omens.detail"}
+```
+
+A **mode** is a state of an engine screen that the firmware owns: `omens.detail` (an alert is open on Omens) and
+`files.confirm` (the delete question is up on Files). A block with `"when": "omens.detail"` is shown only while the
+mode is on; `"when": "!omens.detail"` only while it is off. The mode must belong to the screen's `engine` (otherwise:
+`... needs the omens screen`); a block with no `when` always shows. A group's `when` hides all its children.
+Hidden blocks draw nothing, take no taps and no holds, and a hidden list takes no presses. The usual pattern is two
+sets of blocks, one `"!mode"` and one `"mode"`, sharing the header and footer.
+
+When the mode flips, only the blocks that turn on or off are repainted (not the whole screen), so blocks shown in both
+modes are not touched. A press in progress when the mode flips is cancelled until the finger lifts.
+
+## Engine screens and modes
+
+| `engine` | the screen | reads | actions only here |
+|---|---|---|---|
+| `scan` | Scan | Scan blocks, Scan sources | |
+| `codex` | Codex | `codex.filtered`, `codex.range`, `codex.total` | |
+| `echoes` | Echoes | `echoes.rows`, `echoes.page`, `echoes.drops`, `echoes.count` | |
+| `omens` | Omens | `omens.rows`, `omens.level`, `omens.detail`, `omens.detail_page`; mode `omens.detail` | `alert.test`, `alert.close` |
+| `files` | Files | `files.rows`, `files.status`, `files.range`, `files.delete`, `files.confirm_name`, `files.confirm_size`; mode `files.confirm` | `files.refresh`, `files.delete`, `files.yes`, `files.no` |
+
+An engine screen counts as that classic screen's wrapper (a classic block for it as well is refused: `<x> is wrapped
+twice`). Omens and Files are drawn whole from their blocks; the device keeps v1's Omens and Files logic running
+(alerts, the card, the delete) and the theme only places the pieces. A theme must supply both modes: with a list and
+tap buttons in one mode, the other mode needs its own way back (`alert.close`, `files.no`). The demo
+(`docs/v2/examples/blocks-demo/`) shows both: its Omens has compact 44 px rows with the age placed by `before`, its
+Files a 4 px scrollbar and a confirm built as a group with a `when`.
 
 ## Actions
 
@@ -163,11 +231,15 @@ Touch: a press on a list belongs to it. Drag up or down by more than 6 px and th
 `menu`, `mark_poi`, `record.start`, `record.stop`, `record.toggle`, `set:bridge=on|off|toggle`, `open:gps`,
 `open:power`, `open:bridge` (today's header taps and the bridge chip's hold), `filter:wifi|wifi5|ble|located` (Codex
 filtered to that band, or to located devices, as today's tiles and filter cells), `open` (a list's row: its detail;
-`codex.filtered` only), `page:prev|next` (the screen's list, by the rows shown; a screen with a list only), `open:threat` (the matched device's detail, as today's threat band; nothing
-when there is none), `theme.prev`, `theme.next`, `theme.use` (the theme picker). `back` skips Detail in its history. `record.*` and `set:bridge` do nothing
+`codex.filtered` and `omens.rows`), `page:prev|next` (the screen's list, by the rows shown; a screen with a list only), `open:threat` (the matched device's detail, as today's threat band; nothing
+when there is none), `theme.prev`, `theme.next`, `theme.use` (the theme picker). Omens: `alert.test` (the simulated test alert, which moves to Scan
+as v1 does) and `alert.close` (leave the alert detail). Files: `files.refresh` (read the card again), `files.delete` (ask: v1 takes it only while a deletable file is selected;
+it opens the confirm), `files.yes` and `files.no` (answer the confirm).
+`select` (a Files list's row, see Lists). Each of these is refused on any other engine screen. `open` on an Omens list
+opens that alert's detail on Omens itself (the `omens.detail` mode); on Codex it opens Detail. `back` skips Detail in its history. `record.*` and `set:bridge` do nothing
 when the state already matches, `record.*` nothing while saving. `go:detail` is refused (Detail needs a tapped row).
 
-Taps: a block with `on_tap` or `on_hold` is at least 44x44 and its tap area is its rect. At most one `on_hold` per
+Taps: a block with `on_tap` or `on_hold` is at least 44x44 (refused otherwise: `taps need 44x44`) and its tap area is its rect. At most one `on_hold` per
 screen; beside a classic block at most 22 minus the taps today's body adds (scan 4, domain 6, codex 9, menu 6, mesh 6,
 omens 6, echoes 2, attune 8, aspect 7, detail 4, files 6; today's hit list holds 22), 22 on a screen without one. A group
 with `on_tap` cannot hold blocks that have taps. Every screen must be reachable from `start` through `go`/`menu`/`filter`/`open`
@@ -190,6 +262,7 @@ count as 50 ms.
 | strings (texts, templates, labels) | 8192 bytes per theme |
 | pictures / fonts | 16 / 4 |
 | list cells | 12 per list, 256 per theme; one list per screen |
+| para lines | 16 per page |
 
 ## Choosing a theme
 
