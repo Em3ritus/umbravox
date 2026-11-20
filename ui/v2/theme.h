@@ -75,7 +75,7 @@ struct Block {
     };
     uint8_t rowH, nCells;
     uint16_t firstCell;
-    uint8_t mode;                                    // stage 4b: v2data::Mode ("when"); v2data::M_N = always shown
+    uint8_t mode;                                    // stage 4b: v2data::Mode ("when"); v2data::M_NONE (0) = always shown
     bool modeNot;                                    // "!": shown while the mode is off
 };
 // One cell of a list's row template, placed relative to the row. field / when: an index into the list source's fields

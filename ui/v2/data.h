@@ -57,13 +57,14 @@ enum OmenField : uint8_t { OF_OMEN, OF_SOURCE, OF_CONF, OF_AGO, OF_TEST, OF_LOCA
 enum FileField : uint8_t { FF_TITLE, FF_KIND, FF_SIZE, FF_ACTIVE, FF_SELECTED, FF_N };
 
 // A screen mode (stage 4b, plan decision 1): a block's "when" shows it only while the mode is on (or off, negated).
-enum Mode : uint8_t { M_OMENS_DETAIL, M_FILES_CONFIRM, M_N };
+// M_NONE (0, so a zeroed Block has no mode): always shown. M_N: the count.
+enum Mode : uint8_t { M_NONE, M_OMENS_DETAIL, M_FILES_CONFIRM, M_N };
 inline const char* modeName(Mode m) {
-    static const char* const k[M_N] = {"omens.detail", "files.confirm"};
+    static const char* const k[M_N] = {"", "omens.detail", "files.confirm"};
     return m < M_N ? k[m] : "";
 }
 inline bool modeFrom(const char* name, Mode& out) {
-    for (int i = 0; i < M_N; ++i) if (!strcmp(name, modeName((Mode)i))) { out = (Mode)i; return true; }
+    for (int i = M_OMENS_DETAIL; i < M_N; ++i) if (!strcmp(name, modeName((Mode)i))) { out = (Mode)i; return true; }
     return false;
 }
 // The engine screen a mode belongs to (refused at load on any other screen).

@@ -183,7 +183,7 @@ bool engineRules(Ctx& c, const Screen& sc) {
             return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::srcName(src), kClassic[v2data::engineOf(src)]);
         if (b.type == B_VALUE && (v2data::listSrc(src) || v2data::paraSrc(src))) return say(c.why, c.whyCap, "%s: block %d: bad source", c.label, i);
         // stage 4b (plan decisions 1, 8): a mode and Omens'/Files' actions only on their engine screen
-        if (b.mode < v2data::M_N && v2data::engineOf((v2data::Mode)b.mode) != sc.engine)
+        if (b.mode != v2data::M_NONE && v2data::engineOf((v2data::Mode)b.mode) != sc.engine)
             return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::modeName((v2data::Mode)b.mode),
                        kClassic[v2data::engineOf((v2data::Mode)b.mode)]);
         const Action acts[2] = {b.tap, b.hold};
@@ -578,7 +578,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     Block& b = c.out.blocks[at];
     memset(&b, 0, sizeof b);
     b.classic = C_N; b.group = -1; b.str = 0xFFFF; b.font = 0xFF; b.scale = 1; b.align = AL_CENTER; b.valign = VA_MIDDLE;
-    b.art = 0xFF; b.frame.art = 0xFF; b.ink = Color{1, R_TEXT}; b.textY = 0xFF; b.textX = 0xFF; b.mode = v2data::M_N;
+    b.art = 0xFF; b.frame.art = 0xFF; b.ink = Color{1, R_TEXT}; b.textY = 0xFF; b.textX = 0xFF;   // mode: 0 = M_NONE
     ++n;
     char key[32], type[32] = "", cls[32] = "", include[32] = "";
     uint64_t seen = 0;
@@ -705,7 +705,7 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
             static const Classic kEngines[] = {C_SCAN, C_CODEX, C_ECHOES, C_OMENS, C_FILES};   // stage 4b: omens, files
             Classic e = C_N;
             for (Classic k : kEngines) if (!strcmp(v, kClassic[k])) e = k;
-            if (e == C_N) return say(c.why, c.whyCap, "%s: bad engine \"%s\"", c.label, v);
+            if (e == C_N) return say(c.why, c.whyCap, "%s: bad engine \"%s\" (scan, codex, echoes, omens, files)", c.label, v);
             *engine = e;
             continue;
         }

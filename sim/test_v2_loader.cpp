@@ -438,7 +438,7 @@ static void engine_screen_loads() {
 }
 
 static void engine_rules() {
-    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\"", "engine_rules: engine menu");
+    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\" (scan, codex, echoes, omens, files)", "engine_rules: engine menu");
     refuses(withEngine(body("scan") + "," + blk("badge", 124, 0, 62, 40)), "screen \"scan\": an engine screen cannot hold a classic block",
             "engine_rules: a classic block on an engine screen");
     {   Files f = withX(scanBlocks());
@@ -677,7 +677,7 @@ static void parse_list_actions() {
 
 static void stage3_messages() {
     refuses(withX(blk("radar", 0, 0, 101, 101)), "screen \"x\": block 0: radar needs the scan screen", "stage3_messages: radar on x");
-    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\"", "stage3_messages: engine menu");
+    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\" (scan, codex, echoes, omens, files)", "stage3_messages: engine menu");
     Files f = withX(scanBlocks());
     f["screens/x.json"] = "{\"engine\":\"scan\",\"blocks\":[" + scanBlocks() + "]}";
     refuses(f, "scan is wrapped twice", "stage3_messages: scan wrapped twice");
@@ -712,7 +712,7 @@ static void engine_omens_files() {
         expect(T.screens[indexOf("omens")].engine == C_OMENS && T.screenFor(C_OMENS) == indexOf("omens"), "engine_omens_files: omens wraps C_OMENS");
     if (loads(withFiles(text(8, 52, 100, 20, "FILES")), "engine_omens_files: a files engine screen loads"))
         expect(T.screens[indexOf("files")].engine == C_FILES && T.screenFor(C_FILES) == indexOf("files"), "engine_omens_files: files wraps C_FILES");
-    refuses(withEngine(scanBlocks(), "mesh"), "screen \"scan\": bad engine \"mesh\"", "engine_omens_files: engine mesh");
+    refuses(withEngine(scanBlocks(), "mesh"), "screen \"scan\": bad engine \"mesh\" (scan, codex, echoes, omens, files)", "engine_omens_files: engine mesh");
     expect(v2data::engineOf(v2data::S_OMEN_LEVEL) == C_OMENS && v2data::engineOf(v2data::S_OMEN_ROWS) == C_OMENS &&
            v2data::engineOf(v2data::S_FILE_CSIZE) == C_FILES && v2data::engineOf(v2data::S_FILE_ROWS) == C_FILES &&
            v2data::engineOf(v2data::M_OMENS_DETAIL) == C_OMENS && v2data::engineOf(v2data::M_FILES_CONFIRM) == C_FILES,
@@ -744,10 +744,15 @@ static void mode_keys() {
     if (loads(withFiles(text(8, 52, 100, 20, "A", ",\"when\":\"!files.confirm\"") + "," + text(8, 80, 100, 20, "B")), "mode_keys: !files.confirm loads")) {
         const Block* b = &T.blocks[T.screens[indexOf("files")].first];
         expect(b[0].mode == v2data::M_FILES_CONFIRM && b[0].modeNot, "mode_keys: mode files.confirm, negated");
-        expect(b[1].mode == v2data::M_N && !b[1].modeNot, "mode_keys: no when -> M_N");
+        expect(b[1].mode == v2data::M_NONE && !b[1].modeNot, "mode_keys: no when -> M_NONE");
     }
     if (loads(withOmens(text(8, 52, 100, 20, "A", ",\"when\":\"omens.detail\"")), "mode_keys: omens.detail loads"))
         expect(first("omens").mode == v2data::M_OMENS_DETAIL && !first("omens").modeNot, "mode_keys: mode omens.detail");
+    {   Block z; memset(&z, 0, sizeof z); const Block v{};
+        expect(z.mode == v2data::M_NONE && !z.modeNot && v.mode == v2data::M_NONE && v2data::M_NONE == 0 &&
+               v2data::engineOf(v2data::M_NONE) == C_N && !strcmp(v2data::modeName(v2data::M_NONE), ""),
+               "mode_keys: a zeroed / value-initialised Block has no mode"); }
+    {   v2data::Mode m; expect(!v2data::modeFrom("", m), "mode_keys: \"\" names no mode"); }
     refuses(withFiles(text(8, 52, 100, 20, "A", ",\"when\":\"omens.detail\"")), "screen \"files\": block 0: omens.detail needs the omens screen",
             "mode_keys: omens.detail on files");
     refuses(withX(text(8, 52, 100, 20, "A", ",\"when\":\"!files.confirm\"")), "screen \"x\": block 0: files.confirm needs the files screen",
