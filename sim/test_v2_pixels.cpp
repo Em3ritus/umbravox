@@ -29,6 +29,7 @@
 #include "detail_fixture.h"
 #include "files_fixture.h"
 #include "../ui/v2/runner.h"
+#include "v2_omens_files_fixture.h"
 #include <cstdio>
 #include <set>
 #include <map>
@@ -78,6 +79,7 @@ static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bo
         }
         if constexpr (std::is_same_v<Scene, codr::CodexScene>) d0.sc.codex = &sc;
         if constexpr (std::is_same_v<Scene, echr::EchoScene>) d0.sc.echoes = &sc;
+        if constexpr (std::is_same_v<Scene, omnr::OmenScene>) d0.sc.omens = &sc;
         for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, d0, st[i]);
     }
     const scanr::ScanScene* scan = nullptr;
@@ -85,6 +87,7 @@ static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bo
     v2data::Ctx d{&c, {scan}, nullptr};
     if constexpr (std::is_same_v<Scene, codr::CodexScene>) d.sc.codex = &sc;
     if constexpr (std::is_same_v<Scene, echr::EchoScene>) d.sc.echoes = &sc;
+    if constexpr (std::is_same_v<Scene, omnr::OmenScene>) d.sc.omens = &sc;
     // A screen with no classic block (the built-in Scan since stage 3) is composed whole from its blocks; in the
     // v1-chrome fallback the device draws today's whole screen and only the ring over it (plan decision 3).
     const bool whole = t && t->classicBlock(screen) < 0 && !v1Chrome;
@@ -147,6 +150,49 @@ static void builtin_matches_v14() {
         });
     }
     expect(n == pal::TH_COUNT * 10 && same == n, "builtin_matches_v14: " + std::to_string(same) + "/" + std::to_string(n) + " images hash to engine_pixels.inc");
+}
+
+// Stage 4b Task 6: the built-in Omens, drawn whole from its blocks, equals v1's composeStrip over the whole panel in
+// every fixture state on every palette.
+static Fb omensBlocksFrame(const omnr::OmenScene& sc, int offset) {
+    Fb fb((size_t)W * H, 0);
+    std::vector<uint16_t> buf((size_t)W * STRIP);
+    v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
+    const scanr::ChromeState c = v2draw::chromeOf(sc);
+    const int screen = builtin.screenFor(C_OMENS);
+    v2data::Ctx d{&c, {nullptr}, nullptr};
+    d.sc.omens = &sc; d.omenOffset = offset;
+    for (int i = 0; i < builtin.screens[screen].n; ++i) {
+        const Block& b = builtin.blocks[builtin.screens[screen].first + i];
+        if (b.type == B_LIST) d.listRows = b.r.h / b.rowH;
+        if (b.type == B_PARA) { d.paraLines = b.para.lines; d.paraCols = v2draw::paraCols(b); }
+    }
+    for (int i = 0; i < builtin.screens[screen].n; ++i) v2draw::stateOf(builtin, screen, builtin.screens[screen].first + i, d, st[i]);
+    for (int y = 0; y < H; y += STRIP) {
+        scanr::S s(buf.data(), W, y, STRIP);
+        v2draw::compose(s, builtin, screen, st, d, kNoAssets, kNoRing);
+        memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
+    }
+    return fb;
+}
+static void omens_matches_v1() {
+    int n = 0, same = 0;
+    for (int th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (int k = 0; k < v2omf::O_N; ++k) {
+            const v2omf::OmensState os = (v2omf::OmensState)k;
+            const omnr::OmenScene sc = v2omf::omens(os, (uint8_t)th);
+            Fb v1((size_t)W * H);
+            std::vector<uint16_t> buf((size_t)W * STRIP);
+            for (int y = 0; y < H; y += STRIP) { scanr::S s(buf.data(), W, y, STRIP); omnr::composeStrip(s, W, H, sc); memcpy(v1.data() + (size_t)y * W, buf.data(), buf.size() * 2); }
+            const Fb v2 = omensBlocksFrame(sc, v2omf::omensOffset(os));
+            ++n;
+            if (v1 == v2) { ++same; continue; }
+            char what[64]; snprintf(what, sizeof what, "omens theme %d %s", th, v2omf::omensName(os));
+            firstDiff(v1, v2, what);
+        }
+    }
+    expect(n == pal::TH_COUNT * v2omf::O_N && same == n, "omens_matches_v1: " + std::to_string(same) + "/" + std::to_string(n) + " states x palettes equal composeStrip");
 }
 
 static void menu_listed_difference() {
@@ -469,7 +515,7 @@ int main() {
     for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].type != B_CLASSIC && moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
     bare = builtin;
     for (int i = 0; i < bare.nScreens; ++i) bare.screens[i].n = 1;
-    builtin_no_classic_scan(); builtin_matches_v14(); menu_listed_difference(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
+    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); menu_listed_difference(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
