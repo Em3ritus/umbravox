@@ -973,22 +973,59 @@ static void page_then_drag() {
     while (h.off + h.sc.nRows < h.total) ok &= h.page(+1) && agrees(h, "NEXT to the end");
     if (h.off != 11) printf("    end: off %d rows %d\n", h.off, h.sc.nRows);
     ok &= h.off == 11 && h.r.state(h.block(v2nav::ACT_PAGE, 1)).disabled;   // 12-14: NEXT looks disabled
-    // NEXT at the end still pages as v1's pager does (uiproj::pageOffset): to 13-14, a short last page
-    ok &= h.page(+1) && agrees(h, "NEXT at the end") && h.off == 12 && h.sc.nRows == 2;
-    ok &= h.page(+1) && h.off == 12 && agrees(h, "NEXT past the end");
-    // a drag forward from the short last page never moves it (plan decision 2); back one row does
+    // final review I1: a NEXT that looks disabled does nothing (after a drag v1's pager would move 12-14 to 13-14)
+    {   uieng::Hit o{};
+        const bool none = !h.r.tap(h.block(v2nav::ACT_PAGE, 1), h.c(), o);
+        if (!none) printf("    a disabled NEXT gave a hit\n");
+        ok &= none && agrees(h, "NEXT at the end") && h.off == 11 && h.sc.nRows == 3; }
+    // a drag forward at the end never moves it (plan decision 2)
     ++h.downs; h.r.listPress(200, r1.y + 30, h.c());
     for (int y = r1.y + 30; y >= r1.y - 30; y -= 5) { h.present(true, 200, y); h.off += h.r.takeScroll(); }
     h.present(false); h.off += h.r.takeScroll();
-    ok &= h.off == 12 && agrees(h, "drag forward at the end");
+    ok &= h.off == 11 && agrees(h, "drag forward at the end");
     // open a row, Back from Detail: the same offset and page
     ++h.downs; h.r.listPress(200, r1.y + 20, h.c()); h.present(false);
     uieng::Hit o{};
-    ok &= h.r.takeListTap(h.c(), o) && o.action == uieng::Action::OpenDeviceDetail && !strcmp(o.key, h.keys[13]);
+    ok &= h.r.takeListTap(h.c(), o) && o.action == uieng::Action::OpenDeviceDetail && !strcmp(o.key, h.keys[12]);
     h.r.follow(Screen::Detail);
     h.r.back();
     ok &= h.r.screen() == builtin.screenFor(v2theme::C_CODEX) && agrees(h, "back from detail");
     expect(ok, "page_then_drag: NEXT, drag back 1 row, NEXT to and at the end, Back from Detail: range text, PREV/NEXT disabled and offset agree");
+}
+
+// final review I1: PREV at the top does nothing either.
+static void disabled_page_does_nothing() {
+    ListH h;
+    h.present(); h.drain();
+    uieng::Hit o{};
+    const int prev = h.block(v2nav::ACT_PAGE, 0), next = h.block(v2nav::ACT_PAGE, 1);
+    expect(h.r.state(prev).disabled && !h.r.tap(prev, h.c(), o) && !h.r.state(next).disabled && h.r.tap(next, h.c(), o),
+           "disabled_page_does_nothing: PREV at the top gives no hit; an enabled NEXT does");
+}
+
+// final review I2 (plan Review Focus 4): the total drops below the offset after devices expire.
+static void offset_after_shrink() {
+    ListH h;
+    h.off = 11;
+    bool ok = agrees(h, "at 12-14");
+    h.total = 8;
+    h.off = std::max(0, std::min(h.off, ((h.total - 1) / 3) * 3));   // the device: uiproj::pageOffset(8, 11, 3) = 6
+    ok &= h.off == 6 && agrees(h, "shrunk to 8") && h.sc.nRows == 2;
+    // a drag forward does not move it; back one row does
+    const uieng::Rect r0 = uieng::codex(W, H).rows[0];
+    ++h.downs; h.r.listPress(200, r0.y + 10, h.c());
+    for (int y = r0.y + 10; y >= r0.y - 40; y -= 5) { h.present(true, 200, y); h.off += h.r.takeScroll(); }
+    h.present(false); h.off += h.r.takeScroll();
+    ok &= h.off == 6 && agrees(h, "drag forward on 7-8");   // never forward of a short last page
+    ++h.downs; h.r.listPress(200, r0.y + 10, h.c());
+    for (int y = r0.y + 10; y <= r0.y + 60; y += 5) { h.present(true, 200, y); h.off += h.r.takeScroll(); }
+    h.present(false); h.off += h.r.takeScroll();
+    ok &= h.off == 5 && agrees(h, "drag back one row");
+    h.total = 0; h.off = 0;
+    ok &= agrees(h, "all expired") && h.sc.nRows == 0 && h.r.takeScroll() == 0;
+    const int prev = h.block(v2nav::ACT_PAGE, 0), next = h.block(v2nav::ACT_PAGE, 1);
+    ok &= h.r.state(prev).disabled && h.r.state(next).disabled;
+    expect(ok, "offset_after_shrink: rows drawn = rows projected, the range and disabled looks follow, drags clamp, an empty list scrolls 0");
 }
 
 static void filter_cells_selected() {
@@ -1056,7 +1093,7 @@ int main() {
     pending_then_marks_rows(); fallback_flip_repaints(); tap_translation_scan(); back_skips_detail(); device_loop_completes_frames(); scene_clock_signs();
     if (!makeOverlap()) { printf("  FAIL overlap theme load\n"); return 1; }
     entry_composes_once(); regions_never_cost_more_than_rows(); entry_shown();
-    incremental_equals_full_lists(); one_row_marks_row(); page_then_drag(); filter_cells_selected(); device_loop_lists();
+    incremental_equals_full_lists(); one_row_marks_row(); page_then_drag(); disabled_page_does_nothing(); offset_after_shrink(); filter_cells_selected(); device_loop_lists();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

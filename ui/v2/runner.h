@@ -379,9 +379,15 @@ private:
             out = a.arg == 3 ? hit("v2-filter", r, A::OpenLocatedCodex, 0) : hit("v2-filter", r, A::CodexFilter, a.arg);
             return true;
         case v2nav::ACT_OPEN_THREAT: out = hit("v2-threat", r, A::OpenThreatDetail, 0); return true;   // the device attaches the matched key
-        case v2nav::ACT_PAGE:   // the device pages the screen's list by listRows() (it handles "v2-page" itself)
+        case v2nav::ACT_PAGE: {   // the device pages the screen's list by listRows() (it handles "v2-page" itself)
+            v2draw::BlockState st{};
+            const v2theme::Screen& sc = theme_->screens[screen_];
+            for (int i = 0; i < sc.n; ++i)
+                if (theme_->blocks[sc.first + i].tap.kind == a.kind && theme_->blocks[sc.first + i].tap.arg == a.arg) { v2draw::stateOf(*theme_, screen_, sc.first + i, withPick(d), st); break; }
+            if (st.disabled) return false;   // final review I1: a page button that looks disabled does nothing
             out = hit("v2-page", r, theme_->wraps(screen_) == v2theme::C_ECHOES ? A::EchoPage : A::CodexPage, a.arg ? 1 : -1);
             return true;
+        }
         case v2nav::ACT_THEME_PREV: pick_.step(-1); return false;
         case v2nav::ACT_THEME_NEXT: pick_.step(1); return false;
         case v2nav::ACT_THEME_USE: { v2pick::Use u{}; if (pick_.use(u)) { use_ = u; useWanted_ = true; } return false; }
