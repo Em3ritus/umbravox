@@ -149,6 +149,12 @@ B only exposes fields that already exist.
   3. Each page kind gets its own blocks under its mode (the different y and spacing come from that).
   4. The para block gains one optional setting, `"fit": true`, which shrinks each line to fit using the same
      `fitScale` rule. This is the only extension to an existing block. Para blocks without it render exactly as in 4b.
+- **Corrections from the plan survey (2026-11-20, `private/agent/notes/5-survey.md`).** (a) Node pages never draw line 0,
+  so `mesh.line0` is for THIS HANDHELD only. (b) Value and text blocks hold 31 characters. The help line (45) and node
+  lines (up to 47) are therefore para lines: `mesh.help` is a one-line para source. (c) On the device, v1 never shows or
+  opens a threat row on Domain (`matchKey` is never set there). Stage 5 does not add one. The threat-row call below is
+  withdrawn, and it goes to the deferred list as new behaviour. (d) `make -C sim regress` covers the CYD canvas only.
+  Waveshare identity is proven by `engine_pixels.inc` and by whole-panel tests against v1 `composeStrip`, as in 4b.
 - **Domain rows on the list block.** 4a's list block already draws Codex rows with band colour, rssi and threat fields, so
   a row template can express Domain's rows. If a Domain row needs a cell kind the list block lacks, the builder adds it the
   way 4b added `before`/`gap`, and lists it in the plan. *Call (Claude):* the threat row is part of `domain.rows`, marked by
