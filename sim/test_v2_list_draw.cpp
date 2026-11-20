@@ -9,9 +9,11 @@
 #include "v2_list_fixture.h"
 #include "v2_omens_files_fixture.h"
 #include "../ui/v2/runner.h"
+#include "v2_loop.h"
 #include "../ui/omens_render.h"
 #include "../ui/files_render.h"
 #include <cstdio>
+#include <memory>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -406,6 +408,58 @@ static void mode_flip_repaints() {
     expect(still && nr >= 0 && y0 == 240 && y1 == 272 && !r.pending(), "mode_flip_repaints: confirm on: the next present marks the SURE? block's rows only (rows " +
            std::to_string(y0) + "-" + std::to_string(y1) + "), once");
 }
+// Task 8 fix round 0: a block that turns OFF on a flip leaves its pixels behind unless the runner marks its rect. The
+// SURE? block sits over plain background nothing else covers; confirm on, then off, through the board's loop: after each
+// frame the panel mirror equals the whole-panel draw of that state.
+struct OffFeed {
+    const v2theme::Theme* t;
+    std::vector<flsr::FilesScene> seq;
+    v2loop::Mirror* m;
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    int i = 0, last = 0, bad = 0, checked = 0;
+    std::vector<uint16_t> whole(const flsr::FilesScene& sc) {
+        std::vector<uint16_t> fb((size_t)W * H), buf((size_t)W * 16);
+        v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
+        const scanr::ChromeState c = v2draw::chromeOf(sc);
+        v2data::Ctx d{&c, {nullptr}, nullptr}; d.sc.files = &sc;
+        const int screen = t->screenFor(v2theme::C_FILES);
+        for (int k = 0; k < t->screens[screen].n; ++k) {
+            const v2theme::Block& b = t->blocks[t->screens[screen].first + k];
+            if (b.type == v2theme::B_LIST) d.listRows = b.r.h / b.rowH;
+        }
+        for (int k = 0; k < t->screens[screen].n; ++k)
+            if (v2draw::shownUnder(*t, t->screens[screen].first + k, v2draw::modeBits(d))) v2draw::stateOf(*t, screen, t->screens[screen].first + k, d, st[k]);
+        static const v2draw::Assets none = {};
+        static const v2draw::Ring ring{false, 0, 0, 0};
+        for (int y = 0; y < H; y += 16) { scanr::S s(buf.data(), W, y, 16); v2draw::compose(s, *t, screen, st, d, none, ring); memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2); }
+        return fb;
+    }
+    bool present(v2run::Runner& r) {
+        if (i > 0 && i != last && m->valid) { last = i; ++checked; if (whole(seq[i - 1]) != m->px) ++bad; }
+        if ((size_t)i >= seq.size()) return false;
+        chrome = v2draw::chromeOf(seq[i]); ++i;
+        r.present(ctx(), 5000, false, -1, -1, false, esc, 0);
+        return true;
+    }
+    v2data::Ctx ctx() { v2data::Ctx d{&chrome, {}, nullptr}; d.sc.files = &seq[(size_t)(i ? i - 1 : 0)]; return d; }
+};
+static void mode_flip_turn_off_pixels() {
+    static v2theme::Theme t;
+    const std::string blocks = filesList("[{\"kind\":\"text\",\"rect\":[6,7,400,7],\"field\":\"title\"}]") +
+                               ",{\"type\":\"text\",\"rect\":[8,240,100,20],\"text\":\"SURE?\",\"when\":\"files.confirm\"}";
+    char why[96];
+    if (!v2lfix::loadEngines(t, {{"files", blocks}}, why)) { expect(false, std::string("mode_flip_turn_off_pixels: loads ") + why); return; }
+    v2loop::Mirror m;
+    OffFeed f{&t, {}, &m, {}, {}};
+    flsr::FilesScene a = v2omf::files(v2omf::F_LIST3), b = a;
+    b.confirm = true; b.confirmName = "x.csv"; b.confirmSize = "1K";
+    f.seq = {a, b, a};
+    std::unique_ptr<v2run::Runner> r(new v2run::Runner());
+    r->begin(&t, &t); r->go(t.screenFor(v2theme::C_FILES));
+    v2loop::run(*r, f, 200, 4, &m);
+    expect(f.checked == 3 && f.bad == 0, "mode_flip_turn_off_pixels: confirm on then off, " + std::to_string(f.checked) + " frames, " + std::to_string(f.bad) + " differ from the whole-panel draw");
+}
 static void para_lines_follow_mode() {
     static v2theme::Theme t;
     const std::string blocks = omensList("[8,84,464,132]", 44, omensCells(), ",\"when\":\"!omens.detail\"") +
@@ -433,7 +487,7 @@ int main() {
         printf("  FAIL five-row theme: %s\n", why); return 1;
     }
     codex_rows_match_v1(); echo_rows_match_v1(); more_rows_than_v1(); cells_clipped(); mix_and_band_colours(); button_edge_disabled();
-    scrollbar_matches_v1(); empty_two_lines(); before_cell(); conf_colour(); omens_rows_window(); mode_flip_repaints(); para_lines_follow_mode();
+    scrollbar_matches_v1(); empty_two_lines(); before_cell(); conf_colour(); omens_rows_window(); mode_flip_repaints(); mode_flip_turn_off_pixels(); para_lines_follow_mode();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
