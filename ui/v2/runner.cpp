@@ -22,13 +22,16 @@ int Runner::listRows() const {
 }
 
 void Runner::syncContext(const v2data::Ctx& d) {
-    if (d.codex) ctx_.filter = d.codex->filter;
+    if (d.sc.codex) ctx_.filter = d.sc.codex->filter;
 }
 
 void Runner::listEnded(v2touch::ListGesture::Ev ev) {
     if (ev != v2touch::ListGesture::EV_TAP) return;
     const int i = listBlock();
-    if (i < 0 || theme_->blocks[theme_->screens[screen_].first + i].tap.kind != v2nav::ACT_OPEN_ROW) return;
+    if (i < 0) return;
+    const v2theme::Block& b = theme_->blocks[theme_->screens[screen_].first + i];
+    const v2list::Spec* sp = v2list::spec((v2data::Src)b.source);
+    if (!sp || b.tap.kind == v2nav::ACT_NONE || b.tap.kind != sp->rowAction) return;
     if (gesture_.row() < 0 || !gesture_.key()[0]) return;
     tapPending_ = true;
     tapRow_ = gesture_.row();
@@ -105,6 +108,15 @@ struct Fnv {
     void mix(uint32_t v) { for (int k = 0; k < 4; ++k) { h = (h ^ (v & 0xFF)) * 16777619u; v >>= 8; } }
     void str(const char* p) { for (; *p; ++p) mix((uint8_t)*p); mix(0); }
 };
+
+// The palette the list's engine scene was projected with (0xFF: no scene).
+uint32_t paletteOf(v2data::Src src, const v2data::Ctx& d) {
+    const v2list::Spec* sp = v2list::spec(src);
+    if (!sp) return 0xFF;
+    if (sp->engine == v2theme::C_CODEX) return d.sc.codex ? d.sc.codex->theme : 0xFF;
+    if (sp->engine == v2theme::C_ECHOES) return d.sc.echoes ? d.sc.echoes->theme : 0xFF;
+    return 0xFF;
+}
 }  // namespace
 
 // What the whole list shows besides its rows: the page, the empty words, the palette, the rows it fits.
@@ -115,14 +127,14 @@ uint32_t Runner::listMeta(const v2theme::Block& b, const v2data::Ctx& d) const {
     v2list::page(src, d, off, shown, total);
     f.mix((uint32_t)off); f.mix((uint32_t)shown); f.mix((uint32_t)total); f.mix((uint32_t)v2listdraw::shown(b, d));
     f.str(v2list::emptyText(src, d));
-    f.mix(d.codex ? d.codex->theme : d.echoes ? d.echoes->theme : 0xFF);
+    f.mix(paletteOf(src, d));
     return f.h | 1u;
 }
 
 // One signature per visible row over every field of the source; whole: (re)sign only, the list is marked by the caller.
 void Runner::signRows(const v2theme::Block& b, const v2data::Ctx& d, bool whole) {
     const v2data::Src src = (v2data::Src)b.source;
-    const int n = v2listdraw::shown(b, d), fields = src == v2data::S_CODEX_ROWS ? v2data::CF_N : v2data::EF_N;
+    const int n = v2listdraw::shown(b, d), fields = v2list::spec(src) ? v2list::spec(src)->nFields : 0;
     for (int i = 0; i < n && i < v2lim::MAX_LIST_ROWS; ++i) {
         Fnv f;
         for (int k = 0; k < fields; ++k) {

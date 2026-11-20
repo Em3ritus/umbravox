@@ -56,7 +56,7 @@ inline void stateOf(const v2theme::Theme& t, int screen, int block, const v2data
     if (b.type != v2theme::B_BUTTON) return;
     out.selected = v2nav::target(t, screen, b.tap) == screen;
     if (b.tap.kind == v2nav::ACT_FILTER) {   // the live scene's filter, else the screen context's
-        const int f = d.codex ? d.codex->filter : d.ctx ? d.ctx->filter : -1;
+        const int f = d.sc.codex ? d.sc.codex->filter : d.ctx ? d.ctx->filter : -1;
         out.selected = f == b.tap.arg;
     }
     if (b.tap.kind == v2nav::ACT_PAGE) {

@@ -10,10 +10,13 @@
 #include <stdint.h>
 #include <string.h>
 #include "theme.h"
+#include "nav.h"
 
 namespace scanr { struct ChromeState; struct ScanScene; }
 namespace codr { struct CodexScene; }
 namespace echr { struct EchoScene; }
+namespace omnr { struct OmenScene; }
+namespace flsr { struct FilesScene; }
 namespace v2pick { class Picker; }
 namespace v2ctx { struct Context; }
 
@@ -41,46 +44,76 @@ inline bool srcFrom(const char* name, Src& out) {
     return false;
 }
 
-// A list source: only a list block reads it (rows through a row template), never a value block.
-inline bool listSrc(Src s) { return s == S_CODEX_ROWS || s == S_ECHO_ROWS; }
-// The engine screen a source is read from (refused at load on any other screen), or C_N: any screen.
-inline v2theme::Classic engineOf(Src s) {
-    if (s >= S_WIFI && s <= S_CHANNEL) return v2theme::C_SCAN;
-    if (s == S_CODEX_ROWS || s == S_CODEX_RANGE || s == S_CODEX_TOTAL) return v2theme::C_CODEX;
-    if (s == S_ECHO_ROWS || (s >= S_ECHO_PAGE && s <= S_ECHO_COUNT)) return v2theme::C_ECHOES;
-    return v2theme::C_N;
-}
-// The most rows a list source holds at once (the device's window: ui::MAX_SIGHTS, ui::MAX_ECHO_ROWS; ui/v2/lists.cpp
-// checks the match), 0 for any other source.
-inline int listWindow(Src s) { return s == S_CODEX_ROWS ? 8 : s == S_ECHO_ROWS ? 6 : 0; }
-// Its rows have stable keys (a row can be opened).
-inline bool listKeyed(Src s) { return s == S_CODEX_ROWS; }
-
 // Row fields (plan decision 11), firmware-formatted, by list source; v2list::field takes the index.
 enum CodexField : uint8_t { CF_NAME, CF_HIDDEN, CF_CHAN, CF_RSSI, CF_BAND, CF_THREAT, CF_N };
 enum EchoField : uint8_t { EF_SEEKING, EF_WHO, EF_STATS, EF_LINK, EF_N };
-inline const char* fieldName(Src list, uint8_t f) {
+
+}  // namespace v2data
+
+namespace v2list {
+
+// One row per list source (stage 4b, plan decision 11): everything the loader and the runner need to know about it.
+// window: the most rows it holds at once (the device's window: ui::MAX_SIGHTS, ui::MAX_ECHO_ROWS; ui/v2/lists.cpp
+// checks the match). keyed: its rows have stable keys. fieldNames[nFields]: its row fields by index. flagMask: bit f set
+// when field f is read as a number (a meter's level, a band colour, a when flag), not drawn as text. rowAction: the
+// v2nav::ActionKind a row tap may take (ACT_NONE: its rows cannot be tapped).
+struct Spec {
+    v2data::Src src; v2theme::Classic engine; uint8_t window; bool keyed; uint8_t nFields;
+    const char* const* fieldNames; uint32_t flagMask; uint8_t rowAction;
+};
+
+// The list source's row, or null for a non-list source.
+inline const Spec* spec(v2data::Src s) {
+    using namespace v2data;
     static const char* const kCodex[CF_N] = {"name", "hidden", "chan", "rssi", "band", "threat"};
     static const char* const kEcho[EF_N] = {"seeking", "who", "stats", "link"};
-    if (list == S_CODEX_ROWS) return f < CF_N ? kCodex[f] : "";
-    if (list == S_ECHO_ROWS) return f < EF_N ? kEcho[f] : "";
-    return "";
+    static const Spec kSpecs[] = {
+        {S_CODEX_ROWS, v2theme::C_CODEX, 8, true, CF_N, kCodex, (1u << CF_RSSI) | (1u << CF_BAND) | (1u << CF_THREAT), v2nav::ACT_OPEN_ROW},
+        {S_ECHO_ROWS, v2theme::C_ECHOES, 6, false, EF_N, kEcho, 0, v2nav::ACT_NONE},
+    };
+    for (const Spec& p : kSpecs) if (p.src == s) return &p;
+    return nullptr;
 }
+
+}  // namespace v2list
+
+namespace v2data {
+
+// The engine screen a source is read from (refused at load on any other screen), or C_N: any screen.
+inline v2theme::Classic engineOf(Src s) {
+    if (const v2list::Spec* p = v2list::spec(s)) return p->engine;
+    if (s >= S_WIFI && s <= S_CHANNEL) return v2theme::C_SCAN;
+    if (s == S_CODEX_RANGE || s == S_CODEX_TOTAL) return v2theme::C_CODEX;
+    if (s >= S_ECHO_PAGE && s <= S_ECHO_COUNT) return v2theme::C_ECHOES;
+    return v2theme::C_N;
+}
+// A list source: only a list block reads it (rows through a row template), never a value block.
+inline bool listSrc(Src s) { return v2list::spec(s) != nullptr; }
+// The most rows a list source holds at once, 0 for any other source.
+inline int listWindow(Src s) { const v2list::Spec* p = v2list::spec(s); return p ? p->window : 0; }
+// Its rows have stable keys (a row can be opened).
+inline bool listKeyed(Src s) { const v2list::Spec* p = v2list::spec(s); return p && p->keyed; }
+inline const char* fieldName(Src list, uint8_t f) { const v2list::Spec* p = v2list::spec(list); return p && f < p->nFields ? p->fieldNames[f] : ""; }
 inline bool fieldFrom(Src list, const char* name, uint8_t& out) {
-    const int n = list == S_CODEX_ROWS ? CF_N : list == S_ECHO_ROWS ? EF_N : 0;
-    for (int i = 0; i < n; ++i) if (!strcmp(name, fieldName(list, (uint8_t)i))) { out = (uint8_t)i; return true; }
+    const v2list::Spec* p = v2list::spec(list);
+    for (int i = 0; p && i < p->nFields; ++i) if (!strcmp(name, p->fieldNames[i])) { out = (uint8_t)i; return true; }
     return false;
 }
 // A field read as a number (a meter's level, a band colour, a when flag), not drawn as text.
-inline bool fieldIsFlag(Src list, uint8_t f) { return list == S_CODEX_ROWS && (f == CF_RSSI || f == CF_BAND || f == CF_THREAT); }
+inline bool fieldIsFlag(Src list, uint8_t f) { const v2list::Spec* p = v2list::spec(list); return p && f < p->nFields && (p->flagMask >> f & 1u); }
 
-// What the sources read: the current screen's chrome state, the Scan scene (null off Scan), the theme picker (null
-// when none), the Codex and Echoes scenes (null off that engine screen) and the runner's screen context. A source
-// whose input is null reads empty and neutral.
+// The engine scenes a screen reads, each null off its own engine screen.
+struct Scenes {
+    const scanr::ScanScene* scan = nullptr; const codr::CodexScene* codex = nullptr; const echr::EchoScene* echoes = nullptr;
+    const omnr::OmenScene* omens = nullptr; const flsr::FilesScene* files = nullptr;
+};
+
+// What the sources read: the current screen's chrome state, its engine scenes (sc; each null off that engine screen),
+// the theme picker (null when none) and the runner's screen context. A source whose input is null reads empty and neutral.
 struct Ctx {
-    const scanr::ChromeState* chrome; const scanr::ScanScene* scan; const v2pick::Picker* pick;
-    const codr::CodexScene* codex = nullptr; const echr::EchoScene* echoes = nullptr; const v2ctx::Context* ctx = nullptr;
-    int listRows = 0;   // the screen's list's visible rows (0: none known); Echoes' page text counts at most these (as v1)
+    const scanr::ChromeState* chrome = nullptr; Scenes sc; const v2pick::Picker* pick = nullptr; const v2ctx::Context* ctx = nullptr;
+    int listRows = 0;    // the screen's list's visible rows (0: none known); Echoes' page text counts at most these (as v1)
+    int paraLines = 0;   // the screen's para block's lines per page (0: none; stage 4b)
 };
 
 // The source's text (NUL-terminated, at most cap-1 chars) and its tone.

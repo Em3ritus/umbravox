@@ -70,7 +70,7 @@ static void codex_rows_match_v1() {
         for (const State& st : states) {
             codr::CodexScene sc = codfix::demo(th);
             sc.rows = st.rows; sc.nRows = st.n; sc.listTotal = st.total; sc.pageLo = st.n ? 1 : 0; sc.pageHi = st.n;
-            v2data::Ctx d{}; d.codex = &sc;
+            v2data::Ctx d{}; d.sc.codex = &sc;
             const auto v1 = v1Frame(sc, [](scanr::S& s, const codr::CodexScene& c) { codr::composeStrip(s, W, H, c); });
             ++all;
             same += sameIn(drawList(T, b, d), v1, b.r, (std::string(pal::header(th)) + " " + st.name).c_str());
@@ -95,7 +95,7 @@ static void echo_rows_match_v1() {
             if (k == 1) { sc.available = false; sc.rows = nullptr; sc.nRows = 0; sc.total = 0; }
             if (k == 2) sc.nRows = 2;
             if (k == 3) { sc.rows = rows; sc.nRows = 2; sc.total = 5; }
-            v2data::Ctx d{}; d.echoes = &sc;
+            v2data::Ctx d{}; d.sc.echoes = &sc;
             const auto v1 = v1Frame(sc, [](scanr::S& s, const echr::EchoScene& c) { echr::composeStrip(s, W, H, c); });
             ++all;
             const char* names[4] = {"none heard", "unavailable", "two rows", "wildcard, long stats"};
@@ -113,7 +113,7 @@ static void more_rows_than_v1() {
     for (int i = 0; i < 5; ++i) { snprintf(keys[i], 8, "w:%d", i); snprintf(names[i], 8, "NET %d", i); rows[i] = codr::CodexRow{keys[i], names[i], (uint8_t)(i % 3), -50 - i * 9, (uint8_t)(i + 1), i == 4}; }
     codr::CodexScene sc = codfix::demo(pal::TH_UMBRAVOX);
     sc.rows = rows; sc.nRows = 5; sc.listTotal = 5;
-    v2data::Ctx d{}; d.codex = &sc;
+    v2data::Ctx d{}; d.sc.codex = &sc;
     const auto fb = drawList(F, b, d);
     int drawn = 0;
     for (int i = 0; i < 5; ++i) {   // each row's swatch (band colour at x+0, row y+2)
@@ -143,13 +143,13 @@ static void cells_clipped() {
     codr::CodexRow rows[3] = {{"w:1", "ABCDEFGH IJKLMNOP", 0, -50, 1, false}, {"w:2", "QRSTUVWXYZ", 1, -50, 1, false}, {"w:3", "X", 2, -50, 1, false}};
     codr::CodexScene sc = codfix::demo(pal::TH_UMBRAVOX);
     sc.rows = rows; sc.nRows = 3; sc.listTotal = 3;
-    v2data::Ctx d{}; d.codex = &sc;
+    v2data::Ctx d{}; d.sc.codex = &sc;
     const auto fb = drawList(t, b, d);
     bool inRows = sameOutside(fb, 0x1234, b.r);
     // row 0's second line (y 0 + 14 + 2 = 16 .. 30) would land in row 1 (y 20..39): rows 20..23 of row 1's name column
     // must hold only row 1's own pixels: compare with row 1 drawn alone.
     codr::CodexScene one = sc; one.rows = rows + 1; one.nRows = 1;
-    v2data::Ctx d1{}; d1.codex = &one;
+    v2data::Ctx d1{}; d1.sc.codex = &one;
     const auto alone = drawList(t, b, d1);
     bool row1 = true;
     for (int y = b.r.y + 20; y < b.r.y + 40; ++y) for (int x = b.r.x; x < b.r.x + 100; ++x) row1 &= fb[(size_t)y * W + x] == alone[(size_t)(y - 20) * W + x];

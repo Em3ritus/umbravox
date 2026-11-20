@@ -113,7 +113,7 @@ static void use_write_fails() {
     Picker& p = r.picker();
     p.reset("", true); p.add("demo"); p.sort();
     scanr::ChromeState c; uieng::Hit o{};
-    const v2data::Ctx d{&c, nullptr, nullptr};
+    const v2data::Ctx d{&c, {}, nullptr};
     const int next = blockWith(builtin, themes, v2nav::ACT_THEME_NEXT), use = blockWith(builtin, themes, v2nav::ACT_THEME_USE);
     const bool stepped = next >= 0 && !r.tap(next, d, o) && !strcmp(p.shown(), "DEMO");
     Use u{};

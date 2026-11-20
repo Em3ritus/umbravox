@@ -179,7 +179,7 @@ static void count_long_values() {
 static void sources_read() {
     scanr::ScanScene sc = scanfix::demo(pal::TH_UMBRAVOX, 5000);
     const scanr::ChromeState c = v2draw::chromeOf(sc);
-    v2data::Ctx ctx{&c, &sc, nullptr};
+    v2data::Ctx ctx{&c, {&sc}, nullptr};
     char t[32]; Tone tone = T_ALERT;
     v2data::read(v2data::S_WIFI, ctx, t, sizeof t, tone);
     expect(!strcmp(t, "1665") && tone == T_NEUTRAL, std::string("sources_read: wifi.count -> \"") + t + "\"");
@@ -189,7 +189,7 @@ static void sources_read() {
     expect(!strcmp(t, "2903"), std::string("sources_read: ble.count -> \"") + t + "\"");
     v2data::read(v2data::S_CHANNEL, ctx, t, sizeof t, tone);
     expect(!strcmp(t, "CH 06"), std::string("sources_read: scan.channel -> \"") + t + "\"");
-    v2data::Ctx none{&c, nullptr, nullptr};
+    v2data::Ctx none{&c, {}, nullptr};
     v2data::read(v2data::S_WIFI, none, t, sizeof t, tone);
     bool empty = !t[0] && tone == T_NEUTRAL;
     v2data::read(v2data::S_PICK, none, t, sizeof t, tone);

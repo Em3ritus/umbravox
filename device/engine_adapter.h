@@ -12,6 +12,9 @@
 class Arduino_TFT;
 namespace codr { struct CodexScene; }
 namespace echr { struct EchoScene; }
+#if defined(UMBRAVOX_V2)
+#include "../ui/v2/data.h"         // v2data::Scenes (V2Hooks::snapshot)
+#endif
 
 #include "../ui/alert_repeat.h"
 
@@ -81,8 +84,8 @@ bool takeFrame(FrameRec& out);     // true once per finished frame while on
 // (listPress), its row taps (takeListTap) take the same path as a hit and its drags move nav.scroll (takeScroll);
 // "v2-page" pages by listRows(); touch waits for the runner's entry frame (entryShown, stage-3 minor M6).
 struct V2Hooks {
-    // after every snapshot(); scan / codex / echoes: that screen's served scene, on that screen only
-    void (*snapshot)(const scanr::ChromeState& c, const scanr::ScanScene* scan, const codr::CodexScene* codex, const echr::EchoScene* echoes, bool v1Chrome);
+    // after every snapshot(); scenes: each engine screen's served scene, on that screen only (null elsewhere)
+    void (*snapshot)(const scanr::ChromeState& c, const v2data::Scenes& scenes, bool v1Chrome);
     void (*over)(scanr::S& s, bool v1Chrome);                        // after the classic's composeStrip, before staging
     bool (*blockOnly)();                                             // the current screen has no classic: skip its compose
     bool (*pending)();

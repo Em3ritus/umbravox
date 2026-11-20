@@ -324,7 +324,7 @@ bool listRules(Ctx& c, Block& b, int bi, uint64_t seen) {
     if (!(seen & K_ROW_H)) return say(c.why, c.whyCap, "%s: block %d: row_h must be %d to %d", c.label, bi, v2lim::MIN_ROW_H, v2lim::MAX_ROW_H);
     if (b.hold.kind) return say(c.why, c.whyCap, "%s: block %d: a list cannot have on_hold", c.label, bi);
     if (b.tap.kind && b.tap.kind != v2nav::ACT_OPEN_ROW) return say(c.why, c.whyCap, "%s: block %d: a list's on_tap must be open", c.label, bi);
-    if (b.tap.kind && !v2data::listKeyed(src)) return say(c.why, c.whyCap, "%s: block %d: %s rows cannot be opened", c.label, bi, v2data::srcName(src));
+    if (b.tap.kind && v2list::spec(src)->rowAction != b.tap.kind) return say(c.why, c.whyCap, "%s: block %d: %s rows cannot be opened", c.label, bi, v2data::srcName(src));
     if (b.tap.kind && b.rowH < v2lim::MIN_TAP) return say(c.why, c.whyCap, "%s: block %d: a list with on_tap needs row_h of %d or more", c.label, bi, v2lim::MIN_TAP);
     const int shown = b.r.h / b.rowH, win = v2data::listWindow(src), most = win < v2lim::MAX_LIST_ROWS ? win : v2lim::MAX_LIST_ROWS;
     if (shown < 1) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);

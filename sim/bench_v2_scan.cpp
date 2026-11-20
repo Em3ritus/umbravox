@@ -89,7 +89,7 @@ struct V2Feed {
         r.present(ctx(), e.scene().now, false, -1, -1, false, esc);
         return true;
     }
-    v2data::Ctx ctx() { chrome = v2draw::chromeOf(e.scene()); return v2data::Ctx{&chrome, &e.scene(), nullptr}; }
+    v2data::Ctx ctx() { chrome = v2draw::chromeOf(e.scene()); return v2data::Ctx{&chrome, {&e.scene()}, nullptr}; }
 };
 
 static Run runV2(uint8_t theme, const v2theme::Theme& builtin) {

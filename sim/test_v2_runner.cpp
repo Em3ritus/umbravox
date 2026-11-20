@@ -178,7 +178,7 @@ static int blockAt(const v2run::Runner& r, const char* label) {   // a screen-re
 
 constexpr int W = 480, H = 320;
 static scanr::ChromeState chromeOfScan(const scanr::ScanScene& sc) { return v2draw::chromeOf(sc); }
-static v2data::Ctx cx(const scanr::ChromeState& c) { return v2data::Ctx{&c, nullptr, nullptr}; }
+static v2data::Ctx cx(const scanr::ChromeState& c) { return v2data::Ctx{&c, {}, nullptr}; }
 
 struct Harness {
     v2run::Runner r;
@@ -186,7 +186,7 @@ struct Harness {
     menr::MenuScene menu = menfix::demo(pal::TH_UMBRAVOX);
     std::vector<uint16_t> inc = std::vector<uint16_t>((size_t)W * H, 0);
     scanr::ChromeState chrome;
-    v2data::Ctx c() { chrome = chromeOfScan(scan); return v2data::Ctx{&chrome, &scan, nullptr}; }
+    v2data::Ctx c() { chrome = chromeOfScan(scan); return v2data::Ctx{&chrome, {&scan}, nullptr}; }
     void rows(std::vector<uint16_t>& fb, int y0, int y1, bool v1Chrome) {
         std::vector<uint16_t> buf((size_t)W * 16);
         for (int y = y0; y < y1; y += 16) {
@@ -499,7 +499,7 @@ struct ScanH {
         for (int i = 0; i < 6; ++i) blips[i] = scanfix::BLIPS[i];
         scan.blips = blips; scan.animateSweep = true; scan.sweep = ui::SW_RADAR;
     }
-    v2data::Ctx c() { chrome = chromeOfScan(scan); return v2data::Ctx{&chrome, &scan, nullptr}; }
+    v2data::Ctx c() { chrome = chromeOfScan(scan); return v2data::Ctx{&chrome, {&scan}, nullptr}; }
     void present(bool v1 = false) { r.present(c(), scan.now, false, -1, -1, v1, esc); }
     std::vector<uint16_t> full() {
         std::vector<uint16_t> fb((size_t)W * H, 0), buf((size_t)W * 16);
@@ -773,7 +773,7 @@ struct ScanFeed {
     bool presented = false;
     scanr::ChromeState none;
     bool present(v2run::Runner&) { h.step(++i); h.scan.fx.on = false; h.present(); presented = true; return true; }
-    v2data::Ctx ctx() { return presented ? h.c() : v2data::Ctx{&none, nullptr, nullptr}; }
+    v2data::Ctx ctx() { return presented ? h.c() : v2data::Ctx{&none, {}, nullptr}; }
 };
 static int alignedRows(int y, int h) { const int a = y / 16 * 16, b = std::min(H, (y + h + 15) / 16 * 16); return b - a; }
 
@@ -861,7 +861,7 @@ struct ListH {
         const int rows = r.listRows(), n = std::max(0, std::min(rows, total - off));
         sc.rows = all + off; sc.nRows = n; sc.pageLo = n ? off + 1 : 0; sc.pageHi = n ? off + n : 0; sc.listTotal = total;
     }
-    v2data::Ctx c() { chrome = v2draw::chromeOf(sc); v2data::Ctx d{&chrome, nullptr, nullptr}; d.codex = &sc; return d; }
+    v2data::Ctx c() { chrome = v2draw::chromeOf(sc); v2data::Ctx d{&chrome, {}, nullptr}; d.sc.codex = &sc; return d; }
     void present(bool down = false, int x = -1, int y = -1) { project(); now += 16; sc.now = now; r.present(c(), now, down, x, y, false, esc, downs); }
     std::vector<uint16_t> full() {
         std::vector<uint16_t> fb((size_t)W * H, 0), buf((size_t)W * 16);
@@ -1066,7 +1066,7 @@ static void device_loop_lists() {
         scanr::ChromeState chrome;
         v2esc::Detector esc;
         struct Feed { v2run::Runner& r; echr::EchoScene& sc; echr::EchoRow* rows; scanr::ChromeState& ch; v2esc::Detector& esc; int i = 0;
-            v2data::Ctx ctx() { ch = v2draw::chromeOf(sc); v2data::Ctx d{&ch, nullptr, nullptr}; d.echoes = &sc; return d; }
+            v2data::Ctx ctx() { ch = v2draw::chromeOf(sc); v2data::Ctx d{&ch, {}, nullptr}; d.sc.echoes = &sc; return d; }
             bool present(v2run::Runner&) { ++i; if (i % 4 == 0) rows[i % 8 == 0].agoS += 1; sc.now += 16; r.present(ctx(), sc.now, false, -1, -1, false, esc, 0); return true; } } f{r, sc, rows, chrome, esc};
         v2loop::Mirror m;
         const v2loop::Stats st = v2loop::run(r, f, 600, 4, &m);

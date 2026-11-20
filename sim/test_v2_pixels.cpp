@@ -71,20 +71,20 @@ static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bo
         screen = t->screenFor(cl);
         const scanr::ScanScene* sp = nullptr;
         if constexpr (std::is_same_v<Scene, scanr::ScanScene>) sp = &sc;
-        v2data::Ctx d0{&c, sp, nullptr};
+        v2data::Ctx d0{&c, {sp}, nullptr};
         for (int i = 0; i < t->screens[screen].n; ++i) {   // as the runner: the screen's list's visible rows
             const Block& b = t->blocks[t->screens[screen].first + i];
             if (b.type == B_LIST) d0.listRows = b.r.h / b.rowH;
         }
-        if constexpr (std::is_same_v<Scene, codr::CodexScene>) d0.codex = &sc;
-        if constexpr (std::is_same_v<Scene, echr::EchoScene>) d0.echoes = &sc;
+        if constexpr (std::is_same_v<Scene, codr::CodexScene>) d0.sc.codex = &sc;
+        if constexpr (std::is_same_v<Scene, echr::EchoScene>) d0.sc.echoes = &sc;
         for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, d0, st[i]);
     }
     const scanr::ScanScene* scan = nullptr;
     if constexpr (std::is_same_v<Scene, scanr::ScanScene>) scan = &sc;
-    v2data::Ctx d{&c, scan, nullptr};
-    if constexpr (std::is_same_v<Scene, codr::CodexScene>) d.codex = &sc;
-    if constexpr (std::is_same_v<Scene, echr::EchoScene>) d.echoes = &sc;
+    v2data::Ctx d{&c, {scan}, nullptr};
+    if constexpr (std::is_same_v<Scene, codr::CodexScene>) d.sc.codex = &sc;
+    if constexpr (std::is_same_v<Scene, echr::EchoScene>) d.sc.echoes = &sc;
     // A screen with no classic block (the built-in Scan since stage 3) is composed whole from its blocks; in the
     // v1-chrome fallback the device draws today's whole screen and only the ring over it (plan decision 3).
     const bool whole = t && t->classicBlock(screen) < 0 && !v1Chrome;
@@ -428,7 +428,7 @@ static void codex_hits_match_v1() {
     r.go(builtin.screenFor(C_CODEX));
     codr::CodexScene sc = codfix::demo(pal::TH_UMBRAVOX);
     scanr::ChromeState c = v2draw::chromeOf(sc);
-    v2data::Ctx d{&c, nullptr, nullptr}; d.codex = &sc;
+    v2data::Ctx d{&c, {}, nullptr}; d.sc.codex = &sc;
     v2esc::Detector esc;
     r.present(d, sc.now, false, -1, -1, false, esc, 0);
     uieng::HitList h = v1;

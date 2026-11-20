@@ -433,8 +433,11 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
             case uinav::Screen::Detail: cs = v2draw::chromeOf(eDetail_.scene()); break;
             case uinav::Screen::Files:  cs = v2draw::chromeOf(eFiles_.scene()); break;
         }
-        v2_->snapshot(cs, cur_ == uinav::Screen::Scan ? &eScan_.scene() : nullptr, cur_ == uinav::Screen::Codex ? &eCodex_.scene() : nullptr,
-                      cur_ == uinav::Screen::Echoes ? &eEchoes_.scene() : nullptr, v1Chrome_);
+        v2data::Scenes scenes;   // omens / files: not served to the runner yet (stage 4b, later tasks)
+        if (cur_ == uinav::Screen::Scan) scenes.scan = &eScan_.scene();
+        if (cur_ == uinav::Screen::Codex) scenes.codex = &eCodex_.scene();
+        if (cur_ == uinav::Screen::Echoes) scenes.echoes = &eEchoes_.scene();
+        v2_->snapshot(cs, scenes, v1Chrome_);
         if (v2Owned()) drainV1();   // the runner draws this screen: today's schedule is served without drawing
     }
 #endif

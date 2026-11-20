@@ -89,9 +89,9 @@ inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme:
         pick.reset("", true);
         const scanr::ScanScene* scan = nullptr;
         if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, scanr::ScanScene>) scan = &sc;
-        v2data::Ctx d{&cs, scan, &pick};
-        if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, codr::CodexScene>) d.codex = &sc;   // stage 4: the list screens
-        if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, echr::EchoScene>) d.echoes = &sc;
+        v2data::Ctx d{&cs, {scan}, &pick};
+        if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, codr::CodexScene>) d.sc.codex = &sc;   // stage 4: the list screens
+        if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, echr::EchoScene>) d.sc.echoes = &sc;
         if (t) for (int i = 0; i < t->screens[screen].n; ++i)
             if (t->blocks[t->screens[screen].first + i].type == v2theme::B_LIST) d.listRows = t->blocks[t->screens[screen].first + i].r.h / t->blocks[t->screens[screen].first + i].rowH;
         if (t) for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, d, st[i]);

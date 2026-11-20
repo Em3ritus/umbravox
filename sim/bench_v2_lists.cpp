@@ -111,8 +111,8 @@ struct Feed {
     }
     v2data::Ctx ctx() {
         chrome = v2draw::chromeOf(e.scene());
-        v2data::Ctx d{&chrome, nullptr, nullptr};
-        if constexpr (std::is_same_v<Engine, codpres::CodexEngine>) d.codex = &e.scene(); else d.echoes = &e.scene();
+        v2data::Ctx d{&chrome, {}, nullptr};
+        if constexpr (std::is_same_v<Engine, codpres::CodexEngine>) d.sc.codex = &e.scene(); else d.sc.echoes = &e.scene();
         return d;
     }
 };

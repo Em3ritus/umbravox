@@ -80,8 +80,8 @@ int main(int, char** argv) {
             codr::CodexScene sc = codfix::demo(pal::TH_UMBRAVOX);
             sc.rows = rows; sc.nRows = 5; sc.pageHi = 5;
             const scanr::ChromeState cs = v2draw::chromeOf(sc);
-            v2data::Ctx d{&cs, nullptr, nullptr};
-            d.codex = &sc; d.listRows = 5;
+            v2data::Ctx d{&cs, {}, nullptr};
+            d.sc.codex = &sc; d.listRows = 5;
             v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
             for (int i = 0; i < T.screens[cx].n; ++i) v2draw::stateOf(T, cx, T.screens[cx].first + i, d, st[i]);
             std::vector<uint16_t> f((size_t)480 * 320), buf((size_t)480 * 16);

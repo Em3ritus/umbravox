@@ -85,7 +85,7 @@ struct RH {
         r.begin(&T, &builtin);
         r.go(T.screenFor(v2theme::C_CODEX));
     }
-    v2data::Ctx c() { v2data::Ctx d{&chrome, nullptr, nullptr}; d.codex = &sc; return d; }
+    v2data::Ctx c() { v2data::Ctx d{&chrome, {}, nullptr}; d.sc.codex = &sc; return d; }
     bool press(int x, int y) { ++downs; return r.listPress(x, y, c()); }
     // One loop pass: the way out sampled, then the runner (as v2dev::tick and the snapshot hook).
     void pass(bool down, int x, int y, uint32_t dt = 20) {

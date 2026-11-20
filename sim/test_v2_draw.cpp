@@ -76,12 +76,12 @@ static void sources_text_and_tone() {
     { auto c = c0(); c.theme = pal::TH_UMBRAVOX; rows.push_back({"title", c, S_TITLE, pal::header(pal::TH_UMBRAVOX), T_NEUTRAL}); }
     for (const Row& r : rows) {
         char text[32]; Tone tone = T_N;
-        read(r.s, Ctx{&r.c, nullptr, nullptr}, text, sizeof text, tone);
+        read(r.s, Ctx{&r.c, {}, nullptr}, text, sizeof text, tone);
         expect(!strcmp(text, r.text) && tone == r.tone, std::string("sources_text_and_tone: ") + r.name + " -> \"" + text + "\" tone " + std::to_string(tone));
     }
     char small[3]; Tone tone;
     scanr::ChromeState c; c.nodes = 99999;
-    read(S_MESH_NODES, Ctx{&c, nullptr, nullptr}, small, sizeof small, tone);
+    read(S_MESH_NODES, Ctx{&c, {}, nullptr}, small, sizeof small, tone);
     expect(!strcmp(small, "99"), "sources_text_and_tone: truncated to cap");
 }
 
@@ -104,7 +104,7 @@ static void text_align() {
         T.blocks[b].ink = Color{2, 0xFFFF};
         Frame f(0, 16, 0);
         scanr::S s = f.s();
-        v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, nullptr, nullptr}, a);
+        v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, {}, nullptr}, a);
         int x0, x1, y0, y1;
         inkBox(f, 0xFFFF, x0, x1, y0, y1);
         if (al == AL_LEFT) expect(x0 == 10, "text_align: left starts at x 10 (" + std::to_string(x0) + ")");
@@ -115,13 +115,13 @@ static void text_align() {
     reset();
     int b = mk(B_TEXT, Rect16{10, 0, 60, 16}, "AB");
     T.blocks[b].valign = VA_BOTTOM; T.blocks[b].ink = Color{2, 0xFFFF};
-    { Frame f(0, 16, 0); scanr::S s = f.s(); v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, nullptr, nullptr}, a); int x0, x1, y0, y1; inkBox(f, 0xFFFF, x0, x1, y0, y1);
+    { Frame f(0, 16, 0); scanr::S s = f.s(); v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, {}, nullptr}, a); int x0, x1, y0, y1; inkBox(f, 0xFFFF, x0, x1, y0, y1);
       expect(y1 <= 15 && y0 >= 16 - 7, "text_align: bottom"); }
     T.blocks[b].valign = VA_TOP; T.blocks[b].textY = 5;
-    { Frame f(0, 16, 0); scanr::S s = f.s(); v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, nullptr, nullptr}, a); int x0, x1, y0, y1; inkBox(f, 0xFFFF, x0, x1, y0, y1);
+    { Frame f(0, 16, 0); scanr::S s = f.s(); v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, {}, nullptr}, a); int x0, x1, y0, y1; inkBox(f, 0xFFFF, x0, x1, y0, y1);
       expect(y0 == 5, "text_align: text_y 5 puts the top row at 5"); }
     T.blocks[b].textY = 0xFF; T.blocks[b].fit = 4; T.blocks[b].r = Rect16{10, 0, 60, 40};
-    { Frame f(0, 40, 0); scanr::S s = f.s(); v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, nullptr, nullptr}, a); int x0, x1, y0, y1; inkBox(f, 0xFFFF, x0, x1, y0, y1);
+    { Frame f(0, 40, 0); scanr::S s = f.s(); v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, {}, nullptr}, a); int x0, x1, y0, y1; inkBox(f, 0xFFFF, x0, x1, y0, y1);
       expect(x1 - x0 + 1 == scanr::textW("AB", 4) || x1 - x0 + 1 <= 52, "text_align: fit picks the largest scale that fits w-8 (" + std::to_string(x1 - x0 + 1) + ")"); }
 }
 
@@ -145,7 +145,7 @@ static void text_clipped_to_rect() {
             const int y0 = w[0], h = w[1], lo = w[2], hi = w[3];
             std::vector<uint16_t> buf((size_t)(hi - lo) * h, 0x1234);
             scanr::S s(buf.data(), W, y0, h, lo, hi);
-            v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, nullptr, nullptr}, a);
+            v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, {}, nullptr}, a);
             for (int y = y0; y < y0 + h; ++y)
                 for (int x = lo; x < hi; ++x)
                     if (!inRect(x, y, T.blocks[b].r) && buf[(size_t)(y - y0) * (hi - lo) + (x - lo)] != 0x1234) {
@@ -179,7 +179,7 @@ static void underline_when() {
             if (when == UW_SELECTED) st.selected = on; else st.on = on;
             Frame f(0, 20, 0);
             scanr::S s = f.s();
-            v2draw::drawBlock(s, T, b, st, v2data::Ctx{&c, nullptr, nullptr}, a);
+            v2draw::drawBlock(s, T, b, st, v2data::Ctx{&c, {}, nullptr}, a);
             int x0, x1, y0, y1;
             inkBox(f, 0xF800, x0, x1, y0, y1);
             const int tw = scanr::textW("AB", 1), tx = (60 - tw) / 2;
@@ -191,7 +191,7 @@ static void underline_when() {
     reset();
     const int b = mk(B_TEXT, Rect16{0, 0, 60, 20}, "AB");
     T.blocks[b].ulWhen = UW_ALWAYS; T.blocks[b].ulY = 15; T.blocks[b].ulX = 3; T.blocks[b].ulW = 24; T.blocks[b].ulInk = Color{2, 0xF800};
-    Frame f(0, 20, 0); scanr::S s = f.s(); v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, nullptr, nullptr}, a);
+    Frame f(0, 20, 0); scanr::S s = f.s(); v2draw::drawBlock(s, T, b, st0(), v2data::Ctx{&c, {}, nullptr}, a);
     int x0, x1, y0, y1; inkBox(f, 0xF800, x0, x1, y0, y1);
     expect(x0 == 3 && x1 == 26, "underline_when: x/w place it from the block's rect");
 }
@@ -211,7 +211,7 @@ static void button_looks() {
     for (auto& cs : cases) {
         v2draw::BlockState st = st0(); st.pressed = cs.pressed; st.selected = cs.selected;
         Frame f(0, 44, 0); scanr::S s = f.s();
-        v2draw::drawBlock(s, T, b, st, v2data::Ctx{&c, nullptr, nullptr}, a);
+        v2draw::drawBlock(s, T, b, st, v2data::Ctx{&c, {}, nullptr}, a);
         bool bars = true;
         for (int y : {8, 13, 18}) for (int dy = 0; dy < 2; ++dy) for (int x = 14; x < 30; ++x) bars &= f.at(x, y + dy) == cs.ink;
         expect(f.at(1, 1) == cs.bg && f.at(59, 43) == cs.bg && bars, std::string("button_looks: ") + cs.name + " fill and the three menu bars");
@@ -233,7 +233,7 @@ static void picture_frames() {
     for (int fr = 0; fr < 2; ++fr) {
         v2draw::BlockState st = st0(); st.frame = (uint8_t)fr;
         Frame f(0, 20, 0x1234); scanr::S s = f.s();
-        v2draw::drawBlock(s, T, b, st, v2data::Ctx{&c, nullptr, nullptr}, a);
+        v2draw::drawBlock(s, T, b, st, v2data::Ctx{&c, {}, nullptr}, a);
         bool same = true;
         for (int y = 0; y < 12; ++y) for (int x = 0; x < 16; ++x) same &= f.at(20 + x, 4 + y) == artfix::PAL[artfix::indexAt(x, y, fr)];
         expect(same && f.at(19, 4) == 0x1234 && f.at(36, 4) == 0x1234, "picture_frames: frame " + std::to_string(fr) + " at the rect");

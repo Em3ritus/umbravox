@@ -36,12 +36,10 @@ struct Live {
     v2run::Runner runner;
     v2assets::Loaded assets;                 // the SD theme's pictures and fonts (none for the built-in)
     scanr::ChromeState chrome;               // the last snapshot's chrome state, for taps
-    const scanr::ScanScene* scan = nullptr;  // the Scan engine's served scene (refreshed every snapshot; null off Scan)
-    const codr::CodexScene* codex = nullptr; // likewise the Codex and Echoes scenes (stage 4)
-    const echr::EchoScene* echoes = nullptr;
+    v2data::Scenes scenes;                   // the engine screens' served scenes (refreshed every snapshot; each null off its screen)
     char configured[v2pick::NAME] = "";      // /themes/v2.txt as read at boot ("" = the built-in theme)
     bool v1Chrome = false, shownV1 = false;
-    v2data::Ctx ctx() const { v2data::Ctx d{&chrome, scan, nullptr}; d.codex = codex; d.echoes = echoes; return d; }   // the runner adds its picker and context
+    v2data::Ctx ctx() const { v2data::Ctx d; d.chrome = &chrome; d.sc = scenes; return d; }   // the runner adds its picker and context
     uint8_t lastNav = 0xFF;                  // nav.screen at the last tick (follow only on a change)
 };
 Live* live_ = nullptr;
@@ -71,11 +69,9 @@ long sizeSd(void* ctx, const char* path) {
 }
 
 // --- the engine adapter's hooks (engineadapter::V2Hooks) ---
-void hookSnapshot(const scanr::ChromeState& c, const scanr::ScanScene* scan, const codr::CodexScene* codex, const echr::EchoScene* echoes, bool v1Chrome) {
+void hookSnapshot(const scanr::ChromeState& c, const v2data::Scenes& scenes, bool v1Chrome) {
     live_->chrome = c;
-    live_->scan = scan;
-    live_->codex = codex;
-    live_->echoes = echoes;
+    live_->scenes = scenes;
     live_->v1Chrome = v1Chrome;
     const uint32_t downs = touch::touchDowns();
     const touch::Point p = touch::observed();

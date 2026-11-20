@@ -19,9 +19,9 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
     text[0] = 0;
     tone = v2theme::T_NEUTRAL;
     if (s >= S_WIFI && s <= S_CHANNEL) {               // the Scan scene
-        if (!d.scan) return;
-        if (s == S_CHANNEL) { snprintf(text, cap, "%.15s", d.scan->ch ? d.scan->ch : ""); return; }
-        const long v = s == S_WIFI ? d.scan->wifi : s == S_WIFI5 ? d.scan->g5 : d.scan->ble;
+        if (!d.sc.scan) return;
+        if (s == S_CHANNEL) { snprintf(text, cap, "%.15s", d.sc.scan->ch ? d.sc.scan->ch : ""); return; }
+        const long v = s == S_WIFI ? d.sc.scan->wifi : s == S_WIFI5 ? d.sc.scan->g5 : d.sc.scan->ble;
         char num[16];
         scanr::fmtCount(v, num, sizeof num);
         snprintf(text, cap, "%.15s", num);
@@ -48,25 +48,25 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
     if (s >= S_CODEX_RANGE && s <= S_SEL_BAND) {        // stage 4: page values and the screen context (lists.h formats)
         static const char* const kFilter[4] = {"WIFI", "5 GHZ", "BLE", "LOCATED"};
         switch (s) {
-        case S_CODEX_RANGE: if (d.codex) snprintf(text, cap, "%d-%d", d.codex->pageLo, d.codex->pageHi); return;
-        case S_CODEX_TOTAL: if (d.codex) snprintf(text, cap, "/ %d", d.codex->listTotal); return;
+        case S_CODEX_RANGE: if (d.sc.codex) snprintf(text, cap, "%d-%d", d.sc.codex->pageLo, d.sc.codex->pageHi); return;
+        case S_CODEX_TOTAL: if (d.sc.codex) snprintf(text, cap, "/ %d", d.sc.codex->listTotal); return;
         case S_CODEX_FILTER: if (d.ctx && d.ctx->filter < 4) snprintf(text, cap, "%s", kFilter[d.ctx->filter]); return;
         case S_ECHO_PAGE: {
-            if (!d.echoes) return;
-            const echr::EchoScene& e = *d.echoes;
+            if (!d.sc.echoes) return;
+            const echr::EchoScene& e = *d.sc.echoes;
             const int shown = d.listRows > 0 && d.listRows < e.nRows ? d.listRows : e.nRows;   // v1: min(nRows, its rows)
             snprintf(text, cap, "%d-%d / %d", e.total ? e.offset + 1 : 0, e.offset + shown, e.total);
             return;
         }
         case S_ECHO_DROPS:
-            if (!d.echoes) return;
-            snprintf(text, cap, "QDROP %lu / EVICT %lu", (unsigned long)d.echoes->drops, (unsigned long)d.echoes->evicted);
-            if (d.echoes->drops || d.echoes->evicted) tone = v2theme::T_WARN;
+            if (!d.sc.echoes) return;
+            snprintf(text, cap, "QDROP %lu / EVICT %lu", (unsigned long)d.sc.echoes->drops, (unsigned long)d.sc.echoes->evicted);
+            if (d.sc.echoes->drops || d.sc.echoes->evicted) tone = v2theme::T_WARN;
             return;
         case S_ECHO_COUNT:
-            if (!d.echoes) return;
-            if (d.echoes->clients) snprintf(text, cap, "%d MACS", d.echoes->clients);
-            else if (d.echoes->total > d.echoes->nRows) snprintf(text, cap, "%d", d.echoes->total);
+            if (!d.sc.echoes) return;
+            if (d.sc.echoes->clients) snprintf(text, cap, "%d MACS", d.sc.echoes->clients);
+            else if (d.sc.echoes->total > d.sc.echoes->nRows) snprintf(text, cap, "%d", d.sc.echoes->total);
             return;
         case S_SEL_NAME: if (d.ctx && d.ctx->hasSel) snprintf(text, cap, "%.32s", d.ctx->selName); return;
         case S_SEL_BAND: if (d.ctx && d.ctx->hasSel && d.ctx->selBand < 3) snprintf(text, cap, "%s", kFilter[d.ctx->selBand]); return;
@@ -258,13 +258,13 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
     }
     if (b.type == B_GROUP) return;
     if (b.type >= B_COUNT && b.type <= B_SPECTRUM) {   // Scan's parts: drawn from the Scan scene (none: only bg and frame)
-        if (!d.scan) return;
+        if (!d.sc.scan) return;
         switch (b.type) {
-        case B_COUNT: v2scan::count(s, b, *d.scan, t.str(b.str)); break;
-        case B_BADGE: v2scan::badge(s, b.r, *d.scan); break;
-        case B_CHANNEL: v2scan::channel(s, b.r, *d.scan); break;
-        case B_RADAR: v2scan::radar(s, b.r, *d.scan); break;
-        default: v2scan::spectrum(s, b.r, *d.scan); break;
+        case B_COUNT: v2scan::count(s, b, *d.sc.scan, t.str(b.str)); break;
+        case B_BADGE: v2scan::badge(s, b.r, *d.sc.scan); break;
+        case B_CHANNEL: v2scan::channel(s, b.r, *d.sc.scan); break;
+        case B_RADAR: v2scan::radar(s, b.r, *d.sc.scan); break;
+        default: v2scan::spectrum(s, b.r, *d.sc.scan); break;
         }
         return;
     }

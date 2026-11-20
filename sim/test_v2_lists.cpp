@@ -30,7 +30,7 @@ static std::string value(Src s, const Ctx& d, v2theme::Tone* tone = nullptr) {
 
 static void codex_fields() {
     const codr::CodexScene sc = codfix::demo(pal::TH_UMBRAVOX);
-    Ctx d{}; d.codex = &sc;
+    Ctx d{}; d.sc.codex = &sc;
     int n = 0;
     expect(v2list::rows(S_CODEX_ROWS, d) == 3, "codex_fields: 3 rows");
     expect(fieldOf(S_CODEX_ROWS, d, 0, CF_NAME) == "NEST-CAM" && fieldOf(S_CODEX_ROWS, d, 0, CF_HIDDEN) == "", "codex_fields: name, not hidden");
@@ -56,7 +56,7 @@ static void echo_fields() {
     rows[2] = echr::EchoRow{"X", "02:00:00:00:00:02", true, 4000000000u, -100, 165, 4000000000u, false, nullptr};
     echr::EchoScene sc = echfix::demo(pal::TH_UMBRAVOX);
     sc.rows = rows; sc.nRows = 3;
-    Ctx d{}; d.echoes = &sc;
+    Ctx d{}; d.sc.echoes = &sc;
     expect(v2list::rows(S_ECHO_ROWS, d) == 3 && v2list::key(S_ECHO_ROWS, d, 0) == nullptr, "echo_fields: 3 rows, no keys");
     expect(fieldOf(S_ECHO_ROWS, d, 0, EF_SEEKING) == "HOTEL-WIFI" && fieldOf(S_ECHO_ROWS, d, 1, EF_SEEKING) == "<ANY NETWORK>", "echo_fields: seeking, wildcard");
     expect(fieldOf(S_ECHO_ROWS, d, 0, EF_WHO) == "A0:A1:A2:A3:A4:A5 / UNIVERSAL MAC" && fieldOf(S_ECHO_ROWS, d, 1, EF_WHO) == "02:00:00:00:00:01 / LOCAL MAC",
@@ -71,14 +71,14 @@ static void echo_fields() {
 static void page_values() {
     codr::CodexScene c = codfix::demo(pal::TH_UMBRAVOX);
     c.pageLo = 4; c.pageHi = 6; c.listTotal = 12;
-    Ctx d{}; d.codex = &c;
+    Ctx d{}; d.sc.codex = &c;
     expect(value(S_CODEX_RANGE, d) == "4-6" && value(S_CODEX_TOTAL, d) == "/ 12", "page_values: codex.range 4-6, codex.total / 12");
     int off = -1, shown = -1, total = -1;
     v2list::page(S_CODEX_ROWS, d, off, shown, total);
     expect(off == 3 && shown == 3 && total == 12, "page_values: codex page offset 3, shown 3, total 12");
     echr::EchoScene e = echfix::demo(pal::TH_UMBRAVOX);
     e.nRows = 2; e.offset = 2; e.total = 11; e.clients = 4;
-    Ctx g{}; g.echoes = &e;
+    Ctx g{}; g.sc.echoes = &e;
     v2theme::Tone t = v2theme::T_ALERT;
     expect(value(S_ECHO_PAGE, g) == "3-4 / 11", "page_values: echoes.page 3-4 / 11");
     expect(value(S_ECHO_DROPS, g, &t) == "QDROP 0 / EVICT 0" && t == v2theme::T_NEUTRAL, "page_values: echoes.drops neutral at 0 / 0");
@@ -95,12 +95,12 @@ static void page_values() {
 
 static void empty_text() {
     codr::CodexScene c = codfix::demo(pal::TH_UMBRAVOX);
-    Ctx d{}; d.codex = &c;
+    Ctx d{}; d.sc.codex = &c;
     expect(!strcmp(v2list::emptyText(S_CODEX_ROWS, d), ""), "empty_text: codex with rows");
     c.listTotal = 0;
     expect(!strcmp(v2list::emptyText(S_CODEX_ROWS, d), "NOTHING YET") && v2list::rows(S_CODEX_ROWS, d) == 0, "empty_text: codex NOTHING YET, no rows");
     echr::EchoScene e = echfix::demo(pal::TH_UMBRAVOX, true);
-    Ctx g{}; g.echoes = &e;
+    Ctx g{}; g.sc.echoes = &e;
     expect(!strcmp(v2list::emptyText(S_ECHO_ROWS, g), "NO PROBES HEARD"), "empty_text: echoes NO PROBES HEARD");
     e.available = false;
     expect(!strcmp(v2list::emptyText(S_ECHO_ROWS, g), "PROBE CAPTURE UNAVAILABLE"), "empty_text: echoes PROBE CAPTURE UNAVAILABLE");
@@ -181,9 +181,37 @@ static void context_sources() {
     expect(value(S_SEL_NAME, d) == "NEST-CAM" && value(S_SEL_BAND, d) == "5 GHZ", "context_sources: selected.name and selected.band");
 }
 
+static void spec_table() {
+    const v2list::Spec* c = v2list::spec(S_CODEX_ROWS);
+    const v2list::Spec* e = v2list::spec(S_ECHO_ROWS);
+    expect(c && c->src == S_CODEX_ROWS && c->window == 8 && c->keyed && c->engine == v2theme::C_CODEX && c->nFields == CF_N &&
+               c->rowAction == v2nav::ACT_OPEN_ROW,
+           "spec_table: codex.filtered window 8, keyed, codex screen, opens rows");
+    expect(e && e->src == S_ECHO_ROWS && e->window == 6 && !e->keyed && e->engine == v2theme::C_ECHOES && e->nFields == EF_N &&
+               e->rowAction == v2nav::ACT_NONE,
+           "spec_table: echoes.rows window 6, not keyed, echoes screen, no row action");
+    expect(v2list::spec(S_GPS_FIX) == nullptr && v2list::spec(S_CODEX_RANGE) == nullptr && v2list::spec(S_N) == nullptr,
+           "spec_table: a non-list source has no spec");
+    bool ok = true;
+    for (Src s : {S_CODEX_ROWS, S_ECHO_ROWS}) {
+        const v2list::Spec* p = v2list::spec(s);
+        for (uint8_t f = 0; p && f < p->nFields; ++f) {
+            uint8_t back = 0xFF;
+            ok &= fieldFrom(s, p->fieldNames[f], back) && back == f && !strcmp(fieldName(s, f), p->fieldNames[f]);
+        }
+        uint8_t none = 0;
+        ok &= !fieldFrom(s, "nope", none);
+    }
+    expect(ok, "spec_table: every field name round-trips through fieldFrom");
+    expect(listSrc(S_CODEX_ROWS) && listSrc(S_ECHO_ROWS) && !listSrc(S_GPS_FIX) && listWindow(S_GPS_FIX) == 0 && !listKeyed(S_ECHO_ROWS) &&
+               fieldIsFlag(S_CODEX_ROWS, CF_RSSI) && fieldIsFlag(S_CODEX_ROWS, CF_BAND) && fieldIsFlag(S_CODEX_ROWS, CF_THREAT) &&
+               !fieldIsFlag(S_CODEX_ROWS, CF_NAME) && !fieldIsFlag(S_ECHO_ROWS, EF_WHO) && !fieldIsFlag(S_GPS_FIX, 0),
+           "spec_table: listSrc / listWindow / listKeyed / fieldIsFlag read the table");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
-    codex_fields(); echo_fields(); page_values(); empty_text(); null_scene_reads_empty(); projection_matches_v1(); context_sources();
+    codex_fields(); echo_fields(); page_values(); empty_text(); null_scene_reads_empty(); projection_matches_v1(); context_sources(); spec_table();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
