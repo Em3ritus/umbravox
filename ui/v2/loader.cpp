@@ -101,24 +101,28 @@ enum Key : uint64_t {
     K_ACCENT = 1ull << 27,
     // stage 4
     K_ROW_H = 1ull << 28, K_ROWS = 1ull << 29, K_EMPTY_Y = 1ull << 30, K_EDGE = 1ull << 31, K_DISABLED = 1ull << 32, K_TEXT_X = 1ull << 33,
+    // stage 4b
+    K_WHEN = 1ull << 34, K_LINE_H = 1ull << 35, K_LINES = 1ull << 36, K_EMPTY_Y2 = 1ull << 37, K_INK2 = 1ull << 38, K_SCROLLBAR = 1ull << 39,
 };
 const char* const kKeys[] = {"type", "rect", "screen", "bg", "frame", "on_tap", "on_hold", "text", "ink", "font", "scale",
                              "fit", "align", "valign", "underline", "source", "template", "tones", "show", "art", "label",
                              "icon", "pressed", "selected", "blocks", "include", "text_y", "accent",
-                             "row_h", "rows", "empty_y", "edge", "disabled", "text_x"};
+                             "row_h", "rows", "empty_y", "edge", "disabled", "text_x",
+                             "when", "line_h", "lines", "empty_y2", "ink2", "scrollbar"};
 constexpr int kNKeys = sizeof kKeys / sizeof kKeys[0];
 static_assert(kNKeys <= 64, "one bit per key");
-constexpr uint64_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD;
+constexpr uint64_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD | K_WHEN;
 constexpr uint64_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE | K_TEXT_Y | K_TEXT_X;
 const char* const kTypes[] = {"classic", "text", "value", "picture", "button", "group",   // BlockType order
-                               "count", "badge", "channel", "radar", "spectrum", "list"};
+                               "count", "badge", "channel", "radar", "spectrum", "list", "para"};
 constexpr int kNTypes = sizeof kTypes / sizeof kTypes[0];
 const uint64_t kAllowed[] = {K_TYPE | K_RECT | K_SCREEN, COMMON | TEXTF | K_TEXT,
                              COMMON | TEXTF | K_SOURCE | K_TEMPLATE | K_TONES | K_SHOW, COMMON | K_ART,
                              COMMON | TEXTF | K_LABEL | K_ICON | K_PRESSED | K_SELECTED | K_EDGE | K_DISABLED, COMMON | K_BLOCKS,
                              COMMON | K_SOURCE | K_LABEL | K_ACCENT, COMMON, COMMON, COMMON, COMMON,
-                             COMMON | K_SOURCE | K_INK | K_ROW_H | K_ROWS | K_EMPTY_Y};
-static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_LIST + 1, "one key set per block type");
+                             COMMON | K_SOURCE | K_INK | K_ROW_H | K_ROWS | K_EMPTY_Y | K_EMPTY_Y2 | K_INK2 | K_SCROLLBAR,
+                             K_TYPE | K_RECT | K_BG | K_FRAME | K_WHEN | K_SOURCE | K_INK | K_FONT | K_SCALE | K_TEXT_X | K_LINE_H | K_LINES};
+static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_PARA + 1, "one key set per block type");
 // Scan's parts (stage 3, plan decision 5): the smallest w x h each draws in (the radar: square, MIN..MAX_RADAR_BOX).
 struct MinSize { uint8_t w, h; };
 constexpr MinSize kScanMin[5] = {{48, 44}, {24, 24}, {100, 24}, {v2lim::MIN_RADAR_BOX, v2lim::MIN_RADAR_BOX}, {42, 22}};
@@ -126,7 +130,7 @@ constexpr MinSize kScanMin[5] = {{48, 44}, {24, 24}, {100, 24}, {v2lim::MIN_RADA
 const char* const kRoles[20] = {"void", "panel", "grid", "edge", "edgeLit", "dim", "text", "bright",   // = themepack::ROLE_KEYS
                                 "witch", "witchHi", "bone", "sweep", "sweepHi", "live", "liveHi",       // (sim/test_v2_loader
                                 "magenta", "ice", "green", "amber", "red"};                            //  checks they match)
-enum : uint16_t { R_EDGE = 3, R_DIM = 5, R_TEXT = 6, R_BRIGHT = 7, R_MAGENTA = 15, R_ICE = 16, R_GREEN = 17, R_AMBER = 18, R_RED = 19 };
+enum : uint16_t { R_EDGE = 3, R_DIM = 5, R_TEXT = 6, R_BRIGHT = 7, R_WITCHHI = 9, R_MAGENTA = 15, R_ICE = 16, R_GREEN = 17, R_AMBER = 18, R_RED = 19 };
 
 int pick(const char* s, const char* const* names, int n) {
     for (int i = 0; i < n; ++i) if (!strcmp(s, names[i])) return i;
@@ -160,8 +164,10 @@ struct Ctx {
     char* why; size_t whyCap;
     const char* ids[v2lim::MAX_SCREENS];   // screen ids, for go:<screen>
     uint16_t engines = 0;                  // classics an engine screen was loaded for (for "<x> is wrapped twice")
-    char cellField[v2lim::MAX_ROW_CELLS][2][16];   // the list being parsed: its cells' field and when names
+    char cellField[v2lim::MAX_ROW_CELLS][3][16];   // the list being parsed: its cells' field, when and before names
+    uint8_t cellRowColour[v2lim::MAX_ROW_CELLS];   // ... and the row-colour words each names (bit 0 "band", bit 1 "conf")
 };
+const char* const kRowColour[2] = {"band", "conf"};
 
 // Scan's parts and the engine sources only on their engine screen; one radar and one list per screen (stage 3, plan
 // decisions 5, 11; stage 4, plan decisions 8, 16).
@@ -172,10 +178,20 @@ bool engineRules(Ctx& c, const Screen& sc) {
         const v2data::Src src = (v2data::Src)b.source;
         const bool part = b.type >= B_COUNT && b.type <= B_SPECTRUM;
         if (part && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
-        const bool reads = b.type == B_VALUE || b.type == B_COUNT || b.type == B_LIST;
+        const bool reads = b.type == B_VALUE || b.type == B_COUNT || b.type == B_LIST || b.type == B_PARA;
         if (reads && v2data::engineOf(src) < C_N && v2data::engineOf(src) != sc.engine)
             return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::srcName(src), kClassic[v2data::engineOf(src)]);
-        if (b.type == B_VALUE && v2data::listSrc(src)) return say(c.why, c.whyCap, "%s: block %d: bad source", c.label, i);
+        if (b.type == B_VALUE && (v2data::listSrc(src) || v2data::paraSrc(src))) return say(c.why, c.whyCap, "%s: block %d: bad source", c.label, i);
+        // stage 4b (plan decisions 1, 8): a mode and Omens'/Files' actions only on their engine screen
+        if (b.mode < v2data::M_N && v2data::engineOf((v2data::Mode)b.mode) != sc.engine)
+            return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::modeName((v2data::Mode)b.mode),
+                       kClassic[v2data::engineOf((v2data::Mode)b.mode)]);
+        const Action acts[2] = {b.tap, b.hold};
+        for (const Action& a : acts) {
+            const Classic need = v2nav::actionEngine(a.kind);
+            if (need < C_N && need != sc.engine)
+                return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2nav::actionName(a.kind), kClassic[need]);
+        }
         radars += b.type == B_RADAR;
         lists += b.type == B_LIST;
     }
@@ -193,11 +209,13 @@ bool addString(Ctx& c, const char* s, uint16_t& at) {
     return true;
 }
 
-// cell: "band" (the row's band colour) is allowed too.
-bool readColour(Ctx& c, v2json::Reader& r, int bi, Color& out, bool cell = false) {
+// rowWord (a cell's colour): "band" or "conf" (the row's colour, kind 4) is allowed too; its bit is set in *rowWord
+// (listRules checks it against the source).
+bool readColour(Ctx& c, v2json::Reader& r, int bi, Color& out, uint8_t* rowWord = nullptr) {
     char v[32];
     if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
-    if (cell && !strcmp(v, "band")) { out = Color{4, 0}; return true; }
+    for (int i = 0; rowWord && i < 2; ++i)
+        if (!strcmp(v, kRowColour[i])) { out = Color{4, 0}; *rowWord = (uint8_t)(*rowWord | 1u << i); return true; }
     if (!colourFrom(v, out)) return say(c.why, c.whyCap, "%s: block %d: bad colour \"%s\"", c.label, bi, v);
     return true;
 }
@@ -258,9 +276,10 @@ bool readCells(Ctx& c, v2json::Reader& r, Block& b, int bi) {
         if (c.out.nCells >= v2lim::MAX_CELLS) return say(c.why, c.whyCap, "too many cells");
         Cell& cl = c.out.cells[c.out.nCells];
         memset(&cl, 0, sizeof cl);
-        cl.field = cl.when = 0xFF; cl.scale = 1; cl.wrap = 1; cl.align = AL_LEFT;
+        cl.field = cl.when = cl.before = 0xFF; cl.scale = 1; cl.wrap = 1; cl.align = AL_LEFT; cl.gap = 8;
         cl.ink = Color{1, R_TEXT}; cl.off = Color{1, R_EDGE};
-        c.cellField[k][0][0] = c.cellField[k][1][0] = 0;
+        c.cellField[k][0][0] = c.cellField[k][1][0] = c.cellField[k][2][0] = 0;
+        c.cellRowColour[k] = 0;
         bool sawKind = false, sawRect = false, sawScale = false, sawFit = false;
         char key[32];
         if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: bad rows", c.label, bi);
@@ -278,15 +297,18 @@ bool readCells(Ctx& c, v2json::Reader& r, Block& b, int bi) {
                     v[2] > v2lim::PANEL_W || v[3] > v2lim::PANEL_H)
                     return say(c.why, c.whyCap, "%s: block %d: cell %d outside the row", c.label, bi, k);
                 cl.r = Rect16{(int16_t)v[0], (int16_t)v[1], (int16_t)v[2], (int16_t)v[3]}; sawRect = true;
-            } else if (!strcmp(key, "field") || !strcmp(key, "when")) {
-                if (!r.str(c.cellField[k][key[0] == 'w'], sizeof c.cellField[k][0])) return say(c.why, c.whyCap, "%s: block %d: bad field", c.label, bi);
-                if (!c.cellField[k][key[0] == 'w'][0]) return say(c.why, c.whyCap, "%s: block %d: unknown field \"\"", c.label, bi);
+            } else if (!strcmp(key, "field") || !strcmp(key, "when") || !strcmp(key, "before")) {
+                const int w = key[0] == 'f' ? 0 : key[0] == 'w' ? 1 : 2;   // when may be negated ("!selected"), resolved in listRules
+                if (!r.str(c.cellField[k][w], sizeof c.cellField[k][0])) return say(c.why, c.whyCap, "%s: block %d: bad field", c.label, bi);
+                if (!c.cellField[k][w][0]) return say(c.why, c.whyCap, "%s: block %d: unknown field \"\"", c.label, bi);
+            } else if (!strcmp(key, "gap")) {
+                if (!readSmall(c, r, bi, "gap", 0, v2lim::MAX_CELL_GAP, cl.gap)) return false;
             } else if (!strcmp(key, "skip_first")) {
                 if (!r.boolean(cl.skipFirst)) return say(c.why, c.whyCap, "%s: block %d: bad skip_first", c.label, bi);
             } else if (!strcmp(key, "ink")) {
-                if (!readColour(c, r, bi, cl.ink, true)) return false;
+                if (!readColour(c, r, bi, cl.ink, &c.cellRowColour[k])) return false;
             } else if (!strcmp(key, "off")) {
-                if (!readColour(c, r, bi, cl.off, true)) return false;
+                if (!readColour(c, r, bi, cl.off, &c.cellRowColour[k])) return false;
             } else if (!strcmp(key, "scale")) {
                 if (!readSmall(c, r, bi, "scale", 1, 4, cl.scale)) return false;
                 sawScale = true;
@@ -323,23 +345,49 @@ bool listRules(Ctx& c, Block& b, int bi, uint64_t seen) {
     if (!v2data::listSrc(src)) return say(c.why, c.whyCap, "%s: block %d: bad source", c.label, bi);
     if (!(seen & K_ROW_H)) return say(c.why, c.whyCap, "%s: block %d: row_h must be %d to %d", c.label, bi, v2lim::MIN_ROW_H, v2lim::MAX_ROW_H);
     if (b.hold.kind) return say(c.why, c.whyCap, "%s: block %d: a list cannot have on_hold", c.label, bi);
-    if (b.tap.kind && b.tap.kind != v2nav::ACT_OPEN_ROW) return say(c.why, c.whyCap, "%s: block %d: a list's on_tap must be open", c.label, bi);
-    if (b.tap.kind && v2list::spec(src)->rowAction != b.tap.kind) return say(c.why, c.whyCap, "%s: block %d: %s rows cannot be opened", c.label, bi, v2data::srcName(src));
+    const v2list::Spec& sp = *v2list::spec(src);
+    if (b.tap.kind && b.tap.kind != v2nav::ACT_OPEN_ROW && b.tap.kind != v2nav::ACT_SELECT)
+        return say(c.why, c.whyCap, "%s: block %d: a list's on_tap must be open", c.label, bi);
+    if (b.tap.kind && sp.rowAction != b.tap.kind)
+        return say(c.why, c.whyCap, "%s: block %d: %s rows cannot be %s", c.label, bi, v2data::srcName(src), b.tap.kind == v2nav::ACT_SELECT ? "selected" : "opened");
     if (b.tap.kind && b.rowH < v2lim::MIN_TAP) return say(c.why, c.whyCap, "%s: block %d: a list with on_tap needs row_h of %d or more", c.label, bi, v2lim::MIN_TAP);
     const int shown = b.r.h / b.rowH, win = v2data::listWindow(src), most = win < v2lim::MAX_LIST_ROWS ? win : v2lim::MAX_LIST_ROWS;
     if (shown < 1) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);
     if (shown > most) return say(c.why, c.whyCap, "%s: block %d: %s shows at most %d rows", c.label, bi, v2data::srcName(src), most);
     if (b.textY != 0xFF && b.textY + Font5x7H > b.r.h) return say(c.why, c.whyCap, "%s: block %d: empty_y outside the block", c.label, bi);
+    if (b.list.empty2Y != 0xFF && b.list.empty2Y + Font5x7H > b.r.h) return say(c.why, c.whyCap, "%s: block %d: empty_y2 outside the block", c.label, bi);
+    if (b.list.bar.on) {   // its left is bar.x px from the list's right edge; the whole bar on the panel
+        const int x = b.r.x + b.r.w + b.list.bar.x;
+        if (x < 0 || x + b.list.bar.w > v2lim::PANEL_W) return say(c.why, c.whyCap, "%s: block %d: bad scrollbar", c.label, bi);
+    }
     for (int k = 0; k < b.nCells; ++k) {
         Cell& cl = c.out.cells[b.firstCell + k];
-        for (int w = 0; w < 2; ++w) {
+        uint8_t* const dst[3] = {&cl.field, &cl.when, &cl.before};
+        for (int w = 0; w < 3; ++w) {
             const char* name = c.cellField[k][w];
             if (!name[0]) continue;
-            if (!v2data::fieldFrom(src, name, w ? cl.when : cl.field)) return say(c.why, c.whyCap, "%s: block %d: unknown field \"%s\"", c.label, bi, name);
+            if (w == 1 && name[0] == '!') { cl.whenNot = true; ++name; }
+            if (!v2data::fieldFrom(src, name, *dst[w])) return say(c.why, c.whyCap, "%s: block %d: unknown field \"%s\"", c.label, bi, name);
         }
         if ((cl.kind == CK_TEXT || cl.kind == CK_METER) && cl.field == 0xFF) return say(c.why, c.whyCap, "%s: block %d: cell %d: missing \"field\"", c.label, bi, k);
+        if (cl.before != 0xFF && (cl.kind != CK_TEXT || v2data::fieldIsFlag(src, cl.before)))
+            return say(c.why, c.whyCap, "%s: block %d: cell %d: bad before", c.label, bi, k);
+        for (int i = 0; i < 2; ++i)   // "band" / "conf": only on the source whose row colour it names (plan decision 4)
+            if ((c.cellRowColour[k] >> i & 1u) && !(sp.rowColour && !strcmp(sp.rowColour, kRowColour[i])))
+                return say(c.why, c.whyCap, "%s: block %d: bad colour \"%s\"", c.label, bi, kRowColour[i]);
         if (cl.r.x + cl.r.w > b.r.w || cl.r.y + cl.r.h > b.rowH) return say(c.why, c.whyCap, "%s: block %d: cell %d outside the row", c.label, bi, k);
     }
+    return true;
+}
+
+// A para block's rules once all its keys are read (stage 4b, plan decision 2).
+bool paraRules(Ctx& c, Block& b, int bi, uint64_t seen) {
+    if (!(seen & K_SOURCE)) return say(c.why, c.whyCap, "%s: block %d: missing \"source\"", c.label, bi);
+    if (!v2data::paraSrc((v2data::Src)b.source)) return say(c.why, c.whyCap, "%s: block %d: bad source", c.label, bi);
+    if (!(seen & K_LINE_H)) return say(c.why, c.whyCap, "%s: block %d: line_h must be %d to %d", c.label, bi, v2lim::MIN_LINE_H, v2lim::MAX_LINE_H);
+    if (!(seen & K_LINES)) return say(c.why, c.whyCap, "%s: block %d: lines must be 1 to %d", c.label, bi, v2lim::MAX_PARA_LINES);
+    b.para.textX = b.textX == 0xFF ? 0 : b.textX;
+    if ((b.r.w - 2 * b.para.textX) / (6 * b.scale) < 1) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);   // no column fits
     return true;
 }
 
@@ -359,6 +407,47 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
     case K_TEXT_X: return readSmall(c, r, bi, "text_x", 0, 127, b.textX);
     case K_EMPTY_Y: return readSmall(c, r, bi, "empty_y", 0, 254, b.textY);
     case K_ROWS: return readCells(c, r, b, bi);
+    case K_WHEN: {
+        char v[32];
+        if (!r.str(v, sizeof v)) return say(c.why, c.whyCap, "%s: block %d: bad when", c.label, bi);
+        const bool no = v[0] == '!';
+        v2data::Mode m;
+        if (!v2data::modeFrom(v + no, m)) return say(c.why, c.whyCap, "%s: block %d: bad when", c.label, bi);
+        b.mode = (uint8_t)m; b.modeNot = no;
+        return true;
+    }
+    case K_LINE_H: case K_LINES: {
+        long v;
+        const bool lh = k == K_LINE_H;
+        const long lo = lh ? v2lim::MIN_LINE_H : 1, hi = lh ? v2lim::MAX_LINE_H : v2lim::MAX_PARA_LINES;
+        if (!r.integer(v) || v < lo || v > hi) return say(c.why, c.whyCap, "%s: block %d: %s must be %ld to %ld", c.label, bi, lh ? "line_h" : "lines", lo, hi);
+        (lh ? b.para.lineH : b.para.lines) = (uint8_t)v;
+        return true;
+    }
+    case K_EMPTY_Y2: return readSmall(c, r, bi, "empty_y2", 0, 254, b.list.empty2Y);
+    case K_INK2: return readColour(c, r, bi, b.list.ink2);
+    case K_SCROLLBAR: {   // {"x": dx from the list's right edge, "w": 1..4, "track"?: colour, "thumb"?: colour}
+        char key[32];
+        bool sawW = false;
+        b.list.bar.track = Color{1, R_EDGE}; b.list.bar.thumb = Color{1, R_WITCHHI};   // v1 Files' (ui/files_render.h)
+        if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: bad scrollbar", c.label, bi);
+        while (r.nextKey(key, sizeof key)) {
+            if (!strcmp(key, "x") || !strcmp(key, "w")) {
+                long v;
+                const bool isX = key[0] == 'x';
+                if (!r.integer(v) || v < (isX ? -128 : 1) || v > (isX ? 127 : v2lim::MAX_SCROLLBAR_W)) return say(c.why, c.whyCap, "%s: block %d: bad scrollbar", c.label, bi);
+                if (isX) b.list.bar.x = (int8_t)v; else { b.list.bar.w = (uint8_t)v; sawW = true; }
+            } else if (!strcmp(key, "track") || !strcmp(key, "thumb")) {
+                if (!readColour(c, r, bi, key[1] == 'r' ? b.list.bar.track : b.list.bar.thumb)) return false;
+            } else {
+                return say(c.why, c.whyCap, "%s: block %d: bad scrollbar", c.label, bi);
+            }
+        }
+        if (!r.ok()) return jsonFail(c.why, c.whyCap, c.path, r);
+        if (!sawW) return say(c.why, c.whyCap, "%s: block %d: bad scrollbar", c.label, bi);
+        b.list.bar.on = true;
+        return true;
+    }
     case K_ROW_H: {
         long v;
         if (!r.integer(v) || v < v2lim::MIN_ROW_H || v > v2lim::MAX_ROW_H)
@@ -489,7 +578,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     Block& b = c.out.blocks[at];
     memset(&b, 0, sizeof b);
     b.classic = C_N; b.group = -1; b.str = 0xFFFF; b.font = 0xFF; b.scale = 1; b.align = AL_CENTER; b.valign = VA_MIDDLE;
-    b.art = 0xFF; b.frame.art = 0xFF; b.ink = Color{1, R_TEXT}; b.textY = 0xFF; b.textX = 0xFF;
+    b.art = 0xFF; b.frame.art = 0xFF; b.ink = Color{1, R_TEXT}; b.textY = 0xFF; b.textX = 0xFF; b.mode = v2data::M_N;
     ++n;
     char key[32], type[32] = "", cls[32] = "", include[32] = "";
     uint64_t seen = 0;
@@ -570,7 +659,11 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     }
     const int minSide = b.type == B_GROUP ? 1 : b.type == B_PICTURE ? 1 : v2lim::MIN_BLOCK;   // picture: its art's size (assets)
     if (b.r.w < minSide || b.r.h < minSide) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);
-    if (b.type == B_LIST) return listRules(c, b, bi, seen);
+    if (b.type == B_LIST) {
+        if (!(seen & K_EMPTY_Y2)) b.list.empty2Y = 0xFF;
+        return listRules(c, b, bi, seen);
+    }
+    if (b.type == B_PARA) return paraRules(c, b, bi, seen);
     if (b.textX != 0xFF && b.textX >= b.r.w) return say(c.why, c.whyCap, "%s: block %d: text_x outside the block", c.label, bi);
     // Stage 2 minor folded in (plan decision 15): text_y and the underline's x,w must fit the block (the 5x7's line).
     if (b.textY != 0xFF && b.textY + Font5x7H * (b.fit ? b.fit : b.scale) > b.r.h)
@@ -609,8 +702,11 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
         if (isEngine) {
             char v[16];
             if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
-            if (strcmp(v, "scan") && strcmp(v, "codex") && strcmp(v, "echoes")) return say(c.why, c.whyCap, "%s: bad engine \"%s\"", c.label, v);
-            *engine = !strcmp(v, "scan") ? C_SCAN : !strcmp(v, "codex") ? C_CODEX : C_ECHOES;
+            static const Classic kEngines[] = {C_SCAN, C_CODEX, C_ECHOES, C_OMENS, C_FILES};   // stage 4b: omens, files
+            Classic e = C_N;
+            for (Classic k : kEngines) if (!strcmp(v, kClassic[k])) e = k;
+            if (e == C_N) return say(c.why, c.whyCap, "%s: bad engine \"%s\"", c.label, v);
+            *engine = e;
             continue;
         }
         if (isBg) {
@@ -643,6 +739,8 @@ bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
         const bool tap = b.tap.kind || b.hold.kind;
         if (b.type != B_LIST && (b.tap.kind == v2nav::ACT_OPEN_ROW || b.hold.kind == v2nav::ACT_OPEN_ROW))
             return say(why, whyCap, "screen \"%s\": block %d: open needs a list", sc.id, i);
+        if (b.type != B_LIST && (b.tap.kind == v2nav::ACT_SELECT || b.hold.kind == v2nav::ACT_SELECT))
+            return say(why, whyCap, "screen \"%s\": block %d: select needs a list", sc.id, i);
         if ((b.tap.kind == v2nav::ACT_PAGE || b.hold.kind == v2nav::ACT_PAGE) && listOf(t, s) < 0)
             return say(why, whyCap, "screen \"%s\": block %d: page needs a list", sc.id, i);
         if (b.type == B_LIST) {   // the list owns every press on it (plan decision 5): no tap block over it
@@ -852,7 +950,7 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
     out.start = (uint8_t)st;
 
     // --- set files, in manifest order: parsed to blocks[0..), then moved to the top of blocks[] ---
-    Ctx c{out, "", "", true, 0, v2lim::MAX_BLOCKS, {}, {}, why, whyCap, {}};
+    Ctx c{out, "", "", true, 0, v2lim::MAX_BLOCKS, {}, {}, why, whyCap, {}, 0, {}, {}};
     for (int i = 0; i < out.nScreens; ++i) c.ids[i] = out.screens[i].id;
     int setTotal = 0;
     for (int i = 0; i < out.nSets; ++i) {

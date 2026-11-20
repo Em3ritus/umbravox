@@ -24,11 +24,15 @@ namespace v2data {
 
 // Stage 3: Scan's counts and channel (read from the Scan scene; the scan engine screen only) and the theme
 // picker's state (ui/v2/picker.h; any screen). Stage 4: the Codex and Echoes lists (list blocks only), their page
-// values (their engine screen only) and the screen context (ui/v2/context.h; any screen).
+// values (their engine screen only) and the screen context (ui/v2/context.h; any screen). Stage 4b (plan decisions 9,
+// 10): the Omens and Files lists, their values and their para sources (S_OMEN_DETAIL, S_FILE_CNAME), each on its own
+// engine screen only.
 enum Src : uint8_t { S_GPS_FIX, S_MESH_NODES, S_BRIDGE, S_BATTERY, S_SD, S_REC, S_POI, S_TITLE,
                      S_WIFI, S_WIFI5, S_BLE, S_CHANNEL, S_PICK, S_ACTIVE, S_PSTATUS,
                      S_CODEX_ROWS, S_ECHO_ROWS, S_CODEX_RANGE, S_CODEX_TOTAL, S_CODEX_FILTER,
-                     S_ECHO_PAGE, S_ECHO_DROPS, S_ECHO_COUNT, S_SEL_NAME, S_SEL_BAND, S_N };
+                     S_ECHO_PAGE, S_ECHO_DROPS, S_ECHO_COUNT, S_SEL_NAME, S_SEL_BAND,
+                     S_OMEN_ROWS, S_FILE_ROWS, S_OMEN_LEVEL, S_OMEN_DETAIL, S_OMEN_DPAGE,
+                     S_FILE_STATUS, S_FILE_RANGE, S_FILE_DELETE, S_FILE_CNAME, S_FILE_CSIZE, S_N };
 
 inline const char* srcName(Src s) {
     static const char* const k[S_N] = {"gps.fix", "mesh.nodes", "bridge.state", "power.battery",
@@ -36,7 +40,9 @@ inline const char* srcName(Src s) {
                                        "wifi.count", "wifi5.count", "ble.count", "scan.channel",
                                        "themes.pick", "themes.active", "themes.status",
                                        "codex.filtered", "echoes.rows", "codex.range", "codex.total", "codex.filter",
-                                       "echoes.page", "echoes.drops", "echoes.count", "selected.name", "selected.band"};
+                                       "echoes.page", "echoes.drops", "echoes.count", "selected.name", "selected.band",
+                                       "omens.rows", "files.rows", "omens.level", "omens.detail", "omens.detail_page",
+                                       "files.status", "files.range", "files.delete", "files.confirm_name", "files.confirm_size"};
     return s < S_N ? k[s] : "";
 }
 inline bool srcFrom(const char* name, Src& out) {
@@ -47,6 +53,21 @@ inline bool srcFrom(const char* name, Src& out) {
 // Row fields (plan decision 11), firmware-formatted, by list source; v2list::field takes the index.
 enum CodexField : uint8_t { CF_NAME, CF_HIDDEN, CF_CHAN, CF_RSSI, CF_BAND, CF_THREAT, CF_N };
 enum EchoField : uint8_t { EF_SEEKING, EF_WHO, EF_STATS, EF_LINK, EF_N };
+enum OmenField : uint8_t { OF_OMEN, OF_SOURCE, OF_CONF, OF_AGO, OF_TEST, OF_LOCATED, OF_N };     // stage 4b, plan decision 9
+enum FileField : uint8_t { FF_TITLE, FF_KIND, FF_SIZE, FF_ACTIVE, FF_SELECTED, FF_N };
+
+// A screen mode (stage 4b, plan decision 1): a block's "when" shows it only while the mode is on (or off, negated).
+enum Mode : uint8_t { M_OMENS_DETAIL, M_FILES_CONFIRM, M_N };
+inline const char* modeName(Mode m) {
+    static const char* const k[M_N] = {"omens.detail", "files.confirm"};
+    return m < M_N ? k[m] : "";
+}
+inline bool modeFrom(const char* name, Mode& out) {
+    for (int i = 0; i < M_N; ++i) if (!strcmp(name, modeName((Mode)i))) { out = (Mode)i; return true; }
+    return false;
+}
+// The engine screen a mode belongs to (refused at load on any other screen).
+inline v2theme::Classic engineOf(Mode m) { return m == M_OMENS_DETAIL ? v2theme::C_OMENS : m == M_FILES_CONFIRM ? v2theme::C_FILES : v2theme::C_N; }
 
 }  // namespace v2data
 
@@ -56,10 +77,13 @@ namespace v2list {
 // window: the most rows it holds at once (the device's window: ui::MAX_SIGHTS, ui::MAX_ECHO_ROWS; ui/v2/lists.cpp
 // checks the match). keyed: its rows have stable keys. fieldNames[nFields]: its row fields by index. flagMask: bit f set
 // when field f is read as a number (a meter's level, a band colour, a when flag), not drawn as text. rowAction: the
-// v2nav::ActionKind a row tap may take (ACT_NONE: its rows cannot be tapped).
+// v2nav::ActionKind a row tap may take (ACT_NONE: its rows cannot be tapped). Stage 4b: indexKey: a row tap is keyed by
+// the row's absolute index (Files, plan decision 3), not by a row id (keyed); rowColour: the word a cell names the
+// row's colour by (Color kind 4: "band" on Codex, "conf" on Omens; null: none).
 struct Spec {
     v2data::Src src; v2theme::Classic engine; uint8_t window; bool keyed; uint8_t nFields;
     const char* const* fieldNames; uint32_t flagMask; uint8_t rowAction;
+    bool indexKey; const char* rowColour;
 };
 
 // The list source's row, or null for a non-list source.
@@ -67,9 +91,15 @@ inline const Spec* spec(v2data::Src s) {
     using namespace v2data;
     static const char* const kCodex[CF_N] = {"name", "hidden", "chan", "rssi", "band", "threat"};
     static const char* const kEcho[EF_N] = {"seeking", "who", "stats", "link"};
+    static const char* const kOmen[OF_N] = {"omen", "source", "conf", "ago", "test", "located"};
+    static const char* const kFile[FF_N] = {"title", "kind", "size", "active", "selected"};
     static const Spec kSpecs[] = {
-        {S_CODEX_ROWS, v2theme::C_CODEX, 8, true, CF_N, kCodex, (1u << CF_RSSI) | (1u << CF_BAND) | (1u << CF_THREAT), v2nav::ACT_OPEN_ROW},
-        {S_ECHO_ROWS, v2theme::C_ECHOES, 6, false, EF_N, kEcho, 0, v2nav::ACT_NONE},
+        {S_CODEX_ROWS, v2theme::C_CODEX, 8, true, CF_N, kCodex, (1u << CF_RSSI) | (1u << CF_BAND) | (1u << CF_THREAT), v2nav::ACT_OPEN_ROW, false, "band"},
+        {S_ECHO_ROWS, v2theme::C_ECHOES, 6, false, EF_N, kEcho, 0, v2nav::ACT_NONE, false, nullptr},
+        // window: ui::MAX_OMEN_ROWS; keyed by the alert id (AlertOpen's key)
+        {S_OMEN_ROWS, v2theme::C_OMENS, 6, true, OF_N, kOmen, (1u << OF_TEST) | (1u << OF_LOCATED), v2nav::ACT_OPEN_ROW, false, "conf"},
+        // window: FilesStore MAXROWS; keyed by the absolute row index at touch-down (FileSelect, plan decision 3)
+        {S_FILE_ROWS, v2theme::C_FILES, 4, false, FF_N, kFile, (1u << FF_ACTIVE) | (1u << FF_SELECTED), v2nav::ACT_SELECT, true, nullptr},
     };
     for (const Spec& p : kSpecs) if (p.src == s) return &p;
     return nullptr;
@@ -85,8 +115,12 @@ inline v2theme::Classic engineOf(Src s) {
     if (s >= S_WIFI && s <= S_CHANNEL) return v2theme::C_SCAN;
     if (s == S_CODEX_RANGE || s == S_CODEX_TOTAL) return v2theme::C_CODEX;
     if (s >= S_ECHO_PAGE && s <= S_ECHO_COUNT) return v2theme::C_ECHOES;
+    if (s >= S_OMEN_LEVEL && s <= S_OMEN_DPAGE) return v2theme::C_OMENS;
+    if (s >= S_FILE_STATUS && s <= S_FILE_CSIZE) return v2theme::C_FILES;
     return v2theme::C_N;
 }
+// A para source: only a para block reads it (firmware multi-line text, plan decision 2), never a value block.
+inline bool paraSrc(Src s) { return s == S_OMEN_DETAIL || s == S_FILE_CNAME; }
 // A list source: only a list block reads it (rows through a row template), never a value block.
 inline bool listSrc(Src s) { return v2list::spec(s) != nullptr; }
 // The most rows a list source holds at once, 0 for any other source.

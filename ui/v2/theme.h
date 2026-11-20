@@ -12,6 +12,8 @@
 // blocks; count, badge, channel, radar and spectrum are Scan's parts, allowed only on a screen with
 // "engine": "scan" (stage 3; docs/v2/format.md). Stage 4: list draws a list source's visible rows through a row
 // template (cells in Theme::cells), on the codex or echoes engine screen. Shared chrome sets are copied into screens at load.
+// Stage 4b: "omens" and "files" engine screens; para draws a para source's firmware multi-line text, paged; any block
+// may name a screen mode ("when"), shown only while the mode is on (or off, "!").
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -25,11 +27,13 @@ bool classicFrom(const char* name, Classic& out);
 
 enum BlockType : uint8_t { B_CLASSIC, B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP,
                            B_COUNT, B_BADGE, B_CHANNEL, B_RADAR, B_SPECTRUM,     // stage 3: Scan's parts (engine screen only)
-                           B_LIST };                                            // stage 4: a list source's rows
+                           B_LIST,                                              // stage 4: a list source's rows
+                           B_PARA };                                            // stage 4b: a para source's lines, paged
 
 struct Rect16 { int16_t x, y, w, h; };
 // kind 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef), 3 mix (stage 4: "mix:a,b,n/d" = Canvas::mix of two
-// roles, v = a | b << 5 | n << 10 | (d - 1) << 13), 4 band (a cell only: the row's band colour, domr::bandColor).
+// roles, v = a | b << 5 | n << 10 | (d - 1) << 13), 4 the row's colour (a cell only: "band" on Codex = domr::bandColor,
+// "conf" on Omens = v1's confidence colour; stage 4b).
 struct __attribute__((packed)) Color { uint8_t kind; uint16_t v; };   // packed (3 bytes): the Theme stays within 64 KB
 enum Align : uint8_t { AL_LEFT, AL_CENTER, AL_RIGHT };
 enum VAlign : uint8_t { VA_TOP, VA_MIDDLE, VA_BOTTOM };
@@ -58,21 +62,32 @@ struct Block {
     // (its action can do nothing now). A list: row_h, its cells Theme::cells[firstCell .. +nCells); its empty-list
     // words' top from r.y is textY (0xFF: the middle).
     uint8_t textX;
-    // A value's tones and a button's looks never meet (each key is allowed on one type only): they share the bytes, so
-    // the Theme stays within 64 KB with the stage-4 fields (sim/test_v2_loader theme_size).
+    // A value's tones, a button's looks, a list's extensions and a para's keys never meet (each key is allowed on one
+    // type only): they share the bytes, so the Theme stays within 64 KB (sim/test_v2_loader theme_size).
     union {
         Color tone[T_N];                             // value
         struct { Look pressed, selected, disabled; Color edge; };   // button
+        // list (stage 4b, plan decisions 5, 7): the empty words' second line top from r.y (0xFF none) and ink (kind 0:
+        // the block's ink); the scrollbar: its left is x px from the list's right edge, w 1..4 wide, the list's height.
+        struct { uint8_t empty2Y; Color ink2; struct { int8_t x; uint8_t w; Color track, thumb; bool on; } bar; } list;
+        // para (stage 4b, plan decision 2): line height 8..64, lines per page 1..16, the text's left from r.x
+        struct { uint8_t lineH, lines, textX; } para;
     };
     uint8_t rowH, nCells;
     uint16_t firstCell;
+    uint8_t mode;                                    // stage 4b: v2data::Mode ("when"); v2data::M_N = always shown
+    bool modeNot;                                    // "!": shown while the mode is off
 };
 // One cell of a list's row template, placed relative to the row. field / when: an index into the list source's fields
-// (v2data::fieldName), 0xFF none. when: drawn only when that field reads non-empty / true. skipFirst: not on the first
-// visible row (dividers). text: scale or fit, wrap 1..2 lines (split by domr::nameBreak), align; meter: lit ink, off.
+// (v2data::fieldName), 0xFF none. when: drawn only when that field reads non-empty / true (whenNot: empty / false).
+// skipFirst: not on the first visible row (dividers). text: scale or fit, wrap 1..2 lines (split by domr::nameBreak),
+// align; meter: lit ink, off. before (text only; a text field of the same source, 0xFF none): right-aligned to end gap
+// px (0..32, default 8) left of where that field's right-aligned text starts in the same rect (stage 4b, decision 6).
 enum CellKind : uint8_t { CK_TEXT, CK_BOX, CK_FRAME, CK_METER };
-struct Cell { CellKind kind; uint8_t field, when; bool skipFirst; Rect16 r; uint8_t scale, fit, wrap; Align align; Color ink, off; };
-// blocks[first .. first+n). engine: C_N, or the classic a block screen stands for ("engine": "scan" | "codex" | "echoes").
+struct Cell { CellKind kind; uint8_t field, when; bool skipFirst; Rect16 r; uint8_t scale, fit, wrap; Align align; Color ink, off;
+              bool whenNot; uint8_t before, gap; };
+// blocks[first .. first+n). engine: C_N, or the classic a block screen stands for ("engine": "scan" | "codex" | "echoes" |
+// "omens" | "files").
 struct Screen { char id[v2lim::MAX_ID + 1]; uint16_t first; uint8_t n; Color bg; uint8_t engine; };
 
 struct Theme {

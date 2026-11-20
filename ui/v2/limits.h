@@ -39,4 +39,10 @@ constexpr int MAX_ROW_CELLS = 12;            // cells per list
 constexpr int MIN_ROW_H = 12;
 constexpr int MAX_ROW_H = 160;
 constexpr int MAX_LIST_ROWS = 8;             // visible rows (at most the source's window too)
+// Stage 4b (plan decisions 2, 6, 7).
+constexpr int MIN_LINE_H = 8;                // a para block's line height
+constexpr int MAX_LINE_H = 64;
+constexpr int MAX_PARA_LINES = 16;           // a para block's lines per page
+constexpr int MAX_CELL_GAP = 32;             // a cell's "gap" before another field
+constexpr int MAX_SCROLLBAR_W = 4;
 }  // namespace v2lim

@@ -683,6 +683,176 @@ static void stage3_messages() {
     refuses(f, "scan is wrapped twice", "stage3_messages: scan wrapped twice");
 }
 
+// ---- stage 4b: omens/files engine screens, modes, para blocks, list extensions, row actions ----
+static Files withOmens(const std::string& blocks) {
+    Files f = valid();
+    f["screens/omens.json"] = "{\"engine\":\"omens\",\"blocks\":[" + blocks + "]}";
+    return f;
+}
+static Files withFiles(const std::string& blocks) {
+    Files f = valid();
+    f["screens/files.json"] = "{\"engine\":\"files\",\"blocks\":[" + blocks + "]}";
+    return f;
+}
+static std::string para(const std::string& src, int lineH, int lines, const std::string& extra = "", const std::string& rect = "[8,52,464,172]") {
+    return "{\"type\":\"para\",\"rect\":" + rect + ",\"source\":\"" + src + "\",\"line_h\":" + std::to_string(lineH) +
+           ",\"lines\":" + std::to_string(lines) + extra + "}";
+}
+static std::string fileCell(const std::string& extra) { return "{\"kind\":\"text\",\"rect\":[6,6,200,7],\"field\":\"title\"" + extra + "}"; }
+static std::string fileList(const std::string& cells, const std::string& extra = "") {
+    return listBlk("[8,52,464,132]", ",\"source\":\"files.rows\",\"row_h\":44,\"rows\":[" + cells + "]" + extra);
+}
+static std::string omenList(const std::string& cells, const std::string& extra = "") {
+    return listBlk("[8,84,464,132]", ",\"source\":\"omens.rows\",\"row_h\":44,\"rows\":[" + cells + "]" + extra);
+}
+static const Block& first(const char* screen) { return T.blocks[T.screens[indexOf(screen)].first]; }
+
+static void engine_omens_files() {
+    if (loads(withOmens(text(8, 52, 100, 20, "OMENS")), "engine_omens_files: an omens engine screen loads"))
+        expect(T.screens[indexOf("omens")].engine == C_OMENS && T.screenFor(C_OMENS) == indexOf("omens"), "engine_omens_files: omens wraps C_OMENS");
+    if (loads(withFiles(text(8, 52, 100, 20, "FILES")), "engine_omens_files: a files engine screen loads"))
+        expect(T.screens[indexOf("files")].engine == C_FILES && T.screenFor(C_FILES) == indexOf("files"), "engine_omens_files: files wraps C_FILES");
+    refuses(withEngine(scanBlocks(), "mesh"), "screen \"scan\": bad engine \"mesh\"", "engine_omens_files: engine mesh");
+    expect(v2data::engineOf(v2data::S_OMEN_LEVEL) == C_OMENS && v2data::engineOf(v2data::S_OMEN_ROWS) == C_OMENS &&
+           v2data::engineOf(v2data::S_FILE_CSIZE) == C_FILES && v2data::engineOf(v2data::S_FILE_ROWS) == C_FILES &&
+           v2data::engineOf(v2data::M_OMENS_DETAIL) == C_OMENS && v2data::engineOf(v2data::M_FILES_CONFIRM) == C_FILES,
+           "engine_omens_files: engineOf for the new sources and modes");
+    const char* names[] = {"omens.rows", "files.rows", "omens.level", "omens.detail", "omens.detail_page", "files.status", "files.range",
+                           "files.delete", "files.confirm_name", "files.confirm_size"};
+    const v2data::Src srcs[] = {v2data::S_OMEN_ROWS, v2data::S_FILE_ROWS, v2data::S_OMEN_LEVEL, v2data::S_OMEN_DETAIL, v2data::S_OMEN_DPAGE,
+                                v2data::S_FILE_STATUS, v2data::S_FILE_RANGE, v2data::S_FILE_DELETE, v2data::S_FILE_CNAME, v2data::S_FILE_CSIZE};
+    for (int i = 0; i < 10; ++i) { v2data::Src s; expect(v2data::srcFrom(names[i], s) && s == srcs[i], std::string("engine_omens_files: source ") + names[i]); }
+    expect(v2data::paraSrc(v2data::S_OMEN_DETAIL) && v2data::paraSrc(v2data::S_FILE_CNAME) && !v2data::paraSrc(v2data::S_OMEN_LEVEL) &&
+           !v2data::paraSrc(v2data::S_FILE_ROWS), "engine_omens_files: paraSrc");
+    const v2list::Spec* o = v2list::spec(v2data::S_OMEN_ROWS);
+    const v2list::Spec* f = v2list::spec(v2data::S_FILE_ROWS);
+    expect(o && o->window == 6 && o->keyed && !o->indexKey && o->engine == C_OMENS && o->rowAction == v2nav::ACT_OPEN_ROW && o->nFields == 6,
+           "engine_omens_files: omens.rows spec (window 6, keyed by id, open)");
+    expect(f && f->window == 4 && !f->keyed && f->indexKey && f->engine == C_FILES && f->rowAction == v2nav::ACT_SELECT && f->nFields == 5,
+           "engine_omens_files: files.rows spec (window 4, keyed by index, select)");
+    uint8_t k = 0;
+    expect(v2data::fieldFrom(v2data::S_OMEN_ROWS, "test", k) && v2data::fieldIsFlag(v2data::S_OMEN_ROWS, k) &&
+           v2data::fieldFrom(v2data::S_OMEN_ROWS, "located", k) && v2data::fieldIsFlag(v2data::S_OMEN_ROWS, k) &&
+           v2data::fieldFrom(v2data::S_OMEN_ROWS, "conf", k) && !v2data::fieldIsFlag(v2data::S_OMEN_ROWS, k) &&
+           v2data::fieldFrom(v2data::S_FILE_ROWS, "active", k) && v2data::fieldIsFlag(v2data::S_FILE_ROWS, k) &&
+           v2data::fieldFrom(v2data::S_FILE_ROWS, "selected", k) && v2data::fieldIsFlag(v2data::S_FILE_ROWS, k) &&
+           v2data::fieldFrom(v2data::S_FILE_ROWS, "size", k) && !v2data::fieldIsFlag(v2data::S_FILE_ROWS, k),
+           "engine_omens_files: decision 9 fields and flags");
+}
+
+static void mode_keys() {
+    if (loads(withFiles(text(8, 52, 100, 20, "A", ",\"when\":\"!files.confirm\"") + "," + text(8, 80, 100, 20, "B")), "mode_keys: !files.confirm loads")) {
+        const Block* b = &T.blocks[T.screens[indexOf("files")].first];
+        expect(b[0].mode == v2data::M_FILES_CONFIRM && b[0].modeNot, "mode_keys: mode files.confirm, negated");
+        expect(b[1].mode == v2data::M_N && !b[1].modeNot, "mode_keys: no when -> M_N");
+    }
+    if (loads(withOmens(text(8, 52, 100, 20, "A", ",\"when\":\"omens.detail\"")), "mode_keys: omens.detail loads"))
+        expect(first("omens").mode == v2data::M_OMENS_DETAIL && !first("omens").modeNot, "mode_keys: mode omens.detail");
+    refuses(withFiles(text(8, 52, 100, 20, "A", ",\"when\":\"omens.detail\"")), "screen \"files\": block 0: omens.detail needs the omens screen",
+            "mode_keys: omens.detail on files");
+    refuses(withX(text(8, 52, 100, 20, "A", ",\"when\":\"!files.confirm\"")), "screen \"x\": block 0: files.confirm needs the files screen",
+            "mode_keys: files.confirm on a plain screen");
+    for (const char* bad : {"scan.detail", "!", "!!files.confirm", "files.confirm "})
+        refuses(withFiles(text(8, 52, 100, 20, "A", std::string(",\"when\":\"") + bad + "\"")), "screen \"files\": block 0: bad when",
+                std::string("mode_keys: unknown mode ") + bad);
+}
+
+static void para_keys() {
+    if (loads(withOmens(para("omens.detail", 20, 8, ",\"text_x\":4,\"scale\":2,\"ink\":\"bright\",\"font\":\"5x7\"")), "para_keys: a para block loads")) {
+        const Block& b = first("omens");
+        expect(b.type == B_PARA && b.source == v2data::S_OMEN_DETAIL && b.para.lineH == 20 && b.para.lines == 8 && b.para.textX == 4 &&
+               b.scale == 2 && b.ink.v == themepack::R_BRIGHT, "para_keys: stored");
+    }
+    if (loads(withFiles(para("files.confirm_name", 10, 2)), "para_keys: files.confirm_name on files"))
+        expect(first("files").para.textX == 0, "para_keys: text_x defaults to 0");
+    for (int lh : {7, 65})
+        refuses(withOmens(para("omens.detail", lh, 8)), "screen \"omens\": block 0: line_h must be 8 to 64", "para_keys: line_h " + std::to_string(lh));
+    for (int n : {0, 17})
+        refuses(withOmens(para("omens.detail", 20, n)), "screen \"omens\": block 0: lines must be 1 to 16", "para_keys: lines " + std::to_string(n));
+    refuses(withOmens("{\"type\":\"para\",\"rect\":[8,52,464,172],\"source\":\"omens.detail\",\"lines\":8}"),
+            "screen \"omens\": block 0: line_h must be 8 to 64", "para_keys: line_h missing");
+    refuses(withOmens("{\"type\":\"para\",\"rect\":[8,52,464,172],\"source\":\"omens.detail\",\"line_h\":20}"),
+            "screen \"omens\": block 0: lines must be 1 to 16", "para_keys: lines missing");
+    refuses(withOmens("{\"type\":\"para\",\"rect\":[8,52,464,172],\"line_h\":20,\"lines\":8}"),
+            "screen \"omens\": block 0: missing \"source\"", "para_keys: source missing");
+    refuses(withOmens(para("omens.level", 20, 8)), "screen \"omens\": block 0: bad source", "para_keys: a non-para source");
+    refuses(withOmens(blk("value", 8, 52, 100, 20, ",\"source\":\"omens.detail\"")), "screen \"omens\": block 0: bad source", "para_keys: a para source on a value");
+    refuses(withOmens(para("files.confirm_name", 10, 2)), "screen \"omens\": block 0: files.confirm_name needs the files screen", "para_keys: wrong screen");
+    refuses(withOmens(para("omens.detail", 20, 8, ",\"text_x\":4,\"scale\":2", "[8,52,16,172]")), "screen \"omens\": block 0: too small", "para_keys: no column fits");
+    refuses(withOmens(para("omens.detail", 20, 8, ",\"on_tap\":\"menu\"")), "screens/omens.json: unknown key \"on_tap\"", "para_keys: no taps");
+}
+
+static void list_ext_keys() {
+    const std::string scroll = ",\"empty_y\":40,\"empty_y2\":60,\"ink2\":\"dim\",\"scrollbar\":{\"x\":-3,\"w\":2,\"track\":\"edge\",\"thumb\":\"witchHi\"}";
+    if (loads(withFiles(fileList(fileCell("") + ",{\"kind\":\"text\",\"rect\":[0,25,458,7],\"field\":\"kind\",\"before\":\"size\",\"gap\":10,\"when\":\"!selected\"}", scroll)),
+              "list_ext_keys: empty_y2, ink2, scrollbar, before, gap, !when load")) {
+        const Block& b = first("files");
+        expect(b.list.empty2Y == 60 && b.list.ink2.kind == 1 && b.list.ink2.v == themepack::R_DIM && b.list.bar.on && b.list.bar.x == -3 &&
+               b.list.bar.w == 2 && b.list.bar.track.v == themepack::R_EDGE && b.list.bar.thumb.v == themepack::R_WITCHHI, "list_ext_keys: list fields stored");
+        const Cell* c = &T.cells[b.firstCell];
+        uint8_t fSize = 0, fSel = 0;
+        v2data::fieldFrom(v2data::S_FILE_ROWS, "size", fSize); v2data::fieldFrom(v2data::S_FILE_ROWS, "selected", fSel);
+        expect(c[1].before == fSize && c[1].gap == 10 && c[1].when == fSel && c[1].whenNot, "list_ext_keys: before, gap, negated when stored");
+        expect(c[0].before == 0xFF && c[0].gap == 8 && !c[0].whenNot, "list_ext_keys: cell defaults (no before, gap 8)");
+    }
+    if (loads(withFiles(fileList(fileCell(""))), "list_ext_keys: defaults")) {
+        const Block& b = first("files");
+        expect(b.list.empty2Y == 0xFF && b.list.ink2.kind == 0 && !b.list.bar.on, "list_ext_keys: no empty_y2, ink2 or scrollbar");
+    }
+    for (int w : {0, 5})
+        refuses(withFiles(fileList(fileCell(""), ",\"scrollbar\":{\"x\":-3,\"w\":" + std::to_string(w) + "}")), "screen \"files\": block 0: bad scrollbar",
+                "list_ext_keys: scrollbar w " + std::to_string(w));
+    refuses(withFiles(fileList(fileCell(""), ",\"scrollbar\":{\"x\":-3}")), "screen \"files\": block 0: bad scrollbar", "list_ext_keys: scrollbar w missing");
+    refuses(withFiles(fileList(fileCell(""), ",\"scrollbar\":{\"x\":-3,\"w\":2,\"y\":1}")), "screen \"files\": block 0: bad scrollbar", "list_ext_keys: scrollbar unknown key");
+    refuses(withFiles(fileList(fileCell(""), ",\"scrollbar\":{\"x\":20,\"w\":2}")), "screen \"files\": block 0: bad scrollbar", "list_ext_keys: scrollbar off the panel");
+    refuses(withFiles(fileList(fileCell(""), ",\"empty_y2\":130")), "screen \"files\": block 0: empty_y2 outside the block", "list_ext_keys: empty_y2 past the list");
+    refuses(withFiles(fileList(fileCell(",\"before\":\"active\""))), "screen \"files\": block 0: cell 0: bad before", "list_ext_keys: before names a flag field");
+    refuses(withFiles(fileList("{\"kind\":\"box\",\"rect\":[0,0,4,4],\"before\":\"size\"}")), "screen \"files\": block 0: cell 0: bad before", "list_ext_keys: before on a box");
+    refuses(withFiles(fileList(fileCell(",\"before\":\"sz\""))), "screen \"files\": block 0: unknown field \"sz\"", "list_ext_keys: before unknown field");
+    refuses(withFiles(fileList(fileCell(",\"before\":\"size\",\"gap\":33"))), "screen \"files\": block 0: bad gap", "list_ext_keys: gap 33");
+    refuses(withFiles(fileList(fileCell(",\"when\":\"!sz\""))), "screen \"files\": block 0: unknown field \"sz\"", "list_ext_keys: negated unknown field");
+    refuses(withCodex(listBlk("[0,88,396,132]", ",\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":[{\"kind\":\"box\",\"rect\":[0,0,3,40],\"ink\":\"conf\"}]")),
+            "screen \"codex\": block 0: bad colour \"conf\"", "list_ext_keys: conf on codex.filtered");
+    refuses(withOmens(omenList("{\"kind\":\"box\",\"rect\":[0,0,3,40],\"ink\":\"band\"}")), "screen \"omens\": block 0: bad colour \"band\"", "list_ext_keys: band on omens.rows");
+    if (loads(withOmens(omenList("{\"kind\":\"box\",\"rect\":[0,0,3,40],\"ink\":\"conf\"},{\"kind\":\"text\",\"rect\":[6,6,200,7],\"field\":\"omen\",\"ink\":\"conf\"}")),
+              "list_ext_keys: conf on omens.rows loads"))
+        expect(T.cells[first("omens").firstCell].ink.kind == 4, "list_ext_keys: conf is colour kind 4");
+    refuses(withOmens(text(8, 52, 100, 20, "A", ",\"scrollbar\":{\"x\":0,\"w\":2}")), "screens/omens.json: unknown key \"scrollbar\"", "list_ext_keys: scrollbar only on a list");
+}
+
+static void row_actions() {
+    const char* ids[] = {"scan"};
+    Action a{0, 0}; char why[64] = "";
+    expect(v2nav::parseAction("select", ids, 1, a, why, sizeof why) && a.kind == v2nav::ACT_SELECT, "row_actions: select parses");
+    if (loads(withFiles(fileList(fileCell(""), ",\"on_tap\":\"select\"")), "row_actions: select on files.rows loads"))
+        expect(first("files").tap.kind == v2nav::ACT_SELECT, "row_actions: stored as ACT_SELECT");
+    if (loads(withOmens(omenList("{\"kind\":\"text\",\"rect\":[6,6,200,7],\"field\":\"omen\"}", ",\"on_tap\":\"open\"")), "row_actions: open on omens.rows loads"))
+        expect(first("omens").tap.kind == v2nav::ACT_OPEN_ROW, "row_actions: stored as ACT_OPEN_ROW");
+    refuses(withFiles(fileList(fileCell(""), ",\"on_tap\":\"open\"")), "screen \"files\": block 0: files.rows rows cannot be opened", "row_actions: open on files.rows");
+    refuses(withCodex(listBlk("[0,88,396,132]", ",\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":[],\"on_tap\":\"select\"")),
+            "screen \"codex\": block 0: codex.filtered rows cannot be selected", "row_actions: select on codex.filtered");
+    refuses(withFiles(text(8, 52, 100, 44, "A", ",\"on_tap\":\"select\"")), "screen \"files\": block 0: select needs a list", "row_actions: select on a text block");
+}
+
+static void new_actions_need_screen() {
+    const char* ids[] = {"scan"};
+    const struct { const char* s; uint8_t kind; Classic eng; } ok[] = {
+        {"alert.test", v2nav::ACT_ALERT_TEST, C_OMENS}, {"alert.close", v2nav::ACT_ALERT_CLOSE, C_OMENS},
+        {"files.refresh", v2nav::ACT_FILES_REFRESH, C_FILES}, {"files.delete", v2nav::ACT_FILES_DELETE, C_FILES},
+        {"files.yes", v2nav::ACT_FILES_YES, C_FILES}, {"files.no", v2nav::ACT_FILES_NO, C_FILES}};
+    for (auto& k : ok) {
+        Action a{0, 0}; char why[64] = "";
+        expect(v2nav::parseAction(k.s, ids, 1, a, why, sizeof why) && a.kind == k.kind && v2nav::actionEngine(a.kind) == k.eng,
+               std::string("new_actions_need_screen: ") + k.s + " parses, needs its screen");
+        const std::string btn = "{\"type\":\"button\",\"rect\":[8,224,96,44],\"label\":\"B\",\"on_tap\":\"" + std::string(k.s) + "\"}";
+        loads(k.eng == C_OMENS ? withOmens(btn) : withFiles(btn), std::string("new_actions_need_screen: ") + k.s + " on its screen");
+    }
+    refuses(withCodex(codexList() + ",{\"type\":\"button\",\"rect\":[400,224,76,44],\"label\":\"T\",\"on_tap\":\"alert.test\"}"),
+            "screen \"codex\": block 1: alert.test needs the omens screen", "new_actions_need_screen: alert.test on codex");
+    refuses(withOmens("{\"type\":\"button\",\"rect\":[8,224,96,44],\"label\":\"B\",\"on_hold\":\"files.yes\",\"on_tap\":\"menu\"}"),
+            "screen \"omens\": block 0: files.yes needs the files screen", "new_actions_need_screen: files.yes on_hold on omens");
+}
+
 int main() {
     valid_theme_loads(); start_not_first(); classic_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
@@ -691,6 +861,7 @@ int main() {
     engine_screen_loads(); engine_rules(); scan_only_on_engine(); scan_block_sizes(); count_defaults(); parse_new_actions();
     text_y_bounds(); underline_bounds(); names_19();
     list_loads(); engine_codex_echoes(); list_rules(); list_needs_engine(); colour_forms(); button_edge_disabled(); parse_list_actions(); stage3_messages();
+    engine_omens_files(); mode_keys(); para_keys(); list_ext_keys(); row_actions(); new_actions_need_screen();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
