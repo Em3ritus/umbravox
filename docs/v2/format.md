@@ -131,7 +131,7 @@ is v1's four stepped bars (5 px wide, 4-16 px tall, on the cell's bottom). With 
 YET`, `NO PROBES HEARD`, `PROBE CAPTURE UNAVAILABLE`) are centred in `ink` at `empty_y` (default: the middle). Omens
 has a second line (`NO MATCHES RECORDED` or, at level OFF, `ALERTS DISABLED`, over a hint): `empty_y2` is its top (default: 10 px below the first) and `ink2` its
 colour (default: `ink`). One list per screen; no block with a tap may overlap it; a list has no `on_hold`. Its `on_tap`
-is `open` (Omens, Codex: the row's detail) or `select` (Files: marks the row for DELETE; the row is the one under the finger at touch-down). A list with an
+is `open` (Omens, Codex: the row's detail) or `select` (Files: marks the row for DELETE; the row is the one under the finger at touch-down; it is applied on lift, and nothing is selected if the list paged or shrank meanwhile). A list with an
 `on_tap` needs `row_h` of 44 or more, so a tappable list has tall rows; a list with no `on_tap` can have rows as
 low as 12 and cannot be opened. A bad pairing is refused (`files.rows rows cannot be opened`).
 
@@ -235,7 +235,7 @@ filtered to that band, or to located devices, as today's tiles and filter cells)
 when there is none), `theme.prev`, `theme.next`, `theme.use` (the theme picker). Omens: `alert.test` (the simulated test alert, which moves to Scan
 as v1 does) and `alert.close` (leave the alert detail). Files: `files.refresh` (read the card again), `files.delete` (ask: v1 takes it only while a deletable file is selected;
 it opens the confirm), `files.yes` and `files.no` (answer the confirm).
-`select` (a Files list's row, see Lists). Each of these is refused on any other engine screen. `open` on an Omens list
+`select` (a Files list's row, see Lists). Each of these is refused on any other screen; `select` is refused on a block that is not a `files.rows` list. `open` on an Omens list
 opens that alert's detail on Omens itself (the `omens.detail` mode); on Codex it opens Detail. `back` skips Detail in its history. `record.*` and `set:bridge` do nothing
 when the state already matches, `record.*` nothing while saving. `go:detail` is refused (Detail needs a tapped row).
 
