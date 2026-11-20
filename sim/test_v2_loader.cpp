@@ -150,8 +150,8 @@ static void limits() {
       for (int i = 0; i < 22; ++i) { const std::string id = "x" + std::to_string(i); ids += ",\"" + id + "\""; f["screens/" + id + ".json"] = screenFile("scan"); }
       f["theme.json"] = manifest(ids); refuses(f, "too many screens", "33 screens"); }
     { Files f = valid(); std::string b = "{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"scan\"}", bl = b;
-      for (int i = 1; i < 49; ++i) bl += "," + b;
-      f["screens/scan.json"] = "{\"blocks\":[" + bl + "]}"; refuses(f, "screen \"scan\": too many blocks", "49 blocks"); }
+      for (int i = 1; i < 65; ++i) bl += "," + b;
+      f["screens/scan.json"] = "{\"blocks\":[" + bl + "]}"; refuses(f, "screen \"scan\": too many blocks", "65 blocks"); }
     { Files f = valid(); std::string m = manifest(allIds()); m.resize(v2lim::MAX_MANIFEST, ' '); f["theme.json"] = m; char why[96];
       expect(run(f, why), std::string("manifest exactly at cap loads (") + why + ")"); }
     { Files f = valid(); std::string m = manifest(allIds()); m.resize(v2lim::MAX_MANIFEST + 1, ' '); f["theme.json"] = m; refuses(f, "theme.json over 8192 bytes", "manifest one over cap"); }
@@ -299,11 +299,11 @@ static void sets_include() {
         expect(all, "sets_include: every prefix of sets/bars.json refused");
     }
     {   std::string xb;
-        for (int i = 0; i < 47; ++i) xb += text(0, 0, 100, 20, "T") + ",";
+        for (int i = 0; i < 63; ++i) xb += text(0, 0, 100, 20, "T") + ",";
         xb += "{\"include\":\"bars\"}";
         Files f = withX(xb, ",\"sets\":[\"bars\"]");
         f["sets/bars.json"] = "{\"blocks\":[" + two + "]}";
-        refuses(f, "screen \"x\": too many blocks", "sets_include: 49 blocks after include");
+        refuses(f, "screen \"x\": too many blocks", "sets_include: 65 blocks after include");
     }
 }
 

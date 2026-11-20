@@ -355,13 +355,13 @@ uint16_t colour(const Color& c, uint16_t fallback) {
     return c.kind == 2 ? c.v : c.kind == 1 ? scanr::roleColor(c.v) : fallback;
 }
 
-uint8_t modeBits(const v2data::Ctx& d) {
-    uint8_t bits = 1u << v2data::M_NONE;
-    for (int m = v2data::M_NONE + 1; m < v2data::M_N; ++m) if (v2data::modeOn((v2data::Mode)m, d)) bits |= (uint8_t)(1u << m);
+uint16_t modeBits(const v2data::Ctx& d) {
+    uint16_t bits = 1u << v2data::M_NONE;
+    for (int m = v2data::M_NONE + 1; m < v2data::M_N; ++m) if (v2data::modeOn((v2data::Mode)m, d)) bits |= (uint16_t)(1u << m);
     return bits;
 }
 
-bool shownUnder(const Theme& t, int bi, uint8_t modes) {
+bool shownUnder(const Theme& t, int bi, uint16_t modes) {
     for (int guard = 0; bi >= 0 && bi < t.nBlocks && guard < v2lim::MAX_BLOCKS; ++guard) {   // the block, then its groups
         const Block& b = t.blocks[bi];
         if (b.mode != v2data::M_NONE && b.mode < v2data::M_N && ((modes >> b.mode & 1u) != 0) == b.modeNot) return false;

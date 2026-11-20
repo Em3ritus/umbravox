@@ -130,20 +130,11 @@ inline int nameBreak(const char* name,int cols) {
     return cols;
 }
 
-// --- compose one strip completely from the scene -----------------------------
-inline void composeStrip(scanr::S& s, int W, int H, const DomainScene& sc) {
-    using scanr::box; using scanr::txt; using scanr::frame; using scanr::line;
-    using scanr::disc; using scanr::centered; using scanr::fitScale; using scanr::pt;
-    const uieng::DomainLayout L = uieng::domain(W, H);
-
-    box(s, 0, 0, W, H, pal::VOID);                                   // body ground
-
-    // shared design-1 chrome: header (wordmark + GPS/MESH/BAT) + nav (DOMAIN lit,
-    // index 1) + the STOP/REC record control. Single-sourced in scanr::drawChrome.
-    scanr::drawChrome(s, W, H, L.body, {sc.gps, sc.nodes, sc.hasCell, sc.battPct, sc.rec, sc.theme, sc.bridgeOn, sc.pmuOk, sc.charging, sc.poi, sc.sd}, 1);
-
+// The map panel and everything in it: lattice, rings, crosshair, track, dots, counts, range label. Inside `map` only.
+inline void drawMap(scanr::S& s, uieng::Rect map, const DomainScene& sc) {
+    using scanr::box; using scanr::txt; using scanr::frame; using scanr::centered; using scanr::pt;
     // --- the map: panel, lattice, N-up radar, track, dots, you, readouts ------
-    const uieng::Rect m = L.map;
+    const uieng::Rect m = map;
     scanr::panelFill(s, m, pal::PANEL);
     frame(s, m.x, m.y, m.w, m.h, pal::EDGE);
     for (int y = m.y + 2; y < m.y + m.h - 2; y++)                    // ground lattice
@@ -182,7 +173,6 @@ inline void composeStrip(scanr::S& s, int W, int H, const DomainScene& sc) {
     pt(s, g.cx, g.cy, pal::BRIGHT);
 
     char buf[40];
-    snprintf(buf, sizeof buf, "%dM", sc.rangeM);
 
     if(fresh)snprintf(buf,sizeof buf,"%d SHOWN",sc.plotShown);
     else snprintf(buf,sizeof buf,"%s",scanr::gpsState(sc.gps)==scanr::GpsState::Stale?"GPS STALE":"GPS WAIT");
@@ -190,6 +180,24 @@ inline void composeStrip(scanr::S& s, int W, int H, const DomainScene& sc) {
     if(fresh){snprintf(buf,sizeof buf,"%d/%d PTS",sc.plotShown,std::max(0,sc.plotTotal-sc.plotBeyond));
         txt(s,m.x+4,m.y+3,buf,1,pal::DIM);}
     if(fresh && sc.plotTotal==0)centered(s,g.cx,g.cy+14,"NO LOCATIONS",1,pal::DIM);
+    snprintf(buf, sizeof buf, "%dM", sc.rangeM);                    // range label, map foot
+    centered(s, m.x + m.w / 2, m.y + m.h - 10, buf, 1, pal::TEXT);
+}
+
+// --- compose one strip completely from the scene -----------------------------
+inline void composeStrip(scanr::S& s, int W, int H, const DomainScene& sc) {
+    using scanr::box; using scanr::txt; using scanr::frame; using scanr::line;
+    using scanr::disc; using scanr::centered; using scanr::fitScale; using scanr::pt;
+    const uieng::DomainLayout L = uieng::domain(W, H);
+
+    box(s, 0, 0, W, H, pal::VOID);                                   // body ground
+
+    // shared design-1 chrome: header (wordmark + GPS/MESH/BAT) + nav (DOMAIN lit,
+    // index 1) + the STOP/REC record control. Single-sourced in scanr::drawChrome.
+    scanr::drawChrome(s, W, H, L.body, {sc.gps, sc.nodes, sc.hasCell, sc.battPct, sc.rec, sc.theme, sc.bridgeOn, sc.pmuOk, sc.charging, sc.poi, sc.sd}, 1);
+
+    domr::drawMap(s, L.map, sc);
+    char buf[40];
 
     // Located observations remain inspectable even with a stale/currently absent fix.
     const uieng::Rect cc = L.contacts;
@@ -230,9 +238,6 @@ inline void composeStrip(scanr::S& s, int W, int H, const DomainScene& sc) {
     frame(s, L.plus.x,  L.plus.y,  44, 44, pal::EDGE);
     centered(s, L.minus.x + 22, L.minus.y + 15, "IN", 2, pal::BRIGHT);
     centered(s, L.plus.x  + 22, L.plus.y  + 15, "OUT", 2, pal::BRIGHT);
-    snprintf(buf, sizeof buf, "%dM", sc.rangeM);
-    centered(s, L.map.x + L.map.w / 2, L.map.y + L.map.h - 10, buf,
-             1, pal::TEXT);
     // nav bar + STOP/REC drawn by scanr::drawChrome above (shared design-1 chrome).
 }
 

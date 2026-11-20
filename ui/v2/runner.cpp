@@ -11,7 +11,7 @@
 namespace v2run {
 
 namespace {
-int firstShown(const v2theme::Theme& t, int screen, v2theme::BlockType type, uint8_t modes) {
+int firstShown(const v2theme::Theme& t, int screen, v2theme::BlockType type, uint16_t modes) {
     const v2theme::Screen& sc = t.screens[screen];
     for (int i = 0; i < sc.n; ++i)
         if (t.blocks[sc.first + i].type == type && v2draw::shownUnder(t, sc.first + i, modes)) return i;

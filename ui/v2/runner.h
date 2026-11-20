@@ -143,9 +143,9 @@ public:
     // touchDowns: the sampler's touch-down count (the list gesture's lift between samples). A drag on the list disarms
     // esc for that press (plan decision 5).
     void present(const v2data::Ctx& d0, uint32_t now, bool down, int x, int y, bool v1Chrome, v2esc::Detector& esc, uint32_t touchDowns = 0) {
-        const uint8_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
+        const uint16_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
         const bool flip = bits != modeBits_;
-        const uint8_t wasBits = modeBits_;
+        const uint16_t wasBits = modeBits_;
         modeBits_ = bits;
         if (flip) {   // the press in progress ends: nothing on the new mode fires until the finger lifts (review focus 2)
             gesture_.cancel();
@@ -554,7 +554,7 @@ private:
     bool tapPending_ = false;
     int tapRow_ = -1, scrollRows_ = 0, listOff_ = 0, listTotal_ = 0;
     int listRaw_ = 0;            // the device's offset as presented (listOff_: the same, clamped when past the end)
-    uint8_t modeBits_ = 1;       // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
+    uint16_t modeBits_ = 1;      // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
     uint8_t modeGen_ = 0;        // stage 4b: mode flips so far (in "v2" hit payloads: a hit from before a flip is refused)
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";
     uint8_t pressBand_ = 0, tapBand_ = 0;

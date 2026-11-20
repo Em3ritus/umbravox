@@ -81,33 +81,28 @@ inline void handheldHint(const MeshScene& sc, char* out, size_t n) {
     } else snprintf(out, n, "DEVICE 1/%d - LOCAL STATUS", sc.nRows + 1);
 }
 
-inline void composeStrip(scanr::S& s, int W, int H, const MeshScene& sc) {
-    using scanr::box; using scanr::txt; using scanr::frame; using scanr::centered; using scanr::fitScale;
-    const uieng::MeshLayout L = uieng::mesh(W, H);
-    // shared design-1 chrome (header + nav, no tab lit) + STOP/REC record control
-    scanr::drawChrome(s, W, H, L.body, {sc.gps, sc.nodes, sc.hasCell, sc.battPct, sc.rec, sc.theme, sc.bridgeOn, sc.pmuOk, sc.charging, sc.poi, sc.sd}, -1);
+// Every string a MESH page shows, for the page `sc.page` selects. composeStrip paints these; the v2 engine reads them too.
+// kind: 0 handheld, 1 node scanning, 2 node connection, 3 network. line[0] is the BRIGHT line on the handheld page and the
+// (unpainted) page name on node pages; node pages paint line[1..4]. stale is v1's amber rule for node lines.
+struct PageText {
+    char title[32], hint[32], enroll[32], line[5][96], help[96];
+    uint8_t nLines; uint8_t kind; bool stale, pairing;
+};
 
+inline void pageText(const MeshScene& sc, PageText& t) {
+    t = PageText{};
     const int selected=uieng::meshPage(sc.page,sc.nRows);
     const bool network=selected==uieng::MESH_NETWORK_PAGE;
-    auto button=[&](uieng::Rect r,const char* label,bool active=false){
-        scanr::panelFill(s,r,pal::PANEL);
-        centered(s,r.x+r.w/2,r.y+16,label,fitScale(label,r.w-4, W>=400?2:1),active?pal::BRIGHT:pal::TEXT);
-        if(active)box(s,r.x+4,r.y+r.h-3,r.w-8,2,scanr::highlightEdge(W,pal::WITCH_HI));
-    };
-    button(L.previous,"<");button(L.pager,">");
-    char name[48],hint[48];
-    if(network){snprintf(name,sizeof name,"NETWORK");if(sc.netId)snprintf(hint,sizeof hint,"NET %d",sc.netId);else snprintf(hint,sizeof hint,"NET OPEN");}
-    else if(selected==0){snprintf(name,sizeof name,"THIS HANDHELD");handheldHint(sc,hint,sizeof hint);}
-    else{const auto& n=sc.rows[(selected-1)/2];snprintf(name,sizeof name,"NODE %02X:%02X:%02X",n.id[0],n.id[1],n.id[2]);snprintf(hint,sizeof hint,"DEVICE %d/%d - %s",(selected+1)/2+1,sc.nRows+1,selected%2?"SCANNING":"CONNECTION");}
-    { scanr::RoleScope title(scanr::ROLE_TITLE); centered(s,L.title.x+L.title.w/2,L.title.y+5,name,fitScale(name,L.title.w,2),pal::BRIGHT); }
-    centered(s,L.title.x+L.title.w/2,L.title.y+28,hint,1,pal::DIM);
-    scanr::panelFill(s,L.list,ui::Canvas::mix(pal::VOID,pal::PANEL,1,3));
+    t.pairing=sc.enrollSecs>0;
     if(network){
-        char enroll[24];if(sc.enrollSecs)snprintf(enroll,sizeof enroll,"PAIR %dS",sc.enrollSecs);else snprintf(enroll,sizeof enroll,"ENROLL NODES");
-        button(L.enroll,enroll,sc.enrollSecs>0);button(L.reset,"RESET NETWORK");
-        if(L.list.h>=70)centered(s,L.list.x+L.list.w/2,L.list.y+58,"ENROLL ADOPTS NODES / RESET OPENS THE NETWORK",1,pal::DIM);
-    }else     if(selected==0){
-        const auto& d=sc.local;char lines[5][96]{};
+        t.kind=3;snprintf(t.title,sizeof t.title,"NETWORK");
+        if(sc.netId)snprintf(t.hint,sizeof t.hint,"NET %d",sc.netId);else snprintf(t.hint,sizeof t.hint,"NET OPEN");
+        if(sc.enrollSecs)snprintf(t.enroll,sizeof t.enroll,"PAIR %dS",sc.enrollSecs);else snprintf(t.enroll,sizeof t.enroll,"ENROLL NODES");
+        snprintf(t.help,sizeof t.help,"ENROLL ADOPTS NODES / RESET OPENS THE NETWORK");
+    }else if(selected==0){
+        t.kind=0;snprintf(t.title,sizeof t.title,"THIS HANDHELD");
+        char h[48];handheldHint(sc,h,sizeof h);snprintf(t.hint,sizeof t.hint,"%.31s",h);
+        const auto& d=sc.local;char (*lines)[96]=t.line;t.nLines=5;
         if(d.valid){
             snprintf(lines[0],96,"LOCAL %s %uMS",d.active?"ACTIVE":"PASSIVE",d.dwellMs);
             snprintf(lines[1],96,"SCANS %lu DONE %lu",(unsigned long)d.started,(unsigned long)d.completed);
@@ -115,13 +110,14 @@ inline void composeStrip(scanr::S& s, int W, int H, const MeshScene& sc) {
             snprintf(lines[3],96,"BRIDGE %s %s Q%u",d.bridgeMode==1?"WDGO":d.bridgeMode==2?"BISCUIT":"OFF",d.streaming?"STREAM":d.connected?"LINK":"",d.bridgeQueued);
             snprintf(lines[4],96,"RXDROP %lu TXRETRY %lu",(unsigned long)d.rxDrops,(unsigned long)d.txRetries);
         }else snprintf(lines[0],96,"LOCAL DIAGNOSTICS UNAVAILABLE");
-        const int scale=W>=400?2:1,step=W>=400?22:8;
-        for(int i=0;i<5;i++)txt(s,L.list.x+4,L.list.y+2+i*step,lines[i],fitScale(lines[i],L.list.w-8,scale),i==0?pal::BRIGHT:pal::TEXT);
     }else{
         const MeshNode& nd=sc.rows[(selected-1)/2];
         const auto& d=nd.diag;
-        char lines[5][96]{};
+        char (*lines)[96]=t.line;t.nLines=5;
         const bool link=(selected-1)%2;
+        t.kind=link?2:1;t.stale=!d.known || d.ageS>=10;
+        snprintf(t.title,sizeof t.title,"NODE %02X:%02X:%02X",nd.id[0],nd.id[1],nd.id[2]);
+        char h[48];snprintf(h,sizeof h,"DEVICE %d/%d - %s",(selected+1)/2+1,sc.nRows+1,selected%2?"SCANNING":"CONNECTION");snprintf(t.hint,sizeof t.hint,"%.31s",h);
         snprintf(lines[0],96,"%s",link?"NODE CONNECTION HEALTH":"NODE SCANNING SETTINGS");
         if(!link){
             channelLabel(d,lines[1],96);
@@ -139,9 +135,36 @@ inline void composeStrip(scanr::S& s, int W, int H, const MeshScene& sc) {
                 snprintf(lines[4],96,"SCANFAIL %lu LOSS %u%% %s",(unsigned long)d.scanFailed,nd.lossPct,d.ageS>=10?"STALE":"");
             }else{snprintf(lines[2],96,"QUEUE / DELIVERY UNKNOWN");snprintf(lines[3],96,"UPDATE NODE FIRMWARE");snprintf(lines[4],96,"OBSERVED REPORT LOSS %u%%",nd.lossPct);}
         }
-        const int scale=W>=400?2:1;
-        for(int i=1;i<5;i++)txt(s,L.list.x+4,L.list.y+3+(i-1)*(W>=400?26:10),lines[i],fitScale(lines[i],L.list.w-8,scale),(!d.known || d.ageS>=10)?pal::AMBER:pal::TEXT);
+    }
+}
 
+inline void composeStrip(scanr::S& s, int W, int H, const MeshScene& sc) {
+    using scanr::box; using scanr::txt; using scanr::frame; using scanr::centered; using scanr::fitScale;
+    const uieng::MeshLayout L = uieng::mesh(W, H);
+    // shared design-1 chrome (header + nav, no tab lit) + STOP/REC record control
+    scanr::drawChrome(s, W, H, L.body, {sc.gps, sc.nodes, sc.hasCell, sc.battPct, sc.rec, sc.theme, sc.bridgeOn, sc.pmuOk, sc.charging, sc.poi, sc.sd}, -1);
+
+    const int selected=uieng::meshPage(sc.page,sc.nRows);
+    const bool network=selected==uieng::MESH_NETWORK_PAGE;
+    PageText pt;pageText(sc,pt);
+    auto button=[&](uieng::Rect r,const char* label,bool active=false){
+        scanr::panelFill(s,r,pal::PANEL);
+        centered(s,r.x+r.w/2,r.y+16,label,fitScale(label,r.w-4, W>=400?2:1),active?pal::BRIGHT:pal::TEXT);
+        if(active)box(s,r.x+4,r.y+r.h-3,r.w-8,2,scanr::highlightEdge(W,pal::WITCH_HI));
+    };
+    button(L.previous,"<");button(L.pager,">");
+    { scanr::RoleScope title(scanr::ROLE_TITLE); centered(s,L.title.x+L.title.w/2,L.title.y+5,pt.title,fitScale(pt.title,L.title.w,2),pal::BRIGHT); }
+    centered(s,L.title.x+L.title.w/2,L.title.y+28,pt.hint,1,pal::DIM);
+    scanr::panelFill(s,L.list,ui::Canvas::mix(pal::VOID,pal::PANEL,1,3));
+    if(network){
+        button(L.enroll,pt.enroll,sc.enrollSecs>0);button(L.reset,"RESET NETWORK");
+        if(L.list.h>=70)centered(s,L.list.x+L.list.w/2,L.list.y+58,pt.help,1,pal::DIM);
+    }else     if(selected==0){
+        const int scale=W>=400?2:1,step=W>=400?22:8;
+        for(int i=0;i<5;i++)txt(s,L.list.x+4,L.list.y+2+i*step,pt.line[i],fitScale(pt.line[i],L.list.w-8,scale),i==0?pal::BRIGHT:pal::TEXT);
+    }else{
+        const int scale=W>=400?2:1;
+        for(int i=1;i<5;i++)txt(s,L.list.x+4,L.list.y+3+(i-1)*(W>=400?26:10),pt.line[i],fitScale(pt.line[i],L.list.w-8,scale),pt.stale?pal::AMBER:pal::TEXT);
     }
 
     if(!network && selected>0){button(L.scanning,"SCANNING",selected%2);button(L.connection,"CONNECTION",!(selected%2));}

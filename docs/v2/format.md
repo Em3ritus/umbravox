@@ -258,7 +258,7 @@ count as 50 ms.
 | `theme.json` | 8192 bytes |
 | a screen file / a set file | 16384 bytes |
 | screens / sets | 32 / 4 |
-| blocks | 48 per screen (after includes), 512 per theme (set definitions count while loading) |
+| blocks | 64 per screen (after includes), 512 per theme (set definitions count while loading) |
 | strings (texts, templates, labels) | 8192 bytes per theme |
 | pictures / fonts | 16 / 4 |
 | list cells | 12 per list, 256 per theme; one list per screen |

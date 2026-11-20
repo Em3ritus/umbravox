@@ -28,10 +28,10 @@ scanr::S clipTo(const scanr::S& s, const v2theme::Rect16& r);
 uint16_t colour(const v2theme::Color& c, uint16_t fallback);   // kinds 1-3 (a band, kind 4, reads as fallback here)
 
 // Stage 4b (plan decision 1): the screen modes on now, bit m for v2data::Mode m (M_NONE's bit always set).
-uint8_t modeBits(const v2data::Ctx& d);
+uint16_t modeBits(const v2data::Ctx& d);
 // Whether block `block` (theme-wide index) shows under those modes: its own "when" and every enclosing group's (a hidden
 // group hides everything under it). A hidden block draws nothing.
-bool shownUnder(const v2theme::Theme& t, int block, uint8_t modes);
+bool shownUnder(const v2theme::Theme& t, int block, uint16_t modes);
 inline bool shown(const v2theme::Theme& t, int block, const v2data::Ctx& d) { return shownUnder(t, block, modeBits(d)); }
 
 // A para block (plan decision 2): the para source's lines on the page the scene shows, `lines` of them, line_h apart,
