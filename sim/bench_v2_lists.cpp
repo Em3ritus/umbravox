@@ -12,6 +12,8 @@
 #include "../ui/v2/builtin.h"
 #include "../ui/codex_present.h"
 #include "../ui/echoes_present.h"
+#include "../ui/omens_present.h"
+#include "../ui/files_present.h"
 #include "v2_loop.h"
 #include <algorithm>
 #include <chrono>
@@ -60,15 +62,76 @@ struct Script {
     }
 };
 
+// ---- stage 4b: Omens and Files (plan Task 8). Sessions have the Script's interface (off: the list offset the device
+// keeps, read by omens.rows' page text).
+struct OmenList {   // entry; ages ticking (the scene clock); NEXT at 60; PREV at 180; leave and re-enter at 240
+    int off = 0;
+    void step(int i, int per) { if (i == 60) off += per; if (i == 180) off = std::max(0, off - per); }
+    void fill(omnpres::OmenStore& st, uint8_t theme, int i, int per) {
+        const uint32_t now = 5000 + 16 * (uint32_t)i;
+        st.begin(theme, now);
+        st.gps({true, 3, 12, 500}); st.status(3, true, 78, scanr::Rec::Off); st.level(1);
+        const int total = 14, n = std::min(per, total - off);
+        st.total(total);
+        for (int k = 0; k < n; ++k) { const int r = off + k; st.addRow(r % 3 ? "FLOCK-CAM" : "AIRTAG", r % 2 ? "camera-7" : "", (uint8_t)(r % 3), 10u * r + now / 1000, r % 4 == 1, false, 100 - r); }
+    }
+};
+struct OmenDetail {   // a 20-frame cycle: detail page 1 (0..4), page 2 (5..9), page 1 (10..14), back to the list (15..19)
+    int off = 0;
+    void step(int, int) {}
+    void fill(omnpres::OmenStore& st, uint8_t theme, int i, int per) {
+        st.begin(theme, 5000 + 16 * (uint32_t)i);
+        st.gps({true, 3, 12, 500}); st.status(3, true, 78, scanr::Rec::Off); st.level(1);
+        const int total = 14, n = std::min(per, total);
+        st.total(total);
+        for (int k = 0; k < n; ++k) st.addRow(k % 3 ? "FLOCK-CAM" : "AIRTAG", "camera-7", (uint8_t)(k % 3), 10u * k + 5, false, false, 100 - k);
+        const int ph = i % 20;
+        if (ph < 15) {
+            ui::Omen o; o.threat = 1; o.conf = 2; o.address = ui::AlertAddress::WifiBssid;
+            static uint8_t mac[6] = {0, 0, 0, 0xDD, 0xEE, 0xFF};
+            if (!mac[1] && !mac[2]) {   // a registrant whose long name wraps: the detail runs over two pages
+                for (unsigned p = 1; p < 65536; ++p) { uint8_t m[6] = {0, (uint8_t)(p >> 8), (uint8_t)p, 0, 0, 0}; if (strlen(oui::identify(m).vendor) >= 60) { mac[1] = m[1]; mac[2] = m[2]; break; } }
+            }
+            memcpy(o.mac, mac, 6);
+            snprintf(o.why, sizeof o.why, "SSID PATTERN AND BSSID PREFIX");
+            st.detail(o, ph >= 5 && ph < 10 ? 1 : 0);
+        }
+    }
+};
+struct FileList {   // entry; NEXT at 60; a row selected at 120; PREV at 180; leave and re-enter at 240
+    int off = 0, sel = -1;
+    void step(int i, int per) { if (i == 60) { off += per; sel = -1; } if (i == 120) sel = 1; if (i == 180) { off = std::max(0, off - per); sel = -1; } }
+    void fill(flspres::FilesStore& st, uint8_t theme, int i, int per) {
+        st.begin(theme, 5000 + 16 * (uint32_t)i);
+        st.gps({true, 3, 12, 500}); st.status(3, true, 78, scanr::Rec::Off);
+        const int total = 14, n = std::min(per, total - off);
+        st.list(true, total, off, sel, sel >= 0); st.bar(sel >= 0 ? "820K" : "TAP A FILE", sel >= 0 ? pal::BRIGHT : pal::DIM); st.modal(false, "", "");
+        for (int k = 0; k < n; ++k) { char nm[32]; snprintf(nm, sizeof nm, "umbravox/sessions/WD-%02d.csv", off + k); st.addRow(nm, "1.2M", off + k == 0); }
+    }
+};
+struct FileConfirm {   // a 20-frame cycle: list with row 1 selected (0..4), DELETE -> confirm (5..9), NO -> list (10..19)
+    int off = 0;
+    void step(int, int) {}
+    void fill(flspres::FilesStore& st, uint8_t theme, int i, int per) {
+        st.begin(theme, 5000 + 16 * (uint32_t)i);
+        st.gps({true, 3, 12, 500}); st.status(3, true, 78, scanr::Rec::Off);
+        const int total = 14, n = std::min(per, total);
+        const bool confirm = i % 20 >= 5 && i % 20 < 10;
+        st.list(true, total, 0, 1, true); st.bar("820K", pal::BRIGHT);
+        st.modal(confirm, confirm ? "umbravox/sessions/WD-01.csv" : "", confirm ? "1.2M" : "");
+        for (int k = 0; k < n; ++k) { char nm[32]; snprintf(nm, sizeof nm, "umbravox/sessions/WD-%02d.csv", k); st.addRow(nm, "1.2M", k == 0); }
+    }
+};
+
 struct Run { std::vector<uint32_t> drawn, us; };
 
-template <class Engine, class Scene>
+template <class Engine, class Scene, class Sess = Script>
 static Run runV1(uint8_t theme, void (*compose)(scanr::S&, int, int, const Scene&), int per) {
     Run out;
     std::vector<uint16_t> buf(W * 16);
     std::unique_ptr<Engine> e(new Engine());
     e->reset(W, H); e->enter();
-    Script sc;
+    Sess sc;
     int i = 0;
     uint32_t px = 0, us = 0;
     while (true) {
@@ -90,12 +153,12 @@ static Run runV1(uint8_t theme, void (*compose)(scanr::S&, int, int, const Scene
 }
 
 // The device's snapshot on an engine Codex/Echoes: commit, the v1 schedule drained, then present.
-template <class Engine>
+template <class Engine, class Sess = Script>
 struct Feed {
     Engine& e;
     uint8_t theme;
     int screen, menu, per;
-    Script sc;
+    Sess sc;
     v2esc::Detector esc;
     scanr::ChromeState chrome;
     int i = 0;
@@ -112,12 +175,15 @@ struct Feed {
     v2data::Ctx ctx() {
         chrome = v2draw::chromeOf(e.scene());
         v2data::Ctx d{&chrome, {}, nullptr};
-        if constexpr (std::is_same_v<Engine, codpres::CodexEngine>) d.sc.codex = &e.scene(); else d.sc.echoes = &e.scene();
+        if constexpr (std::is_same_v<Engine, codpres::CodexEngine>) d.sc.codex = &e.scene();
+        else if constexpr (std::is_same_v<Engine, echpres::EchoEngine>) d.sc.echoes = &e.scene();
+        else if constexpr (std::is_same_v<Engine, omnpres::OmenEngine>) { d.sc.omens = &e.scene(); d.omenOffset = sc.off; }
+        else d.sc.files = &e.scene();
         return d;
     }
 };
 
-template <class Engine>
+template <class Engine, class Sess = Script>
 static Run runV2(uint8_t theme, const v2theme::Theme& builtin, v2theme::Classic c, int per) {
     Run out;
     std::unique_ptr<Engine> e(new Engine());
@@ -125,7 +191,7 @@ static Run runV2(uint8_t theme, const v2theme::Theme& builtin, v2theme::Classic 
     e->reset(W, H); e->enter();
     r->begin(&builtin, &builtin);
     r->go(builtin.screenFor(c));
-    Feed<Engine> feed{*e, theme, builtin.screenFor(c), builtin.screenFor(v2theme::C_MENU), per};
+    Feed<Engine, Sess> feed{*e, theme, builtin.screenFor(c), builtin.screenFor(v2theme::C_MENU), per};
     const v2loop::Stats st = v2loop::run(*r, feed, (FRAMES + 2) * 30, 4);
     for (size_t k = 1; k < st.frames.size(); ++k) { out.drawn.push_back(st.frames[k].px); out.us.push_back(st.frames[k].us); }
     return out;
@@ -141,14 +207,14 @@ static uint32_t median(const Run& r) {
 }
 static uint64_t total(const std::vector<uint32_t>& v) { uint64_t s = 0; for (uint32_t x : v) s += x; return s; }
 
-template <class Engine, class Scene>
+template <class Engine, class Scene, class Sess = Script>
 static bool gate(const char* name, uint8_t theme, const v2theme::Theme& builtin, v2theme::Classic c, void (*compose)(scanr::S&, int, int, const Scene&), int per) {
-    Run a = runV1<Engine, Scene>(theme, compose, per), b = runV2<Engine>(theme, builtin, c, per);
+    Run a = runV1<Engine, Scene, Sess>(theme, compose, per), b = runV2<Engine, Sess>(theme, builtin, c, per);
     uint32_t ma = median(a), mb = median(b);
-    for (int k = 1; k < 3; ++k) { ma = std::min(ma, median(runV1<Engine, Scene>(theme, compose, per))); mb = std::min(mb, median(runV2<Engine>(theme, builtin, c, per))); }
+    for (int k = 1; k < 3; ++k) { ma = std::min(ma, median(runV1<Engine, Scene, Sess>(theme, compose, per))); mb = std::min(mb, median(runV2<Engine, Sess>(theme, builtin, c, per))); }
     const uint64_t ta = total(a.drawn), tb = total(b.drawn);
     const bool pass = tb <= ta && (uint64_t)mb * 100 <= (uint64_t)ma * 108;
-    printf("  %-7s %-14s v1 %9llu px max %6u med %5u us | v2 %9llu px max %6u med %5u us  frames %zu/%zu  %s (time %u%%)\n", name, pal::header(theme),
+    printf("  %-8s %-14s v1 %9llu px max %6u med %5u us | v2 %9llu px max %6u med %5u us  frames %zu/%zu  %s (time %u%%)\n", name, pal::header(theme),
            (unsigned long long)ta, a.drawn.empty() ? 0 : *std::max_element(a.drawn.begin(), a.drawn.end()), ma, (unsigned long long)tb,
            b.drawn.empty() ? 0 : *std::max_element(b.drawn.begin(), b.drawn.end()), mb, a.drawn.size(), b.drawn.size(), pass ? "ok" : "FAIL", ma ? mb * 100 / ma : 0);
     return pass;
@@ -164,6 +230,11 @@ int main() {
         pal::setTheme(theme);
         ok &= gate<codpres::CodexEngine, codr::CodexScene>("CODEX", theme, builtin, v2theme::C_CODEX, &codr::composeStrip, uieng::codex(W, H).nRows);
         ok &= gate<echpres::EchoEngine, echr::EchoScene>("ECHOES", theme, builtin, v2theme::C_ECHOES, &echr::composeStrip, uieng::echoes(W, H).nRows);
+        const int oper = std::min((int)omnpres::OmenStore::MAXROWS, uieng::omens(W, H).nRows), fper = std::min((int)flspres::FilesStore::MAXROWS, uieng::files(W, H).nRows);
+        ok &= gate<omnpres::OmenEngine, omnr::OmenScene, OmenList>("OMENS", theme, builtin, v2theme::C_OMENS, &omnr::composeStrip, oper);
+        ok &= gate<omnpres::OmenEngine, omnr::OmenScene, OmenDetail>("OMDETAIL", theme, builtin, v2theme::C_OMENS, &omnr::composeStrip, oper);
+        ok &= gate<flspres::FilesEngine, flsr::FilesScene, FileList>("FILES", theme, builtin, v2theme::C_FILES, &flsr::composeStrip, fper);
+        ok &= gate<flspres::FilesEngine, flsr::FilesScene, FileConfirm>("FCONFIRM", theme, builtin, v2theme::C_FILES, &flsr::composeStrip, fper);
     }
     printf("bench_v2_lists: %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
