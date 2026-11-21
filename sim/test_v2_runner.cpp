@@ -1348,6 +1348,42 @@ static void mesh_one_page_text_per_present() {
     expect(!strcmp(r.state(title).text, ""), "mesh_one_page_text_per_present: with no Mesh scene the sources read empty");
 }
 
+// ---- stage 5, Task 4: the map block reports a change when its dots, track, range or fix state change (screen_domain.cpp's test) ----
+static v2theme::Theme DM;
+static void map_block_signs_scene() {
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    domr::DomainScene sc = domfix::demo(pal::TH_UMBRAVOX, true);
+    static domr::MapDot dots[6]; memcpy(dots, domfix::DOTS, sizeof dots); sc.dots = dots;
+    v2run::Runner r;
+    r.begin(&DM, &builtin);
+    r.go(DM.screenFor(v2theme::C_DOMAIN));
+    v2data::Ctx d{&chrome, {}, nullptr};
+    d.sc.domain = &sc;
+    uint32_t now = 10000;
+    auto step = [&] { now += 20; r.present(d, now, false, -1, -1, false, esc, 0); };
+    step();
+    const v2theme::Screen& scr = DM.screens[r.screen()];
+    int mb = -1; for (int i = 0; i < scr.n; ++i) if (DM.blocks[scr.first + i].type == v2theme::B_MAP) mb = i;
+    auto sig = [&] { return r.state(mb).sig; };
+    const uint32_t s0 = sig();
+    step();
+    const bool same = mb >= 0 && sig() == s0;
+    auto changes = [&](const char* what, auto&& edit) {
+        const uint32_t before = sig();
+        edit(); step();
+        expect(sig() != before, (std::string("map_block_signs_scene: ") + what + " changes the map signature").c_str());
+    };
+    changes("a dot moving", [&] { dots[2].dx += 3; });
+    changes("a dot's threat", [&] { dots[1].threat = !dots[1].threat; });
+    changes("the range", [&] { sc.rangeM = 500; });
+    changes("the track", [&] { sc.nTrack = 4; });
+    changes("the fix going stale", [&] { sc.gps = {}; });
+    const uint32_t b4 = sig();
+    sc.listTotal += 1; sc.now += 5000; step();
+    expect(same && sig() == b4, "map_block_signs_scene: an unchanged scene, or a list-only change, leaves the signature alone");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -1369,6 +1405,10 @@ int main() {
                                       "{\"type\":\"value\",\"rect\":[8,76,200,10],\"source\":\"mesh.hint\"},"
                                       "{\"type\":\"para\",\"rect\":[8,100,464,120],\"source\":\"mesh.lines\",\"scale\":1,\"text_x\":4,\"line_h\":22,\"lines\":4}";
         if (!v2lfix::loadEngines(MD, {{"mesh", mdBlocks}}, why)) { printf("  FAIL mesh theme: %s\n", why); return 1; } }
+    {   char why[96] = "";
+        const char* dmBlocks = "{\"type\":\"map\",\"rect\":[328,52,144,168]}";
+        if (!v2lfix::loadEngines(DM, {{"domain", dmBlocks}}, why)) { printf("  FAIL domain theme: %s\n", why); return 1; } }
+    map_block_signs_scene();
     mesh_one_page_text_per_present();
     hidden_blocks_have_no_taps(); alert_test_moves_to_scan(); detail_survives_evict(); page_in_detail(); detail_page_step(); window_rows_in_mode();
     printf("%d/%d checks passed\n", checks - fails, checks);

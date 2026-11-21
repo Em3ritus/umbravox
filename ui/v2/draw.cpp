@@ -455,9 +455,11 @@ void para(S& s0, const Block& b, const v2data::Ctx& d0) {
         char line[96];
         if (v2data::paraLine((v2data::Src)b.source, d, cols, k, line, sizeof line) == 0) return;
         if (!line[0]) continue;
-        const int tw = scanr::textW(line, scale), inner = b.r.w - 2 * b.para.textX;   // each line aligned on its own
+        const int inner = b.r.w - 2 * b.para.textX;
+        const int ls = b.para.fit ? scanr::fitScale(line, inner, scale) : scale;   // "fit": each line at its own largest scale
+        const int tw = scanr::textW(line, ls);   // each line aligned on its own
         const int x = b.r.x + b.para.textX + (b.align == AL_RIGHT ? inner - tw : b.align == AL_CENTER ? (inner - tw) / 2 : 0);
-        scanr::txt(s, x, y, line, scale, ink);
+        scanr::txt(s, x, y, line, ls, ink);
     }
 }
 
@@ -489,6 +491,10 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
         return;
     }
     if (b.type == B_GROUP) return;
+    if (b.type == B_MAP) {   // Domain's map (v1's drawMap, inks v1's own); clipped to this strip and the rect
+        if (d.sc.domain) domr::drawMap(s, urect(b.r), *d.sc.domain);
+        return;
+    }
     if (b.type >= B_COUNT && b.type <= B_SPECTRUM) {   // Scan's parts: drawn from the Scan scene (none: only bg and frame)
         if (!d.sc.scan) return;
         switch (b.type) {

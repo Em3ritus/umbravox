@@ -235,4 +235,18 @@ uint32_t Runner::paraSig(const v2theme::Block& b, const v2data::Ctx& d0, uint32_
     return f.h | 1u;
 }
 
+// The map's dots, track, range, counts and fix state (ui/screen_domain.cpp's test, dompres::sceneDirty's mapSame and gpsState).
+uint32_t Runner::mapSig(const v2data::Ctx& d, uint32_t look) {
+    Fnv f;
+    f.mix(look);
+    const domr::DomainScene* s = d.sc.domain;
+    if (!s) return f.h | 1u;
+    f.mix((uint32_t)s->rangeM); f.mix((uint32_t)s->plotShown); f.mix((uint32_t)s->plotTotal); f.mix((uint32_t)s->plotBeyond);
+    f.mix((uint32_t)s->nDots); f.mix((uint32_t)s->nTrack);
+    f.mix((uint32_t)scanr::gpsState(s->gps));
+    for (int i = 0; s->dots && i < s->nDots; ++i) { f.mix((uint32_t)(int32_t)s->dots[i].dx); f.mix((uint32_t)(int32_t)s->dots[i].dy); f.mix((uint32_t)s->dots[i].band); f.mix(s->dots[i].threat); }
+    for (int i = 0; s->track && i < s->nTrack; ++i) { f.mix((uint32_t)(int32_t)s->track[i].dx); f.mix((uint32_t)(int32_t)s->track[i].dy); }
+    return f.h | 1u;
+}
+
 }  // namespace v2run

@@ -6,6 +6,8 @@
 #include "fontfix.h"
 #include "v2_omens_files_fixture.h"
 #include "../ui/omens_render.h"
+#include "domain_fixture.h"
+#include "mesh_fixture.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -371,10 +373,99 @@ static void para_page() {
     expect(ok && below, "para_page: page 2 draws lines 9-16 (v1 omnr::detailLines' lines and places), nothing below `lines`");
 }
 
+// Stage 5, Task 4: the map block, para fit, the 16-bit modes.
+static Frame mapRef(const domr::DomainScene& sc, const Rect16& r) {   // v1: drawMap into a panel, clipped to the rect (what the block must equal)
+    Frame f(0, 320);
+    scanr::S s = f.s();
+    scanr::S c = v2draw::clipTo(s, r);
+    domr::drawMap(c, uieng::Rect{r.x, r.y, r.w, r.h}, sc);
+    return f;
+}
+static void map_block_equals_v1() {
+    const uieng::DomainLayout L = uieng::domain(480, 320);
+    const Rect16 r = {(int16_t)L.map.x, (int16_t)L.map.y, (int16_t)L.map.w, (int16_t)L.map.h};
+    bool ok = true;
+    for (int th = 0; th < 10; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (int variant = 0; variant < 3; ++variant) {
+            reset();
+            const int bi = mk(B_MAP, r);
+            domr::DomainScene sc = domfix::demo((uint8_t)th, true);
+            if (variant == 1) { sc.gps = {}; sc.nDots = 0; sc.nTrack = 0; sc.plotTotal = 0; sc.plotShown = 0; }   // no fix, no fixes yet
+            if (variant == 2) sc.rangeM = 1000;
+            v2data::Ctx d{}; d.sc.domain = &sc;
+            const Frame got = drawOne(bi, d), want = mapRef(sc, r);
+            const bool same = got.px == want.px;
+            if (!same) printf("    theme %d variant %d differs\n", th, variant);
+            ok &= same;
+        }
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    reset();
+    const int bi = mk(B_MAP, r);
+    expect(ok && untouched(drawOne(bi, v2data::Ctx{})), "map_block_equals_v1: a lone map block at v1's rect equals domr::drawMap on every palette and fixture; no scene draws nothing");
+}
+static void map_block_moved() {
+    domr::DomainScene sc = domfix::demo(pal::TH_UMBRAVOX, true);
+    const Rect16 rs[2] = {{20, 60, 200, 150}, {300, 90, 120, 100}};
+    bool inside = true, same = true;
+    for (const Rect16& r : rs) {
+        reset();
+        const int bi = mk(B_MAP, r);
+        v2data::Ctx d{}; d.sc.domain = &sc;
+        const Frame got = drawOne(bi, d);
+        for (int y = 0; y < 320; ++y) for (int x = 0; x < W; ++x) if (!inRect(x, y, r) && got.at(x, y) != 0x1234) inside = false;
+        same &= got.px == mapRef(sc, r).px;
+        const bool lattice = got.at(r.x + 8 - r.x % 8 + 8, r.y + 8 - r.y % 8 + 8) != 0x1234;   // an absolute 8-px lattice point inside the rect
+        same &= lattice;
+    }
+    expect(inside && same, "map_block_moved: at other legal rects the drawing stays inside the rect and equals drawMap there (absolute lattice kept)");
+}
+static void para_fit() {
+    reset();
+    const int bi = mk(B_PARA, {8, 60, 300, 40});
+    Block& b = T.blocks[bi];
+    b.source = v2data::S_MESH_HELP; b.scale = 2; b.para.lineH = 18; b.para.lines = 1; b.para.textX = 4; b.align = AL_LEFT;
+    mshr::MeshScene sc = mshfix::demo(pal::TH_UMBRAVOX, true);
+    sc.page = uieng::MESH_NETWORK_PAGE;
+    v2data::Ctx d{}; d.sc.mesh = &sc;
+    mshr::PageText pt; mshr::pageText(sc, pt);
+    const char* line = pt.help;   // 45 chars: wider than 292 px at scale 2
+    const int want = scanr::fitScale(line, 300 - 2 * 4, 2);
+    const Frame plain = drawOne(bi, d);
+    b.para.fit = true;
+    const Frame fit = drawOne(bi, d);
+    const Rect16 clip = {8, 60, 300, 40};
+    Frame ref(0, 320), ref2(0, 320);
+    { scanr::S s = ref.s(); scanr::S c = v2draw::clipTo(s, clip); scanr::txt(c, 12, 60, line, want, pal::TEXT); }
+    { scanr::S s = ref2.s(); scanr::S c = v2draw::clipTo(s, clip); scanr::txt(c, 12, 60, line, 2, pal::TEXT); }
+    expect(want == 1 && fit.px == ref.px && plain.px == ref2.px && fit.px != plain.px,
+           "para_fit: with fit a line is drawn at scanr::fitScale(line, w - 2*text_x, scale) (1 here); without it at scale 2 as in 4b");
+}
+static void mode16() {
+    reset();
+    const int on = mk(B_TEXT, {20, 20, 100, 20}, "PAIR");
+    T.blocks[on].bg = Color{1, themepack::R_PANEL};
+    T.blocks[on].mode = v2data::M_MESH_PAIRING;   // the 11th mode (bit 10)
+    const int off = mk(B_TEXT, {20, 60, 100, 20}, "IDLE");
+    T.blocks[off].bg = Color{1, themepack::R_PANEL};
+    T.blocks[off].mode = v2data::M_MESH_PAIRING; T.blocks[off].modeNot = true;
+    mshr::MeshScene sc = mshfix::demo(pal::TH_UMBRAVOX);
+    v2data::Ctx d{}; d.sc.mesh = &sc;
+    const bool idle = untouched(drawOne(on, d)) && !untouched(drawOne(off, d));
+    const uint16_t b0 = v2draw::modeBits(d);
+    sc.enrollSecs = 30;
+    const bool paired = !untouched(drawOne(on, d)) && untouched(drawOne(off, d));
+    const uint16_t b1 = v2draw::modeBits(d);
+    expect(idle && paired && !(b0 >> v2data::M_MESH_PAIRING & 1u) && (b1 >> v2data::M_MESH_PAIRING & 1u) && v2data::M_MESH_PAIRING > 8,
+           "mode16: a block on the 11th mode (mesh.pairing, bit 10) shows and hides with it");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     sources_text_and_tone(); text_align(); text_clipped_to_rect(); underline_when(); button_looks(); picture_frames(); ring_steps();
     hidden_block_draws_nothing(); para_page(); para_align();
+    map_block_equals_v1(); map_block_moved(); para_fit(); mode16();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

@@ -199,6 +199,7 @@ public:
             const uint32_t clk = d.sc.scan && b.type >= v2theme::B_COUNT && b.type <= v2theme::B_SPECTRUM ? d.sc.scan->now : now;
             n.sig = sign(n, b, c, d.sc.scan, clk);
             if (b.type == v2theme::B_PARA) n.sig = paraSig(b, d, n.sig);
+            if (b.type == v2theme::B_MAP) n.sig = mapSig(d, n.sig);
             n.motion = motion(b, d.sc.scan, clk);
             n.at = st_[i].at;
             if (n.sig != st_[i].sig) { mark(b.r); n.at = clk; }
@@ -351,6 +352,7 @@ private:
     int listBlock() const;                                  // the screen-relative index of the screen's shown list, or -1
     int paraBlock() const;                                  // the same for its first shown para block, or -1
     uint32_t paraSig(const v2theme::Block& b, const v2data::Ctx& d, uint32_t look) const;
+    static uint32_t mapSig(const v2data::Ctx& d, uint32_t look);   // a map block's: what dompres::sceneDirty's mapSame + fix state compare
     void listSample(const v2data::Ctx& d, bool down, int x, int y, uint32_t touchDowns, v2esc::Detector& esc);
     void listEnded(v2touch::ListGesture::Ev ev);
     uint32_t listMeta(const v2theme::Block& b, const v2data::Ctx& d) const;
