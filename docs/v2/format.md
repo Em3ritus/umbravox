@@ -1,6 +1,6 @@
 # UMBRAVOX 2.0 theme format (format 2)
 
-Status: **stage 4b** (lists: Codex, Echoes, Omens and Files from blocks; screen modes; para blocks). This page grows with each stage of the 2.0 plan
+Status: **stage 5** (lists: Codex, Echoes, Omens and Files from blocks; screen modes; para blocks; Mesh and Domain from blocks, the map block). This page grows with each stage of the 2.0 plan
 (`docs/superpowers/specs/2026-11-19-v2-theme-engine-design.md`). Only the `ws-c5-35-v2` Waveshare build reads
 format 2. v1 firmware refuses a format-2 `theme.json` ("pack format is newer than this firmware") and keeps going.
 A worked example: `docs/v2/examples/blocks-demo/` (preview a screen with `make -C sim v2_png && sim/v2_png <dir> <screen> out.png`).
@@ -148,9 +148,11 @@ confidence colour: red HIGH, amber MEDIUM, witch LOW, ice for the test alert, as
 | `codex.filtered` | `name` (SSID, empty when hidden), `hidden` (`<HIDDEN>` or empty), `chan` (`CH6`, `BLE`), `rssi` (meter), `band` (`WIFI` `5 GHZ` `BLE`), `threat` (true on a signature match) |
 | `omens.rows` | `omen` (the alert's name), `source`, `conf` (`HIGH` `MEDIUM` `LOW`, `SIMULATED` on the test alert; the row's `conf` colour), `ago` (`42S`, `5M`, `2H`), `test` (flag: the test alert), `located` (flag) |
 | `files.rows` | `title` (the file's title, cut to fit), `size` (`1.2M`), `active` (`IN USE` while this file is being written), `kind` (`CAPTURES` `SESSION FOLDER` `LEGACY ROOT`), `selected` (flag) |
+| `domain.rows` | `label`, `band` (the row's colour; use `ink: band`), `rssi`, `chan`, `mac`, `key`, `stats` (the exact line v1 paints under the MAC); Domain engine screen only; 3 rows shown at `row_h` 56 |
 | `echoes.rows` | `seeking` (`<ANY NETWORK>` for a wildcard), `who` (`<mac> / LOCAL MAC`), `stats` (`-61 dBm CH6 / 12S / 3 REQ`), `link` (or `NO OBSERVED AP LINK`) |
 
-Para blocks and engine screens are described after this section. Touch: a press on a list belongs to it. Drag up or down by more than 6 px and the rows follow the finger, one row per
+Para blocks and engine screens are described after this section. A `domain.rows` row's `open` also sets the selection (`selected.name`,
+`selected.band`) as a Codex row does, then opens Detail. Domain rows are tappable whenever rows exist, with or without a current GPS fix (v1's behaviour). Touch: a press on a list belongs to it. Drag up or down by more than 6 px and the rows follow the finger, one row per
 `row_h` of travel (never past the list's ends); a drag never opens a row and never starts the 3 s way out. Lift within
 6 px of where the finger went down and the row opens (the row it went down on, even if the list moved since). Paging
 (`page:prev|next`) moves by the rows shown. Repainting: a changed row repaints only its own rect.
@@ -182,14 +184,20 @@ Para blocks and engine screens are described after this section. Touch: a press 
 | `files.confirm_size` | the confirm's size line (`820K - CANNOT UNDO`); files engine screen only | neutral |
 | `codex.filter` | `WIFI` `5 GHZ` `BLE` `LOCATED` (the screen context: set by `filter:*`, and by today's screens) | neutral |
 | `selected.name` `selected.band` | the last opened row's name and band (empty before one is opened) | neutral |
+| `mesh.title` `mesh.hint` `mesh.line0` `mesh.enroll` | the Mesh page's title, hint line, first line (handheld page only) and the enroll button's text (network page only); Mesh engine screen only | neutral |
+| `domain.header` | `N APs  /  BROWSE ALL >` (v1's contacts line); Domain engine screen only | neutral |
+| `domain.range` | the map's range (`250M`); Domain engine screen only | neutral |
+
+The prefixes `mesh.node.*`, `mesh.local.*` and `mesh.net.*` are reserved for later per-number sources; no source uses them
+yet and the loader refuses them as unknown.
 
 ## Para blocks and screen modes (stage 4b)
 
 A `para` block draws firmware text that has several lines. `source`: `omens.detail` (the open alert's text, on the omens
-screen) or `files.confirm_name` (the file named in the delete confirm, on the files screen); no other block reads them.
+screen), `files.confirm_name` (the file named in the delete confirm, on the files screen), or on the mesh screen `mesh.lines` (the page's body lines) and `mesh.help` (the network page's help line); no other block reads them.
 Keys: `line_h` (8-64: px from one line's top to the next), `lines` (1-16: lines per page), `align` (`left` default,
 `center`, `right`: the same spelling as a text block, but a para is left unless it says), `text_x` (0-127: the margin
-inside the rect on both sides), `scale`, `ink`, `bg`. The column count is `(w - 2 x text_x) / (6 x scale)`; one column
+inside the rect on both sides), `scale`, `fit`, `ink`, `bg`. A para's `fit` is `true` or `false` (default `false`; every other block's `fit` is a number 1-4): with `true`, each line is drawn at the largest scale up to `scale` that fits the width (as v1's Mesh does), so a long line is smaller instead of broken. The column count is `(w - 2 x text_x) / (6 x scale)`; one column
 must fit. Text wraps by v1's rules (long words are broken, every character is kept). `omens.detail` pages: with more
 lines than `lines`, `page:prev` and `page:next` turn the pages and `omens.detail_page` shows `1 / 2`.
 Lines never draw outside the rect.
@@ -198,8 +206,8 @@ Lines never draw outside the rect.
 {"type": "para", "rect": [8, 74, 464, 150], "source": "omens.detail", "text_x": 8, "line_h": 12, "lines": 12, "when": "omens.detail"}
 ```
 
-A **mode** is a state of an engine screen that the firmware owns: `omens.detail` (an alert is open on Omens) and
-`files.confirm` (the delete question is up on Files). A block with `"when": "omens.detail"` is shown only while the
+A **mode** is a state of an engine screen that the firmware owns: `omens.detail` (an alert is open on Omens),
+`files.confirm` (the delete question is up on Files), and Mesh's and Domain's (see Engine screens and modes). A block with `"when": "omens.detail"` is shown only while the
 mode is on; `"when": "!omens.detail"` only while it is off. The mode must belong to the screen's `engine` (otherwise:
 `... needs the omens screen`); a block with no `when` always shows. A group's `when` hides all its children.
 Hidden blocks draw nothing, take no taps and no holds, and a hidden list takes no presses. The usual pattern is two
@@ -217,16 +225,39 @@ modes are not touched. A press in progress when the mode flips is cancelled unti
 | `echoes` | Echoes | `echoes.rows`, `echoes.page`, `echoes.drops`, `echoes.count` | |
 | `omens` | Omens | `omens.rows`, `omens.level`, `omens.detail`, `omens.detail_page`; mode `omens.detail` | `alert.test`, `alert.close` |
 | `files` | Files | `files.rows`, `files.status`, `files.range`, `files.delete`, `files.confirm_name`, `files.confirm_size`; mode `files.confirm` | `files.refresh`, `files.delete`, `files.yes`, `files.no` |
+| `mesh` | Mesh | `mesh.title`, `mesh.hint`, `mesh.line0`, `mesh.lines`, `mesh.enroll`, `mesh.help`; modes `mesh.handheld` `mesh.node` `mesh.node_ok` `mesh.node_stale` `mesh.network` `mesh.scanning` `mesh.connection` `mesh.pairing` | `mesh:prev` `mesh:next` `mesh:scanning` `mesh:connection` `mesh:network` `mesh:enroll` `mesh:reset` |
+| `domain` | Domain | `domain.rows`, `domain.header`, `domain.range`; mode `domain.empty`; the `map` block | `range:-`, `range:+` |
+
+Mesh modes: the page kind is `mesh.handheld`, `mesh.node` or `mesh.network`. On a node page `mesh.scanning` or
+`mesh.connection` says which tab is up, and `mesh.node_ok` or `mesh.node_stale` says whether the node's data is fresh
+(stale, v1's amber rule: unknown or 10 s old or more; a block has one `when`, so a theme draws the lines twice, once per
+mode). `mesh.pairing` is on whenever the enroll window is open, on any page. Domain's `domain.empty` is v1's NO LOCATED APs
+panel (no rows to list). The Mesh actions reach only what v1 lists on the page shown: `mesh:scanning` and `mesh:connection`
+on a node page, `mesh:enroll` and `mesh:reset` on the network page. `range:-` and `range:+` step the map's range as v1's
+IN and OUT. FLEET SETTINGS is `open:fleet` (Attune on its NODES tab), allowed on any screen. A screen has at most 16 modes in all.
+
+### The map block (stage 5)
+
+`{"type": "map", "rect": [328, 52, 144, 168]}`: Domain's map (dots, track, range, counts, fix state), on the `domain`
+engine screen only, one per screen. It takes `rect` and `inks` only, no `when` (it is always shown). Size: 104 to 464 px
+wide, 80 to 216 px tall. `inks` is an object, each key optional and given once: `panel` (`panel`), `edge` (`edge`), `grid`
+(`grid`), `ring` (`edgeLit`), `text` (`text`), `dim` (`dim`); the role in brackets is the default (v1's colours). Each
+value is a role, `#rrggbb` or `mix:`.
+
+```json
+{"type": "map", "rect": [248, 52, 224, 168], "inks": {"ring": "witchHi", "grid": "#202830"}}
+```
 
 An engine screen counts as that classic screen's wrapper (a classic block for it as well is refused: `<x> is wrapped
 twice`). Omens and Files are drawn whole from their blocks; the device keeps v1's Omens and Files logic running
 (alerts, the card, the delete) and the theme only places the pieces. A theme must supply both modes: with a list and
 tap buttons in one mode, the other mode needs its own way back (`alert.close`, `files.no`). The demo
-(`docs/v2/examples/blocks-demo/`) shows both: its Omens has compact 44 px rows with the age placed by `before`, its
+(`docs/v2/examples/blocks-demo/`) shows both, and a restyled Mesh and Domain with a moved map: its Omens has compact 44 px rows with the age placed by `before`, its
 Files a 4 px scrollbar and a confirm built as a group with a `when`.
 
 ## Actions
 
+`mesh:*`, `range:-|+` and `open:fleet` are described under Engine screens and modes; `mesh:*` and `range:*` are refused on other screens.
 `go:<screen>`, `back` (the last screen; 8 deep; with none, the start screen; on classic `detail` it is today's Back),
 `menu`, `mark_poi`, `record.start`, `record.stop`, `record.toggle`, `set:bridge=on|off|toggle`, `open:gps`,
 `open:power`, `open:bridge` (today's header taps and the bridge chip's hold), `filter:wifi|wifi5|ble|located` (Codex
@@ -258,6 +289,8 @@ count as 50 ms.
 | `theme.json` | 8192 bytes |
 | a screen file / a set file | 16384 bytes |
 | screens / sets | 32 / 4 |
+| taps | 22 per screen (less beside a classic block, see Actions) |
+| modes | 16 in all |
 | blocks | 64 per screen (after includes), 512 per theme (set definitions count while loading) |
 | strings (texts, templates, labels) | 8192 bytes per theme |
 | pictures / fonts | 16 / 4 |
