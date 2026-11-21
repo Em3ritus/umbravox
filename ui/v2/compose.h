@@ -64,7 +64,7 @@ inline void stateOf(const v2theme::Theme& t, int screen, int block, const v2data
     if (b.tap.kind == v2nav::ACT_FILES_DELETE) out.disabled = !(d.sc.files && d.sc.files->deletable);
     if (b.tap.kind == v2nav::ACT_PAGE && t.wraps(screen) != v2theme::C_OMENS) {
         const v2theme::Screen& sc = t.screens[screen];
-        const uint16_t modes = modeBits(d);
+        const uint64_t modes = modeBits(d);
         for (int i = 0; i < sc.n; ++i) {
             const v2theme::Block& l = t.blocks[sc.first + i];
             if (l.type != v2theme::B_LIST || !shownUnder(t, sc.first + i, modes)) continue;   // a list hidden by its mode pages nothing

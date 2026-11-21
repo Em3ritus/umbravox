@@ -150,9 +150,9 @@ public:
         if (d0.sc.mesh && !d0.mpage) { mshr::pageText(*d0.sc.mesh, meshText_); meshOk_ = true; }
         else if (!d0.sc.mesh) meshOk_ = false;
         if (meshOk_ && d0.sc.mesh && !d0.mpage) d0.mpage = &meshText_;
-        const uint16_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
+        const uint64_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
         const bool flip = bits != modeBits_;
-        const uint16_t wasBits = modeBits_;
+        const uint64_t wasBits = modeBits_;
         modeBits_ = bits;
         if (flip) {   // the press in progress ends: nothing on the new mode fires until the finger lifts (review focus 2)
             gesture_.cancel();
@@ -584,7 +584,7 @@ private:
     int listRaw_ = 0;            // the device's offset as presented (listOff_: the same, clamped when past the end)
     mshr::PageText meshText_{};  // stage 5: the Mesh page's text of the last present (the runner lives in PSRAM; ~700 B)
     bool meshOk_ = false;        // meshText_ was formatted from a Mesh scene
-    uint16_t modeBits_ = 1;      // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
+    uint64_t modeBits_ = 1;      // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
     uint8_t modeGen_ = 0;        // stage 4b: mode flips so far (in "v2" hit payloads: a hit from before a flip is refused)
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";
     uint8_t pressBand_ = 0, tapBand_ = 0;

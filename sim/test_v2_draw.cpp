@@ -497,19 +497,33 @@ static void mode16() {
     mshr::MeshScene sc = mshfix::demo(pal::TH_UMBRAVOX);
     v2data::Ctx d{}; d.sc.mesh = &sc;
     const bool idle = untouched(drawOne(on, d)) && !untouched(drawOne(off, d));
-    const uint16_t b0 = v2draw::modeBits(d);
+    const uint64_t b0 = v2draw::modeBits(d);
     sc.enrollSecs = 30;
     const bool paired = !untouched(drawOne(on, d)) && untouched(drawOne(off, d));
-    const uint16_t b1 = v2draw::modeBits(d);
+    const uint64_t b1 = v2draw::modeBits(d);
     expect(idle && paired && !(b0 >> v2data::M_MESH_PAIRING & 1u) && (b1 >> v2data::M_MESH_PAIRING & 1u) && v2data::M_MESH_PAIRING > 8,
            "mode16: a block on the 11th mode (mesh.pairing, bit 10) shows and hides with it");
+}
+
+// Stage 6a (plan decision 6): the mode mask is 64 bits: a block on mode index 40 shows and hides with bit 40.
+static void mode64() {
+    static_assert(sizeof(decltype(v2draw::modeBits(std::declval<const v2data::Ctx&>()))) == 8, "modeBits is a 64-bit mask");
+    reset();
+    const int on = mk(B_TEXT, {20, 20, 100, 20}, "ON");
+    T.blocks[on].mode = 40;
+    const int off = mk(B_TEXT, {20, 60, 100, 20}, "OFF");
+    T.blocks[off].mode = 40; T.blocks[off].modeNot = true;
+    const uint64_t with = 1ull | 1ull << 40, without = 1ull;
+    expect(v2draw::shownUnder(T, on, with) && !v2draw::shownUnder(T, on, without) &&
+           !v2draw::shownUnder(T, off, with) && v2draw::shownUnder(T, off, without) && v2data::M_N <= 64,
+           "mode64: a block on mode index 40 shows and hides with bit 40");
 }
 
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     sources_text_and_tone(); text_align(); text_clipped_to_rect(); underline_when(); button_looks(); picture_frames(); ring_steps();
     hidden_block_draws_nothing(); para_page(); para_align();
-    map_block_equals_v1(); map_block_inks(); map_block_moved(); para_fit(); mode16();
+    map_block_equals_v1(); map_block_inks(); map_block_moved(); para_fit(); mode16(); mode64();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
