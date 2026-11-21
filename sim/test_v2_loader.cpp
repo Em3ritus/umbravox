@@ -1008,6 +1008,15 @@ static void map_keys() {
     refuses(withDomain(mapBlk(8, 52, 465, 168)), (std::string("screen \"domain\": block 0: ") + kMapSize).c_str(), "map_keys: width beyond the body");
     refuses(withDomain(mapBlk(328, 52, 144, 79)), (std::string("screen \"domain\": block 0: ") + kMapSize).c_str(), "map_keys: height 79");
     refuses(withDomain(mapBlk(328, 52, 144, 217)), (std::string("screen \"domain\": block 0: ") + kMapSize).c_str(), "map_keys: height beyond the body");
+    // Final review item 5: the map sits inside the body (uieng::builtinChrome(480, 320).body: 8, 52, 464 x 216), not only fits it.
+    static const char kMapBody[] = "screen \"domain\": block 0: map must sit inside the body (8, 52, 464 x 216)";
+    refuses(withDomain(mapBlk(8, 0, 464, 216)), kMapBody, "map_keys: a body-sized map at y 0 covers the bars");
+    refuses(withDomain(mapBlk(0, 52, 144, 168)), kMapBody, "map_keys: a map left of the body");
+    refuses(withDomain(mapBlk(336, 52, 144, 168)), kMapBody, "map_keys: a map past the body's right edge");
+    refuses(withDomain(mapBlk(328, 101, 144, 168)), kMapBody, "map_keys: a map past the body's foot");
+    loads(withDomain(mapBlk(328, 100, 144, 168)), "map_keys: a map at the body's bottom-right corner loads");
+    refuses(withDomain("{\"type\":\"group\",\"rect\":[0,0,480,320],\"blocks\":[" + mapBlk(8, 0, 144, 168) + "]}"),
+            "screen \"domain\": block 1: map must sit inside the body (8, 52, 464 x 216)", "map_keys: a grouped map is placed by its absolute rect");
     refuses(withDomain(mapBlk(8, 52, 144, 168) + "," + mapBlk(328, 52, 144, 168)), "screen \"domain\": more than one map", "map_keys: two maps");
     refuses(withX(mapBlk(8, 52, 144, 168)), "screen \"x\": block 0: map needs the domain screen", "map_keys: a map on a plain screen");
     refuses(withMesh(mapBlk(8, 52, 144, 168)), "screen \"mesh\": block 0: map needs the domain screen", "map_keys: a map on mesh");

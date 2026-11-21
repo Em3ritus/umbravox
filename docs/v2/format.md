@@ -148,7 +148,7 @@ confidence colour: red HIGH, amber MEDIUM, witch LOW, ice for the test alert, as
 | `codex.filtered` | `name` (SSID, empty when hidden), `hidden` (`<HIDDEN>` or empty), `chan` (`CH6`, `BLE`), `rssi` (meter), `band` (`WIFI` `5 GHZ` `BLE`), `threat` (true on a signature match) |
 | `omens.rows` | `omen` (the alert's name), `source`, `conf` (`HIGH` `MEDIUM` `LOW`, `SIMULATED` on the test alert; the row's `conf` colour), `ago` (`42S`, `5M`, `2H`), `test` (flag: the test alert), `located` (flag) |
 | `files.rows` | `title` (the file's title, cut to fit), `size` (`1.2M`), `active` (`IN USE` while this file is being written), `kind` (`CAPTURES` `SESSION FOLDER` `LEGACY ROOT`), `selected` (flag) |
-| `domain.rows` | `label`, `band` (the row's colour; use `ink: band`), `rssi`, `chan`, `mac`, `key`, `stats` (the exact line v1 paints under the MAC); Domain engine screen only; 3 rows shown at `row_h` 56 |
+| `domain.rows` | `label`, `band` (the row's colour; use `ink: band`), `rssi`, `chan`, `mac`, `key`, `stats` (the exact line v1 paints under the MAC); Domain engine screen only; at most 3 rows, whatever the `row_h` (a list whose `h / row_h` is over 3 is refused, so 44 px rows in a 216 px body are refused too; v1 shows 3 at `row_h` 56) |
 | `echoes.rows` | `seeking` (`<ANY NETWORK>` for a wildcard), `who` (`<mac> / LOCAL MAC`), `stats` (`-61 dBm CH6 / 12S / 3 REQ`), `link` (or `NO OBSERVED AP LINK`) |
 
 Para blocks and engine screens are described after this section. A `domain.rows` row's `open` also sets the selection (`selected.name`,
@@ -186,7 +186,7 @@ Para blocks and engine screens are described after this section. A `domain.rows`
 | `selected.name` `selected.band` | the last opened row's name and band (empty before one is opened) | neutral |
 | `mesh.title` `mesh.hint` `mesh.line0` `mesh.enroll` | the Mesh page's title, hint line, first line (handheld page only) and the enroll button's text (network page only); Mesh engine screen only | neutral |
 | `domain.header` | `N APs  /  BROWSE ALL >` (v1's contacts line); Domain engine screen only | neutral |
-| `domain.range` | the map's range (`250M`); Domain engine screen only | neutral |
+| `domain.range` | the map's range (`250M`); Domain engine screen only. The map block draws this label itself, so a `domain.range` value placed elsewhere shows the range twice unless the map's own label is hidden (its `inks.text` set to the colour under it) | neutral |
 
 The prefixes `mesh.node.*`, `mesh.local.*` and `mesh.net.*` are reserved for later per-number sources; no source uses them
 yet and the loader refuses them as unknown.
@@ -240,7 +240,9 @@ IN and OUT. FLEET SETTINGS is `open:fleet` (Attune on its NODES tab), allowed on
 
 `{"type": "map", "rect": [328, 52, 144, 168]}`: Domain's map (dots, track, range, counts, fix state), on the `domain`
 engine screen only, one per screen. It takes `rect` and `inks` only, no `when` (it is always shown). Size: 104 to 464 px
-wide, 80 to 216 px tall. `inks` is an object, each key optional and given once: `panel` (`panel`), `edge` (`edge`), `grid`
+wide, 80 to 216 px tall, and the whole rect inside the body (`[8, 52, 464, 216]`: the bars are never covered; a map in a
+group is checked at its place on the screen). The device places dots and the track by the map's own radius
+(`min(w, h - 28) / 2 - 5`: 65 for v1's 144 x 168). `inks` is an object, each key optional and given once: `panel` (`panel`), `edge` (`edge`), `grid`
 (`grid`), `ring` (`edgeLit`), `text` (`text`), `dim` (`dim`); the role in brackets is the default (v1's colours). Each
 value is a role, `#rrggbb` or `mix:`.
 
@@ -262,7 +264,7 @@ Files a 4 px scrollbar and a confirm built as a group with a `when`.
 `menu`, `mark_poi`, `record.start`, `record.stop`, `record.toggle`, `set:bridge=on|off|toggle`, `open:gps`,
 `open:power`, `open:bridge` (today's header taps and the bridge chip's hold), `filter:wifi|wifi5|ble|located` (Codex
 filtered to that band, or to located devices, as today's tiles and filter cells), `open` (a list's row: its detail;
-`codex.filtered` and `omens.rows`), `page:prev|next` (the screen's list, by the rows shown; a screen with a list only), `open:threat` (the matched device's detail, as today's threat band; nothing
+`codex.filtered`, `omens.rows` and `domain.rows`), `page:prev|next` (the screen's list, by the rows shown; a screen with a list only), `open:threat` (the matched device's detail, as today's threat band; nothing
 when there is none), `theme.prev`, `theme.next`, `theme.use` (the theme picker). Omens: `alert.test` (the simulated test alert, which moves to Scan
 as v1 does) and `alert.close` (leave the alert detail). Files: `files.refresh` (read the card again), `files.delete` (ask: v1 takes it only while a deletable file is selected;
 it opens the confirm), `files.yes` and `files.no` (answer the confirm).

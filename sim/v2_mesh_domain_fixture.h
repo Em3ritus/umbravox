@@ -13,15 +13,19 @@ namespace v2md {
 // node via coord, none counted); a node pages scanning / connection with fresh known telemetry, with stale telemetry, with
 // unknown telemetry; the longest node lines (ten 3-digit channels, 32-bit counters); the last of 16 nodes; the network page
 // with the window closed (NET 2), closed and open (NET OPEN), open (PAIR 120S), open at the longest count (PAIR 255S).
+// The enroll window open off the network page (final review item 7; mesh.pairing is on, and v1 draws no countdown there):
+// the handheld, coord-only (no nodes), a node scanning, a stale node's connection page.
 enum MeshState { MS_HANDHELD, MS_HANDHELD_NODIAG, MS_COORD_NODES, MS_COORD_ONE, MS_COORD_NONE,
                  MS_SCAN_FRESH, MS_SCAN_STALE, MS_SCAN_UNKNOWN, MS_CONN_FRESH, MS_CONN_STALE, MS_CONN_UNKNOWN, MS_CONN_NOREPORT,
                  MS_SCAN_LONGEST, MS_CONN_LONGEST, MS_NODE16_SCAN, MS_NODE16_CONN,
-                 MS_NET_CLOSED, MS_NET_OPEN_ID0, MS_NET_OPEN, MS_NET_OPEN_255, MS_NET_PAIRING_ID0, MS_N };
+                 MS_NET_CLOSED, MS_NET_OPEN_ID0, MS_NET_OPEN, MS_NET_OPEN_255, MS_NET_PAIRING_ID0,
+                 MS_HANDHELD_PAIRING, MS_COORD_PAIRING, MS_SCAN_PAIRING, MS_CONN_STALE_PAIRING, MS_N };
 inline const char* meshName(MeshState s) {
     static const char* const k[MS_N] = {"handheld", "handheld_nodiag", "coord_nodes", "coord_one", "coord_none",
                                         "scan_fresh", "scan_stale", "scan_unknown", "conn_fresh", "conn_stale", "conn_unknown", "conn_noreport",
                                         "scan_longest", "conn_longest", "node16_scan", "node16_conn",
-                                        "net_closed", "net_open_id0", "net_open", "net_open_255", "net_pairing_id0"};
+                                        "net_closed", "net_open_id0", "net_open", "net_open_255", "net_pairing_id0",
+                                        "handheld_pairing", "coord_pairing", "scan_pairing", "conn_stale_pairing"};
     return s < MS_N ? k[s] : "";
 }
 
@@ -77,6 +81,10 @@ inline mshr::MeshScene mesh(MeshState st, uint8_t theme = 0, uint32_t now = 5000
     case MS_NET_OPEN: s.page = 255; s.netId = 2; s.enrollSecs = 120; break;
     case MS_NET_OPEN_255: s.page = 255; s.netId = 255; s.enrollSecs = 255; break;
     case MS_NET_PAIRING_ID0: s.page = 255; s.netId = 0; s.enrollSecs = 9; break;
+    case MS_HANDHELD_PAIRING: s.netId = 2; s.enrollSecs = 120; break;
+    case MS_COORD_PAIRING: s.rows = nullptr; s.nRows = 0; s.meshCoords = 1; s.coordNodes = 0; s.netId = 2; s.enrollSecs = 120; break;
+    case MS_SCAN_PAIRING: s.page = 1; s.netId = 2; s.enrollSecs = 120; break;
+    case MS_CONN_STALE_PAIRING: s.page = 2; nodes[0].diag = knownDiag(14); s.netId = 2; s.enrollSecs = 120; break;
     default: break;
     }
     return s;

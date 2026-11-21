@@ -7,6 +7,7 @@
 #include "json.h"
 #include "data.h"
 #include "nav.h"
+#include "../layout_engine.h"   // uieng::builtinChrome: the map block's body bound (stage 5)
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -183,6 +184,11 @@ bool engineRules(Ctx& c, const Screen& sc) {
         const bool part = b.type >= B_COUNT && b.type <= B_SPECTRUM;
         if (part && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
         if (b.type == B_MAP && sc.engine != C_DOMAIN) return say(c.why, c.whyCap, "%s: block %d: map needs the domain screen", c.label, i);
+        if (b.type == B_MAP) {   // final review item 5: inside the body (absolute: group children are placed by now), not only its size
+            const uieng::Rect bd = uieng::builtinChrome(v2lim::PANEL_W, v2lim::PANEL_H).body;
+            if (b.r.x < bd.x || b.r.y < bd.y || b.r.x + b.r.w > bd.x + bd.w || b.r.y + b.r.h > bd.y + bd.h)
+                return say(c.why, c.whyCap, "%s: block %d: map must sit inside the body (%d, %d, %d x %d)", c.label, i, bd.x, bd.y, bd.w, bd.h);
+        }
         const bool reads = b.type == B_VALUE || b.type == B_COUNT || b.type == B_LIST || b.type == B_PARA;
         if (reads && v2data::engineOf(src) < C_N && v2data::engineOf(src) != sc.engine)
             return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::srcName(src), kClassic[v2data::engineOf(src)]);

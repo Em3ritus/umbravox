@@ -603,10 +603,12 @@ static void mesh_sources_per_page() {
         }
         if (!ok) printf("  state %s\n", meshName((MeshState)st));
         // the modes: one page kind, one of scanning / connection and one of ok / stale on a node page, pairing as the window
-        const bool stale = st == MS_SCAN_STALE || st == MS_SCAN_UNKNOWN || st == MS_CONN_STALE || st == MS_CONN_UNKNOWN || st == MS_SCAN_LONGEST || st == MS_CONN_LONGEST;
-        const bool pairing = st == MS_NET_OPEN || st == MS_NET_OPEN_255 || st == MS_NET_PAIRING_ID0;
-        const bool scan = st == MS_SCAN_FRESH || st == MS_SCAN_STALE || st == MS_SCAN_UNKNOWN || st == MS_SCAN_LONGEST || st == MS_NODE16_SCAN;
-        const bool node = st >= MS_SCAN_FRESH && st <= MS_NODE16_CONN, net = st >= MS_NET_CLOSED;
+        const bool stale = st == MS_SCAN_STALE || st == MS_SCAN_UNKNOWN || st == MS_CONN_STALE || st == MS_CONN_UNKNOWN || st == MS_SCAN_LONGEST || st == MS_CONN_LONGEST ||
+                           st == MS_CONN_STALE_PAIRING;
+        const bool pairing = st == MS_NET_OPEN || st == MS_NET_OPEN_255 || st == MS_NET_PAIRING_ID0 || st >= MS_HANDHELD_PAIRING;
+        const bool scan = st == MS_SCAN_FRESH || st == MS_SCAN_STALE || st == MS_SCAN_UNKNOWN || st == MS_SCAN_LONGEST || st == MS_NODE16_SCAN || st == MS_SCAN_PAIRING;
+        const bool node = (st >= MS_SCAN_FRESH && st <= MS_NODE16_CONN) || st == MS_SCAN_PAIRING || st == MS_CONN_STALE_PAIRING;
+        const bool net = st >= MS_NET_CLOSED && st <= MS_NET_PAIRING_ID0;
         Mode want[4]; int nw = 0;
         want[nw++] = node ? M_MESH_NODE : net ? M_MESH_NETWORK : M_MESH_HANDHELD;
         if (node) { want[nw++] = scan ? M_MESH_SCANNING : M_MESH_CONNECTION; want[nw++] = stale ? M_MESH_NODE_STALE : M_MESH_NODE_OK; }

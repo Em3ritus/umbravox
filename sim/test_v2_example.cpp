@@ -132,6 +132,15 @@ int main(int, char** argv) {
         int diff = 0; for (size_t i = 0; i < fr[0].size(); ++i) diff += fr[0][i] != fr[1][i];
         expect(clean && diff > 2000, std::string("example_") + nm + "_modes: both modes draw inside the blocks' rects and differ (" + std::to_string(diff) + " px)");
     }
+    // Final review issue 2: the demo's Domain map has a radius other than v1's 65, so the owner's hand check (d) exercises the
+    // map block's radius (v2dev::mapRadius) on the board, and the map sits inside the body.
+    {
+        const int dx = T.screenFor(C_DOMAIN);
+        const Block* map = nullptr;
+        for (int i = 0; dx >= 0 && i < T.screens[dx].n; ++i) if (T.blocks[T.screens[dx].first + i].type == B_MAP) map = &T.blocks[T.screens[dx].first + i];
+        const int r = map ? domr::radarGeom(uieng::Rect{map->r.x, map->r.y, map->r.w, map->r.h}).r : 0;
+        expect(map && r != 65 && r == 51, "example_domain_map: the demo's map radius is " + std::to_string(r) + " (not v1's 65)");
+    }
     bool every = true;
     for (int s = 0; s < T.nScreens; ++s) {
         const int w = T.wraps(s);

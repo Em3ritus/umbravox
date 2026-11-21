@@ -56,60 +56,68 @@ int omenPage(const Ctx& d, int pages) {
 }
 
 // Mesh's page text (stage 5): the runner's, formatted once per present (d.mpage), else formatted here from the scene (the
-// result is equal; it only costs the formatting per read). Null with no Mesh scene. `local` is the caller's storage.
-const mshr::PageText* meshText(const Ctx& d, mshr::PageText& local) {
-    if (!d.sc.mesh) return nullptr;
-    if (d.mpage) return d.mpage;
+// result is equal; it only costs the formatting per read). f gets null with no Mesh scene. Only the fallback (host tests
+// without a runner) holds a PageText (~680 B) on the stack: it lives in meshLocal, which is never inlined, so the device's
+// path (d.mpage always set) does not pay that stack per call (final review minor 2).
+template <class F>
+__attribute__((noinline)) auto meshLocal(const Ctx& d, F f) -> decltype(f(nullptr)) {
+    mshr::PageText local;
     mshr::pageText(*d.sc.mesh, local);
-    return &local;
+    return f(&local);
+}
+template <class F>
+auto withMeshText(const Ctx& d, F f) -> decltype(f(nullptr)) {
+    if (!d.sc.mesh) return f(nullptr);
+    if (d.mpage) return f(d.mpage);
+    return meshLocal(d, f);
 }
 
 // mesh.title / hint / line0 / enroll (values). title, hint and enroll hold at most 31 characters in pageText; line0 is the
 // handheld's BRIGHT line only (node pages never draw line 0). enroll is read on the network page only.
 void meshValue(Src s, const Ctx& d, char* text, size_t cap) {
-    mshr::PageText local;
-    const mshr::PageText* t = meshText(d, local);
-    if (!t) return;
-    switch (s) {
-    case S_MESH_TITLE: snprintf(text, cap, "%s", t->title); break;
-    case S_MESH_HINT: snprintf(text, cap, "%s", t->hint); break;
-    case S_MESH_LINE0: if (t->kind == 0) snprintf(text, cap, "%s", t->line[0]); break;
-    case S_MESH_ENROLL: if (t->kind == 3) snprintf(text, cap, "%s", t->enroll); break;
-    default: break;
-    }
+    withMeshText(d, [&](const mshr::PageText* t) {
+        if (!t) return;
+        switch (s) {
+        case S_MESH_TITLE: snprintf(text, cap, "%s", t->title); break;
+        case S_MESH_HINT: snprintf(text, cap, "%s", t->hint); break;
+        case S_MESH_LINE0: if (t->kind == 0) snprintf(text, cap, "%s", t->line[0]); break;
+        case S_MESH_ENROLL: if (t->kind == 3) snprintf(text, cap, "%s", t->enroll); break;
+        default: break;
+        }
+    });
 }
 
 // mesh.lines (lines 1-4 of the page: node pages and the handheld) and mesh.help (the network page's one line).
 int meshPara(Src s, const Ctx& d, int line, char* out, size_t cap) {
-    mshr::PageText local;
-    const mshr::PageText* t = meshText(d, local);
-    if (!t) return 0;
-    if (s == S_MESH_HELP) {
-        if (t->kind != 3) return 0;
-        if (line == 0 && out && cap) snprintf(out, cap, "%s", t->help);
-        return 1;
-    }
-    if (t->kind == 3) return 0;
-    if (line >= 0 && line < 4 && out && cap) snprintf(out, cap, "%s", t->line[line + 1]);
-    return 4;
+    return withMeshText(d, [&](const mshr::PageText* t) -> int {
+        if (!t) return 0;
+        if (s == S_MESH_HELP) {
+            if (t->kind != 3) return 0;
+            if (line == 0 && out && cap) snprintf(out, cap, "%s", t->help);
+            return 1;
+        }
+        if (t->kind == 3) return 0;
+        if (line >= 0 && line < 4 && out && cap) snprintf(out, cap, "%s", t->line[line + 1]);
+        return 4;
+    });
 }
 
 bool meshMode(Mode m, const Ctx& d) {
-    mshr::PageText local;
-    const mshr::PageText* t = meshText(d, local);
-    if (!t) return false;
-    const bool node = t->kind == 1 || t->kind == 2;
-    switch (m) {
-    case M_MESH_HANDHELD: return t->kind == 0;
-    case M_MESH_NODE: return node;
-    case M_MESH_NODE_OK: return node && !t->stale;
-    case M_MESH_NODE_STALE: return node && t->stale;
-    case M_MESH_NETWORK: return t->kind == 3;
-    case M_MESH_SCANNING: return t->kind == 1;
-    case M_MESH_CONNECTION: return t->kind == 2;
-    case M_MESH_PAIRING: return t->pairing;
-    default: return false;
-    }
+    return withMeshText(d, [&](const mshr::PageText* t) -> bool {
+        if (!t) return false;
+        const bool node = t->kind == 1 || t->kind == 2;
+        switch (m) {
+        case M_MESH_HANDHELD: return t->kind == 0;
+        case M_MESH_NODE: return node;
+        case M_MESH_NODE_OK: return node && !t->stale;
+        case M_MESH_NODE_STALE: return node && t->stale;
+        case M_MESH_NETWORK: return t->kind == 3;
+        case M_MESH_SCANNING: return t->kind == 1;
+        case M_MESH_CONNECTION: return t->kind == 2;
+        case M_MESH_PAIRING: return t->pairing;
+        default: return false;
+        }
+    });
 }
 
 }  // namespace

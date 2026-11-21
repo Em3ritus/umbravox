@@ -104,8 +104,8 @@ bool Runner::listPress(int x, int y, const v2data::Ctx& d0) {
         const bool cx = src == v2data::S_CODEX_ROWS;
         int band = 0, n = 0;
         char t[8];
-        v2list::field(src, d, row, cx ? v2data::CF_NAME : v2data::DOF_LABEL, pressName_, sizeof pressName_, n);
-        v2list::field(src, d, row, cx ? v2data::CF_BAND : v2data::DOF_BAND, t, sizeof t, band);
+        v2list::field(src, d, row, cx ? (uint8_t)v2data::CF_NAME : (uint8_t)v2data::DOF_LABEL, pressName_, sizeof pressName_, n);
+        v2list::field(src, d, row, cx ? (uint8_t)v2data::CF_BAND : (uint8_t)v2data::DOF_BAND, t, sizeof t, band);
         pressBand_ = (uint8_t)band;
     }
     gesture_.press(x, y, row, row >= 0 ? key : nullptr);

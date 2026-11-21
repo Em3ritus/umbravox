@@ -23,7 +23,7 @@
     {"type": "text", "rect": [168, 124, 296, 8], "text": "Capture with a GPS fix.", "align": "left", "text_y": 0, "ink": "dim", "when": "domain.empty"},
     {"type": "text", "rect": [168, 138, 296, 8], "text": "All discoveries: CODEX", "align": "left", "text_y": 0, "ink": "dim", "when": "domain.empty"},
 
-    {"type": "map", "rect": [8, 52, 144, 168], "inks": {"ring": "witchHi", "grid": "edge"}},
+    {"type": "map", "rect": [24, 52, 112, 168], "inks": {"ring": "witchHi", "grid": "edge"}},
 
     {"type": "group", "rect": [8, 224, 144, 44], "bg": "panel"},
     {"type": "group", "rect": [52, 224, 56, 1], "bg": "edge"},
