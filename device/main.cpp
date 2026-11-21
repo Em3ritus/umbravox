@@ -1152,6 +1152,11 @@ bool pollConsole() {
             } else if (!strncmp(line, "OMENSDEMO", 9)) {          // bench only: fake Omens rows to page (no RF, never logged)
                 const int want = line[9] ? atoi(line + 9) : 9;
                 Serial.printf("omensdemo: %d fake rows\n", alertlog::pushDemo(millis(), want));
+            } else if (!strncmp(line, "MESHDEMO", 8)) {           // bench only: fake mesh nodes to page (no RF, never logged)
+                const int want = line[8] ? atoi(line + 8) : 3;
+                const int n = want < 0 ? 0 : want > ui::MAX_NODE_ROWS ? ui::MAX_NODE_ROWS : want;
+                v2dev::meshDemo(n);
+                Serial.printf("meshdemo: %d fake nodes\n", n);
 #endif
             } else if (!strncmp(line, "TEST", 4)) {
                 testStep = 0;
@@ -1633,6 +1638,9 @@ void loop() {
     cap::fill(s, millis());
     blescan::fill(s, millis());
     meshcore::fill(s, millis());
+#if defined(UMBRAVOX_V2)
+    v2dev::fillMeshDemo(s);   // MESHDEMO n (bench only)
+#endif
     s.coreCamping = cap::camping();
     s.coreChan    = s.chan;
     s.coreFrames  = cap::localFrames();
@@ -2074,6 +2082,9 @@ void loop() {
         int mapRange=ui::RANGES[nav.rangeIdx % ui::RANGE_N];
 #if defined(UMBRAVOX_SCAN_ENGINE)
         mapRadius=domr::radarGeom(uieng::domain(board::PANEL_W,board::PANEL_H).map).r;
+#if defined(UMBRAVOX_V2)
+        if(v2dev::mapRadius()>0)mapRadius=v2dev::mapRadius();   // the theme's map block (the plots' cache follows the radius)
+#endif
         mapRange=domr::rangeAt(nav.rangeIdx);
         cap::fillSights(s,0,false,true); // same located Wi-Fi scope as DOMAIN's map
 #endif

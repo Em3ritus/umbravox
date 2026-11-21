@@ -9,6 +9,7 @@
 #if defined(UMBRAVOX_V2)
 #include <stdint.h>
 #include "../ui/nav.h"
+namespace ui { struct State; }
 
 namespace v2dev {
 
@@ -16,7 +17,10 @@ void boot();                           // after themeload::scan(); never fails (
 int  skipped();                        // 0 or 1: a named SD theme was refused (added to s.packsSkipped)
 bool rebootWanted();                   // THEMES > USE wrote /themes/v2.txt: the caller restarts (as the console REBOOT)
 bool tick(ui::Nav& nav, uint32_t now); // true when it changed nav.screen (the caller then enters it)
-int  listRows();                       // the runner's list's visible rows on a screen it draws (Codex, Echoes, Omens, Files), else 0
+int  listRows();                       // the runner's list's visible rows on a screen it draws (Codex, Echoes, Omens, Files, Domain), else 0
+int  mapRadius();                      // the map block's radius on a screen it draws (Domain; 65 for the built-in), else 0
+void meshDemo(int n);                  // console MESHDEMO n: n fake mesh nodes from the next fill (0: none; bench only)
+void fillMeshDemo(ui::State& s);       // after meshcore::fill: add them
 
 }  // namespace v2dev
 #endif

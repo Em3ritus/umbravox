@@ -20,6 +20,7 @@
 #include "../ui/v2/picker.h"
 #include "../ui/codex_render.h"
 #include "../ui/echoes_render.h"
+#include "../ui/domain_render.h"   // domr::radarGeom (the map block's radius)
 
 namespace v2dev {
 namespace {
@@ -42,6 +43,7 @@ struct Live {
     bool v1Chrome = false, shownV1 = false;
     v2data::Ctx ctx() const { v2data::Ctx d; d.chrome = &chrome; d.sc = scenes; d.omenOffset = omenOffset; return d; }   // the runner adds its picker and context
     uint8_t lastNav = 0xFF;                  // nav.screen at the last tick (follow only on a change)
+    int meshDemo = 0;                        // MESHDEMO n: fake nodes added to the Mesh fill (bench only; 0: none)
 };
 Live* live_ = nullptr;
 v2esc::Detector escape_;
@@ -86,6 +88,17 @@ bool hookTakeListTap(uieng::Hit& out) { return live_->runner.takeListTap(live_->
 int hookListRows() { return live_->runner.engine() && !live_->v1Chrome ? live_->runner.windowRows() : 0; }
 int hookParaLines() { return live_->runner.engine() && !live_->v1Chrome ? live_->runner.paraLines() : 0; }
 int hookParaCols() { return live_->runner.engine() && !live_->v1Chrome ? live_->runner.paraCols() : 0; }
+// The shown map block's radius (v1's radarGeom over its rect: 65 for the built-in Domain), else 0 (v1's layout radius).
+int hookMapRadius() {
+    if (!live_->runner.engine() || live_->v1Chrome) return 0;
+    const v2theme::Theme& t = live_->runner.theme();
+    const v2theme::Screen& sc = t.screens[live_->runner.screen()];
+    for (int i = 0; i < sc.n; ++i) {
+        const v2theme::Block& b = t.blocks[sc.first + i];
+        if (b.type == v2theme::B_MAP) return domr::radarGeom(uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}).r;
+    }
+    return 0;
+}
 bool hookEntryShown() { return live_->runner.entryShown(); }
 void hookOver(scanr::S& s, bool v1Chrome) { live_->runner.over(s, live_->ctx(), v1Chrome); }
 bool hookEngine() { return live_->runner.engine(); }
@@ -105,7 +118,7 @@ bool hookTap(int payload, uieng::Hit& out, bool& moved) {
 bool hookHold(bool v1Chrome, uieng::Hit& out) { return live_->runner.hold(live_->ctx(), v1Chrome, out); }
 const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookBlockOnly, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold,
                                        &hookEngine, &hookRegions, &hookCompose, &hookListPress, &hookTakeScroll, &hookTakeListTap,
-                                       &hookListRows, &hookEntryShown, &hookParaLines, &hookParaCols};
+                                       &hookListRows, &hookEntryShown, &hookParaLines, &hookParaCols, &hookMapRadius};
 
 // --- the theme picker (MENU > THEMES): list the card, write the choice ---
 struct Listing { char (*names)[v2pick::NAME]; int n, cap; };
@@ -258,6 +271,29 @@ void boot() {
 
 int skipped() { return skipped_; }
 int listRows() { return ready_ ? hookListRows() : 0; }
+int mapRadius() { return ready_ ? hookMapRadius() : 0; }
+
+void meshDemo(int n) { if (live_) live_->meshDemo = n < 0 ? 0 : n; }
+// Bench only: after the real nodes, fake ones named DE:00:nn (no RF, nothing sent or logged). The last of two or more is
+// stale (heard 25 s ago, v1's amber rule) so a page of each kind can be checked.
+void fillMeshDemo(ui::State& s) {
+    if (!live_ || live_->meshDemo <= 0) return;
+    int n = s.nNodes;
+    for (int i = 0; i < live_->meshDemo && n < ui::MAX_NODE_ROWS; ++i) {
+        const bool stale = live_->meshDemo > 1 && i == live_->meshDemo - 1;
+        ui::NodeRow& r = s.nodes[n++];
+        r = ui::NodeRow{};
+        r.live = true; r.id[0] = 0xDE; r.id[1] = 0x00; r.id[2] = (uint8_t)(i + 1);
+        r.nChan = 3; r.chan0 = (uint8_t)(1 + 5 * (i % 3)); r.recs = 120u * (i + 1); r.found = (uint16_t)(7 * (i + 1));
+        r.lossPct = (uint8_t)(i * 3);
+        r.ageS = stale ? 25 : 2;
+        ui::NodeDiagnostics& d = r.diag;
+        d.known = true; d.active = !stale; d.hasReport = true; d.reportAgeS = r.ageS; d.ageS = r.ageS;
+        d.assignedCount = 3; d.assignedChannels[0] = r.chan0; d.assignedChannels[1] = (uint8_t)(r.chan0 + 5); d.assignedChannels[2] = 36;
+        d.dwellMs = 250; d.depth = 2; d.capacity = 32; d.peak = 6;
+    }
+    s.nNodes = (uint8_t)n;
+}
 bool rebootWanted() { return reboot_; }
 
 bool tick(ui::Nav& nav, uint32_t now) {

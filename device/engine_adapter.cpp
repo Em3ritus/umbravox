@@ -387,14 +387,27 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
             if (!pal::clip(s.set.theme)) { if (const scanr::RadarVideo* v = builtinVideo(s.set.theme)) eScan_.back().video(v); }   // a built-in with a compiled-in clip (muffin, CVLT) plays it unless an SD pack overrides it
             eScan_.back().sweep(s.set.sweep); eScan_.commit();
             break;
-        case uinav::Screen::Domain: uiproj::domain(eDomain_.back(), s, c, W_, H_); eDomain_.commit(); break;
+        case uinav::Screen::Domain:
+#if defined(UMBRAVOX_V2)
+            if (v2_ && (v2_->listRows() > 0 || v2_->mapRadius() > 0)) {   // the theme's rows and its map block's radius
+                const auto lay = uieng::domain(W_, H_);
+                const int rows = v2_->listRows() > 0 ? v2_->listRows() : std::max(0, uieng::domainRowBands(lay) - 1);
+                const int radius = v2_->mapRadius() > 0 ? v2_->mapRadius() : domr::radarGeom(lay.map).r;
+                v2proj::domain(eDomain_.back(), s, c, rows, radius); eDomain_.commit(); break;
+            }
+#endif
+            uiproj::domain(eDomain_.back(), s, c, W_, H_); eDomain_.commit(); break;
         case uinav::Screen::Codex:
 #if defined(UMBRAVOX_V2)
             if (v2_ && v2_->listRows() > 0) { v2proj::codex(eCodex_.back(), s, c, v2_->listRows()); eCodex_.commit(); break; }   // the theme's rows
 #endif
             uiproj::codex(eCodex_.back(), s, c, W_, H_);   eCodex_.commit();  break;
         case uinav::Screen::Menu:   uiproj::menu(eMenu_.back(), s, c);     eMenu_.commit();   break;
-        case uinav::Screen::Mesh:   uiproj::mesh(eMesh_.back(), s, c);     eMesh_.commit();   break;
+        case uinav::Screen::Mesh:
+#if defined(UMBRAVOX_V2)
+            if (v2_) { v2proj::mesh(eMesh_.back(), s, c); eMesh_.commit(); break; }   // equal to uiproj::mesh (stage 5)
+#endif
+            uiproj::mesh(eMesh_.back(), s, c);     eMesh_.commit();   break;
         case uinav::Screen::Omens:
 #if defined(UMBRAVOX_V2)
             if (v2_ && v2_->listRows() > 0) v2proj::omens(eOmens_.back(), s, c, v2_->listRows()); else   // the theme's rows
@@ -449,6 +462,8 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
         if (cur_ == uinav::Screen::Echoes) scenes.echoes = &eEchoes_.scene();
         if (cur_ == uinav::Screen::Omens) scenes.omens = &eOmens_.scene();
         if (cur_ == uinav::Screen::Files) scenes.files = &eFiles_.scene();
+        if (cur_ == uinav::Screen::Mesh) scenes.mesh = &eMesh_.scene();       // stage 5: the gated mesh taps read it
+        if (cur_ == uinav::Screen::Domain) scenes.domain = &eDomain_.scene();
         v2_->snapshot(cs, scenes, s.omenScroll, v1Chrome_);
         if (v2Owned()) drainV1();   // the runner draws this screen: today's schedule is served without drawing
     }

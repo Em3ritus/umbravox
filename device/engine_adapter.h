@@ -85,6 +85,8 @@ bool takeFrame(FrameRec& out);     // true once per finished frame while on
 // "v2-page" pages by listRows(); touch waits for the runner's entry frame (entryShown, stage-3 minor M6).
 // Stage 4b: the same for an engine Omens/Files (listRows() also while the list is hidden by its mode); AlertPage pages
 // an open detail by the para block (paraLines, paraCols); a Files row tap selects by v2run::fileSelectIndex.
+// Stage 5: an engine Mesh/Domain is served to the runner (Scenes::mesh/domain); Domain is projected with the theme's
+// list rows and its map block's radius (mapRadius).
 struct V2Hooks {
     // after every snapshot(); scenes: each engine screen's served scene, on that screen only (null elsewhere)
     // omenOffset: State::omenScroll (omens.rows' page offset)
@@ -106,6 +108,7 @@ struct V2Hooks {
     bool (*entryShown)();                                            // the runner's entry frame was handed out
     int (*paraLines)();                                              // the shown para block's lines per page (Omens' detail), else 0
     int (*paraCols)();                                               // its columns, else 0
+    int (*mapRadius)();                                              // stage 5: the shown map block's radius (Domain), else 0
 };
 void setV2(const V2Hooks* h);   // nullptr: today's behaviour
 #endif
