@@ -30,7 +30,7 @@ int main() {
     expect(src.read(src.ctx, "theme.json", buf, 8) == -2, "builtin_small_cap: -2");
     const size_t total = v2builtin::totalBytes();
     printf("    embedded bytes: %zu\n", total);
-    expect(total > 0 && total < 16384, "builtin_size: under 16384 bytes");
+    expect(total > 0 && total < 32768, "builtin_size: under 32768 bytes");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

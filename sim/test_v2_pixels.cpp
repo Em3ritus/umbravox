@@ -30,6 +30,7 @@
 #include "files_fixture.h"
 #include "../ui/v2/runner.h"
 #include "v2_omens_files_fixture.h"
+#include "v2_mesh_domain_fixture.h"
 #include "v2_loop.h"
 #include <cstdio>
 #include <memory>
@@ -83,6 +84,7 @@ static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bo
         if constexpr (std::is_same_v<Scene, echr::EchoScene>) d0.sc.echoes = &sc;
         if constexpr (std::is_same_v<Scene, omnr::OmenScene>) d0.sc.omens = &sc;
         if constexpr (std::is_same_v<Scene, flsr::FilesScene>) d0.sc.files = &sc;
+        if constexpr (std::is_same_v<Scene, mshr::MeshScene>) d0.sc.mesh = &sc;
         for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, d0, st[i]);
     }
     const scanr::ScanScene* scan = nullptr;
@@ -92,6 +94,7 @@ static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bo
     if constexpr (std::is_same_v<Scene, echr::EchoScene>) d.sc.echoes = &sc;
     if constexpr (std::is_same_v<Scene, omnr::OmenScene>) d.sc.omens = &sc;
     if constexpr (std::is_same_v<Scene, flsr::FilesScene>) d.sc.files = &sc;
+    if constexpr (std::is_same_v<Scene, mshr::MeshScene>) d.sc.mesh = &sc;
     // A screen with no classic block (the built-in Scan since stage 3) is composed whole from its blocks; in the
     // v1-chrome fallback the device draws today's whole screen and only the ring over it (plan decision 3).
     const bool whole = t && t->classicBlock(screen) < 0 && !v1Chrome;
@@ -240,6 +243,46 @@ static void files_matches_v1() {
         }
     }
     expect(n == pal::TH_COUNT * v2omf::F_N && same == n, "files_matches_v1: " + std::to_string(same) + "/" + std::to_string(n) + " states x palettes equal composeStrip");
+}
+
+// Stage 5 Task 6: the built-in Mesh, drawn whole from its blocks, equals v1's composeStrip over the whole panel in every
+// fixture page state on every palette.
+static Fb meshBlocksFrame(const mshr::MeshScene& sc) {
+    Fb fb((size_t)W * H, 0);
+    std::vector<uint16_t> buf((size_t)W * STRIP);
+    v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
+    const scanr::ChromeState c = v2draw::chromeOf(sc);
+    const int screen = builtin.screenFor(C_MESH);
+    mshr::PageText pt; mshr::pageText(sc, pt);
+    v2data::Ctx d{&c, {nullptr}, nullptr};
+    d.sc.mesh = &sc; d.mpage = &pt;
+    for (int i = 0; i < builtin.screens[screen].n; ++i) v2draw::stateOf(builtin, screen, builtin.screens[screen].first + i, d, st[i]);
+    for (int y = 0; y < H; y += STRIP) {
+        scanr::S s(buf.data(), W, y, STRIP);
+        v2draw::compose(s, builtin, screen, st, d, kNoAssets, kNoRing);
+        memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
+    }
+    return fb;
+}
+static void mesh_matches_v1() {
+    int n = 0, same = 0;
+    expect(builtin.classicBlock(builtin.screenFor(C_MESH)) < 0 && builtin.screens[builtin.screenFor(C_MESH)].engine == C_MESH, "mesh_matches_v1: Mesh is an engine screen with no classic block");
+    for (int th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (int k = 0; k < v2md::MS_N; ++k) {
+            const v2md::MeshState ms = (v2md::MeshState)k;
+            const mshr::MeshScene sc = v2md::mesh(ms, (uint8_t)th);
+            Fb v1((size_t)W * H);
+            std::vector<uint16_t> buf((size_t)W * STRIP);
+            for (int y = 0; y < H; y += STRIP) { scanr::S s(buf.data(), W, y, STRIP); mshr::composeStrip(s, W, H, sc); memcpy(v1.data() + (size_t)y * W, buf.data(), buf.size() * 2); }
+            const Fb v2 = meshBlocksFrame(sc);
+            ++n;
+            if (v1 == v2) { ++same; continue; }
+            char what[64]; snprintf(what, sizeof what, "mesh theme %d %s", th, v2md::meshName(ms));
+            firstDiff(v1, v2, what);
+        }
+    }
+    expect(n == pal::TH_COUNT * v2md::MS_N && same == n, "mesh_matches_v1: " + std::to_string(same) + "/" + std::to_string(n) + " states x palettes equal composeStrip");
 }
 
 // Stage 4b Task 8: a mode flip repaints only the blocks the flip turns on or off (the speed gate holds it to v1's body
@@ -620,7 +663,7 @@ int main() {
     for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].type != B_CLASSIC && moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
     bare = builtin;
     for (int i = 0; i < bare.nScreens; ++i) bare.screens[i].n = 1;
-    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mode_flip_pixels(); menu_listed_difference(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
+    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); mode_flip_pixels(); menu_listed_difference(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
