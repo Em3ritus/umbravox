@@ -149,7 +149,7 @@ inline void drawChart(scanr::S& s, uieng::Rect ch, const DetailScene& sc, uint16
     }
 }
 
-inline void composeStrip(scanr::S& s, int W, int H, const DetailScene& sc) {
+inline void composeStrip(scanr::S& s, int W, int H, const DetailScene& sc, const DetailText& t) {
     using scanr::box; using scanr::txt; using scanr::frame; using scanr::centered;
     const uieng::DetailLayout L = uieng::detail(W, H);
     // shared design-1 chrome (header + nav, no tab lit) + STOP/REC record control
@@ -165,7 +165,6 @@ inline void composeStrip(scanr::S& s, int W, int H, const DetailScene& sc) {
         return;
     }
 
-    DetailText t;detailText(sc,t);   // the text of this present (the strings are formatted once per strip, as before)
     frame(s,L.more.x,L.more.y,44,44,pal::EDGE_LIT);
     centered(s,L.more.x+22,L.more.y+12,"MORE",1,pal::WITCH_HI);
     centered(s,L.more.x+22,L.more.y+26,t.page,1,pal::TEXT);
@@ -238,14 +237,21 @@ inline void composeStrip(scanr::S& s, int W, int H, const DetailScene& sc) {
 
 }
 
+// Formats the text itself: for tests and one-off callers. A strip loop formats one DetailText and uses the overload above.
+inline void composeStrip(scanr::S& s, int W, int H, const DetailScene& sc) {
+    DetailText t; detailText(sc, t);
+    composeStrip(s, W, H, sc, t);
+}
+
 class Compositor {
 public:
     static constexpr int MAXW = 480, STRIP_H = 16, BUF_BYTES = MAXW * STRIP_H * 2;
     void renderRows(int W, int H, const DetailScene& sc, int y0, int y1, Sink& sink) {
         if (y0 < 0) y0 = 0; if (y1 > H) y1 = H;
+        DetailText t; detailText(sc, t);   // once per call, not per strip
         for (int sy = y0; sy < y1; sy += STRIP_H) {
             const int sh = (sy + STRIP_H > y1) ? (y1 - sy) : STRIP_H;
-            scanr::S s{ buf_, W, sy, sh }; composeStrip(s, W, H, sc); sink.strip(0, sy, W, sh, buf_);
+            scanr::S s{ buf_, W, sy, sh }; composeStrip(s, W, H, sc, t); sink.strip(0, sy, W, sh, buf_);
         }
     }
     void renderFull(int W, int H, const DetailScene& sc, Sink& sink) { renderRows(W, H, sc, 0, H, sink); }

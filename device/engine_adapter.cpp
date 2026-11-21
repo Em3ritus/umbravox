@@ -171,8 +171,8 @@ uint8_t fromNav(uinav::Screen s) {
 }
 
 // Compose one screen's dirty rows into the shared buffer and push them.
-template <class Scene>
-void renderSliceT(const Scene& sc, int y0, int y1, void (*cs)(scanr::S&, int, int, const Scene&), int wlo = 0, int whi = -1) {
+template <class Scene, class CS>
+void renderSliceT(const Scene& sc, int y0, int y1, CS cs, int wlo = 0, int whi = -1) {
     if(y0<stagedY0_)stagedY0_=y0;
     if(y1>stagedY1_)stagedY1_=y1;
     // A column window (sweep-only frame) composes and stages just those columns, but only against a valid
@@ -198,6 +198,13 @@ void renderSliceT(const Scene& sc, int y0, int y1, void (*cs)(scanr::S&, int, in
         else if (win) sink_.strip(wlo, sy, whi-wlo, sh, buf_);
         else sink_.strip(0, sy, W_, sh, buf_);
     }
+}
+
+// Detail: its text is formatted once per slice (one DetailText on this frame), not once per 16-row strip.
+void renderDetail(int y0, int y1) {
+    const detr::DetailScene& sc = eDetail_.scene();
+    detr::DetailText dt; detr::detailText(sc, dt);
+    renderSliceT<detr::DetailScene>(sc, y0, y1, [&dt](scanr::S& s, int w, int h, const detr::DetailScene& x) { detr::composeStrip(s, w, h, x, dt); });
 }
 
 // SCAN: the shared slice loop (ui/scan_frame.h) chooses regions, the radar window or whole strips; this stage
@@ -529,7 +536,7 @@ void v2Rows(int y0, int y1) {
         case uinav::Screen::Echoes: renderSliceT<echr::EchoScene>(eEchoes_.scene(), y0, y1, &echr::composeStrip); break;
         case uinav::Screen::Attune: renderSliceT<atnr::AttuneScene>(eAttune_.scene(), y0, y1, &atnr::composeStrip); break;
         case uinav::Screen::Aspect: renderSliceT<aspr::AspectScene>(eAspect_.scene(), y0, y1, &aspr::composeStrip); break;
-        case uinav::Screen::Detail: renderSliceT<detr::DetailScene>(eDetail_.scene(), y0, y1, &detr::composeStrip); break;
+        case uinav::Screen::Detail: renderDetail(y0, y1); break;
         case uinav::Screen::Files:  renderSliceT<flsr::FilesScene>(eFiles_.scene(), y0, y1, &flsr::composeStrip); break;
     }
 }
@@ -571,7 +578,7 @@ bool service(int budgetStrips) {
         case uinav::Screen::Echoes: { auto sl = eEchoes_.nextSlice(budgetStrips); if (sl.y1 > sl.y0) renderSliceT<echr::EchoScene>(eEchoes_.scene(), sl.y0, sl.y1, &echr::composeStrip); done = sl.done; break; }
         case uinav::Screen::Attune: { auto sl = eAttune_.nextSlice(budgetStrips); if (sl.y1 > sl.y0) renderSliceT<atnr::AttuneScene>(eAttune_.scene(), sl.y0, sl.y1, &atnr::composeStrip); done = sl.done; break; }
         case uinav::Screen::Aspect: { auto sl = eAspect_.nextSlice(budgetStrips); if (sl.y1 > sl.y0) renderSliceT<aspr::AspectScene>(eAspect_.scene(), sl.y0, sl.y1, &aspr::composeStrip); done = sl.done; break; }
-        case uinav::Screen::Detail: { auto sl = eDetail_.nextSlice(budgetStrips); if (sl.y1 > sl.y0) renderSliceT<detr::DetailScene>(eDetail_.scene(), sl.y0, sl.y1, &detr::composeStrip); done = sl.done; break; }
+        case uinav::Screen::Detail: { auto sl = eDetail_.nextSlice(budgetStrips); if (sl.y1 > sl.y0) renderDetail(sl.y0, sl.y1); done = sl.done; break; }
         case uinav::Screen::Files:  { auto sl = eFiles_.nextSlice(budgetStrips);  if (sl.y1 > sl.y0) renderSliceT<flsr::FilesScene>(eFiles_.scene(), sl.y0, sl.y1, &flsr::composeStrip); done = sl.done; break; }
     }
     const uint32_t total = micros() - t0;

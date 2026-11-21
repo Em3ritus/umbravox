@@ -24,7 +24,8 @@ static void expect(bool c,const char* m){ ++checks; if(!c){++fails;printf("  FAI
 
 // ---- stage 6a Task 1: detailText is exactly what composeStrip paints ----
 // Paint the expected strings (from detailText) over a full v1 frame, at v1's positions, scales and inks: if every string is
-// what composeStrip drew, no pixel changes; a wrong or missing string changes some.
+// what composeStrip drew, no pixel changes. This checks positions, scales and inks (detailText is also what composeStrip reads,
+// so a wrong string is caught only by the literal spot-checks below); pixel identity with v1 rests on test_engine_pixels and regress.
 static bool overlayKeeps(int W,int H,const DetailScene& sc,int page){
     FbSink fb(W,H); Compositor comp; comp.renderFull(W,H,sc,fb);
     const std::vector<uint16_t> before=fb.fb;
@@ -70,7 +71,7 @@ static void detail_text_matches_draw(){
         snprintf(m,sizeof m,"%dx%d wifi page 0 unlocated/no threat/hidden/open: detailText == drawn",W,H); expect(overlayKeeps(W,H,u,0),m);
         DetailScene b=w; b.band=ui::BAND_BLE; b.bandChan="BLE"; b.auth=""; b.cipher="";
         for(int pg=0;pg<2;++pg){ DetailScene a=b; a.page=pg; snprintf(m,sizeof m,"%dx%d ble page %d: detailText == drawn",W,H,pg); expect(overlayKeeps(W,H,a,pg),m); }
-        // a mutated string must be caught (the overlay check can fail)
+        // literal spot-checks of the strings and tones
         DetailText t; detailText(w,t); expect(!strcmp(t.rssi,"-58 dBm") && !strcmp(t.page,"1/3") && !strcmp(t.addr,"BSSID AA:BB:CC:DD:EE:FF") && !strcmp(t.where0,"HEARD HERE / BEST -61 dBm") && !strcmp(t.threat,"FLOCK / HIGH") && t.threatTone==5 && t.authTone==0 && !strcmp(t.cipher,"CIPHER CCMP") && !strcmp(t.auth,"AUTH WPA2") && !strcmp(t.seen,"FIRST 3H AGO / LAST 2S AGO"),"detailText: spot values and tones");
         DetailScene g=detfix::demo(pal::TH_UMBRAVOX,false); detailText(g,t);
         FbSink gf(W,H); Compositor c; c.renderFull(W,H,g,gf); const auto before=gf.fb; scanr::S s(gf.fb.data(),W,0,H); const auto L=uieng::detail(W,H);
