@@ -907,6 +907,13 @@ static void mesh_modes() {
                std::string("mesh_modes: ") + names[i] + " names its mode, on mesh");
     }
     expect(v2data::M_N <= 16, "mesh_modes: the modes fit the 16-bit mask");
+    {   // stage 5 Task 7: domain.empty (v1's "NO LOCATED APs" panel) and domain.header (the contacts count line), Domain only
+        v2data::Mode m; v2data::Src s;
+        expect(v2data::modeFrom("domain.empty", m) && m == v2data::M_DOMAIN_EMPTY && v2data::engineOf(m) == C_DOMAIN, "domain_modes: domain.empty names its mode, on domain");
+        expect(v2data::srcFrom("domain.header", s) && s == v2data::S_DOMAIN_HEADER && v2data::engineOf(s) == C_DOMAIN && !v2data::paraSrc(s), "domain_modes: domain.header is a value on domain");
+        loads(withDomain(text(8, 52, 100, 20, "A", ",\"when\":\"domain.empty\"")), "domain_modes: domain.empty loads on domain");
+        refuses(withMesh(text(8, 52, 100, 20, "A", ",\"when\":\"domain.empty\"")), "screen \"mesh\": block 0: domain.empty needs the domain screen", "domain_modes: domain.empty on mesh");
+    }
     if (loads(withMesh(text(8, 52, 100, 20, "A", ",\"when\":\"mesh.node_stale\"")), "mesh_modes: mesh.node_stale loads"))
         expect(first("mesh").mode == v2data::M_MESH_NODE_STALE && !first("mesh").modeNot, "mesh_modes: stored");
     loads(withMesh(text(8, 52, 100, 20, "A", ",\"when\":\"!mesh.pairing\"")), "mesh_modes: !mesh.pairing loads");

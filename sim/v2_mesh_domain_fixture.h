@@ -84,9 +84,11 @@ inline mshr::MeshScene mesh(MeshState st, uint8_t theme = 0, uint32_t now = 5000
 
 // Domain: a fresh fix, 3 rows (2.4G, 5G, BLE); the demo's 2 rows; a stale fix; no fix; no located rows; two rows with long
 // names (the second line); a hidden name; located APs but none in range.
-enum DomainState { DS_ROWS3, DS_DEMO2, DS_STALE, DS_NO_FIX, DS_EMPTY, DS_LONG_NAMES, DS_HIDDEN, DS_NONE_IN_RANGE, DS_N };
+enum DomainState { DS_ROWS3, DS_DEMO2, DS_STALE, DS_NO_FIX, DS_EMPTY, DS_LONG_NAMES, DS_HIDDEN, DS_NONE_IN_RANGE, DS_ONE_ROW, DS_FIX_NO_ROWS,
+                   DS_RANGE0, DS_RANGE1, DS_RANGE2, DS_RANGE3, DS_RANGE4, DS_RANGE5, DS_RANGE6, DS_RANGE7, DS_N };
 inline const char* domainName(DomainState s) {
-    static const char* const k[DS_N] = {"rows3", "demo2", "stale", "no_fix", "empty", "long_names", "hidden", "none_in_range"};
+    static const char* const k[DS_N] = {"rows3", "demo2", "stale", "no_fix", "empty", "long_names", "hidden", "none_in_range", "one_row", "fix_no_rows",
+                                          "range0", "range1", "range2", "range3", "range4", "range5", "range6", "range7"};
     return s < DS_N ? k[s] : "";
 }
 
@@ -111,7 +113,11 @@ inline domr::DomainScene domain(DomainState st, uint8_t theme = 0, uint32_t now 
     case DS_LONG_NAMES: s.rows = longRows; s.nRows = 2; s.pageLo = 1; s.pageHi = 2; s.listTotal = 2; break;
     case DS_HIDDEN: s.rows = hidden; s.nRows = 1; s.pageLo = 1; s.pageHi = 1; s.listTotal = 1; break;
     case DS_NONE_IN_RANGE: s.nDots = 0; s.nTrack = 0; s.plotShown = 0; s.plotBeyond = 9; break;
-    default: break;
+    case DS_ONE_ROW: s.rows = rows3; s.nRows = 1; s.pageLo = 1; s.pageHi = 1; s.listTotal = 1; break;
+    case DS_FIX_NO_ROWS: s.rows = nullptr; s.nRows = 0; s.pageLo = s.pageHi = 0; s.listTotal = 9; break;
+    default:
+        if (st >= DS_RANGE0 && st <= DS_RANGE7) { s.rangeM = domr::rangeAt(st - DS_RANGE0); s.rows = rows3; s.nRows = 3; s.pageLo = 1; s.pageHi = 3; s.listTotal = 9; }
+        break;
     }
     return s;
 }

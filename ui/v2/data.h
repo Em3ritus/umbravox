@@ -38,7 +38,7 @@ enum Src : uint8_t { S_GPS_FIX, S_MESH_NODES, S_BRIDGE, S_BATTERY, S_SD, S_REC, 
                      S_OMEN_ROWS, S_FILE_ROWS, S_OMEN_LEVEL, S_OMEN_DETAIL, S_OMEN_DPAGE,
                      S_FILE_STATUS, S_FILE_RANGE, S_FILE_DELETE, S_FILE_CNAME, S_FILE_CSIZE,
                      S_MESH_TITLE, S_MESH_HINT, S_MESH_LINE0, S_MESH_LINES, S_MESH_ENROLL, S_MESH_HELP,
-                     S_DOMAIN_ROWS, S_DOMAIN_RANGE, S_N };
+                     S_DOMAIN_ROWS, S_DOMAIN_RANGE, S_DOMAIN_HEADER, S_N };
 
 inline const char* srcName(Src s) {
     static const char* const k[S_N] = {"gps.fix", "mesh.nodes", "bridge.state", "power.battery",
@@ -50,7 +50,7 @@ inline const char* srcName(Src s) {
                                        "omens.rows", "files.rows", "omens.level", "omens.detail", "omens.detail_page",
                                        "files.status", "files.range", "files.delete", "files.confirm_name", "files.confirm_size",
                                        "mesh.title", "mesh.hint", "mesh.line0", "mesh.lines", "mesh.enroll", "mesh.help",
-                                       "domain.rows", "domain.range"};
+                                       "domain.rows", "domain.range", "domain.header"};
     return s < S_N ? k[s] : "";
 }
 inline bool srcFrom(const char* name, Src& out) {
@@ -70,12 +70,12 @@ enum DomainField : uint8_t { DOF_LABEL, DOF_BAND, DOF_RSSI, DOF_CHAN, DOF_MAC, D
 // node_ok / node_stale split node by v1's amber rule (!known || ageS >= 10), since a block has one "when".
 enum Mode : uint8_t { M_NONE, M_OMENS_DETAIL, M_FILES_CONFIRM,
                       M_MESH_HANDHELD, M_MESH_NODE, M_MESH_NODE_OK, M_MESH_NODE_STALE, M_MESH_NETWORK,
-                      M_MESH_SCANNING, M_MESH_CONNECTION, M_MESH_PAIRING, M_N };
+                      M_MESH_SCANNING, M_MESH_CONNECTION, M_MESH_PAIRING, M_DOMAIN_EMPTY, M_N };
 static_assert(M_N <= 16, "the runner's mode mask (modeBits) is 16 bits");
 inline const char* modeName(Mode m) {
     static const char* const k[M_N] = {"", "omens.detail", "files.confirm",
                                        "mesh.handheld", "mesh.node", "mesh.node_ok", "mesh.node_stale", "mesh.network",
-                                       "mesh.scanning", "mesh.connection", "mesh.pairing"};
+                                       "mesh.scanning", "mesh.connection", "mesh.pairing", "domain.empty"};
     return m < M_N ? k[m] : "";
 }
 inline bool modeFrom(const char* name, Mode& out) {
@@ -87,6 +87,7 @@ inline v2theme::Classic engineOf(Mode m) {
     if (m == M_OMENS_DETAIL) return v2theme::C_OMENS;
     if (m == M_FILES_CONFIRM) return v2theme::C_FILES;
     if (m >= M_MESH_HANDHELD && m <= M_MESH_PAIRING) return v2theme::C_MESH;
+    if (m == M_DOMAIN_EMPTY) return v2theme::C_DOMAIN;
     return v2theme::C_N;
 }
 
@@ -143,7 +144,7 @@ inline v2theme::Classic engineOf(Src s) {
     if (s >= S_OMEN_LEVEL && s <= S_OMEN_DPAGE) return v2theme::C_OMENS;
     if (s >= S_FILE_STATUS && s <= S_FILE_CSIZE) return v2theme::C_FILES;
     if (s >= S_MESH_TITLE && s <= S_MESH_HELP) return v2theme::C_MESH;
-    if (s == S_DOMAIN_ROWS || s == S_DOMAIN_RANGE) return v2theme::C_DOMAIN;
+    if (s == S_DOMAIN_ROWS || s == S_DOMAIN_RANGE || s == S_DOMAIN_HEADER) return v2theme::C_DOMAIN;
     return v2theme::C_N;
 }
 // A para source: only a para block reads it (firmware multi-line text, plan decision 2), never a value block.

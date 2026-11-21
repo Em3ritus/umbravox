@@ -110,6 +110,7 @@ void list(S& s0, const Theme& t, const Block& b, const v2data::Ctx& d, const art
         int rc = 0;   // the row's colour (plan decision 4): Codex's band, Omens' confidence
         if (src == v2data::S_CODEX_ROWS) v2list::field(src, d, i, v2data::CF_BAND, text, sizeof text, rc);
         else if (src == v2data::S_OMEN_ROWS) v2list::field(src, d, i, v2data::OF_CONF, text, sizeof text, rc);
+        else if (src == v2data::S_DOMAIN_ROWS) v2list::field(src, d, i, v2data::DOF_BAND, text, sizeof text, rc);
         for (int k = 0; k < b.nCells; ++k) {
             const Cell& c = t.cells[b.firstCell + k];
             if (c.skipFirst && i == 0) continue;

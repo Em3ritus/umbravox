@@ -290,11 +290,12 @@ static void pressed_flash() {
 }
 
 static bool inside(const uieng::Rect& r, const uieng::Rect& b) { return r.x >= b.x && r.y >= b.y && r.x + r.w <= b.x + b.w && r.y + r.h <= b.y + b.h; }
+// Domain is an engine screen since stage 5 (its hits come from blocks); Attune is still a classic block over v1 hits.
 
 static void hits_filter() {
     v2run::Runner r; r.begin(&builtin, &builtin);
-    r.go(builtin.screenFor(v2theme::C_DOMAIN));
-    const uieng::HitList v1 = uieng::domainHits(480, 320, uieng::HitCtx{});
+    r.go(builtin.screenFor(v2theme::C_ATTUNE));
+    const uieng::HitList v1 = uieng::attuneHits(480, 320, 0);
     uieng::HitList h = v1;
     r.hits(h, false);
     int kept = 0; for (int i = 0; i < v1.count; ++i) kept += inside(v1.items[i].rect, uieng::Rect{0, 44, 480, 230});

@@ -150,6 +150,7 @@ bool modeOn(Mode m, const Ctx& d) {
     case M_FILES_CONFIRM: return d.sc.files && d.sc.files->confirm;
     case M_MESH_HANDHELD: case M_MESH_NODE: case M_MESH_NODE_OK: case M_MESH_NODE_STALE: case M_MESH_NETWORK:
     case M_MESH_SCANNING: case M_MESH_CONNECTION: case M_MESH_PAIRING: return meshMode(m, d);
+    case M_DOMAIN_EMPTY: return d.sc.domain && d.sc.domain->nRows == 0;   // v1's "NO LOCATED APs" panel
     default: return false;
     }
 }
@@ -261,6 +262,7 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
         }
     }
     if (s == S_MESH_TITLE || s == S_MESH_HINT || s == S_MESH_LINE0 || s == S_MESH_ENROLL) { meshValue(s, d, text, cap); return; }   // stage 5
+    if (s == S_DOMAIN_HEADER) { if (d.sc.domain) snprintf(text, cap, "%d APs  /  BROWSE ALL >", d.sc.domain->listTotal); return; }   // v1's contacts header count
     if (s == S_DOMAIN_RANGE) { if (d.sc.domain) snprintf(text, cap, "%dM", d.sc.domain->rangeM); return; }   // v1's range label
     if (!d.chrome) return;
     const scanr::ChromeState& c = *d.chrome;
