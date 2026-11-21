@@ -1,6 +1,7 @@
 # UMBRAVOX 2.0 stage 6a: Menu and Detail as engine screens (design)
 
-Date: 2026-11-21. Status: **DRAFT, not yet approved by the owner.** Written overnight from the survey
+Date: 2026-11-21. Status: **approved by the owner 2026-11-21** ("looks good"), with the author's pick on every owner decision below.
+Written from the survey
 (`private/agent/notes/stage6-survey.md`, main @ 3e43598); every call marked *(author's call)* is open to correction.
 Parent spec: `docs/superpowers/specs/2026-11-19-v2-theme-engine-design.md`. Previous stage: 5
 (`docs/superpowers/specs/2026-11-20-v2-stage5-mesh-domain-design.md`).
@@ -177,7 +178,7 @@ calls: the label mode's source (device context), Menu as an engine screen (the m
 page modes. It also found the mask is passed in more places than the runner, and with 6b's modes 32 bits is too few:
 the mask is 64 bits.
 
-## Owner decisions (draft: the author's pick is first)
+## Owner decisions (approved 2026-11-21: the author's pick in each)
 
 1. **Split 6a / 6b / 6c** as above, or one stage 6? Pick: split (size, token budget).
 2. **Menu icons from a v1 layout pack:** v1 shows a tile icon only when a pack supplies one. Pick: not in v2 (a v2 theme
