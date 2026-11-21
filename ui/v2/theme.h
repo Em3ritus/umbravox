@@ -15,6 +15,8 @@
 // Stage 4b: "omens" and "files" engine screens; para draws a para source's firmware multi-line text, paged; any block
 // may name a screen mode ("when"), shown only while the mode is on (or off, "!"). Stage 5: "mesh" and "domain" engine
 // screens; map draws Domain's map (v1's domr::drawMap) in its rect, on the domain engine screen only; para "fit": true.
+// Stage 6a: "menu" and "detail" engine screens (a classic menu / detail block still loads); chart draws Detail's RSSI
+// history (v1's detr::drawChart) in its rect, on the detail engine screen only; a value's "clip"; the "band" ink.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -30,12 +32,14 @@ enum BlockType : uint8_t { B_CLASSIC, B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GR
                            B_COUNT, B_BADGE, B_CHANNEL, B_RADAR, B_SPECTRUM,     // stage 3: Scan's parts (engine screen only)
                            B_LIST,                                              // stage 4: a list source's rows
                            B_PARA,                                              // stage 4b: a para source's lines, paged
-                           B_MAP };                                             // stage 5: Domain's map (domain screen only)
+                           B_MAP,                                               // stage 5: Domain's map (domain screen only)
+                           B_CHART };                                           // stage 6a: Detail's chart (detail screen only)
 
 struct Rect16 { int16_t x, y, w, h; };
 // kind 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef), 3 mix (stage 4: "mix:a,b,n/d" = Canvas::mix of two
 // roles, v = a | b << 5 | n << 10 | (d - 1) << 13), 4 the row's colour (a cell only: "band" on Codex = domr::bandColor,
-// "conf" on Omens = v1's confidence colour; stage 4b).
+// "conf" on Omens = v1's confidence colour; stage 4b), 5 the Detail scene's band colour (stage 6a, plan decision 3: "band" as a
+// block's ink, on the detail engine screen only; domr::bandColor of the scene's band).
 struct __attribute__((packed)) Color { uint8_t kind; uint16_t v; };   // packed (3 bytes): the Theme stays within 64 KB
 enum Align : uint8_t { AL_LEFT, AL_CENTER, AL_RIGHT };
 enum VAlign : uint8_t { VA_TOP, VA_MIDDLE, VA_BOTTOM };
@@ -67,7 +71,9 @@ struct Block {
     // A value's tones, a button's looks, a list's extensions and a para's keys never meet (each key is allowed on one
     // type only): they share the bytes, so the Theme stays within 64 KB (sim/test_v2_loader theme_size).
     union {
-        Color tone[T_N];                             // value
+        // value: its tones; clip (stage 6a, plan decision 1): before fit, a text longer than clip chars becomes its first
+        // clip - 3 chars and "..." (0: none; else 4..95).
+        struct { Color tone[T_N]; uint8_t clip; } value;
         struct { Look pressed, selected, disabled; Color edge; };   // button
         // list (stage 4b, plan decisions 5, 7): the empty words' second line top from r.y (0xFF none) and ink (kind 0:
         // the block's ink); the scrollbar: its left is x px from the list's right edge, w 1..4 wide, the list's height.
@@ -79,6 +85,9 @@ struct Block {
         // map (stage 5, plan decision 9): its inks ("inks": {...}), each defaulting to v1's: the panel, its frame, the
         // lattice, the rings and crosshair (edgeLit), the range label (text) and the N and counts (dim).
         struct { Color panel, edge, grid, ring, text, dim; } map;
+        // chart (stage 6a, plan decision 4): its inks ("inks": {...}), each defaulting to v1's: the panel, its frame and
+        // reference lines (edge), and NO HISTORY (text). The bars are the scene's band colour.
+        struct { Color panel, edge, text; } chart;
     };
     uint8_t rowH, nCells;
     uint16_t firstCell;
@@ -127,7 +136,7 @@ struct Theme {
 };
 
 // A colour: a v1 role name ("void" ... "red", themepack::ROLE_KEYS), "#rrggbb" or "mix:<role>,<role>,<n>/<d>"
-// (1 <= n < d <= 8). "band" (cells only) is read by the loader, not here.
+// (1 <= n < d <= 8). "band" (a cell's, or a block's ink) is read by the loader, not here.
 bool colourFrom(const char* s, Color& out);
 
 // Reads a theme-relative file ("theme.json", "sets/<id>.json", "screens/<id>.json") into buf.

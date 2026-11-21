@@ -491,7 +491,7 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
         if (l && l->ink.kind) inkC = l->ink;
         if (l && l->edge.kind) edge = l->edge;
     }
-    if (b.type == B_VALUE && st.tone > T_NEUTRAL && st.tone < T_N && b.tone[st.tone].kind) inkC = b.tone[st.tone];
+    if (b.type == B_VALUE && st.tone > T_NEUTRAL && st.tone < T_N && b.value.tone[st.tone].kind) inkC = b.value.tone[st.tone];
     const uint16_t ink = colour(inkC, pal::TEXT);
     if (bg.kind) scanr::box(s, b.r.x, b.r.y, b.r.w, b.r.h, colour(bg, pal::VOID));
     if (b.frame.art < v2lim::MAX_ART_FILES && a.art[b.frame.art]) scanr::nineInto(s, *a.art[b.frame.art], urect(b.r), b.frame.slice);

@@ -53,4 +53,9 @@ constexpr int MIN_MAP_W = 104;
 constexpr int MIN_MAP_H = 80;
 constexpr int MAX_MAP_W = 464;
 constexpr int MAX_MAP_H = 216;
+// Stage 6a (plan decisions 1, 4): the chart block's least height (v1's narrow-panel spark is 16 tall: uieng::detail) and a
+// value's clip (a char count; clip - 3 chars then "...").
+constexpr int MIN_CHART_H = 16;
+constexpr int MIN_CLIP = 4;
+constexpr int MAX_CLIP = 95;
 }  // namespace v2lim

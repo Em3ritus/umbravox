@@ -343,8 +343,8 @@ static void fields() {
     if (loads(withX("{\"type\":\"value\",\"rect\":[0,0,100,44],\"source\":\"rec.state\",\"template\":\"R {}\",\"show\":\"rec\",\"tones\":{\"alert\":\"#00ff00\"},"
                     "\"underline\":{\"y\":30,\"ink\":\"witchHi\",\"when\":\"on\"},\"align\":\"right\",\"valign\":\"bottom\",\"fit\":2}"), "fields: a full value block loads")) {
         const Block& b = T.blocks[T.screens[indexOf("x")].first];
-        expect(b.source == 5 /* S_REC */ && b.show == SH_REC && !strcmp(T.str(b.str), "R {}") && b.tone[T_ALERT].kind == 2 && b.tone[T_ALERT].v == 0x07E0 &&
-               b.tone[T_GOOD].kind == 1 && b.tone[T_GOOD].v == themepack::R_GREEN && b.ulY == 30 && b.ulWhen == UW_ON && b.ulInk.v == themepack::R_WITCHHI &&
+        expect(b.source == 5 /* S_REC */ && b.show == SH_REC && !strcmp(T.str(b.str), "R {}") && b.value.tone[T_ALERT].kind == 2 && b.value.tone[T_ALERT].v == 0x07E0 &&
+               b.value.tone[T_GOOD].kind == 1 && b.value.tone[T_GOOD].v == themepack::R_GREEN && b.ulY == 30 && b.ulWhen == UW_ON && b.ulInk.v == themepack::R_WITCHHI &&
                b.align == AL_RIGHT && b.valign == VA_BOTTOM && b.fit == 2, "fields: value fields stored");
     }
     if (loads(withX("{\"type\":\"value\",\"rect\":[0,0,100,44],\"source\":\"gps.fix\"}"), "fields: value default template")) {
@@ -438,7 +438,7 @@ static void engine_screen_loads() {
 }
 
 static void engine_rules() {
-    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\" (scan, codex, echoes, omens, files, mesh, domain)", "engine_rules: engine menu");
+    refuses(withEngine(scanBlocks(), "aspect"), "screen \"scan\": bad engine \"aspect\" (scan,codex,echoes,omens,files,mesh,domain,menu,detail)", "engine_rules: engine aspect");
     refuses(withEngine(body("scan") + "," + blk("badge", 124, 0, 62, 40)), "screen \"scan\": an engine screen cannot hold a classic block",
             "engine_rules: a classic block on an engine screen");
     {   Files f = withX(scanBlocks());
@@ -637,7 +637,7 @@ static void colour_forms() {
     expect(colourFrom("mix:witchHi,red,7/8", c) && c.kind == 3 && c.v == (uint16_t)(9 | 19 << 5 | 7 << 10 | 7 << 13), "colour_forms: mix:witchHi,red,7/8");
     for (const char* bad : {"mix:void,panel,3/3", "mix:x,panel,1/3", "mix:void,panel,0/3", "mix:void,panel,1/9", "mix:void,panel", "mix:void,panel,1/3x", "mix:#000000,panel,1/2", "band"})
         expect(!colourFrom(bad, c), std::string("colour_forms: refused ") + bad);
-    refuses(withX(text(0, 0, 100, 40, "A", ",\"ink\":\"band\"")), "screen \"x\": block 0: bad colour \"band\"", "colour_forms: band outside a cell");
+    refuses(withX(text(0, 0, 100, 40, "A", ",\"ink\":\"band\"")), "screen \"x\": block 0: ink \"band\" needs the detail screen", "colour_forms: band ink off the detail screen (stage 6a)");
     if (loads(withX(text(0, 0, 100, 40, "A", ",\"bg\":\"mix:void,panel,1/2\"")), "colour_forms: a mix bg loads"))
         expect(T.blocks[T.screens[indexOf("x")].first].bg.kind == 3, "colour_forms: stored as kind 3");
 }
@@ -677,7 +677,7 @@ static void parse_list_actions() {
 
 static void stage3_messages() {
     refuses(withX(blk("radar", 0, 0, 101, 101)), "screen \"x\": block 0: radar needs the scan screen", "stage3_messages: radar on x");
-    refuses(withEngine(scanBlocks(), "menu"), "screen \"scan\": bad engine \"menu\" (scan, codex, echoes, omens, files, mesh, domain)", "stage3_messages: engine menu");
+    refuses(withEngine(scanBlocks(), "attune"), "screen \"scan\": bad engine \"attune\" (scan,codex,echoes,omens,files,mesh,domain,menu,detail)", "stage3_messages: engine attune");
     Files f = withX(scanBlocks());
     f["screens/x.json"] = "{\"engine\":\"scan\",\"blocks\":[" + scanBlocks() + "]}";
     refuses(f, "scan is wrapped twice", "stage3_messages: scan wrapped twice");
@@ -712,7 +712,7 @@ static void engine_omens_files() {
         expect(T.screens[indexOf("omens")].engine == C_OMENS && T.screenFor(C_OMENS) == indexOf("omens"), "engine_omens_files: omens wraps C_OMENS");
     if (loads(withFiles(text(8, 52, 100, 20, "FILES")), "engine_omens_files: a files engine screen loads"))
         expect(T.screens[indexOf("files")].engine == C_FILES && T.screenFor(C_FILES) == indexOf("files"), "engine_omens_files: files wraps C_FILES");
-    refuses(withEngine(scanBlocks(), "detail"), "screen \"scan\": bad engine \"detail\" (scan, codex, echoes, omens, files, mesh, domain)", "engine_omens_files: engine detail");
+    refuses(withEngine(scanBlocks(), "aspect"), "screen \"scan\": bad engine \"aspect\" (scan,codex,echoes,omens,files,mesh,domain,menu,detail)", "engine_omens_files: engine aspect");
     expect(v2data::engineOf(v2data::S_OMEN_LEVEL) == C_OMENS && v2data::engineOf(v2data::S_OMEN_ROWS) == C_OMENS &&
            v2data::engineOf(v2data::S_FILE_CSIZE) == C_FILES && v2data::engineOf(v2data::S_FILE_ROWS) == C_FILES &&
            v2data::engineOf(v2data::M_OMENS_DETAIL) == C_OMENS && v2data::engineOf(v2data::M_FILES_CONFIRM) == C_FILES,
@@ -886,7 +886,7 @@ static Files withDomain(const std::string& blocks) {
 static std::string button(const std::string& act, const std::string& rect = "[8,224,96,44]") {
     return "{\"type\":\"button\",\"rect\":" + rect + ",\"label\":\"B\",\"on_tap\":\"" + act + "\"}";
 }
-static const char kEngineList[] = "(scan, codex, echoes, omens, files, mesh, domain)";
+static const char kEngineList[] = "(scan,codex,echoes,omens,files,mesh,domain,menu,detail)";
 static const char kMapSize[] = "map must be 104 to 464 px wide, 80 to 216 tall";
 
 static void engine_mesh_domain() {
@@ -906,7 +906,7 @@ static void mesh_modes() {
         expect(v2data::modeFrom(names[i], m) && m == modes[i] && v2data::engineOf(m) == C_MESH && !strcmp(v2data::modeName(m), names[i]),
                std::string("mesh_modes: ") + names[i] + " names its mode, on mesh");
     }
-    expect(v2data::M_N <= 16, "mesh_modes: the modes fit the 16-bit mask");
+    expect(v2data::M_N <= 64, "mesh_modes: the modes fit the 64-bit mask");
     {   // stage 5 Task 7: domain.empty (v1's "NO LOCATED APs" panel) and domain.header (the contacts count line), Domain only
         v2data::Mode m; v2data::Src s;
         expect(v2data::modeFrom("domain.empty", m) && m == v2data::M_DOMAIN_EMPTY && v2data::engineOf(m) == C_DOMAIN, "domain_modes: domain.empty names its mode, on domain");
@@ -1047,6 +1047,187 @@ static void para_fit() {
         expect(T.blocks[T.screens[indexOf("x")].first].fit == 2, "para_fit: text fit stored");
 }
 
+// ---- stage 6a: menu/detail engine screens, their sources, modes and actions, the chart block, band ink, value clip ----
+// An engine menu has no classic edges: it reaches omens, echoes, attune, aspect and files by its own go: buttons (mesh is
+// reached by the chrome of the classic scan). extra goes first, so its blocks are block 0...
+static std::string menuGo() {
+    std::string s;
+    const char* to[] = {"omens", "echoes", "attune", "aspect", "files"};
+    for (int i = 0; i < 5; ++i) s += "," + button(std::string("go:") + to[i], "[" + std::to_string(8 + i * 56) + ",224,48,44]");
+    return s;
+}
+static Files withMenu(const std::string& blocks, bool go = true) {
+    Files f = valid();
+    f["screens/menu.json"] = "{\"engine\":\"menu\",\"blocks\":[" + blocks + (go ? menuGo() : "") + "]}";
+    return f;
+}
+static Files withDetail(const std::string& blocks) {
+    Files f = valid();
+    f["screens/detail.json"] = "{\"engine\":\"detail\",\"blocks\":[" + blocks + "]}";
+    return f;
+}
+
+static void engine_menu_detail() {
+    if (loads(withMenu(text(8, 52, 100, 20, "MENU")), "engine_menu_detail: a menu engine screen loads"))
+        expect(T.screens[indexOf("menu")].engine == C_MENU && T.screenFor(C_MENU) == indexOf("menu") && T.menu == indexOf("menu") &&
+               T.classicBlock(indexOf("menu")) == -1, "engine_menu_detail: menu wraps C_MENU, is the theme's menu");
+    if (loads(withDetail(text(8, 52, 100, 20, "DETAIL")), "engine_menu_detail: a detail engine screen loads"))
+        expect(T.screens[indexOf("detail")].engine == C_DETAIL && T.screenFor(C_DETAIL) == indexOf("detail"), "engine_menu_detail: detail wraps C_DETAIL");
+    refuses(withEngine(scanBlocks(), "attune"), "screen \"scan\": bad engine \"attune\" (scan,codex,echoes,omens,files,mesh,domain,menu,detail)",
+            "engine_menu_detail: engine attune, the accepted names listed");
+    refuses(withMenu(text(8, 52, 100, 20, "MENU"), false), "screen \"omens\" cannot be reached from \"scan\"",
+            "engine_menu_detail: an engine menu has no classic edges");
+    {   Files f = withX(scanBlocks());   // a second menu wrapper
+        f["screens/x.json"] = "{\"engine\":\"menu\",\"blocks\":[" + text(8, 52, 100, 20, "M") + "]}";
+        refuses(f, "menu is wrapped twice", "engine_menu_detail: classic menu plus an engine menu screen"); }
+    {   Files f = withDetail(text(8, 52, 100, 20, "DETAIL"));   // the engine Detail still needs a row (as the classic one)
+        f["theme.json"] = manifest(allIds() + ",\"x\"");
+        f["screens/menu.json"] = std::string("{\"blocks\":[") + kMenuBody + ",{\"type\":\"button\",\"rect\":[0,276,96,44],\"label\":\"X\",\"on_tap\":\"go:x\"}]}";
+        f["screens/x.json"] = "{\"blocks\":[" + button("go:detail") + "]}";
+        refuses(f, "screen \"x\": block 0: go:detail needs a row (stage 4)", "engine_menu_detail: go:detail to an engine detail"); }
+    loads(valid(), "engine_menu_detail: classic menu and detail still load");
+}
+
+static void menu_detail_modes() {
+    const char* names[] = {"labels.brand", "labels.plain", "detail.gone", "detail.page0", "detail.page1", "detail.page2", "detail.ble",
+                           "detail.located", "detail.clients.unavailable", "detail.clients.none", "detail.clients.drops",
+                           "detail.clients.prev", "detail.clients.next"};
+    const v2data::Mode modes[] = {v2data::M_MENU_BRAND, v2data::M_MENU_PLAIN, v2data::M_DETAIL_GONE, v2data::M_DETAIL_PAGE0, v2data::M_DETAIL_PAGE1,
+                                  v2data::M_DETAIL_PAGE2, v2data::M_DETAIL_BLE, v2data::M_DETAIL_LOCATED, v2data::M_DETAIL_C_UNAVAIL,
+                                  v2data::M_DETAIL_C_NONE, v2data::M_DETAIL_C_DROPS, v2data::M_DETAIL_C_PREV, v2data::M_DETAIL_C_NEXT};
+    for (int i = 0; i < 13; ++i) {
+        v2data::Mode m;
+        expect(v2data::modeFrom(names[i], m) && m == modes[i] && v2data::engineOf(m) == (i < 2 ? C_MENU : C_DETAIL) && !strcmp(v2data::modeName(m), names[i]),
+               std::string("menu_detail_modes: ") + names[i] + " names its mode, on " + (i < 2 ? "menu" : "detail"));
+    }
+    expect(v2data::M_N == 25, "menu_detail_modes: M_N is 25");
+    if (loads(withMenu(text(8, 52, 100, 20, "A", ",\"when\":\"labels.plain\"")), "menu_detail_modes: labels.plain loads on menu"))
+        expect(first("menu").mode == v2data::M_MENU_PLAIN && !first("menu").modeNot, "menu_detail_modes: stored");
+    refuses(withMenu(text(8, 52, 100, 20, "A", ",\"when\":\"detail.page2\"")), "screen \"menu\": block 0: detail.page2 needs the detail screen",
+            "menu_detail_modes: detail.page2 on menu");
+    refuses(withDetail(text(8, 52, 100, 20, "A", ",\"when\":\"labels.brand\"")), "screen \"detail\": block 0: labels.brand needs the menu screen",
+            "menu_detail_modes: labels.brand on detail");
+    if (loads(withDetail(text(8, 52, 100, 20, "A", ",\"when\":\"!detail.clients.unavailable\"")), "menu_detail_modes: !detail.clients.unavailable loads on detail"))
+        expect(first("detail").mode == v2data::M_DETAIL_C_UNAVAIL && first("detail").modeNot, "menu_detail_modes: negated, stored");
+    refuses(withX(text(8, 52, 100, 20, "A", ",\"when\":\"detail.gone\"")), "screen \"x\": block 0: detail.gone needs the detail screen",
+            "menu_detail_modes: detail.gone on a plain screen");
+    refuses(withDetail(text(8, 52, 100, 20, "A", ",\"when\":\"detail.page3\"")), "screen \"detail\": block 0: bad when", "menu_detail_modes: no detail.page3");
+}
+
+static void detail_sources() {
+    const char* names[] = {"detail.name", "detail.addr", "detail.band", "detail.rssi", "detail.page", "detail.auth", "detail.cipher",
+                           "detail.where0", "detail.where1", "detail.seen", "detail.threat", "detail.why",
+                           "detail.fact0", "detail.fact1", "detail.fact2", "detail.fact3", "detail.fact4", "detail.fact5", "detail.fact6",
+                           "detail.clients.head", "detail.clients.range", "detail.clients.drops",
+                           "detail.client0.l0", "detail.client0.l1", "detail.client0.l2", "detail.client1.l0", "detail.client1.l1", "detail.client1.l2"};
+    static_assert(sizeof names / sizeof names[0] == 28, "28 detail sources");
+    for (int i = 0; i < 28; ++i) {
+        v2data::Src s;
+        expect(v2data::srcFrom(names[i], s) && s == v2data::S_DETAIL_NAME + i && v2data::engineOf(s) == C_DETAIL && !v2data::paraSrc(s) &&
+               !v2data::listSrc(s) && !strcmp(v2data::srcName(s), names[i]), std::string("detail_sources: ") + names[i] + " is a value on detail");
+    }
+    expect(v2data::S_DETAIL_C1L2 + 1 == v2data::S_N, "detail_sources: the detail sources end the list");
+    if (loads(withDetail(blk("value", 8, 52, 100, 20, ",\"source\":\"detail.fact6\"")), "detail_sources: detail.fact6 on a value loads"))
+        expect(first("detail").source == v2data::S_DETAIL_FACT6, "detail_sources: stored");
+    refuses(withDetail(para("detail.fact6", 12, 1)), "screen \"detail\": block 0: bad source", "detail_sources: detail.fact6 on a para");
+    for (const char* v : {"detail.raw.ssid", "detail.raw.", "detail.fact7", "detail.client2.l0", "detail.clients", "detail.name "})
+        refuses(withDetail(blk("value", 8, 52, 100, 20, std::string(",\"source\":\"") + v + "\"")),
+                (std::string("screen \"detail\": block 0: unknown source \"") + v + "\"").c_str(), std::string("detail_sources: ") + v + " unknown");
+    refuses(withCodex(codexList() + "," + blk("value", 400, 52, 76, 20, ",\"source\":\"detail.name\"")), "screen \"codex\": block 1: detail.name needs the detail screen",
+            "detail_sources: detail.name on codex");
+    refuses(withMenu(blk("value", 8, 52, 100, 20, ",\"source\":\"detail.clients.head\"")), "screen \"menu\": block 0: detail.clients.head needs the detail screen",
+            "detail_sources: detail.clients.head on menu");
+}
+
+static void detail_actions() {
+    const char* ids[] = {"scan"};
+    const char* acts[] = {"detail:more", "client:prev", "client:next"};
+    for (int i = 0; i < 3; ++i) {
+        Action a{0, 0}; char why[64] = "";
+        expect(v2nav::parseAction(acts[i], ids, 1, a, why, sizeof why) && a.kind == v2nav::ACT_DETAIL && a.arg == i &&
+               v2nav::actionEngine(a.kind) == C_DETAIL && !strcmp(v2nav::actionName(a.kind, a.arg), acts[i]),
+               std::string("detail_actions: ") + acts[i] + " parses (arg " + std::to_string(i) + "), needs detail");
+        loads(withDetail(button(acts[i])), std::string("detail_actions: ") + acts[i] + " on detail");
+    }
+    {   Action a{0, 0}; char why[64] = "";
+        for (const char* bad : {"detail:", "detail:less", "client:", "client:first", "detail:more ", "clients:next"})
+            expect(!v2nav::parseAction(bad, ids, 1, a, why, sizeof why), std::string("detail_actions: \"") + bad + "\" refused"); }
+    refuses(withCodex(codexList() + "," + button("detail:more", "[400,224,76,44]")), "screen \"codex\": block 1: detail:more needs the detail screen",
+            "detail_actions: detail:more on codex");
+    refuses(withCodex(codexList() + "," + button("client:next", "[400,224,76,44]")), "screen \"codex\": block 1: client:next needs the detail screen",
+            "detail_actions: client:next on codex");
+    loads(withDetail("{\"type\":\"button\",\"rect\":[8,224,96,44],\"label\":\"B\",\"on_tap\":\"back\",\"on_hold\":\"client:prev\"}"),
+          "detail_actions: client:prev as on_hold on detail");
+    refuses(withX("{\"type\":\"button\",\"rect\":[8,224,96,44],\"label\":\"B\",\"on_tap\":\"back\",\"on_hold\":\"client:prev\"}"),
+            "screen \"x\": block 0: client:prev needs the detail screen", "detail_actions: client:prev on_hold on a plain screen");
+}
+
+static void chart_keys() {
+    static const char kBody[] = "screen \"detail\": block 0: chart must sit inside the body (8, 52, 464 x 216)";
+    static const char kTall[] = "screen \"detail\": block 0: chart must be at least 16 px tall";
+    if (loads(withDetail(blk("chart", 8, 224, 464, 44)), "chart_keys: v1's chart rect loads")) {
+        const Block& b = first("detail");
+        expect(b.type == B_CHART && rectIs(b.r, 8, 224, 464, 44), "chart_keys: a chart block at its rect");
+        expect(b.chart.panel.kind == 3 && b.chart.panel.v == (uint16_t)(themepack::R_VOID | themepack::R_PANEL << 5 | 1 << 10 | 1 << 13) &&
+               b.chart.edge.kind == 1 && b.chart.edge.v == themepack::R_EDGE && b.chart.text.kind == 1 && b.chart.text.v == themepack::R_DIM,
+               "chart_keys: inks default to v1's (mix:void,panel,1/2, edge, dim)");
+    }
+    if (loads(withDetail(blk("chart", 8, 224, 464, 44, ",\"inks\":{\"text\":\"bright\",\"panel\":\"#102030\"}")), "chart_keys: inks load")) {
+        const Block& b = first("detail");
+        expect(b.chart.text.kind == 1 && b.chart.text.v == themepack::R_BRIGHT && b.chart.panel.kind == 2 && b.chart.edge.kind == 1 &&
+               b.chart.edge.v == themepack::R_EDGE, "chart_keys: inks stored, the rest default");
+    }
+    loads(withDetail(blk("chart", 8, 224, 464, 16)), "chart_keys: height 16 loads");
+    refuses(withDetail(blk("chart", 8, 224, 464, 15)), kTall, "chart_keys: height 15");
+    loads(withDetail(blk("chart", 8, 52, 464, 216)), "chart_keys: the whole body loads");
+    refuses(withDetail(blk("chart", 0, 224, 464, 44)), kBody, "chart_keys: a chart left of the body");
+    refuses(withDetail(blk("chart", 8, 240, 464, 44)), kBody, "chart_keys: a chart past the body's foot");
+    refuses(withDetail(blk("chart", 8, 20, 464, 44)), kBody, "chart_keys: a chart over the header");
+    refuses(withDetail(blk("chart", 8, 224, 464, 44) + "," + blk("chart", 8, 100, 464, 44)), "screen \"detail\": more than one chart", "chart_keys: two charts");
+    refuses(withDomain(blk("chart", 8, 224, 464, 44)), "screen \"domain\": block 0: chart needs the detail screen", "chart_keys: a chart on domain");
+    refuses(withX(blk("chart", 8, 224, 464, 44)), "screen \"x\": block 0: chart needs the detail screen", "chart_keys: a chart on a plain screen");
+    for (const char* ink : {"grid", "ring", "dim", "bars"})
+        refuses(withDetail(blk("chart", 8, 224, 464, 44, std::string(",\"inks\":{\"") + ink + "\":\"edge\"}")), "screen \"detail\": block 0: bad inks",
+                std::string("chart_keys: ink ") + ink + " refused on a chart");
+    refuses(withDetail(blk("chart", 8, 224, 464, 44, ",\"inks\":{\"edge\":\"edge\",\"edge\":\"dim\"}")), "screen \"detail\": block 0: bad inks", "chart_keys: an ink twice");
+    for (const char* k : {"\"bg\":\"void\"", "\"on_tap\":\"back\"", "\"when\":\"detail.page0\"", "\"ink\":\"dim\""})
+        refuses(withDetail(blk("chart", 8, 224, 464, 44, std::string(",") + k)),
+                (std::string("screens/detail.json: unknown key \"") + std::string(k).substr(1, std::string(k).find('"', 1) - 1) + "\"").c_str(),
+                std::string("chart_keys: ") + k + " refused on a chart");
+    loads(withDomain(blk("map", 328, 52, 144, 168, ",\"inks\":{\"grid\":\"edge\",\"dim\":\"text\"}")), "chart_keys: a map's grid and dim inks still load");
+}
+
+static void band_ink() {
+    if (loads(withDetail(text(8, 52, 100, 20, "A", ",\"ink\":\"band\"")), "band_ink: \"ink\": \"band\" on detail loads"))
+        expect(first("detail").ink.kind == 5, "band_ink: stored as kind 5");
+    if (loads(withDetail(blk("value", 8, 52, 100, 20, ",\"source\":\"detail.band\",\"ink\":\"band\"")), "band_ink: a value's band ink on detail loads"))
+        expect(first("detail").ink.kind == 5, "band_ink: value ink kind 5");
+    refuses(withEngine(scanBlocks() + "," + text(200, 276, 100, 20, "A", ",\"ink\":\"band\"")), "screen \"scan\": block 6: ink \"band\" needs the detail screen",
+            "band_ink: band ink on scan");
+    refuses(withMenu(text(8, 52, 100, 20, "A", ",\"ink\":\"band\"")), "screen \"menu\": block 0: ink \"band\" needs the detail screen", "band_ink: band ink on menu");
+    refuses(withDetail(text(8, 52, 100, 20, "A", ",\"bg\":\"band\"")), "screen \"detail\": block 0: bad colour \"band\"", "band_ink: a bg band refused (ink only)");
+    refuses(withDetail(text(8, 52, 100, 20, "A", ",\"underline\":{\"y\":19,\"ink\":\"band\"}")), "screen \"detail\": block 0: bad colour \"band\"",
+            "band_ink: an underline's band refused");
+    refuses(withDetail(blk("chart", 8, 224, 464, 44, ",\"inks\":{\"text\":\"band\"}")), "screen \"detail\": block 0: bad colour \"band\"", "band_ink: a chart ink band refused");
+    loads(withCodex(codexList()), "band_ink: a codex cell's band still loads");
+}
+
+static void value_clip() {
+    if (loads(withDetail(blk("value", 8, 52, 100, 20, ",\"source\":\"detail.fact0\",\"clip\":61")), "value_clip: clip 61 loads"))
+        expect(first("detail").value.clip == 61, "value_clip: stored");
+    if (loads(withDetail(blk("value", 8, 52, 100, 20, ",\"source\":\"detail.fact0\"")), "value_clip: no clip loads"))
+        expect(first("detail").value.clip == 0, "value_clip: 0 (none) by default");
+    loads(withDetail(blk("value", 8, 52, 100, 20, ",\"source\":\"detail.fact0\",\"clip\":4")), "value_clip: clip 4 loads");
+    loads(withDetail(blk("value", 8, 52, 100, 20, ",\"source\":\"detail.fact0\",\"clip\":95")), "value_clip: clip 95 loads");
+    loads(withX(blk("value", 8, 52, 100, 20, ",\"source\":\"gps.fix\",\"clip\":12")), "value_clip: clip on any value block");
+    for (const char* bad : {"3", "96", "\"61\"", "0", "-1", "true"})
+        refuses(withDetail(blk("value", 8, 52, 100, 20, std::string(",\"source\":\"detail.fact0\",\"clip\":") + bad)), "screen \"detail\": block 0: bad clip",
+                std::string("value_clip: clip ") + bad);
+    refuses(withDetail(text(8, 52, 100, 20, "A", ",\"clip\":12")), "screens/detail.json: unknown key \"clip\"", "value_clip: clip on a text block");
+    if (loads(withDetail(blk("value", 8, 52, 100, 20, ",\"source\":\"detail.fact0\",\"clip\":61,\"tones\":{\"alert\":\"red\"}")), "value_clip: clip with tones"))
+        expect(first("detail").value.clip == 61 && first("detail").value.tone[T_ALERT].v == themepack::R_RED, "value_clip: clip and tones both kept");
+}
+
 int main() {
     valid_theme_loads(); start_not_first(); classic_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
@@ -1057,6 +1238,7 @@ int main() {
     list_loads(); engine_codex_echoes(); list_rules(); list_needs_engine(); colour_forms(); button_edge_disabled(); parse_list_actions(); stage3_messages();
     engine_omens_files(); mode_keys(); para_keys(); para_align(); list_ext_keys(); row_actions(); new_actions_need_screen();
     engine_mesh_domain(); mesh_modes(); mesh_sources(); screen_actions(); map_keys(); para_fit();
+    engine_menu_detail(); menu_detail_modes(); detail_sources(); detail_actions(); chart_keys(); band_ink(); value_clip();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

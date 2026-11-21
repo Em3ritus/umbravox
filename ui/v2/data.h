@@ -31,6 +31,8 @@ namespace v2data {
 // engine screen only. Stage 5 (plan decisions 4, 8): Mesh's page text (values; mesh.lines and mesh.help are para sources)
 // and Domain's list and range, each on its own engine screen only. The prefixes "mesh.node.", "mesh.local." and "mesh.net."
 // are reserved for later per-number sources (the B door): no name here uses them, so the loader refuses them as unknown.
+// Stage 6a (plan Names): Detail's text (detr::DetailText; values only, on the detail engine screen). The prefix "detail.raw."
+// is reserved likewise.
 enum Src : uint8_t { S_GPS_FIX, S_MESH_NODES, S_BRIDGE, S_BATTERY, S_SD, S_REC, S_POI, S_TITLE,
                      S_WIFI, S_WIFI5, S_BLE, S_CHANNEL, S_PICK, S_ACTIVE, S_PSTATUS,
                      S_CODEX_ROWS, S_ECHO_ROWS, S_CODEX_RANGE, S_CODEX_TOTAL, S_CODEX_FILTER,
@@ -38,7 +40,12 @@ enum Src : uint8_t { S_GPS_FIX, S_MESH_NODES, S_BRIDGE, S_BATTERY, S_SD, S_REC, 
                      S_OMEN_ROWS, S_FILE_ROWS, S_OMEN_LEVEL, S_OMEN_DETAIL, S_OMEN_DPAGE,
                      S_FILE_STATUS, S_FILE_RANGE, S_FILE_DELETE, S_FILE_CNAME, S_FILE_CSIZE,
                      S_MESH_TITLE, S_MESH_HINT, S_MESH_LINE0, S_MESH_LINES, S_MESH_ENROLL, S_MESH_HELP,
-                     S_DOMAIN_ROWS, S_DOMAIN_RANGE, S_DOMAIN_HEADER, S_N };
+                     S_DOMAIN_ROWS, S_DOMAIN_RANGE, S_DOMAIN_HEADER,
+                     S_DETAIL_NAME, S_DETAIL_ADDR, S_DETAIL_BAND, S_DETAIL_RSSI, S_DETAIL_PAGE, S_DETAIL_AUTH, S_DETAIL_CIPHER,
+                     S_DETAIL_WHERE0, S_DETAIL_WHERE1, S_DETAIL_SEEN, S_DETAIL_THREAT, S_DETAIL_WHY,
+                     S_DETAIL_FACT0, S_DETAIL_FACT1, S_DETAIL_FACT2, S_DETAIL_FACT3, S_DETAIL_FACT4, S_DETAIL_FACT5, S_DETAIL_FACT6,
+                     S_DETAIL_CHEAD, S_DETAIL_CRANGE, S_DETAIL_CDROPS,
+                     S_DETAIL_C0L0, S_DETAIL_C0L1, S_DETAIL_C0L2, S_DETAIL_C1L0, S_DETAIL_C1L1, S_DETAIL_C1L2, S_N };
 
 inline const char* srcName(Src s) {
     static const char* const k[S_N] = {"gps.fix", "mesh.nodes", "bridge.state", "power.battery",
@@ -50,7 +57,13 @@ inline const char* srcName(Src s) {
                                        "omens.rows", "files.rows", "omens.level", "omens.detail", "omens.detail_page",
                                        "files.status", "files.range", "files.delete", "files.confirm_name", "files.confirm_size",
                                        "mesh.title", "mesh.hint", "mesh.line0", "mesh.lines", "mesh.enroll", "mesh.help",
-                                       "domain.rows", "domain.range", "domain.header"};
+                                       "domain.rows", "domain.range", "domain.header",
+                                       "detail.name", "detail.addr", "detail.band", "detail.rssi", "detail.page", "detail.auth", "detail.cipher",
+                                       "detail.where0", "detail.where1", "detail.seen", "detail.threat", "detail.why",
+                                       "detail.fact0", "detail.fact1", "detail.fact2", "detail.fact3", "detail.fact4", "detail.fact5", "detail.fact6",
+                                       "detail.clients.head", "detail.clients.range", "detail.clients.drops",
+                                       "detail.client0.l0", "detail.client0.l1", "detail.client0.l2",
+                                       "detail.client1.l0", "detail.client1.l1", "detail.client1.l2"};
     return s < S_N ? k[s] : "";
 }
 inline bool srcFrom(const char* name, Src& out) {
@@ -67,15 +80,23 @@ enum DomainField : uint8_t { DOF_LABEL, DOF_BAND, DOF_RSSI, DOF_CHAN, DOF_MAC, D
 
 // A screen mode (stage 4b, plan decision 1): a block's "when" shows it only while the mode is on (or off, negated).
 // M_NONE (0, so a zeroed Block has no mode): always shown. M_N: the count. Stage 5 (plan decision 3): Mesh's page kinds;
-// node_ok / node_stale split node by v1's amber rule (!known || ageS >= 10), since a block has one "when".
+// node_ok / node_stale split node by v1's amber rule (!known || ageS >= 10), since a block has one "when". Stage 6a (plan
+// Names): Menu's label set (engine menu) and Detail's states (engine detail).
 enum Mode : uint8_t { M_NONE, M_OMENS_DETAIL, M_FILES_CONFIRM,
                       M_MESH_HANDHELD, M_MESH_NODE, M_MESH_NODE_OK, M_MESH_NODE_STALE, M_MESH_NETWORK,
-                      M_MESH_SCANNING, M_MESH_CONNECTION, M_MESH_PAIRING, M_DOMAIN_EMPTY, M_N };
+                      M_MESH_SCANNING, M_MESH_CONNECTION, M_MESH_PAIRING, M_DOMAIN_EMPTY,
+                      M_MENU_BRAND, M_MENU_PLAIN,
+                      M_DETAIL_GONE, M_DETAIL_PAGE0, M_DETAIL_PAGE1, M_DETAIL_PAGE2, M_DETAIL_BLE, M_DETAIL_LOCATED,
+                      M_DETAIL_C_UNAVAIL, M_DETAIL_C_NONE, M_DETAIL_C_DROPS, M_DETAIL_C_PREV, M_DETAIL_C_NEXT, M_N };
 static_assert(M_N <= 64, "the runner's mode mask (modeBits) is 64 bits");
 inline const char* modeName(Mode m) {
     static const char* const k[M_N] = {"", "omens.detail", "files.confirm",
                                        "mesh.handheld", "mesh.node", "mesh.node_ok", "mesh.node_stale", "mesh.network",
-                                       "mesh.scanning", "mesh.connection", "mesh.pairing", "domain.empty"};
+                                       "mesh.scanning", "mesh.connection", "mesh.pairing", "domain.empty",
+                                       "labels.brand", "labels.plain",
+                                       "detail.gone", "detail.page0", "detail.page1", "detail.page2", "detail.ble", "detail.located",
+                                       "detail.clients.unavailable", "detail.clients.none", "detail.clients.drops",
+                                       "detail.clients.prev", "detail.clients.next"};
     return m < M_N ? k[m] : "";
 }
 inline bool modeFrom(const char* name, Mode& out) {
@@ -88,6 +109,8 @@ inline v2theme::Classic engineOf(Mode m) {
     if (m == M_FILES_CONFIRM) return v2theme::C_FILES;
     if (m >= M_MESH_HANDHELD && m <= M_MESH_PAIRING) return v2theme::C_MESH;
     if (m == M_DOMAIN_EMPTY) return v2theme::C_DOMAIN;
+    if (m == M_MENU_BRAND || m == M_MENU_PLAIN) return v2theme::C_MENU;
+    if (m >= M_DETAIL_GONE && m <= M_DETAIL_C_NEXT) return v2theme::C_DETAIL;
     return v2theme::C_N;
 }
 
@@ -145,6 +168,7 @@ inline v2theme::Classic engineOf(Src s) {
     if (s >= S_FILE_STATUS && s <= S_FILE_CSIZE) return v2theme::C_FILES;
     if (s >= S_MESH_TITLE && s <= S_MESH_HELP) return v2theme::C_MESH;
     if (s == S_DOMAIN_ROWS || s == S_DOMAIN_RANGE || s == S_DOMAIN_HEADER) return v2theme::C_DOMAIN;
+    if (s >= S_DETAIL_NAME && s <= S_DETAIL_C1L2) return v2theme::C_DETAIL;
     return v2theme::C_N;
 }
 // A para source: only a para block reads it (firmware multi-line text, plan decision 2), never a value block.

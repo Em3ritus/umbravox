@@ -20,19 +20,25 @@ enum ActionKind : uint8_t { ACT_NONE, ACT_GO, ACT_BACK, ACT_MENU, ACT_MARK_POI, 
                             // stage 5 (plan decisions 6, 7): Mesh's commands (arg = kMeshActs index; the Mesh engine screen only),
                             // Domain's range step (arg 0 -, 1 +; the Domain engine screen only), and FLEET SETTINGS (Attune on its
                             // NODES tab, as v1's node-tune; any screen)
-                            ACT_MESH, ACT_RANGE, ACT_OPEN_FLEET };
+                            ACT_MESH, ACT_RANGE, ACT_OPEN_FLEET,
+                            // stage 6a (plan Names): Detail's MORE and client paging (arg = kDetailActs index; the Detail engine screen only)
+                            ACT_DETAIL };
 
 // Stage 5: ACT_MESH's args in order (plan decision 7) and ACT_RANGE's.
 inline constexpr const char* kMeshActs[] = {"mesh:prev", "mesh:next", "mesh:scanning", "mesh:connection", "mesh:network", "mesh:enroll", "mesh:reset"};
 inline constexpr int kNMeshActs = sizeof kMeshActs / sizeof kMeshActs[0];
 inline constexpr const char* kRangeActs[] = {"range:-", "range:+"};
+// Stage 6a: ACT_DETAIL's args in order.
+inline constexpr const char* kDetailActs[] = {"detail:more", "client:prev", "client:next"};
+inline constexpr int kNDetailActs = sizeof kDetailActs / sizeof kDetailActs[0];
 
 // Stage 4b: the screen-bound actions' names and the engine screen each needs (C_N: any screen). Stage 5: Mesh's and
-// Domain's, named by their arg.
+// Domain's, named by their arg. Stage 6a: Detail's, named by their arg.
 inline const char* actionName(uint8_t kind, uint8_t arg = 0) {
     static const char* const k[] = {"alert.test", "alert.close", "files.refresh", "files.delete", "files.yes", "files.no"};
     if (kind == ACT_MESH) return arg < kNMeshActs ? kMeshActs[arg] : "";
     if (kind == ACT_RANGE) return arg < 2 ? kRangeActs[arg] : "";
+    if (kind == ACT_DETAIL) return arg < kNDetailActs ? kDetailActs[arg] : "";
     return kind >= ACT_ALERT_TEST && kind <= ACT_FILES_NO ? k[kind - ACT_ALERT_TEST] : "";
 }
 inline v2theme::Classic actionEngine(uint8_t kind) {
@@ -40,6 +46,7 @@ inline v2theme::Classic actionEngine(uint8_t kind) {
     if (kind >= ACT_FILES_REFRESH && kind <= ACT_FILES_NO) return v2theme::C_FILES;
     if (kind == ACT_MESH) return v2theme::C_MESH;
     if (kind == ACT_RANGE) return v2theme::C_DOMAIN;
+    if (kind == ACT_DETAIL) return v2theme::C_DETAIL;
     return v2theme::C_N;
 }
 
@@ -66,6 +73,8 @@ inline bool parseAction(const char* s, const char* const* ids, int nIds, v2theme
         if (!strcmp(s, kMeshActs[i])) { out = v2theme::Action{ACT_MESH, (uint8_t)i}; return true; }
     for (int i = 0; i < 2; ++i)
         if (!strcmp(s, kRangeActs[i])) { out = v2theme::Action{ACT_RANGE, (uint8_t)i}; return true; }
+    for (int i = 0; i < kNDetailActs; ++i)
+        if (!strcmp(s, kDetailActs[i])) { out = v2theme::Action{ACT_DETAIL, (uint8_t)i}; return true; }
     if (!strcmp(s, "open:fleet")) { out = v2theme::Action{ACT_OPEN_FLEET, 0}; return true; }
     if (!strncmp(s, "go:", 3)) {
         for (int i = 0; i < nIds; ++i)
