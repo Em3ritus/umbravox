@@ -6,7 +6,7 @@
 //   v2: Engine::commit (its schedule drained without drawing) + Runner::present + v2frame::slice
 // The session: entry; rows ageing (the scene clock, Echoes' ages every second); one row's rssi every 10th frame; NEXT
 // at 60; a 3-row drag back at 120..122; PREV at 180; leave and re-enter at 240. Exit 1 when v2 composes more pixels
-// in total than v1, or its median time per drawn frame is over 1.08x v1's (best of 3). Stage-4 plan Task 7.
+// in total than v1, or its median time per drawn frame is over 1.08x v1's (best of 3). Stage-4 plan Task 7. Stage 5 adds Mesh (every page kind) and Domain (3 rows, full dots).
 #include "../ui/v2/runner.h"
 #include "../ui/v2/frame.h"
 #include "../ui/v2/builtin.h"
@@ -14,6 +14,8 @@
 #include "../ui/echoes_present.h"
 #include "../ui/omens_present.h"
 #include "../ui/files_present.h"
+#include "../ui/mesh_present.h"
+#include "../ui/domain_present.h"
 #include "v2_loop.h"
 #include <algorithm>
 #include <chrono>
@@ -123,6 +125,48 @@ struct FileConfirm {   // a 20-frame cycle: list with row 1 selected (0..4), DEL
     }
 };
 
+// Stage 5: Mesh (one session per page kind) and Domain (3 rows, every dot and track point the store holds). The board's
+// frame shape: a scene change every frame (ages tick, counters climb, dots drift), so every frame redraws the body.
+template <int KIND>   // 0 handheld, 1 node scanning fresh, 2 scanning stale, 3 connection fresh, 4 connection stale, 5 network
+struct MeshPage {
+    int off = 0;
+    void step(int, int) {}
+    void fill(mshpres::MeshStore& st, uint8_t theme, int i, int) {
+        st.begin(theme, 5000 + 16 * (uint32_t)i);
+        st.gps({true, 3, 12, 500}); st.status(3, true, 78, scanr::Rec::Off);
+        st.header(0, false, 6, i % 7, KIND == 5 ? 2 : 0, KIND == 5 ? 200 - i / 2 : 0);
+        st.coordNodes(0);
+        ui::LocalDiagnostics l; l.valid = true; l.active = true; l.connected = true; l.dwellMs = 220; l.started = 120 + i; l.completed = 118 + i / 3;
+        l.failed = 1; l.omitted = 2; l.bridgeMode = 1; l.bridgeQueued = (uint16_t)(i % 9); l.rxDrops = 4; l.txRetries = 5;
+        st.local(l);
+        st.page(KIND == 0 ? 0 : KIND == 5 ? 255 : (KIND <= 2 ? 1 : 2));
+        st.target(220, 0, true);
+        const bool stale = KIND == 2 || KIND == 4;
+        for (int n = 0; n < 2; ++n) {
+            ui::NodeDiagnostics d; d.known = true; d.active = true; d.camp = true; d.hasReport = true; d.reportAgeS = 2 + i % 3;
+            d.assignedCount = 3; d.assignedChannels[0] = 1; d.assignedChannels[1] = 6; d.assignedChannels[2] = 11;
+            d.dwellMs = 220; d.depth = (uint16_t)(3 + i % 5); d.capacity = 16; d.peak = 9; d.drops = 4 + i / 20; d.sendFailed = 2; d.reportRejected = 1; d.scanFailed = 5;
+            d.ageS = (stale ? 12 : 3) + i % 5;
+            const uint8_t id[3] = {0x10, 0xAA, (uint8_t)(1 + n)};
+            st.addNode(id, 3 + (uint32_t)n + i % 4, (uint8_t)(n * 3 + i % 5), true, d);
+        }
+    }
+};
+struct DomainFull {
+    void step(int, int) {}
+    void fill(dompres::DomainStore& st, uint8_t theme, int i, int) {
+        st.begin(theme, 5000 + 16 * (uint32_t)i);
+        st.gps({true, 3, 12, 500}); st.status(3, true, 78, scanr::Rec::Off);
+        for (int k = 0; k < dompres::DomainStore::MAXDOTS; ++k) st.addDot(((k * 37 + i) % 91) - 45, ((k * 53 + i * 2) % 81) - 40, (uint8_t)(k % 3), k % 11 == 0);
+        for (int k = 0; k < dompres::DomainStore::MAXTRACK; ++k) st.addTrack(-30 + k + i % 5, 20 - k);
+        st.counts(dompres::DomainStore::MAXDOTS, 90, 26, 250);
+        st.addRow("w:aabbccddeeff", "FLOCK-CAM", 0, -52 - i % 4, 6, "AA:BB:CC:DD:EE:FF");
+        st.addRow("w:112233445566", "ROUTER-5G", 1, -67, 44, "11:22:33:44:55:66");
+        st.addRow("b:665544332211", "TILE-TAG", 2, -80 + i % 3, 0, "66:55:44:33:22:11");
+        st.page(1, 3, 9);
+    }
+};
+
 struct Run { std::vector<uint32_t> drawn, us; };
 
 template <class Engine, class Scene, class Sess = Script>
@@ -178,6 +222,8 @@ struct Feed {
         if constexpr (std::is_same_v<Engine, codpres::CodexEngine>) d.sc.codex = &e.scene();
         else if constexpr (std::is_same_v<Engine, echpres::EchoEngine>) d.sc.echoes = &e.scene();
         else if constexpr (std::is_same_v<Engine, omnpres::OmenEngine>) { d.sc.omens = &e.scene(); d.omenOffset = sc.off; }
+        else if constexpr (std::is_same_v<Engine, mshpres::MeshEngine>) d.sc.mesh = &e.scene();
+        else if constexpr (std::is_same_v<Engine, dompres::DomainEngine>) d.sc.domain = &e.scene();
         else d.sc.files = &e.scene();
         return d;
     }
@@ -235,6 +281,14 @@ int main() {
         ok &= gate<omnpres::OmenEngine, omnr::OmenScene, OmenDetail>("OMDETAIL", theme, builtin, v2theme::C_OMENS, &omnr::composeStrip, oper);
         ok &= gate<flspres::FilesEngine, flsr::FilesScene, FileList>("FILES", theme, builtin, v2theme::C_FILES, &flsr::composeStrip, fper);
         ok &= gate<flspres::FilesEngine, flsr::FilesScene, FileConfirm>("FCONFIRM", theme, builtin, v2theme::C_FILES, &flsr::composeStrip, fper);
+        using MP = mshpres::MeshEngine; using MS = mshr::MeshScene;
+        ok &= gate<MP, MS, MeshPage<0>>("MHAND", theme, builtin, v2theme::C_MESH, &mshr::composeStrip, 0);
+        ok &= gate<MP, MS, MeshPage<1>>("MSCANOK", theme, builtin, v2theme::C_MESH, &mshr::composeStrip, 0);
+        ok &= gate<MP, MS, MeshPage<2>>("MSCANST", theme, builtin, v2theme::C_MESH, &mshr::composeStrip, 0);
+        ok &= gate<MP, MS, MeshPage<3>>("MCONNOK", theme, builtin, v2theme::C_MESH, &mshr::composeStrip, 0);
+        ok &= gate<MP, MS, MeshPage<4>>("MCONNST", theme, builtin, v2theme::C_MESH, &mshr::composeStrip, 0);
+        ok &= gate<MP, MS, MeshPage<5>>("MNET", theme, builtin, v2theme::C_MESH, &mshr::composeStrip, 0);
+        ok &= gate<dompres::DomainEngine, domr::DomainScene, DomainFull>("DOMAIN", theme, builtin, v2theme::C_DOMAIN, &domr::composeStrip, 0);
     }
     printf("bench_v2_lists: %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
