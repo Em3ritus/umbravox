@@ -7,6 +7,7 @@
 #include "codex_fixture.h"
 #include "v2_list_fixture.h"
 #include "v2_omens_files_fixture.h"
+#include "v2_mesh_domain_fixture.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -337,6 +338,252 @@ static void mode_flip_cancels_press() {
     expect(!f.r.tapHit(pYesOld, f.c(), o), "mode_flip_cancels_press: confirm -> list -> confirm: a YES hit from the first confirm does nothing");
 }
 
+// ---- stage 5: Mesh's and Domain's taps (plan decisions 6-8; review focus 1-4) ----
+static v2theme::Theme MD5, DM5;
+// Mesh: v1's command rects, NETWORK and ENROLL in the same rect (ENROLL appears where the finger is, review focus 2), plus a
+// SCANNING and an ENROLL with no "when" (a theme that shows them on every page: they reach only what v1's hits reach).
+static std::string meshTouchBlocks() {
+    const std::string N = ",\"when\":\"mesh.node\"}", W = ",\"when\":\"mesh.network\"}", NW = ",\"when\":\"!mesh.network\"}";
+    return "{\"type\":\"button\",\"rect\":[8,52,44,44],\"label\":\"<\",\"on_tap\":\"mesh:prev\"},"
+           "{\"type\":\"button\",\"rect\":[428,52,44,44],\"label\":\">\",\"on_tap\":\"mesh:next\"},"
+           "{\"type\":\"value\",\"rect\":[56,60,300,10],\"source\":\"mesh.title\"},"
+           "{\"type\":\"para\",\"rect\":[8,100,464,56],\"source\":\"mesh.lines\",\"scale\":1,\"text_x\":4,\"line_h\":12,\"lines\":4" + N +
+           ",{\"type\":\"button\",\"rect\":[8,224,116,44],\"label\":\"SCANNING\",\"on_tap\":\"mesh:scanning\"" + N +
+           ",{\"type\":\"button\",\"rect\":[128,224,116,44],\"label\":\"CONNECTION\",\"on_tap\":\"mesh:connection\"" + N +
+           ",{\"type\":\"button\",\"rect\":[248,224,104,44],\"label\":\"FLEET\",\"on_tap\":\"open:fleet\"}"
+           ",{\"type\":\"button\",\"rect\":[356,224,116,44],\"label\":\"NETWORK\",\"on_tap\":\"mesh:network\"" + NW +
+           ",{\"type\":\"button\",\"rect\":[356,224,116,44],\"label\":\"ENROLL\",\"on_tap\":\"mesh:enroll\"" + W +
+           ",{\"type\":\"button\",\"rect\":[244,160,116,44],\"label\":\"RESET\",\"on_tap\":\"mesh:reset\"" + W +
+           ",{\"type\":\"button\",\"rect\":[356,272,116,44],\"label\":\"BACK\",\"on_tap\":\"mesh:network\"" + W +
+           ",{\"type\":\"button\",\"rect\":[8,160,116,44],\"label\":\"SCAN*\",\"on_tap\":\"mesh:scanning\"}"
+           ",{\"type\":\"button\",\"rect\":[128,160,112,44],\"label\":\"ENROLL*\",\"on_tap\":\"mesh:enroll\"}";
+}
+static std::string domainTouchBlocks() {
+    return "{\"type\":\"list\",\"rect\":[8,96,312,168],\"source\":\"domain.rows\",\"row_h\":56,\"on_tap\":\"open\",\"rows\":"
+           "[{\"kind\":\"text\",\"rect\":[8,4,290,7],\"field\":\"label\"}]},"
+           "{\"type\":\"map\",\"rect\":[328,52,144,168]},"
+           "{\"type\":\"value\",\"rect\":[372,230,56,10],\"source\":\"domain.range\"},"
+           "{\"type\":\"button\",\"rect\":[328,224,44,44],\"label\":\"IN\",\"on_tap\":\"range:-\"},"
+           "{\"type\":\"button\",\"rect\":[428,224,44,44],\"label\":\"OUT\",\"on_tap\":\"range:+\"}";
+}
+// The device's Mesh and Domain state the scenes are projected from, applied as engine_adapter.cpp applies a hit (MeshPage:
+// meshNavigate over the node count; the router's enroll / reset requests; RangeStep: rangeIndexStep).
+struct MDH {
+    v2run::Runner r;
+    bool domain;
+    mshr::MeshScene ms = v2md::mesh(v2md::MS_HANDHELD);
+    domr::DomainScene ds = v2md::domain(v2md::DS_ROWS3);
+    int page = 0, rangeIdx = 4;   // 250 M
+    bool enroll = false, reset = false;
+    v2esc::Detector esc;
+    uint32_t now = 10000, downs = 0;
+    explicit MDH(bool onDomain) : domain(onDomain) {
+        const v2theme::Theme& t = domain ? DM5 : MD5;
+        r.begin(&t, &builtin);
+        r.go(t.screenFor(domain ? v2theme::C_DOMAIN : v2theme::C_MESH));
+        sync();
+        pass(false, -1, -1);
+    }
+    void sync() { ms.page = (uint8_t)page; ds.rangeM = domr::rangeAt(rangeIdx); }
+    v2data::Ctx c() { v2data::Ctx d{}; if (domain) d.sc.domain = &ds; else d.sc.mesh = &ms; return d; }
+    bool press(int x, int y) { ++downs; return r.listPress(x, y, c()); }
+    void pass(bool down, int x, int y) { now += 20; r.present(c(), now, down, x, y, false, esc, downs); }
+    bool tap(uieng::Hit& h) { return r.takeListTap(c(), h); }
+    // The topmost "v2" hit at (x,y) in the hit list as it is now, or -1.
+    int payloadAt(int x, int y) {
+        uieng::HitList hl; r.hits(hl, false);
+        for (int i = 0; i < hl.count; ++i) {
+            const uieng::Rect& q = hl.items[i].rect;
+            if (!strcmp(hl.items[i].slot, "v2") && x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h) return hl.items[i].payload;
+        }
+        return -1;
+    }
+    // Commit the tap at (x,y): the runner's hit, applied to the device state; false = nothing fired.
+    bool fire(int x, int y, uieng::Hit& out) {
+        const int p = payloadAt(x, y);
+        if (p < 0 || !r.tapHit(p, c(), out)) return false;
+        uinav::Router rt;
+        const uinav::Requests rq = rt.dispatch(out);
+        if (out.action == uieng::Action::MeshPage) page = uieng::meshNavigate(page, ms.nRows, out.payload);
+        if (out.action == uieng::Action::RangeStep) rangeIdx = domr::rangeIndexStep(rangeIdx, out.payload);
+        enroll |= rq.meshEnroll; reset |= rq.meshReset;
+        sync();
+        return true;
+    }
+    int block(v2data::Src src) const {
+        const v2theme::Theme& t = domain ? DM5 : MD5;
+        const v2theme::Screen& sc = t.screens[r.screen()];
+        for (int i = 0; i < sc.n; ++i) if (t.blocks[sc.first + i].source == src && t.blocks[sc.first + i].type != v2theme::B_BUTTON) return i;
+        return -1;
+    }
+};
+// The rect's centre of the v1 Mesh hit named slot (uieng::meshHits at page/nodes), or false when v1 lists none there.
+static bool v1MeshHit(int page, int nodes, const char* slot, uieng::Hit& out) {
+    const uieng::HitList h = uieng::meshHits(480, 320, page, nodes);
+    for (int i = 0; i < h.count; ++i) if (!strcmp(h.items[i].slot, slot)) { out = h.items[i]; return true; }
+    return false;
+}
+
+static void mesh_actions_navigate() {
+    using A = uieng::Action;
+    struct Cmd { const char* name; int x, y; const char* v1slot; };
+    const Cmd cmds[] = {{"mesh:prev", 30, 74, "node-previous"}, {"mesh:next", 450, 74, "mesh-page"}, {"mesh:scanning", 60, 246, "node-scanning"},
+                        {"mesh:connection", 180, 246, "node-connection"}, {"mesh:network", 410, 246, "node-network"},
+                        {"mesh:enroll", 410, 246, "enroll"}, {"mesh:reset", 300, 182, "reset"}};
+    const int pages[] = {0, 1, 2, 3, 4, 255, 9};   // handheld, node 1 and 2 scanning / connection, network, and a page past the nodes
+    int bad = 0, checked = 0;
+    for (int nodes : {0, 2}) for (int p0 : pages) for (const Cmd& k : cmds) {
+        MDH h(false);
+        h.ms = v2md::mesh(nodes ? v2md::MS_HANDHELD : v2md::MS_COORD_NONE);
+        h.page = p0; h.sync(); h.pass(false, -1, -1);
+        uieng::Hit want{}, got{};
+        const bool v1 = v1MeshHit(p0, nodes, k.v1slot, want);
+        const bool netPage = uieng::meshPage(p0, nodes) == uieng::MESH_NETWORK_PAGE;
+        const bool v2 = !strcmp(k.name, "mesh:network") && netPage ? h.fire(410, 294, got) : h.fire(k.x, k.y, got);   // BACK: NETWORK on the network page
+        // Where v1 lists the hit, the action fires as v1's (same action, payload, slot) and lands on meshNavigate's page;
+        // where v1 does not, no command of that name fires (ENROLL's rect holds NETWORK off the network page: skip it).
+        bool ok;
+        if (v1) ok = v2 && got.action == want.action && got.payload == want.payload && !strcmp(got.slot, want.slot) &&
+                     (want.action != A::MeshPage || h.page == uieng::meshNavigate(p0, nodes, want.payload)) &&
+                     h.enroll == (want.action == A::MeshEnroll) && h.reset == (want.action == A::MeshResetNet);
+        else ok = !v2 || strcmp(got.slot, k.v1slot);
+        ++checked;
+        if (!ok) { ++bad; printf("    %s at page %d, %d nodes: v1 %d, v2 %d (action %d payload %d)\n", k.name, p0, nodes, v1, v2, (int)got.action, got.payload); }
+    }
+    expect(bad == 0 && checked == 2 * 7 * 7, "mesh_actions_navigate: each mesh:* command over 7 pages x {0, 2} nodes is v1's hit (meshNavigate's page, "
+           "enroll / reset requests) or nothing where v1 has none (" + std::to_string(bad) + " of " + std::to_string(checked) + " differ)");
+    // The SCAN* / ENROLL* blocks with no "when": they reach only what v1 reaches on that page.
+    MDH n(false);
+    n.page = 255; n.sync(); n.pass(false, -1, -1);
+    uieng::Hit o{};
+    const bool scanOnNet = n.fire(60, 182, o);
+    const bool enrollOnNet = n.fire(184, 182, o) && o.action == A::MeshEnroll && n.enroll;
+    n.page = 1; n.enroll = false; n.sync(); n.pass(false, -1, -1);
+    const bool enrollOnNode = n.fire(184, 182, o);
+    const bool scanOnNode = n.fire(60, 182, o) && o.action == A::MeshPage && o.payload == 2;
+    n.page = 0; n.sync(); n.pass(false, -1, -1);
+    const bool scanOnHand = n.fire(60, 182, o);
+    expect(!scanOnNet && enrollOnNet && !enrollOnNode && !n.enroll && scanOnNode && !scanOnHand,
+           "mesh_actions_navigate: an always-shown mesh:scanning fires on a node page only, mesh:enroll on the network page only");
+}
+
+static void open_fleet() {
+    MDH h(false);
+    uieng::Hit o{}, want{};
+    const bool fired = h.fire(300, 246, o);
+    const bool v1 = v1MeshHit(0, 2, "node-tune", want);
+    expect(fired && v1 && o.action == want.action && o.payload == want.payload && !strcmp(o.slot, want.slot),
+           "open_fleet: open:fleet is v1's node-tune hit (Nav Attune, slot \"node-tune\": the adapter's ATTUNE > NODES tab)");
+    uinav::Router rt;
+    rt.dispatch(o);
+    const bool follows = rt.screen() == uinav::Screen::Attune && h.r.follow(rt.screen());
+    expect(follows && h.r.screen() == MD5.screenFor(v2theme::C_ATTUNE), "open_fleet: the router moves to Attune and the runner follows it to the attune screen");
+}
+
+static void mesh_node_vanishes() {
+    using A = uieng::Action;
+    MDH h(false);
+    h.page = 4; h.sync(); h.pass(false, -1, -1);   // node 2, connection
+    const int title = h.block(v2data::S_MESH_TITLE), lines = h.block(v2data::S_MESH_LINES);
+    const int pScan = h.payloadAt(60, 246);
+    const bool onNode = pScan >= 0 && strstr(h.r.state(title).text, "NODE") != nullptr;
+    int y0 = 320, y1 = 0;
+    while (h.r.pending()) { const auto sl = h.r.nextSlice(1000); if (sl.done) break; }
+    h.ms.nRows = 1;                                 // node 2 drops off; the device's page is still 4
+    h.pass(false, -1, -1);
+    const bool clamped = !strcmp(h.r.state(title).text, "THIS HANDHELD") && h.payloadAt(60, 246) < 0;
+    while (h.r.pending()) { const auto sl = h.r.nextSlice(1000); y0 = std::min(y0, sl.y0); y1 = std::max(y1, sl.y1); if (sl.done) break; }
+    expect(onNode && clamped && y0 <= 100 && y1 >= 156, "mesh_node_vanishes: node 2 drops under its page: the page clamps to the handheld (v1 meshPage), "
+           "the node modes go, the node lines' rect repaints (rows " + std::to_string(y0) + "-" + std::to_string(y1) + ")");
+    uieng::Hit o{};
+    expect(!h.r.tapHit(pScan, h.c(), o), "mesh_node_vanishes: a SCANNING hit taken on the node page does nothing after the clamp");
+    expect(h.fire(450, 74, o) && o.action == A::MeshPage && h.page == uieng::meshNavigate(4, 1, 1) && h.page == 1,
+           "mesh_node_vanishes: NEXT from the clamped page goes to node 1 (meshNavigate from page 4 over 1 node)");
+    h.ms = v2md::mesh(v2md::MS_COORD_NONE);         // MESHDEMO 0: no nodes at all
+    h.page = 2; h.sync(); h.pass(false, -1, -1);
+    expect(!strcmp(h.r.state(title).text, "THIS HANDHELD") && lines >= 0 && !v2draw::shownUnder(MD5, MD5.screens[h.r.screen()].first + lines, v2draw::modeBits(h.c())),
+           "mesh_node_vanishes: with no nodes a node page shows the handheld; no node lines are shown");
+}
+
+static void mesh_mode_flip_cancels_press() {
+    using A = uieng::Action;
+    MDH h(false);
+    h.page = 1; h.sync(); h.pass(false, -1, -1);
+    const int pNet = h.payloadAt(410, 246);
+    h.pass(true, 410, 246);
+    uieng::Hit o{};
+    const bool net = h.r.tapHit(pNet, h.c(), o) && o.action == A::MeshPage && o.payload == 4;
+    h.page = uieng::meshNavigate(h.page, h.ms.nRows, 4); h.sync();   // NETWORK committed: ENROLL appears where the finger is
+    h.pass(true, 410, 246);
+    const bool again = h.r.tapHit(pNet, h.c(), o);
+    h.pass(false, -1, -1);
+    expect(net && h.page == 255 && !again && !h.enroll, "mesh_mode_flip_cancels_press: the NETWORK hit fires once; replayed after the flip it does nothing (no enroll)");
+    const int pEnroll = h.payloadAt(410, 246);
+    expect(pEnroll >= 0 && pEnroll != pNet && h.fire(410, 246, o) && o.action == A::MeshEnroll && h.enroll,
+           "mesh_mode_flip_cancels_press: ENROLL fires only from a new press on the new hit list");
+}
+
+static void domain_open_after_reorder() {
+    using A = uieng::Action;
+    auto rowY = [](int row) { return 96 + row * 56 + 28; };
+    MDH h(true);
+    const bool mine = h.press(100, rowY(1));
+    h.pass(true, 100, rowY(1));
+    static domr::DomRow swapped[3];
+    swapped[0] = h.ds.rows[1]; swapped[1] = h.ds.rows[0]; swapped[2] = h.ds.rows[2];   // a rescan reorders the list under the finger
+    h.ds.rows = swapped;
+    h.pass(false, -1, -1);
+    uieng::Hit o{};
+    const bool got = h.tap(o);
+    expect(mine && got && o.action == A::OpenDeviceDetail && o.key && !strcmp(o.key, "w:112233445566") && !strcmp(o.slot, "v2-row"),
+           "domain_open_after_reorder: the lift opens the row it went down on (ROUTER-5G) by key, not the row now under the finger");
+    expect(h.r.context().hasSel && !strcmp(h.r.context().selName, "ROUTER-5G") && h.r.context().selBand == 1 && h.r.context().selKind == v2data::S_DOMAIN_ROWS,
+           "domain_open_after_reorder: the selection names the opened row (selected.name / selected.band on Detail)");
+    MDH s(true);
+    s.press(100, rowY(2)); s.pass(true, 100, rowY(2));
+    s.ds.nRows = 1;                                  // the list shrinks under the finger
+    s.pass(false, -1, -1);
+    uieng::Hit k{};
+    expect(s.tap(k) && k.key && !strcmp(k.key, "b:665544332211"), "domain_open_after_reorder: a shrink keeps the key it went down on (Detail resolves it, or shows nothing)");
+    MDH e(true);
+    e.ds = v2md::domain(v2md::DS_DEMO2);
+    e.pass(false, -1, -1);
+    e.press(100, rowY(2)); e.pass(true, 100, rowY(2)); e.pass(false, -1, -1);
+    uieng::Hit n{};
+    expect(!e.tap(n), "domain_open_after_reorder: a press below the rows opens nothing");
+}
+
+static void range_clamps() {
+    using A = uieng::Action;
+    for (int end = 0; end < 2; ++end) {
+        MDH h(true);
+        h.rangeIdx = end ? domr::kNRanges - 1 : 0; h.sync();
+        h.pass(false, -1, -1);
+        while (h.r.pending()) { const auto sl = h.r.nextSlice(1000); if (sl.done) break; }
+        const int vb = h.block(v2data::S_DOMAIN_RANGE);
+        char label[32]; snprintf(label, sizeof label, "%s", h.r.state(vb).text);
+        const int bx = end ? 450 : 350;
+        h.pass(true, bx, 246);                       // the press look (the button's own rows, once)
+        while (h.r.pending()) { const auto sl = h.r.nextSlice(1000); if (sl.done) break; }
+        uieng::Hit o{};
+        const bool fired = h.fire(bx, 246, o) && o.action == A::RangeStep && o.payload == (end ? 1 : -1) && !strcmp(o.slot, end ? "range-plus" : "range-minus");
+        const bool same = h.rangeIdx == (end ? domr::kNRanges - 1 : 0);
+        h.pass(false, -1, -1);                       // the lift: the button's look comes back
+        while (h.r.pending()) { const auto sl = h.r.nextSlice(1000); if (sl.done) break; }
+        int storm = 0;
+        for (int i = 0; i < 5; ++i) { h.pass(false, -1, -1); storm += h.r.pending(); }
+        char want[16]; snprintf(want, sizeof want, "%dM", domr::rangeAt(end ? domr::kNRanges - 1 : 0));
+        expect(fired && same && !strcmp(label, want) && !strcmp(h.r.state(vb).text, want) && storm == 0,
+               std::string("range_clamps: ") + (end ? "+ at the largest" : "- at the smallest") + " is v1's RangeStep, clamps (rangeIndexStep), the label stays " + want +
+               ", and no frame follows (" + std::to_string(storm) + " pending)");
+    }
+    MDH m(true);
+    uieng::Hit o{};
+    const bool up = m.fire(450, 246, o) && m.rangeIdx == 5;
+    m.pass(false, -1, -1);
+    expect(up && !strcmp(m.r.state(m.block(v2data::S_DOMAIN_RANGE)).text, "500M"), "range_clamps: + from 250M steps to 500M");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     tap_within_slop(); jitter_then_back_is_not_tap(); drag_rows(); direction_constant(); unsampled_tap(); fast_double_tap_tracker(); key_copied(); clamp_scroll();
@@ -349,6 +596,9 @@ int main() {
     press_outside_list(); drag_leaves_list(); scroll_clamps(); filter_sets_context(); context_follows_scene_filter(); open_sets_selected();
     if (!v2lfix::loadEngines(OF, {{"omens", v2omf::omensTouchBlocks()}, {"files", v2omf::filesTouchBlocks()}}, why)) { printf("  FAIL omens/files theme: %s\n", why); return 1; }
     omen_row_opens_by_id(); file_row_selects_on_lift(); select_after_page(); select_after_shrink(); mode_flip_cancels_press();
+    if (!v2lfix::loadEngines(MD5, {{"mesh", meshTouchBlocks()}}, why)) { printf("  FAIL mesh theme: %s\n", why); return 1; }
+    if (!v2lfix::loadEngines(DM5, {{"domain", domainTouchBlocks()}}, why)) { printf("  FAIL domain theme: %s\n", why); return 1; }
+    mesh_actions_navigate(); open_fleet(); mesh_node_vanishes(); mesh_mode_flip_cancels_press(); domain_open_after_reorder(); range_clamps();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

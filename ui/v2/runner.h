@@ -473,6 +473,25 @@ private:
         case v2nav::ACT_FILES_DELETE: if (disabled(a, block, d)) return false; out = hit("v2-files", r, A::FileDelete, 0); return true;
         case v2nav::ACT_FILES_YES: out = hit("v2-files", r, A::FileConfirmYes, 0); return true;
         case v2nav::ACT_FILES_NO: out = hit("v2-files", r, A::FileConfirmNo, 0); return true;
+        // Stage 5 (plan decisions 6, 7): Mesh's and Domain's taps are v1's hits (uieng::meshHits, domainHits: slot, action,
+        // payload), applied by the device as today (MeshPage: uieng::meshNavigate over nav.meshPage; MeshEnroll / MeshResetNet:
+        // the router's enroll / reset requests; RangeStep: domr::rangeIndexStep, clamped). A command reaches only what v1
+        // lists on the page shown (the clamped one): SCANNING / CONNECTION on a node page, ENROLL / RESET on the network page.
+        case v2nav::ACT_MESH: {
+            static const char* const kSlot[] = {"node-previous", "mesh-page", "node-scanning", "node-connection", "node-network", "enroll", "reset"};
+            static const int8_t kCmd[] = {-1, 1, 2, 3, 4, 0, 0};
+            static_assert(sizeof kSlot / sizeof kSlot[0] == v2nav::kNMeshActs && sizeof kCmd == v2nav::kNMeshActs, "one v1 hit per mesh:* action");
+            if (a.arg >= v2nav::kNMeshActs) return false;
+            const int page = d.sc.mesh ? uieng::meshPage(d.sc.mesh->page, d.sc.mesh->nRows) : -1;
+            const bool net = page == uieng::MESH_NETWORK_PAGE, node = page > 0 && !net;
+            if ((a.arg == 2 || a.arg == 3) && !node) return false;
+            if (a.arg >= 5 && !net) return false;
+            out = hit(kSlot[a.arg], r, a.arg == 5 ? A::MeshEnroll : a.arg == 6 ? A::MeshResetNet : A::MeshPage, kCmd[a.arg]);
+            return true;
+        }
+        case v2nav::ACT_RANGE: out = hit(a.arg ? "range-plus" : "range-minus", r, A::RangeStep, a.arg ? 1 : -1); return true;
+        // FLEET SETTINGS: v1's node-tune hit (the adapter opens Attune on its NODES tab by this slot); the runner follows.
+        case v2nav::ACT_OPEN_FLEET: out = hit("node-tune", r, A::Nav, (int)uieng::ScreenId::Attune); return true;
         case v2nav::ACT_THEME_PREV: pick_.step(-1); return false;
         case v2nav::ACT_THEME_NEXT: pick_.step(1); return false;
         case v2nav::ACT_THEME_USE: { v2pick::Use u{}; if (pick_.use(u)) { use_ = u; useWanted_ = true; } return false; }

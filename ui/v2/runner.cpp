@@ -98,12 +98,14 @@ bool Runner::listPress(int x, int y, const v2data::Ctx& d0) {
     // The row's key at touch-down (Codex, Omens: its id; Files: its absolute index, plan decision 3); a row with none taps nothing.
     char key[sizeof tapKey_] = "";
     if (row >= 0 && !v2list::keyText(src, d, row, key, sizeof key)) row = -1;
-    // Codex: the name and band the screen context's selection shows (selected.name / selected.band) after the open.
-    if (row >= 0 && src == v2data::S_CODEX_ROWS) {
+    // Codex, Domain (stage 5): the name and band the screen context's selection shows (selected.name / selected.band)
+    // after the open.
+    if (row >= 0 && (src == v2data::S_CODEX_ROWS || src == v2data::S_DOMAIN_ROWS)) {
+        const bool cx = src == v2data::S_CODEX_ROWS;
         int band = 0, n = 0;
         char t[8];
-        v2list::field(src, d, row, v2data::CF_NAME, pressName_, sizeof pressName_, n);
-        v2list::field(src, d, row, v2data::CF_BAND, t, sizeof t, band);
+        v2list::field(src, d, row, cx ? v2data::CF_NAME : v2data::DOF_LABEL, pressName_, sizeof pressName_, n);
+        v2list::field(src, d, row, cx ? v2data::CF_BAND : v2data::DOF_BAND, t, sizeof t, band);
         pressBand_ = (uint8_t)band;
     }
     gesture_.press(x, y, row, row >= 0 ? key : nullptr);
@@ -158,7 +160,11 @@ bool Runner::takeListTap(const v2data::Ctx& d, uieng::Hit& out) {
         out = uieng::Hit{"v2-row", r, uieng::Action::AlertOpen, tapRow_, tapKey_, "v2 list row"};
         return true;
     }
-    ctx_.hasSel = true;   // Codex: Detail shows the opened row (the screen context, plan decision 14)
+    // Codex, Domain (stage 5, plan decision 8; survey risk 13): OpenDeviceDetail by the key copied at touch-down, so a list
+    // that reorders or shrinks before the lift opens the row the finger went down on (Detail resolves the key, or shows
+    // nothing), never the row now under it. Detail shows the opened row (the screen context, plan decision 14).
+    if (!uieng::validKey(tapKey_)) return false;
+    ctx_.hasSel = true;
     ctx_.selKind = b.source;
     ctx_.selBand = tapBand_;
     snprintf(ctx_.selKey, sizeof ctx_.selKey, "%s", tapKey_);
