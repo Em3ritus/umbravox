@@ -384,26 +384,70 @@ static Frame mapRef(const domr::DomainScene& sc, const Rect16& r) {   // v1: dra
 static void map_block_equals_v1() {
     const uieng::DomainLayout L = uieng::domain(480, 320);
     const Rect16 r = {(int16_t)L.map.x, (int16_t)L.map.y, (int16_t)L.map.w, (int16_t)L.map.h};
-    bool ok = true;
+    bool ok = true, strips = true;
     for (int th = 0; th < 10; ++th) {
         pal::setTheme((uint8_t)th);
         for (int variant = 0; variant < 3; ++variant) {
             reset();
             const int bi = mk(B_MAP, r);
+            T.blocks[bi].map = {Color{1, themepack::R_PANEL}, Color{1, themepack::R_EDGE}, Color{1, themepack::R_GRID},
+                                Color{1, themepack::R_EDGELIT}, Color{1, themepack::R_TEXT}, Color{1, themepack::R_DIM}};   // the loader's defaults
             domr::DomainScene sc = domfix::demo((uint8_t)th, true);
             if (variant == 1) { sc.gps = {}; sc.nDots = 0; sc.nTrack = 0; sc.plotTotal = 0; sc.plotShown = 0; }   // no fix, no fixes yet
             if (variant == 2) sc.rangeM = 1000;
             v2data::Ctx d{}; d.sc.domain = &sc;
-            const Frame got = drawOne(bi, d), want = mapRef(sc, r);
-            const bool same = got.px == want.px;
-            if (!same) printf("    theme %d variant %d differs\n", th, variant);
-            ok &= same;
+            const Frame got = drawOne(bi, d);
+            Frame v1(0, 320);   // v1's whole Domain screen
+            { scanr::S s = v1.s(); domr::composeStrip(s, 480, 320, sc); }
+            int bad = 0;
+            for (int y = r.y; y < r.y + r.h; ++y) for (int x = r.x; x < r.x + r.w; ++x) bad += got.at(x, y) != v1.at(x, y);
+            if (bad) printf("    theme %d variant %d: %d px differ from v1 composeStrip\n", th, variant, bad);
+            ok &= bad == 0;
+            Frame sl(0, 320);   // the block through 16-line strips (some cut the rect) equals the whole frame
+            for (int y = 0; y < 320; y += 16) {
+                Frame band(y, 16);
+                scanr::S s = band.s();
+                v2draw::drawBlock(s, T, bi, st0(), d, noAssets());
+                memcpy(&sl.px[(size_t)y * W], band.px.data(), band.px.size() * 2);
+            }
+            strips &= sl.px == got.px;
         }
     }
     pal::setTheme(pal::TH_UMBRAVOX);
     reset();
     const int bi = mk(B_MAP, r);
-    expect(ok && untouched(drawOne(bi, v2data::Ctx{})), "map_block_equals_v1: a lone map block at v1's rect equals domr::drawMap on every palette and fixture; no scene draws nothing");
+    expect(ok, "map_block_equals_v1: with the loader's default inks, the map area equals v1 composeStrip's Domain map on all 10 palettes and 3 fixtures");
+    expect(strips, "map_block_equals_v1: drawn in 16-line strips it equals the whole-frame draw");
+    expect(untouched(drawOne(bi, v2data::Ctx{})), "map_block_equals_v1: no Domain scene draws nothing");
+}
+// One ink role changed: only that role's pixels change.
+static void map_block_inks() {
+    const uieng::DomainLayout L = uieng::domain(480, 320);
+    const Rect16 r = {(int16_t)L.map.x, (int16_t)L.map.y, (int16_t)L.map.w, (int16_t)L.map.h};
+    pal::setTheme(pal::TH_UMBRAVOX);
+    domr::DomainScene sc = domfix::demo(pal::TH_UMBRAVOX, true);
+    v2data::Ctx d{}; d.sc.domain = &sc;
+    const domr::MapInks v1 = domr::MapInks::v1();
+    const uint16_t roleCol[6] = {v1.panel, v1.edge, v1.grid, v1.ring, v1.text, v1.dim};
+    const uint16_t mine = 0xF81F;   // magenta: no palette colour
+    bool ok = true;
+    for (int role = 0; role < 6; ++role) {
+        reset();
+        const int bi = mk(B_MAP, r);
+        Color* c[6] = {&T.blocks[bi].map.panel, &T.blocks[bi].map.edge, &T.blocks[bi].map.grid, &T.blocks[bi].map.ring, &T.blocks[bi].map.text, &T.blocks[bi].map.dim};
+        const themepack::Role ids[6] = {themepack::R_PANEL, themepack::R_EDGE, themepack::R_GRID, themepack::R_EDGELIT, themepack::R_TEXT, themepack::R_DIM};
+        for (int i = 0; i < 6; ++i) *c[i] = Color{1, (uint16_t)ids[i]};
+        const Frame base = drawOne(bi, d);
+        *c[role] = Color{2, mine};
+        const Frame got = drawOne(bi, d);
+        int changed = 0; bool only = true;
+        for (size_t i = 0; i < got.px.size(); ++i) {
+            if (got.px[i] != base.px[i]) { ++changed; only &= base.px[i] == roleCol[role] && got.px[i] == mine; }
+        }
+        if (!changed || !only) printf("    role %d: %d px changed, only-that-role %d\n", role, changed, (int)only);
+        ok &= changed > 0 && only;
+    }
+    expect(ok, "map_block_inks: a non-default ink changes only pixels drawn in that role's colour (panel, edge, grid, ring, text, dim)");
 }
 static void map_block_moved() {
     domr::DomainScene sc = domfix::demo(pal::TH_UMBRAVOX, true);
@@ -465,7 +509,7 @@ int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     sources_text_and_tone(); text_align(); text_clipped_to_rect(); underline_when(); button_looks(); picture_frames(); ring_steps();
     hidden_block_draws_nothing(); para_page(); para_align();
-    map_block_equals_v1(); map_block_moved(); para_fit(); mode16();
+    map_block_equals_v1(); map_block_inks(); map_block_moved(); para_fit(); mode16();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

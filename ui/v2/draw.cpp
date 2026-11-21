@@ -491,8 +491,12 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
         return;
     }
     if (b.type == B_GROUP) return;
-    if (b.type == B_MAP) {   // Domain's map (v1's drawMap, inks v1's own); clipped to this strip and the rect
-        if (d.sc.domain) domr::drawMap(s, urect(b.r), *d.sc.domain);
+    if (b.type == B_MAP) {   // Domain's map (v1's drawMap with the block's inks); clipped to this strip and the rect
+        if (d.sc.domain) {
+            const domr::MapInks def = domr::MapInks::v1();   // an unset role is v1's
+            domr::drawMap(s, urect(b.r), *d.sc.domain, domr::MapInks{colour(b.map.panel, def.panel), colour(b.map.edge, def.edge), colour(b.map.grid, def.grid),
+                                                                     colour(b.map.ring, def.ring), colour(b.map.text, def.text), colour(b.map.dim, def.dim)});
+        }
         return;
     }
     if (b.type >= B_COUNT && b.type <= B_SPECTRUM) {   // Scan's parts: drawn from the Scan scene (none: only bg and frame)

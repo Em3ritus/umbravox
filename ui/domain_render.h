@@ -136,27 +136,34 @@ inline int nameBreak(const char* name,int cols) {
     return cols;
 }
 
+// The map's colours by role (a v2 map block's "inks"). v1() is the palette's own: panel fill, frame, lattice dots, the
+// rings and crosshair (EDGE_LIT), the range label (TEXT), the N / counts / NO LOCATIONS text (DIM). Read at call time.
+struct MapInks {
+    uint16_t panel, edge, grid, ring, text, dim;
+    static MapInks v1() { return MapInks{pal::PANEL, pal::EDGE, pal::GRID, pal::EDGE_LIT, pal::TEXT, pal::DIM}; }
+};
+
 // The map panel and everything in it: lattice, rings, crosshair, track, dots, counts, range label. Inside `map` only.
-inline void drawMap(scanr::S& s, uieng::Rect map, const DomainScene& sc) {
+inline void drawMap(scanr::S& s, uieng::Rect map, const DomainScene& sc, const MapInks& k = MapInks::v1()) {
     using scanr::box; using scanr::txt; using scanr::frame; using scanr::centered; using scanr::pt;
     // --- the map: panel, lattice, N-up radar, track, dots, you, readouts ------
     const uieng::Rect m = map;
-    scanr::panelFill(s, m, pal::PANEL);
-    frame(s, m.x, m.y, m.w, m.h, pal::EDGE);
+    scanr::panelFill(s, m, k.panel);
+    frame(s, m.x, m.y, m.w, m.h, k.edge);
     for (int y = m.y + 2; y < m.y + m.h - 2; y++)                    // ground lattice
         for (int x = m.x + 2; x < m.x + m.w - 2; x++)
-            if (x % 8 == 0 && y % 8 == 0) pt(s, x, y, pal::GRID);
+            if (x % 8 == 0 && y % 8 == 0) pt(s, x, y, k.grid);
 
     const RadarGeom g = radarGeom(m);
     const bool fresh=scanr::gpsState(sc.gps)==scanr::GpsState::Fresh;
     // the dial must read even at 0 contacts; EDGE on the dark map is too faint,
     // so the rings + crosshair use the brighter EDGE_LIT seal tone (geometry
     // unchanged -- rings still at g.r*k/3 = 30/60/91 @480).
-    for (int k = 1; k <= 3; k++) dottedRing(s, g.cx, g.cy, g.r * k / 3, pal::EDGE_LIT);
+    for (int i3 = 1; i3 <= 3; i3++) dottedRing(s, g.cx, g.cy, g.r * i3 / 3, k.ring);
     for (int i = -g.r; i <= g.r; i += 4) {                          // crosshair axes
-        pt(s, g.cx + i, g.cy, pal::EDGE_LIT); pt(s, g.cx, g.cy + i, pal::EDGE_LIT);
+        pt(s, g.cx + i, g.cy, k.ring); pt(s, g.cx, g.cy + i, k.ring);
     }
-    txt(s, g.cx - 2, m.y + 16, "N", 1, pal::DIM);
+    txt(s, g.cx - 2, m.y + 16, "N", 1, k.dim);
 
     for (int i = 0; fresh && i < sc.nTrack; i++) {                           // your track, older fades
         if(sc.track[i].dx*sc.track[i].dx+sc.track[i].dy*sc.track[i].dy>g.r*g.r)continue;
@@ -184,10 +191,10 @@ inline void drawMap(scanr::S& s, uieng::Rect map, const DomainScene& sc) {
     else snprintf(buf,sizeof buf,"%s",scanr::gpsState(sc.gps)==scanr::GpsState::Stale?"GPS STALE":"GPS WAIT");
     if(!fresh) centered(s,g.cx,g.cy+12,buf,1,pal::AMBER);
     if(fresh){snprintf(buf,sizeof buf,"%d/%d PTS",sc.plotShown,std::max(0,sc.plotTotal-sc.plotBeyond));
-        txt(s,m.x+4,m.y+3,buf,1,pal::DIM);}
-    if(fresh && sc.plotTotal==0)centered(s,g.cx,g.cy+14,"NO LOCATIONS",1,pal::DIM);
+        txt(s,m.x+4,m.y+3,buf,1,k.dim);}
+    if(fresh && sc.plotTotal==0)centered(s,g.cx,g.cy+14,"NO LOCATIONS",1,k.dim);
     snprintf(buf, sizeof buf, "%dM", sc.rangeM);                    // range label, map foot
-    centered(s, m.x + m.w / 2, m.y + m.h - 10, buf, 1, pal::TEXT);
+    centered(s, m.x + m.w / 2, m.y + m.h - 10, buf, 1, k.text);
 }
 
 // --- compose one strip completely from the scene -----------------------------
