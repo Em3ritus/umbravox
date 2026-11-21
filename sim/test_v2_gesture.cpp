@@ -8,6 +8,7 @@
 #include "v2_list_fixture.h"
 #include "v2_omens_files_fixture.h"
 #include "v2_mesh_domain_fixture.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -584,6 +585,57 @@ static void range_clamps() {
     expect(up && !strcmp(m.r.state(m.block(v2data::S_DOMAIN_RANGE)).text, "500M"), "range_clamps: + from 250M steps to 500M");
 }
 
+// Stage 5 Task 7 fix: the built-in Domain's body taps (header, range, rows) equal uieng::domainHits as the device builds its
+// context (engine_adapter.cpp: hasFix = rows exist, rowKeys = the rows' keys; matchKey is never set for Domain), as a set of
+// rect + action + payload + key, in every fixture state. v1 gates row hits on that hasFix, not on the GPS fix: historic located
+// rows stay tappable without a fix, and with no rows (fix or not) there is no row hit.
+static void builtin_domain_hits_match_v1() {
+    using v2md::DomainState;
+    int bad = 0, states = 0;
+    auto desc = [](const uieng::Hit& h) {
+        char b[160]; snprintf(b, sizeof b, "%d,%d,%d,%d a%d p%d k%s", h.rect.x, h.rect.y, h.rect.w, h.rect.h, (int)h.action, h.payload, h.key ? h.key : "-");
+        return std::string(b);
+    };
+    for (int k = 0; k < v2md::DS_N; ++k) {
+        domr::DomainScene sc = v2md::domain((DomainState)k);
+        const char* keys[8]; for (int i = 0; i < sc.nRows && i < 8; ++i) keys[i] = sc.rows[i].key;
+        uieng::HitCtx ctx;
+        ctx.hasFix = sc.nRows > 0; ctx.rowKeys = keys; ctx.nRowKeys = sc.nRows; ctx.matchKey = nullptr;
+        const uieng::HitList v1 = uieng::domainHits(480, 320, ctx);
+        std::vector<std::string> a, b;
+        for (int i = 0; i < v1.count; ++i) if (v1.items[i].rect.y >= 52 && v1.items[i].rect.y < 268) a.push_back(desc(v1.items[i]));
+        v2run::Runner r; r.begin(&builtin, &builtin); r.go(builtin.screenFor(v2theme::C_DOMAIN));
+        v2esc::Detector esc; uint32_t now = 10000, downs = 0;
+        v2data::Ctx d{}; d.sc.domain = &sc;
+        r.present(d, now, false, -1, -1, false, esc, downs);
+        uieng::HitList h; r.hits(h, false);
+        for (int i = 0; i < h.count; ++i) {   // the blocks' taps in the body (the list's rows go through the lift below)
+            const uieng::Rect q = h.items[i].rect; uieng::Hit out{};
+            if (q.y < 52 || q.y >= 268 || strcmp(h.items[i].slot, "v2") || !r.tapHit(h.items[i].payload, d, out)) continue;
+            out.rect = q; b.push_back(desc(out));
+        }
+        for (int row = 0; row < 3; ++row) {
+            v2run::Runner r2; r2.begin(&builtin, &builtin); r2.go(builtin.screenFor(v2theme::C_DOMAIN));
+            now = 10000; downs = 0; r2.present(d, now, false, -1, -1, false, esc, downs);
+            const int y = 96 + row * 56 + 28;
+            ++downs; r2.listPress(100, y, d);
+            now += 20; r2.present(d, now, true, 100, y, false, esc, downs);
+            now += 20; r2.present(d, now, false, -1, -1, false, esc, downs);
+            uieng::Hit out{};
+            if (r2.takeListTap(d, out)) b.push_back(desc(out));
+        }
+        std::sort(a.begin(), a.end()); std::sort(b.begin(), b.end());
+        ++states;
+        if (a != b) {
+            ++bad;
+            printf("    state %s: v1 %zu hits, v2 %zu\n", v2md::domainName((DomainState)k), a.size(), b.size());
+            for (auto& x : a) if (!std::binary_search(b.begin(), b.end(), x)) printf("      only v1: %s\n", x.c_str());
+            for (auto& x : b) if (!std::binary_search(a.begin(), a.end(), x)) printf("      only v2: %s\n", x.c_str());
+        }
+    }
+    expect(bad == 0, "builtin_domain_hits_match_v1: taps equal domainHits in " + std::to_string(states) + " states (no fix, fix with 0/1/3 rows, ranges, matchKey null)");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     tap_within_slop(); jitter_then_back_is_not_tap(); drag_rows(); direction_constant(); unsampled_tap(); fast_double_tap_tracker(); key_copied(); clamp_scroll();
@@ -598,7 +650,7 @@ int main() {
     omen_row_opens_by_id(); file_row_selects_on_lift(); select_after_page(); select_after_shrink(); mode_flip_cancels_press();
     if (!v2lfix::loadEngines(MD5, {{"mesh", meshTouchBlocks()}}, why)) { printf("  FAIL mesh theme: %s\n", why); return 1; }
     if (!v2lfix::loadEngines(DM5, {{"domain", domainTouchBlocks()}}, why)) { printf("  FAIL domain theme: %s\n", why); return 1; }
-    mesh_actions_navigate(); open_fleet(); mesh_node_vanishes(); mesh_mode_flip_cancels_press(); domain_open_after_reorder(); range_clamps();
+    mesh_actions_navigate(); open_fleet(); mesh_node_vanishes(); mesh_mode_flip_cancels_press(); domain_open_after_reorder(); range_clamps(); builtin_domain_hits_match_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

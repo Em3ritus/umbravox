@@ -85,7 +85,7 @@ static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bo
         if constexpr (std::is_same_v<Scene, omnr::OmenScene>) d0.sc.omens = &sc;
         if constexpr (std::is_same_v<Scene, flsr::FilesScene>) d0.sc.files = &sc;
         if constexpr (std::is_same_v<Scene, mshr::MeshScene>) d0.sc.mesh = &sc;
-    if constexpr (std::is_same_v<Scene, domr::DomainScene>) d0.sc.domain = &sc;
+        if constexpr (std::is_same_v<Scene, domr::DomainScene>) d0.sc.domain = &sc;
         for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, d0, st[i]);
     }
     const scanr::ScanScene* scan = nullptr;
