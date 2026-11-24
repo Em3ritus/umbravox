@@ -138,7 +138,7 @@ public:
 
     void invalidateAll() { sched_.invalidateAll(); regionsOk_ = false; force_ = true; }
     // The idle period (ms; 0: present every pass, the default). With one set, present() skips a pass that has nothing new to
-    // answer: no finger down or just lifted, the touch-down count unchanged, not entered or invalidated since the last full
+    // answer: no finger down or just lifted, no list press still tracked, the touch-down count unchanged, not entered or invalidated since the last full
     // present, the same chrome fallback, not the Scan screen, and less than the period since the last full present. A scene
     // change waits at most the period (the device: v2dev.cpp). The owner's stage 6a ruling: present() cost every loop pass.
     void setIdlePeriod(uint32_t ms) { idleMs_ = ms; }
@@ -150,7 +150,7 @@ public:
     // touchDowns: the sampler's touch-down count (the list gesture's lift between samples). A drag on the list disarms
     // esc for that press (plan decision 5).
     void present(const v2data::Ctx& in, uint32_t now, bool down, int x, int y, bool v1Chrome, v2esc::Detector& esc, uint32_t touchDowns = 0) {
-        if (idleMs_ && !force_ && !in.sc.scan && !down && !lastDown_ && touchDowns == lastDowns_ && v1Chrome == lastV1_ &&
+        if (idleMs_ && !force_ && !in.sc.scan && !down && !lastDown_ && !gesture_.active() && touchDowns == lastDowns_ && v1Chrome == lastV1_ &&
             now - lastFullAt_ < idleMs_) {
             presentPending_ = sched_.pending();
             if (!presentPending_) { nreg_ = 0; regionsOk_ = theme_->classicBlock(screen_) < 0; }

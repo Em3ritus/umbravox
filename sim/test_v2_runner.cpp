@@ -1396,6 +1396,22 @@ static void idle_present_throttled() {
     r.go(MD.screenFor(v2theme::C_MESH));                                      // re-entered: full on the next pass
     r.present(d, 10025, false, -1, -1, false, esc, 2);
     expect(r.pending() && !strcmp(r.state(title).text, "NODE 10:AA:01"), "idle_present_throttled: entering presents in full");
+    r.present(d, 10026, false, -1, -1, true, esc, 2);                         // the chrome fallback flips on an idle pass
+    expect(r.pending(), "idle_present_throttled: a chrome fallback flip presents in full (repaint)");
+    while (r.pending()) r.nextSlice(100);
+    // Review Should 1: a list press still tracked (dispatched after this pass's sample) ends on the next pass, not 20 ms on.
+    {   ListH lh;
+        lh.r.setIdlePeriod(1000);
+        lh.present();
+        while (lh.r.pending()) lh.r.nextSlice(100);
+        ++lh.downs;
+        lh.present();                                                          // the touch-down count moved: full
+        const uieng::Rect r1 = uieng::codex(W, H).rows[1];
+        const bool pressed = lh.r.listPress(200, r1.y + 10, lh.c());
+        lh.present();                                                          // idle by every other test: the press ends here
+        uieng::Hit o{};
+        expect(pressed && lh.r.takeListTap(lh.c(), o), "idle_present_throttled: a tracked list press ends at the next pass (its tap)");
+    }
     // Scan: its sweep moves every pass, so it is never throttled.
     ScanH h(builtin);
     h.r.setIdlePeriod(20);
