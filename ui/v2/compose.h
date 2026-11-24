@@ -98,12 +98,13 @@ inline void over(scanr::S& s, const v2theme::Theme& t, int screen, const BlockSt
             scanr::box(s, 0, 0, v2lim::PANEL_W, r.y, bg);
             scanr::box(s, 0, r.y + r.h, v2lim::PANEL_W, v2lim::PANEL_H - (r.y + r.h), bg);
         }
+        const uint64_t modes = modeBits(c);   // once per strip, not per block
         for (int i = 0; i < sc.n; ++i) {
             const int bi = sc.first + i;
             if (bi == cb) continue;
             const v2theme::Rect16& r = t.blocks[bi].r;
             if (r.y >= s.y0 + s.h || r.y + r.h <= s.y0) continue;
-            drawBlock(s, t, bi, st[i], c, a);
+            drawBlock(s, t, bi, st[i], c, a, modes);
         }
     }
     drawRing(s, ring);
@@ -117,11 +118,12 @@ inline void compose(scanr::S& s, const v2theme::Theme& t, int screen, const Bloc
     scanr::resetText();
     const v2theme::Screen& sc = t.screens[screen];
     scanr::box(s, s.lo, s.y0, s.hi - s.lo, s.h, colour(sc.bg, pal::VOID));
+    const uint64_t modes = modeBits(d);   // once per strip, not per block
     for (int i = 0; i < sc.n; ++i) {
         const int bi = sc.first + i;
         const v2theme::Rect16& r = t.blocks[bi].r;
         if (r.y >= s.y0 + s.h || r.y + r.h <= s.y0 || r.x >= s.hi || r.x + r.w <= s.lo) continue;
-        drawBlock(s, t, bi, st[i], d, a);
+        drawBlock(s, t, bi, st[i], d, a, modes);
     }
     drawRing(s, ring);
 }

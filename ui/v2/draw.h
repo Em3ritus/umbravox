@@ -47,6 +47,9 @@ void para(scanr::S& s, const v2theme::Block& b, const v2data::Ctx& d);
 
 // d: what the block's sources and Scan parts read (v2data::Ctx). A block hidden by its mode (shown()) draws nothing.
 void drawBlock(scanr::S& s, const v2theme::Theme& t, int block, const BlockState& st, const v2data::Ctx& d, const Assets& a);
+// The same, with the screen's modes already worked out (modeBits(d)): compose works them out once per strip.
+void drawBlock(scanr::S& s, const v2theme::Theme& t, int block, const BlockState& st, const v2data::Ctx& d, const Assets& a,
+               uint64_t modes);
 
 // The way-out feedback: a ring under the finger, filling clockwise from 12 o'clock in 16 steps.
 struct Ring { bool on; int16_t x, y; uint8_t step; };   // step 0..16
