@@ -1945,6 +1945,204 @@ static void palette_change_repaints() {
     pal::setTheme(pal::TH_UMBRAVOX);
 }
 
+// The palette repaint through the device's idle gate (task 2 review, Minor 1): with setIdlePeriod(20) a present 1 ms after a
+// settled one is skipped, unless the palette id changed; then every row is marked.
+static void palette_change_repaints_idle() {
+    pal::setTheme(0);
+    scanr::ChromeState chrome; chrome.theme = 0;
+    v2esc::Detector esc;
+    menr::MenuScene ms = menfix::demo(0, false, 5000);
+    v2run::Runner r; r.begin(&EM, &builtin);
+    r.setIdlePeriod(20);
+    r.go(EM.screenFor(v2theme::C_MENU));
+    auto ctx = [&] { v2data::Ctx d{&chrome, {}, nullptr}; d.sc.menu = &ms; return d; };
+    std::vector<uint16_t> buf((size_t)W * 16);
+    auto drain = [&] { while (r.pending()) { const auto sl = r.nextSlice(4); for (int sy = sl.y0; sy < sl.y1; sy += 16) { scanr::S s(buf.data(), W, sy, 16); r.compose(s, ctx()); } } };
+    uint32_t now = 10000;
+    r.present(ctx(), now, false, -1, -1, false, esc, 0); drain();
+    r.present(ctx(), now += 40, false, -1, -1, false, esc, 0); drain();
+    r.present(ctx(), now + 1, false, -1, -1, false, esc, 0);
+    const bool quiet = !r.pending();
+    pal::setTheme(1); chrome.theme = 1; ms = menfix::demo(1, false, 5000);
+    r.present(ctx(), now + 1, false, -1, -1, false, esc, 0);
+    bool all = r.pending();
+    std::vector<bool> rows(H, false);
+    while (r.pending()) { const auto sl = r.nextSlice(4); for (int y = sl.y0; y < sl.y1; ++y) rows[y] = true; for (int sy = sl.y0; sy < sl.y1; sy += 16) { scanr::S s(buf.data(), W, sy, 16); r.compose(s, ctx()); } }
+    for (int y = 0; y < H; ++y) all = all && rows[y];
+    expect(quiet && all, "palette_change_repaints_idle: idle period 20: a present 1 ms later is skipped, but a palette change 1 ms later repaints every row");
+    pal::setTheme(pal::TH_UMBRAVOX);
+}
+
+// ---- stage 6b Task 5: Attune's actions and the tab look ----
+// Engine Attune themes with v1's tab, card and editor rects (settingsctl::tabRect, layout): AW with the built-in's whens
+// (tabs under attune.cards, card k under attune.card<k>.live, the editor's four under attune.editor), AB bare (no when: the
+// runner itself refuses what v1 would not list).
+static v2theme::Theme AW, AB;
+static bool makeEngineAttune() {
+    const displayctl::Layout l = settingsctl::layout(W, H);
+    static const char* const kTabs[] = {"SCANNING", "RECORDING", "ALERTS", "BRIDGE", "NODES"};
+    std::string withWhen, bare;
+    auto add = [&](const uieng::Rect& r, const char* label, const std::string& tap, const std::string& when) {
+        if (!bare.empty()) { withWhen += ","; bare += ","; }
+        withWhen += tapBlock(r, label, tap.c_str(), when.c_str());
+        bare += tapBlock(r, label, tap.c_str());
+    };
+    for (int i = 0; i < settingsctl::TABS; ++i) add(settingsctl::tabRect(W, i), kTabs[i], "settings:tab=" + std::to_string(i), "attune.cards");
+    for (int k = 0; k < 4; ++k) add(l.cards[k], "CARD", "settings:card=" + std::to_string(k), "attune.card" + std::to_string(k) + ".live");
+    add(l.minus, "-", "settings:minus", "attune.editor");
+    add(l.plus, "+", "settings:plus", "attune.editor");
+    add(l.reset, "DEFAULT", "settings:default", "attune.editor");
+    add(l.done, "DONE", "settings:done", "attune.editor");
+    char why[96] = "";
+    if (!v2lfix::loadEngines(AW, {{"attune", withWhen}}, why)) { printf("    engine attune theme: %s\n", why); return false; }
+    if (!v2lfix::loadEngines(AB, {{"attune", bare}}, why)) { printf("    bare attune theme: %s\n", why); return false; }
+    return true;
+}
+struct AtH {
+    const v2theme::Theme& t;
+    v2run::Runner r;
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    uint32_t now = 10000;
+    atnr::AttuneScene sc;
+    bool scene = true;
+    AtH(const v2theme::Theme& th, const settingsctl::Data& d) : t(th), sc(v2sf::scene(d)) { r.begin(&t, &builtin); r.go(t.screenFor(v2theme::C_ATTUNE)); }
+    v2data::Ctx ctx() { v2data::Ctx d{&chrome, {}, nullptr}; if (scene) d.sc.attune = &sc; return d; }
+    void present() { now += 20; r.present(ctx(), now, false, -1, -1, false, esc, 0); }
+    int block(int arg) const { return blockByTap(t, r.screen(), v2nav::ACT_SETTINGS, (uint8_t)arg); }
+    int listedPayload(int b) {   // the "v2" payload of block b in the hit list, -1 when it is not listed
+        uieng::HitList h; r.hits(h, false);
+        for (int i = 0; i < h.count; ++i) if (!strcmp(h.items[i].slot, "v2") && (h.items[i].payload & 0xFF) == b) return h.items[i].payload;
+        return -1;
+    }
+    bool press(int b, uieng::Hit& out) { const int p = listedPayload(b); return p >= 0 && r.tapHit(p, ctx(), out); }
+    // Every settings:* block pressed through the hit list: what each one emits.
+    std::vector<uieng::Hit> emitted() {
+        std::vector<uieng::Hit> v;
+        for (int a = 0; a < v2nav::kNSettingsActs; ++a) { uieng::Hit o{}; if (press(block(a), o)) v.push_back(o); }
+        return v;
+    }
+};
+static std::string hitKey(const uieng::Hit& h) {
+    return std::string(h.slot ? h.slot : "?") + " a" + std::to_string((int)h.action) + " p" + std::to_string(h.payload) + " " + rectJson(h.rect);
+}
+// v1's Attune hits for the view, minus the chrome's (the engine screen's bars carry those).
+static std::vector<std::string> v1AttuneKeys(const settingsctl::State& v) {
+    uieng::HitList chrome; uieng::addChromeHits(chrome, W, H);
+    const uieng::HitList all = settingsctl::hits(W, H, v);
+    std::vector<std::string> out;
+    for (int i = chrome.count; i < all.count; ++i) out.push_back(hitKey(all.items[i]));
+    std::sort(out.begin(), out.end());
+    return out;
+}
+static std::vector<std::string> keysOf(const std::vector<uieng::Hit>& v) {
+    std::vector<std::string> out;
+    for (const auto& h : v) out.push_back(hitKey(h));
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// Review focus (taps): every settings:* block in every fixture state emits exactly v1's settingsctl::hits for the view (slot,
+// action, payload, rect; none extra, none missing), on the themed screen and on the bare one; NODES is Nav Mesh; PAIRED PHONES
+// is 40 on both taps (the arm is the adapter's); no Attune scene: nothing.
+static void attune_actions() {
+    for (const v2theme::Theme* th : {&AW, &AB}) {
+        const char* tn = th == &AW ? "themed" : "bare";
+        int bad = 0; std::string first;
+        for (const auto& st : v2sf::states()) {
+            AtH h(*th, st.d);
+            h.present();
+            const std::vector<std::string> got = keysOf(h.emitted()), want = v1AttuneKeys(st.d.view);
+            if (got != want) {
+                if (!bad++) { first = st.name + ": got"; for (auto& k : got) first += " [" + k + "]"; first += " want"; for (auto& k : want) first += " [" + k + "]"; }
+            }
+        }
+        expect(bad == 0, (std::string("attune_actions: ") + tn + ": every state emits v1's hits exactly (" + std::to_string(bad) + " bad; " + first + ")").c_str());
+    }
+    {   AtH h(AW, v2sf::base(4));
+        h.present();
+        uieng::Hit o{};
+        expect(h.press(h.block(5 + 2), o) && o.action == uieng::Action::Nav && o.payload == (int)uieng::ScreenId::Mesh && !strcmp(o.slot, "setting-card2"),
+               "attune_actions: NODES (tab 4, slot 2) is Nav Mesh");
+    }
+    {   AtH h(AW, v2sf::base(3));
+        h.present();
+        uieng::Hit a{}, b{};
+        const bool one = h.press(h.block(5 + 3), a);
+        h.sc.control.forgetArmed = true;   // the adapter arms its ForgetArm on the first 40
+        h.present();
+        const bool two = h.press(h.block(5 + 3), b);
+        expect(one && two && a.action == uieng::Action::SettingsControl && a.payload == settingsctl::FORGET_PHONES &&
+               b.action == uieng::Action::SettingsControl && b.payload == settingsctl::FORGET_PHONES,
+               "attune_actions: PAIRED PHONES (tab 3, slot 3) is SettingsControl 40 on both taps");
+    }
+    {   AtH h(AB, v2sf::base(0));
+        h.scene = false;
+        h.present();
+        expect(h.emitted().empty(), "attune_actions: no Attune scene: no settings:* block emits");
+        h.scene = true;
+        h.sc.control = v2sf::base(0, 3);
+        h.present();
+        h.scene = false;
+        expect(h.emitted().empty(), "attune_actions: no Attune scene (editor buttons too): nothing");
+    }
+}
+
+// Exactly the scene's (clamped) tab button is selected; no card or editor button is.
+static void attune_tab_selected() {
+    int bad = 0; std::string first;
+    for (const auto& st : v2sf::states()) {
+        AtH h(AB, st.d);
+        h.present();
+        const int tab = std::max(0, std::min(settingsctl::TABS - 1, st.d.view.tab));
+        for (int a = 0; a < v2nav::kNSettingsActs; ++a) {
+            const bool want = a == tab, got = h.r.state(h.block(a)).selected;
+            if (got != want && !bad++) first = st.name + " arg " + std::to_string(a);
+        }
+    }
+    expect(bad == 0, ("attune_tab_selected: exactly the scene's clamped tab is selected (" + std::to_string(bad) + " bad; " + first + ")").c_str());
+}
+
+// Review focus 3: tab 7 (out of range) is NODES as v1 clamps: NODES selected, tab 4's cards show and tap (SCAN PROFILE
+// opens editor 12, NODES is Nav Mesh, NETWORK has no tap).
+static void attune_tab_clamped() {
+    AtH h(AW, v2sf::base(7));
+    h.present();
+    bool sel = h.r.state(h.block(4)).selected;
+    for (int i = 0; i < 4; ++i) sel = sel && !h.r.state(h.block(i)).selected;
+    const uint64_t m = v2draw::modeBits(h.ctx());
+    const bool on = (m >> v2data::M_ATTUNE_C0_ON & 1) && (m >> v2data::M_ATTUNE_C3_ON & 1);
+    const bool live = (m >> v2data::M_ATTUNE_C0_LIVE & 1) && (m >> v2data::M_ATTUNE_C2_LIVE & 1) && !(m >> v2data::M_ATTUNE_C3_LIVE & 1);
+    uieng::Hit c0{}, c2{}, c3{};
+    const bool t0 = h.press(h.block(5), c0), t2 = h.press(h.block(7), c2), t3 = h.press(h.block(8), c3);
+    expect(sel && on && live, "attune_tab_clamped: tab 7: NODES is selected and tab 4's cards show (all four on, NETWORK not live)");
+    expect(t0 && c0.action == uieng::Action::SettingsControl && c0.payload == 10 + 12 && t2 && c2.action == uieng::Action::Nav &&
+           c2.payload == (int)uieng::ScreenId::Mesh && !t3, "attune_tab_clamped: tab 7: SCAN PROFILE opens editor 12, NODES opens Mesh, NETWORK taps nothing");
+}
+
+// Review focus 4: a card press taken in the cards view and released after the view flipped to an editor is refused: no
+// second editor, no FORGET (40). On the bare theme too (the card is still shown there): the runner refuses it itself.
+static void stale_card_tap_after_flip() {
+    for (const v2theme::Theme* th : {&AW, &AB}) {
+        const char* tn = th == &AW ? "themed" : "bare";
+        AtH h(*th, v2sf::base(3));
+        h.present();
+        const int bridge = h.listedPayload(h.block(5)), phones = h.listedPayload(h.block(8));   // both pressed before the flip
+        uieng::Hit o{};
+        const bool opened = h.r.tapHit(bridge, h.ctx(), o) && o.action == uieng::Action::SettingsControl && o.payload == 10 + 8;
+        if (opened) h.sc.control.view.editor = o.payload - 10;   // the device opens BLE BRIDGE's editor (settingsctl::apply)
+        h.present();
+        uieng::Hit s{};
+        s.payload = -7;
+        const bool stale = h.r.tapHit(phones, h.ctx(), s);
+        const bool direct = h.r.tap(h.block(8), h.ctx(), s);   // the same card tapped with the current generation
+        uieng::Hit again{};
+        const bool second = h.r.tap(h.block(6), h.ctx(), again);
+        expect(opened && h.sc.control.view.editor == 8 && !stale && !direct && !second && s.payload == -7,
+               (std::string("stale_card_tap_after_flip: ") + tn + ": a card pressed in the cards view and released in the editor emits nothing (no 40, no second editor)").c_str());
+    }
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -1984,6 +2182,9 @@ int main() {
     if (!makeEngineMenu()) { printf("  FAIL engine menu theme load\n"); return 1; }
     if (!makeEngineDetail()) { printf("  FAIL engine detail theme load\n"); return 1; }
     menu_tiles_navigate(); palette_change_repaints(); detail_actions(); detail_goes_gone(); clients_shrink_under_offset(); detail_back_origins();
+    palette_change_repaints_idle();
+    if (!makeEngineAttune()) { printf("  FAIL engine attune theme load\n"); return 1; }
+    attune_actions(); attune_tab_selected(); attune_tab_clamped(); stale_card_tap_after_flip();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

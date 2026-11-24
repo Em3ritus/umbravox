@@ -15,6 +15,7 @@
 #include "context.h"
 #include "../codex_render.h"
 #include "../files_render.h"
+#include "../attune_render.h"   // stage 6b: settingsctl::TABS, the Attune scene's tab (a settings:tab button's selected look)
 
 namespace v2draw {
 
@@ -70,6 +71,8 @@ inline void stateOf(const v2theme::Theme& t, int screen, int block, const v2data
         const int f = d.sc.codex ? d.sc.codex->filter : d.ctx ? d.ctx->filter : -1;
         out.selected = f == b.tap.arg;
     }
+    if (b.tap.kind == v2nav::ACT_SETTINGS && b.tap.arg < settingsctl::TABS)   // stage 6b: the scene's tab, clamped as v1
+        out.selected = d.sc.attune && std::max(0, std::min(settingsctl::TABS - 1, d.sc.attune->control.view.tab)) == b.tap.arg;
     if (b.tap.kind == v2nav::ACT_FILES_DELETE) out.disabled = !(d.sc.files && d.sc.files->deletable);
     if (b.tap.kind == v2nav::ACT_PAGE && t.wraps(screen) != v2theme::C_OMENS) {
         const v2theme::Screen& sc = t.screens[screen];

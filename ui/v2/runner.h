@@ -533,6 +533,32 @@ private:
             out = a.arg == 1 ? hit("client-prev", r, A::ClientPage, -1) : hit("client-next", r, A::ClientPage, 1);
             return true;
         }
+        // Stage 6b (plan decision 9): Attune's taps are v1's (settingsctl::hits: slot, action, payload), applied by the device as
+        // today (settingsctl::apply; the adapter's ForgetArm on 40). They reach only what v1 lists for the view: the tabs and the
+        // cards of the clamped tab in the cards view, the editor's -, +, DEFAULT and DONE only while a valid editor is open (a card
+        // press released after the flip to an editor emits nothing: no second editor, no FORGET).
+        case v2nav::ACT_SETTINGS: {
+            const atnr::AttuneScene* x = d.sc.attune;
+            if (!x || a.arg >= v2nav::kNSettingsActs) return false;
+            const settingsctl::State& v = x->control.view;
+            const bool editor = settingsctl::validEditor(v.editor);
+            if (a.arg < settingsctl::TABS) {
+                if (editor) return false;
+                out = hit(settingsctl::kTabSlot[a.arg], r, A::SettingsControl, a.arg);
+                return true;
+            }
+            if (a.arg < settingsctl::TABS + 4) {
+                if (editor) return false;
+                const int tab = std::max(0, std::min(settingsctl::TABS - 1, v.tab));
+                return settingsctl::cardHit(tab, a.arg - settingsctl::TABS, r, out);
+            }
+            static const char* const kEdSlot[] = {"setting-minus", "setting-plus", "setting-default", "setting-done"};
+            static_assert(settingsctl::TABS + 4 + sizeof kEdSlot / sizeof kEdSlot[0] == v2nav::kNSettingsActs, "one v1 hit per settings:* action");
+            if (!editor) return false;
+            const int e = a.arg - settingsctl::TABS - 4;
+            out = hit(kEdSlot[e], r, A::SettingsControl, 30 + e);
+            return true;
+        }
         // FLEET SETTINGS: v1's node-tune hit (the adapter opens Attune on its NODES tab by this slot); the runner follows.
         case v2nav::ACT_OPEN_FLEET: out = hit("node-tune", r, A::Nav, (int)uieng::ScreenId::Attune); return true;
         case v2nav::ACT_THEME_PREV: pick_.step(-1); return false;
