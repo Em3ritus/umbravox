@@ -153,7 +153,7 @@ public:
         if (meshOk_ && d0.sc.mesh && !d0.mpage) d0.mpage = &meshText_;
         // Stage 6a (plan decision 2): the Detail text likewise, read through Ctx::dtext.
         if (d0.sc.detail && !d0.dtext) { detr::detailText(*d0.sc.detail, detailText_); detailOk_ = true; }
-        else if (!d0.sc.detail) detailOk_ = false;
+        else detailOk_ = false;   // no scene, or the caller's own text: never fall back to an older present's
         if (detailOk_ && d0.sc.detail && !d0.dtext) d0.dtext = &detailText_;
         const uint64_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
         const bool flip = bits != modeBits_;

@@ -553,11 +553,15 @@ static uint64_t bit(v2data::Mode m) { return 1ull << m; }
 // The Detail modes each fixture state must have on (and no other Detail or Menu mode).
 static uint64_t detailModesWant(v2mdx::DetailState st) {
     using namespace v2data; using namespace v2mdx;
-    const uint64_t P0 = bit(M_DETAIL_PAGE0), P1 = bit(M_DETAIL_PAGE1), P2 = bit(M_DETAIL_PAGE2), LOC = bit(M_DETAIL_LOCATED);
+    const uint64_t P0 = bit(M_DETAIL_PAGE0), P1 = bit(M_DETAIL_PAGE1), LOC = bit(M_DETAIL_LOCATED);
+    // The clients page: both arrows are on whenever it shows (v1 draws and gates both: layout_engine.h detailHits,
+    // detail_render.h composeStrip; ruling 15). client0 / client1: that card exists (v1 frames card i only for i < count).
+    const uint64_t P2 = bit(M_DETAIL_PAGE2) | bit(M_DETAIL_C_PREV) | bit(M_DETAIL_C_NEXT);
+    const uint64_t ONE = bit(M_DETAIL_CLIENT0), TWO = ONE | bit(M_DETAIL_CLIENT1);
     switch (st) {
     case DT_WIFI_P0: return P0 | LOC;
     case DT_WIFI_P1: return P1 | LOC;
-    case DT_WIFI_P2: return P2 | LOC;                         // 1-2 of 2: neither arrow can page
+    case DT_WIFI_P2: return P2 | LOC | TWO;                  // 1-2 of 2
     case DT_BLE_P0: return P0 | bit(M_DETAIL_BLE);
     case DT_BLE_P1: return P1 | bit(M_DETAIL_BLE);
     case DT_GONE: case DT_GONE_P2: return bit(M_DETAIL_GONE);
@@ -566,19 +570,19 @@ static uint64_t detailModesWant(v2mdx::DetailState st) {
     case DT_UNLOCATED: return P0;
     case DT_C_UNAVAIL: return P2 | LOC | bit(M_DETAIL_C_UNAVAIL);
     case DT_C_NONE: return P2 | LOC | bit(M_DETAIL_C_NONE);
-    case DT_C_ONE: return P2 | LOC;
-    case DT_C_PAGED: return P2 | LOC | bit(M_DETAIL_C_PREV) | bit(M_DETAIL_C_NEXT);   // 3-4 of 5
-    case DT_C_LAST: return P2 | LOC | bit(M_DETAIL_C_PREV);                           // 5 of 5
-    case DT_DROPS: return P2 | LOC | bit(M_DETAIL_C_DROPS);
+    case DT_C_ONE: return P2 | LOC | ONE;
+    case DT_C_PAGED: return P2 | LOC | TWO;                  // 3-4 of 5
+    case DT_C_LAST: return P2 | LOC | ONE;                   // 5 of 5: one card
+    case DT_DROPS: return P2 | LOC | TWO | bit(M_DETAIL_C_DROPS);
     case DT_FACT_LONG: return P1 | LOC;
-    case DT_C_3DIGIT: return P2 | LOC | bit(M_DETAIL_C_PREV) | bit(M_DETAIL_C_NEXT);  // 121-122 of 123: 123 is on the next page
-    case DT_LONGEST: return P2 | LOC | bit(M_DETAIL_C_PREV) | bit(M_DETAIL_C_NEXT) | bit(M_DETAIL_C_DROPS);   // 65533-65534 of 65535
+    case DT_C_3DIGIT: return P2 | LOC | TWO;                 // 121-122 of 123
+    case DT_LONGEST: return P2 | LOC | TWO | bit(M_DETAIL_C_DROPS);   // 65533-65534 of 65535
     default: return 0;
     }
 }
 static uint64_t menuDetailBits(uint64_t bits) {
     uint64_t m = 0;
-    for (int i = v2data::M_MENU_BRAND; i <= v2data::M_DETAIL_C_NEXT; ++i) m |= 1ull << i;
+    for (int i = v2data::M_MENU_BRAND; i <= v2data::M_DETAIL_CLIENT1; ++i) m |= 1ull << i;
     return bits & m;
 }
 

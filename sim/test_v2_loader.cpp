@@ -1091,16 +1091,17 @@ static void engine_menu_detail() {
 static void menu_detail_modes() {
     const char* names[] = {"labels.brand", "labels.plain", "detail.gone", "detail.page0", "detail.page1", "detail.page2", "detail.ble",
                            "detail.located", "detail.clients.unavailable", "detail.clients.none", "detail.clients.drops",
-                           "detail.clients.prev", "detail.clients.next"};
+                           "detail.clients.prev", "detail.clients.next", "detail.client0", "detail.client1"};
     const v2data::Mode modes[] = {v2data::M_MENU_BRAND, v2data::M_MENU_PLAIN, v2data::M_DETAIL_GONE, v2data::M_DETAIL_PAGE0, v2data::M_DETAIL_PAGE1,
                                   v2data::M_DETAIL_PAGE2, v2data::M_DETAIL_BLE, v2data::M_DETAIL_LOCATED, v2data::M_DETAIL_C_UNAVAIL,
-                                  v2data::M_DETAIL_C_NONE, v2data::M_DETAIL_C_DROPS, v2data::M_DETAIL_C_PREV, v2data::M_DETAIL_C_NEXT};
-    for (int i = 0; i < 13; ++i) {
+                                  v2data::M_DETAIL_C_NONE, v2data::M_DETAIL_C_DROPS, v2data::M_DETAIL_C_PREV, v2data::M_DETAIL_C_NEXT,
+                                  v2data::M_DETAIL_CLIENT0, v2data::M_DETAIL_CLIENT1};
+    for (int i = 0; i < 15; ++i) {
         v2data::Mode m;
         expect(v2data::modeFrom(names[i], m) && m == modes[i] && v2data::engineOf(m) == (i < 2 ? C_MENU : C_DETAIL) && !strcmp(v2data::modeName(m), names[i]),
                std::string("menu_detail_modes: ") + names[i] + " names its mode, on " + (i < 2 ? "menu" : "detail"));
     }
-    expect(v2data::M_N == 25, "menu_detail_modes: M_N is 25");
+    expect(v2data::M_N == 27, "menu_detail_modes: M_N is 27");
     if (loads(withMenu(text(8, 52, 100, 20, "A", ",\"when\":\"labels.plain\"")), "menu_detail_modes: labels.plain loads on menu"))
         expect(first("menu").mode == v2data::M_MENU_PLAIN && !first("menu").modeNot, "menu_detail_modes: stored");
     refuses(withMenu(text(8, 52, 100, 20, "A", ",\"when\":\"detail.page2\"")), "screen \"menu\": block 0: detail.page2 needs the detail screen",

@@ -89,7 +89,8 @@ enum Mode : uint8_t { M_NONE, M_OMENS_DETAIL, M_FILES_CONFIRM,
                       M_MESH_SCANNING, M_MESH_CONNECTION, M_MESH_PAIRING, M_DOMAIN_EMPTY,
                       M_MENU_BRAND, M_MENU_PLAIN,
                       M_DETAIL_GONE, M_DETAIL_PAGE0, M_DETAIL_PAGE1, M_DETAIL_PAGE2, M_DETAIL_BLE, M_DETAIL_LOCATED,
-                      M_DETAIL_C_UNAVAIL, M_DETAIL_C_NONE, M_DETAIL_C_DROPS, M_DETAIL_C_PREV, M_DETAIL_C_NEXT, M_N };
+                      M_DETAIL_C_UNAVAIL, M_DETAIL_C_NONE, M_DETAIL_C_DROPS, M_DETAIL_C_PREV, M_DETAIL_C_NEXT,
+                      M_DETAIL_CLIENT0, M_DETAIL_CLIENT1, M_N };
 static_assert(M_N <= 64, "the runner's mode mask (modeBits) is 64 bits");
 inline const char* modeName(Mode m) {
     static const char* const k[M_N] = {"", "omens.detail", "files.confirm",
@@ -98,7 +99,8 @@ inline const char* modeName(Mode m) {
                                        "labels.brand", "labels.plain",
                                        "detail.gone", "detail.page0", "detail.page1", "detail.page2", "detail.ble", "detail.located",
                                        "detail.clients.unavailable", "detail.clients.none", "detail.clients.drops",
-                                       "detail.clients.prev", "detail.clients.next"};
+                                       "detail.clients.prev", "detail.clients.next",
+                                       "detail.client0", "detail.client1"};
     return m < M_N ? k[m] : "";
 }
 inline bool modeFrom(const char* name, Mode& out) {
@@ -112,7 +114,7 @@ inline v2theme::Classic engineOf(Mode m) {
     if (m >= M_MESH_HANDHELD && m <= M_MESH_PAIRING) return v2theme::C_MESH;
     if (m == M_DOMAIN_EMPTY) return v2theme::C_DOMAIN;
     if (m == M_MENU_BRAND || m == M_MENU_PLAIN) return v2theme::C_MENU;
-    if (m >= M_DETAIL_GONE && m <= M_DETAIL_C_NEXT) return v2theme::C_DETAIL;
+    if (m >= M_DETAIL_GONE && m <= M_DETAIL_CLIENT1) return v2theme::C_DETAIL;
     return v2theme::C_N;
 }
 
@@ -225,7 +227,7 @@ int paraLine(Src s, const Ctx& d, int cols, int line, char* out, size_t cap);
 // Files scene's confirm is up; Mesh's (stage 5): from the page kind of mshr::pageText (handheld / node / network; on a node page
 // scanning or connection, and node_ok or node_stale by v1's amber rule), pairing while the enroll window is open. Stage 6a: labels.brand /
 // labels.plain from the Menu scene's label set (exactly one on); Detail's from the Detail scene (draw.cpp detailMode: gone alone
-// when the device is gone, else exactly one page mode, and the client modes on page 2 only). False with no scene (or for M_N).
+// when the device is gone, else exactly one page mode, and the client modes, arrows and cards on page 2 only). False with no scene (or for M_N).
 bool modeOn(Mode m, const Ctx& d);
 
 }  // namespace v2data

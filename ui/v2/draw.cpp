@@ -172,19 +172,13 @@ void detailValue(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
     });
 }
 
-// v1's client page step (uiproj::pageOffset, ui/project.h): the offset a tap pages to, clamped to the last page's start.
-int clientPageOffset(int total, int offset, int per) {
-    if (total <= 0 || per <= 0) return 0;
-    const int last = ((total - 1) / per) * per;
-    return std::max(0, std::min(offset, last));
-}
-
 // Detail's modes (stage 6a, plan Names). gone: the device is gone (v1's GONE), and then no other Detail mode is on. The page
 // modes follow v1's composeStrip: page2 is the clients page (page 2 of a Wi-Fi device), page1 every other non-zero page (the
 // facts), page0 the first; exactly one is on. The client modes are on page 2 only: unavailable (v1's CLIENT CAPTURE
-// UNAVAILABLE), none (available, none observed), drops (anything dropped or evicted: the counts line's AMBER), and prev / next
-// while that arrow pages somewhere: v1 gates both arrows on page 2 of a Wi-Fi device (uieng::detailHits) and a tap moves the
-// offset by v1's rows per page, clamped (engine_adapter ClientPage); the mode is on when that move changes the offset.
+// UNAVAILABLE), none (available, none observed), drops (anything dropped or evicted: the counts line's AMBER); prev and next
+// whenever the clients page shows, as v1 draws both arrows and adds both taps there (uieng::detailHits, composeStrip; a tap
+// that cannot page is clamped by the device, ruling 15); client0 / client1 while that client card exists (v1 frames card i
+// only for i < count; ruling 16).
 bool detailMode(Mode m, const Ctx& d) {
     if (!d.sc.detail) return false;
     const detr::DetailScene& x = *d.sc.detail;
@@ -192,7 +186,6 @@ bool detailMode(Mode m, const Ctx& d) {
     if (!x.valid) return false;
     const bool ble = x.band == ui::BAND_BLE, clients = x.page == 2 && !ble;
     const ui::ClientList& c = x.clients;
-    const int per = uieng::detailClients(v2lim::PANEL_W, v2lim::PANEL_H).nRows;
     switch (m) {
     case M_DETAIL_PAGE0: return x.page == 0;
     case M_DETAIL_PAGE1: return x.page != 0 && !clients;
@@ -202,8 +195,9 @@ bool detailMode(Mode m, const Ctx& d) {
     case M_DETAIL_C_UNAVAIL: return clients && !c.available;
     case M_DETAIL_C_NONE: return clients && c.available && c.total == 0;
     case M_DETAIL_C_DROPS: return clients && (c.drops || c.evictions);
-    case M_DETAIL_C_PREV: return clients && clientPageOffset(c.total, c.offset - per, per) != c.offset;
-    case M_DETAIL_C_NEXT: return clients && clientPageOffset(c.total, c.offset + per, per) != c.offset;
+    case M_DETAIL_C_PREV: case M_DETAIL_C_NEXT: return clients;
+    case M_DETAIL_CLIENT0: return clients && c.count > 0;
+    case M_DETAIL_CLIENT1: return clients && c.count > 1;
     default: return false;
     }
 }
@@ -250,7 +244,8 @@ bool modeOn(Mode m, const Ctx& d) {
     case M_MENU_BRAND: return d.sc.menu && !d.sc.menu->plain;            // v1's set.labels (menr::kMenuEntries brand / plain)
     case M_MENU_PLAIN: return d.sc.menu && d.sc.menu->plain;
     case M_DETAIL_GONE: case M_DETAIL_PAGE0: case M_DETAIL_PAGE1: case M_DETAIL_PAGE2: case M_DETAIL_BLE: case M_DETAIL_LOCATED:
-    case M_DETAIL_C_UNAVAIL: case M_DETAIL_C_NONE: case M_DETAIL_C_DROPS: case M_DETAIL_C_PREV: case M_DETAIL_C_NEXT: return detailMode(m, d);
+    case M_DETAIL_C_UNAVAIL: case M_DETAIL_C_NONE: case M_DETAIL_C_DROPS: case M_DETAIL_C_PREV: case M_DETAIL_C_NEXT:
+    case M_DETAIL_CLIENT0: case M_DETAIL_CLIENT1: return detailMode(m, d);
     default: return false;
     }
 }
