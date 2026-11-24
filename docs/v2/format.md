@@ -253,11 +253,11 @@ panel (no rows to list). The Mesh actions reach only what v1 lists on the page s
 on a node page, `mesh:enroll` and `mesh:reset` on the network page. `range:-` and `range:+` step the map's range as v1's
 IN and OUT. Menu modes: `labels.brand` is on while the Aspect label set is the brand names (ECHOES, OMENS), `labels.plain` while it is the plain ones
 (PROBES, ALERTS); a theme draws each tile's name twice, once per mode. Detail modes: `detail.gone` is on when the open device has
-left the list (v1's GONE) and then no other Detail mode is on. Exactly one of `detail.page0` (the first page), `detail.page1`
-(the facts) and `detail.page2` (the Wi-Fi clients) is on; `detail.ble` is on for a BLE device and `detail.located` when it has a
+left the list (v1's GONE) and then no other Detail mode is on. While the device is present, exactly one of `detail.page0` (the first page), `detail.page1`
+(the facts) and `detail.page2` (the Wi-Fi clients) is on. While it is gone, all three are off. `detail.ble` is on for a BLE device and `detail.located` when it has a
 position. On the clients page: `detail.clients.unavailable` (client capture is off), `detail.clients.none` (capture on, none seen),
 `detail.clients.drops` (something was dropped or evicted), `detail.clients.prev` and `detail.clients.next` (the paging arrows are
-on while the page shows), and `detail.client0` and `detail.client1` (a client card exists: frame a card only then). FLEET SETTINGS is `open:fleet` (Attune on its NODES tab), allowed on any screen. A screen has at most 16 modes in all.
+on while the page shows), and `detail.client0` and `detail.client1` (a client card exists: frame a card only then). FLEET SETTINGS is `open:fleet` (Attune on its NODES tab), allowed on any screen. A screen can use up to 26 modes besides `none` (the mask is 64 bits).
 
 ### The chart block (stage 6a)
 
@@ -335,7 +335,7 @@ count as 50 ms.
 | a screen file / a set file | 16384 bytes |
 | screens / sets | 32 / 4 |
 | taps | 22 per screen (less beside a classic block, see Actions) |
-| modes | 16 in all |
+| modes | 26 named modes besides none (a 64-bit mask) |
 | blocks | 64 per screen (after includes), 512 per theme (set definitions count while loading) |
 | strings (texts, templates, labels) | 8192 bytes per theme |
 | pictures / fonts | 16 / 4 |

@@ -437,6 +437,29 @@ static void menu_matches_v1() {
         if (b.tap.kind) { ++taps; bodyTaps += b.r.y >= 44 && b.r.y < 274; }
     }
     expect(bodyTaps == 6 && taps <= v2lim::MAX_TAPS, "menu_matches_v1: six tile taps in the body, taps within MAX_TAPS (" + std::to_string(taps) + ")");
+    // Each v1 tile hit (the six cells follow the chrome hits) is re-made by exactly one go: block with v1's rect and Nav target.
+    const uieng::HitList v1h = uieng::menuHits(W, H);
+    int tilesOk = 0;
+    for (int i = 0; i < 6; ++i) {
+        const uieng::Hit& want = v1h.items[v1h.count - 6 + i];
+        int found = 0, match = 0;
+        for (int k = 0; k < builtin.screens[scr].n; ++k) {
+            const Block& b = builtin.blocks[builtin.screens[scr].first + k];
+            if (b.tap.kind != v2nav::ACT_GO || b.r.x != want.rect.x || b.r.y != want.rect.y || b.r.w != want.rect.w || b.r.h != want.rect.h) continue;
+            ++found;
+            const int to = b.tap.arg < builtin.nScreens ? builtin.wraps(b.tap.arg) : -1;
+            match += want.action == uieng::Action::Nav && to == want.payload;
+        }
+        tilesOk += found == 1 && match == 1;
+    }
+    expect(tilesOk == 6, "menu_matches_v1: each of the six v1 tile hits is one go: block with v1's rect and Nav target (" + std::to_string(tilesOk) + "/6)");
+    // THEMES has no v1 hit: one go:themes block over the listed difference's rect (x 44..207, rows 0..43).
+    int themes = 0;
+    for (int k = 0; k < builtin.screens[scr].n; ++k) {
+        const Block& b = builtin.blocks[builtin.screens[scr].first + k];
+        if (b.tap.kind == v2nav::ACT_GO && b.tap.arg < builtin.nScreens && !strcmp(builtin.screens[b.tap.arg].id, "themes") && b.r.x == 44 && b.r.y == 0 && b.r.w == 164 && b.r.h == 44) ++themes;
+    }
+    expect(themes == 1, "menu_matches_v1: THEMES is one go:themes block over x 44..207, rows 0..43 (" + std::to_string(themes) + ")");
 }
 
 // Review Focus 3: LABELS flipped on Aspect, then back to Menu: the other label set shows on the first frame, with no
@@ -527,6 +550,24 @@ static void detail_matches_v1() {
         backs += b.tap.kind == v2nav::ACT_BACK;
     }
     expect(backs == 1 && detailTaps == 3 && taps <= v2lim::MAX_TAPS, "detail_matches_v1: BACK, MORE, prev, next once each, taps within MAX_TAPS (" + std::to_string(taps) + ")");
+    // Each tap once by name, with v1's rect where v1 has the hit (detailHits with the clients page: back, detail-page, client-prev, client-next).
+    const uieng::HitList v1h = uieng::detailHits(W, H, true);
+    struct Want { const char* slot; uint8_t kind; const char* act; };
+    const Want ws[4] = {{"back", v2nav::ACT_BACK, nullptr}, {"detail-page", v2nav::ACT_DETAIL, "detail:more"}, {"client-prev", v2nav::ACT_DETAIL, "client:prev"}, {"client-next", v2nav::ACT_DETAIL, "client:next"}};
+    int tapsOk = 0;
+    for (const Want& w : ws) {
+        const uieng::Hit* want = nullptr;
+        for (int i = 0; i < v1h.count; ++i) if (!strcmp(v1h.items[i].slot, w.slot)) want = &v1h.items[i];
+        int found = 0, rectOk = 0;
+        for (int k = 0; k < builtin.screens[scr].n; ++k) {
+            const Block& b = builtin.blocks[builtin.screens[scr].first + k];
+            if (b.tap.kind != w.kind || (w.act && strcmp(v2nav::actionName(b.tap.kind, b.tap.arg), w.act))) continue;
+            ++found;
+            rectOk += want && b.r.x == want->rect.x && b.r.y == want->rect.y && b.r.w == want->rect.w && b.r.h == want->rect.h;
+        }
+        tapsOk += found == 1 && rectOk == 1;
+    }
+    expect(tapsOk == 4, "detail_matches_v1: BACK, detail:more, client:prev, client:next once each with v1's rects (" + std::to_string(tapsOk) + "/4)");
 }
 
 static void menu_listed_difference() {

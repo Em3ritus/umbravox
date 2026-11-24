@@ -10,6 +10,7 @@
 #include "../ui/input_events.h"
 #include "../ui/scan_render.h"
 #include "../ui/menu_render.h"
+#include "../ui/project.h"
 #include "scan_fixture.h"
 #include "menu_fixture.h"
 #include "codex_fixture.h"
@@ -1598,7 +1599,7 @@ struct DetH {
         if (o.action == uieng::Action::ClientPage) {   // uiproj::pageOffset(s.clients.total, s.clients.offset +- per, per)
             const int per = uieng::detailClients(W, H).nRows, total = sc.clients.total;
             const int want = sc.clients.offset + (o.payload < 0 ? -per : per);
-            clientOffset = total <= 0 ? 0 : std::max(0, std::min(want, ((total - 1) / per) * per));
+            clientOffset = uiproj::pageOffset(total, want, per);
         }
     }
     int block(uint8_t kind, uint8_t arg) const { return blockByTap(t, r.screen(), kind, arg); }
