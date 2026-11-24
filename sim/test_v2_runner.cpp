@@ -297,12 +297,13 @@ static void pressed_flash() {
 }
 
 static bool inside(const uieng::Rect& r, const uieng::Rect& b) { return r.x >= b.x && r.y >= b.y && r.x + r.w <= b.x + b.w && r.y + r.h <= b.y + b.h; }
-// Domain is an engine screen since stage 5 (its hits come from blocks); Attune is still a classic block over v1 hits.
+// Domain is an engine screen since stage 5 (its hits come from blocks), Attune since stage 6b Task 6; Aspect is still a
+// classic block over v1 hits.
 
 static void hits_filter() {
     v2run::Runner r; r.begin(&builtin, &builtin);
-    r.go(builtin.screenFor(v2theme::C_ATTUNE));
-    const uieng::HitList v1 = uieng::attuneHits(480, 320, 0);
+    r.go(builtin.screenFor(v2theme::C_ASPECT));
+    const uieng::HitList v1 = uieng::aspectHits(480, 320, false);
     uieng::HitList h = v1;
     r.hits(h, false);
     int kept = 0; for (int i = 0; i < v1.count; ++i) kept += inside(v1.items[i].rect, uieng::Rect{0, 44, 480, 230});
@@ -2143,6 +2144,33 @@ static void stale_card_tap_after_flip() {
     }
 }
 
+// Stage 6b Task 6: on the built-in Attune (an engine screen), for every fixture state (each tab, each editor id, the clamped
+// tabs), the runner's listed body taps resolved through tapHit equal settingsctl::hits' body entries one to one (slot,
+// action, payload, rect): every listed body tap is a v2 block and resolves; none on LINK STATUS, NETWORK or an empty slot.
+static void attune_taps_match_v1() {
+    const int scr = builtin.screenFor(v2theme::C_ATTUNE);
+    const bool engine = builtin.classicBlock(scr) < 0 && builtin.screens[scr].engine == v2theme::C_ATTUNE;
+    int bad = 0; std::string first;
+    for (const auto& st : v2sf::states()) {
+        AtH h(builtin, st.d);
+        h.present();
+        uieng::HitList list; h.r.hits(list, false);
+        std::vector<std::string> got;
+        for (int i = 0; i < list.count; ++i) {
+            const uieng::Hit& it = list.items[i];
+            if (it.rect.y < 44 || it.rect.y >= 274) continue;   // the bars' taps (header, footer): checked by stage 2
+            uieng::Hit o{};
+            if (strcmp(it.slot, "v2")) { got.push_back(std::string("not-v2 ") + it.slot); continue; }
+            got.push_back(h.r.tapHit(it.payload, h.ctx(), o) ? hitKey(o) : "unresolved " + rectJson(it.rect));
+        }
+        std::sort(got.begin(), got.end());
+        const std::vector<std::string> want = v1AttuneKeys(st.d.view);
+        if (got != want && !bad++) { first = st.name + ": got"; for (auto& k : got) first += " [" + k + "]"; first += " want"; for (auto& k : want) first += " [" + k + "]"; }
+    }
+    expect(engine && bad == 0, ("attune_taps_match_v1: built-in Attune is an engine screen and every state's body taps equal v1's hits one to one (" +
+                                std::to_string(bad) + " bad; " + first + ")").c_str());
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -2184,7 +2212,7 @@ int main() {
     menu_tiles_navigate(); palette_change_repaints(); detail_actions(); detail_goes_gone(); clients_shrink_under_offset(); detail_back_origins();
     palette_change_repaints_idle();
     if (!makeEngineAttune()) { printf("  FAIL engine attune theme load\n"); return 1; }
-    attune_actions(); attune_tab_selected(); attune_tab_clamped(); stale_card_tap_after_flip();
+    attune_actions(); attune_tab_selected(); attune_tab_clamped(); stale_card_tap_after_flip(); attune_taps_match_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

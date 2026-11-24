@@ -30,7 +30,7 @@ int main() {
     expect(src.read(src.ctx, "theme.json", buf, 8) == -2, "builtin_small_cap: -2");
     const size_t total = v2builtin::totalBytes();
     printf("    embedded bytes: %zu\n", total);
-    expect(total > 0 && total < 32768, "builtin_size: under 32768 bytes");
+    expect(total > 0 && total < 65536, "builtin_size: under 65536 bytes");   // stage 6b: Attune and Aspect as blocks (was 32768)
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

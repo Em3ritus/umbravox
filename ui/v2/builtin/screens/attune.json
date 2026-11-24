@@ -1,6 +1,52 @@
 {
+  "engine": "attune",
+  "bg": "void",
   "blocks": [
-    {"type": "classic", "rect": [0, 44, 480, 230], "screen": "attune"},
+    {"type": "button", "rect": [0, 44, 96, 44], "label": "SCANNING", "bg": "panel", "ink": "dim", "selected": {"ink": "bright"}, "text_x": 25, "text_y": 17, "underline": {"y": 40, "x": 8, "w": 80, "ink": "witchHi", "when": "selected"}, "on_tap": "settings:tab=0", "when": "attune.cards"},
+    {"type": "button", "rect": [96, 44, 96, 44], "label": "RECORDING", "bg": "panel", "ink": "dim", "selected": {"ink": "bright"}, "text_x": 22, "text_y": 17, "underline": {"y": 40, "x": 8, "w": 80, "ink": "witchHi", "when": "selected"}, "on_tap": "settings:tab=1", "when": "attune.cards"},
+    {"type": "button", "rect": [192, 44, 96, 44], "label": "ALERTS", "bg": "panel", "ink": "dim", "selected": {"ink": "bright"}, "text_x": 31, "text_y": 17, "underline": {"y": 40, "x": 8, "w": 80, "ink": "witchHi", "when": "selected"}, "on_tap": "settings:tab=2", "when": "attune.cards"},
+    {"type": "button", "rect": [288, 44, 96, 44], "label": "BRIDGE", "bg": "panel", "ink": "dim", "selected": {"ink": "bright"}, "text_x": 31, "text_y": 17, "underline": {"y": 40, "x": 8, "w": 80, "ink": "witchHi", "when": "selected"}, "on_tap": "settings:tab=3", "when": "attune.cards"},
+    {"type": "button", "rect": [384, 44, 96, 44], "label": "NODES", "bg": "panel", "ink": "dim", "selected": {"ink": "bright"}, "text_x": 34, "text_y": 17, "underline": {"y": 40, "x": 8, "w": 80, "ink": "witchHi", "when": "selected"}, "on_tap": "settings:tab=4", "when": "attune.cards"},
+    {"type": "group", "rect": [8, 94, 229, 84], "bg": "panel", "when": "attune.cards"},
+    {"type": "text", "rect": [8, 94, 229, 84], "text": " ", "edge": "edge", "when": "attune.card0.on"},
+    {"type": "value", "rect": [16, 101, 213, 8], "source": "attune.card0.title", "text_x": 0, "text_y": 0, "ink": "dim", "when": "attune.card0.on"},
+    {"type": "value", "rect": [12, 122, 221, 14], "source": "attune.card0.value", "fit": 2, "text_x": 4, "text_y": 0, "ink": "bright", "tones": {"warn": "amber", "good": "green", "off": "dim"}, "when": "attune.card0.on"},
+    {"type": "value", "rect": [16, 157, 464, 8], "source": "attune.card0.hint", "text_x": 0, "text_y": 0, "ink": "dim", "when": "attune.card0.on"},
+    {"type": "group", "rect": [16, 175, 213, 1], "bg": "witchHi", "when": "attune.card0.live"},
+    {"type": "group", "rect": [8, 94, 229, 84], "on_tap": "settings:card=0", "when": "attune.card0.live"},
+    {"type": "group", "rect": [243, 94, 229, 84], "bg": "panel", "when": "attune.cards"},
+    {"type": "text", "rect": [243, 94, 229, 84], "text": " ", "edge": "edge", "when": "attune.card1.on"},
+    {"type": "value", "rect": [251, 101, 213, 8], "source": "attune.card1.title", "text_x": 0, "text_y": 0, "ink": "dim", "when": "attune.card1.on"},
+    {"type": "value", "rect": [247, 122, 221, 14], "source": "attune.card1.value", "fit": 2, "text_x": 4, "text_y": 0, "ink": "bright", "tones": {"warn": "amber", "good": "green", "off": "dim"}, "when": "attune.card1.on"},
+    {"type": "value", "rect": [251, 157, 229, 8], "source": "attune.card1.hint", "text_x": 0, "text_y": 0, "ink": "dim", "when": "attune.card1.on"},
+    {"type": "group", "rect": [251, 175, 213, 1], "bg": "witchHi", "when": "attune.card1.live"},
+    {"type": "group", "rect": [243, 94, 229, 84], "on_tap": "settings:card=1", "when": "attune.card1.live"},
+    {"type": "group", "rect": [8, 184, 229, 84], "bg": "panel", "when": "attune.cards"},
+    {"type": "text", "rect": [8, 184, 229, 84], "text": " ", "edge": "edge", "when": "attune.card2.on"},
+    {"type": "value", "rect": [16, 191, 213, 8], "source": "attune.card2.title", "text_x": 0, "text_y": 0, "ink": "dim", "when": "attune.card2.on"},
+    {"type": "value", "rect": [12, 212, 221, 14], "source": "attune.card2.value", "fit": 2, "text_x": 4, "text_y": 0, "ink": "bright", "tones": {"warn": "amber", "good": "green", "off": "dim"}, "when": "attune.card2.on"},
+    {"type": "value", "rect": [16, 247, 464, 8], "source": "attune.card2.hint", "text_x": 0, "text_y": 0, "ink": "dim", "when": "attune.card2.on"},
+    {"type": "group", "rect": [16, 265, 213, 1], "bg": "witchHi", "when": "attune.card2.live"},
+    {"type": "group", "rect": [8, 184, 229, 84], "on_tap": "settings:card=2", "when": "attune.card2.live"},
+    {"type": "group", "rect": [243, 184, 229, 84], "bg": "panel", "when": "attune.cards"},
+    {"type": "text", "rect": [243, 184, 229, 84], "text": " ", "edge": "edge", "when": "attune.card3.on"},
+    {"type": "value", "rect": [251, 191, 213, 8], "source": "attune.card3.title", "text_x": 0, "text_y": 0, "ink": "dim", "when": "attune.card3.on"},
+    {"type": "value", "rect": [247, 212, 221, 14], "source": "attune.card3.value", "fit": 2, "text_x": 4, "text_y": 0, "ink": "bright", "tones": {"warn": "amber", "good": "green", "off": "dim"}, "when": "attune.card3.on"},
+    {"type": "value", "rect": [251, 247, 229, 8], "source": "attune.card3.hint", "text_x": 0, "text_y": 0, "ink": "dim", "when": "attune.card3.on"},
+    {"type": "group", "rect": [251, 265, 213, 1], "bg": "witchHi", "when": "attune.card3.live"},
+    {"type": "group", "rect": [243, 184, 229, 84], "on_tap": "settings:card=3", "when": "attune.card3.live"},
+    {"type": "value", "rect": [8, 56, 465, 8], "source": "attune.editor.title", "align": "center", "text_y": 0, "ink": "dim", "when": "attune.editor"},
+    {"type": "value", "rect": [8, 85, 465, 21], "source": "attune.editor.value", "fit": 3, "align": "center", "text_y": 0, "ink": "bright", "when": "attune.editor"},
+    {"type": "value", "rect": [8, 119, 465, 8], "source": "attune.editor.hint", "align": "center", "text_y": 0, "ink": "dim", "when": "attune.editor"},
+    {"type": "value", "rect": [8, 148, 465, 8], "source": "attune.editor.note", "align": "center", "text_y": 0, "ink": "dim", "when": "attune.editor"},
+    {"type": "group", "rect": [8, 224, 64, 44], "on_tap": "settings:minus", "when": "attune.editor", "blocks": [
+      {"type": "text", "rect": [0, 1, 64, 42], "text": "-", "bg": "mix:panel,void,1/3", "edge": "edgeLit", "scale": 2, "text_x": 27, "text_y": 16, "ink": "witchHi"}
+    ]},
+    {"type": "group", "rect": [80, 224, 64, 44], "on_tap": "settings:plus", "when": "attune.editor", "blocks": [
+      {"type": "text", "rect": [0, 1, 64, 42], "text": "+", "bg": "mix:panel,void,1/3", "edge": "edgeLit", "scale": 2, "text_x": 27, "text_y": 16, "ink": "witchHi"}
+    ]},
+    {"type": "button", "rect": [152, 224, 88, 44], "label": "DEFAULT", "edge": "edgeLit", "ink": "bright", "text_x": 24, "text_y": 17, "on_tap": "settings:default", "when": "attune.editor"},
+    {"type": "button", "rect": [408, 224, 64, 44], "label": "DONE", "edge": "edgeLit", "ink": "bright", "text_x": 21, "text_y": 17, "on_tap": "settings:done", "when": "attune.editor"},
     {"include": "bars"}
   ]
 }

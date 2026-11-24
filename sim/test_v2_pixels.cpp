@@ -33,6 +33,7 @@
 #include "v2_mesh_domain_fixture.h"
 #include "v2_menu_detail_fixture.h"
 #include "v2_loop.h"
+#include "v2_settings_fixture.h"
 #include <cstdio>
 #include <memory>
 #include <set>
@@ -150,7 +151,7 @@ static int diffOutsideListed(const Fb& a, const Fb& b) { int n = 0; for (int i =
 static void builtin_matches_v14() {
     int n = 0, same = 0;
     for (const Golden& g : GOLDEN) {
-        if (g.W != W || g.screen == 3) continue;   // MENU: menu_listed_difference
+        if (g.W != W || g.screen == 3 || g.screen == 7) continue;   // MENU: menu_listed_difference; ATTUNE: attune_matches_v1 (decision 2)
         pal::setTheme((uint8_t)g.theme);
         ++n;
         withScene(g.screen, (uint8_t)g.theme, [&](const auto& sc, auto compose, Classic cl) {
@@ -163,7 +164,7 @@ static void builtin_matches_v14() {
             firstDiff(v1, v2, what);
         });
     }
-    expect(n == pal::TH_COUNT * 10 && same == n, "builtin_matches_v14: " + std::to_string(same) + "/" + std::to_string(n) + " images hash to engine_pixels.inc");
+    expect(n == pal::TH_COUNT * 9 && same == n, "builtin_matches_v14: " + std::to_string(same) + "/" + std::to_string(n) + " images hash to engine_pixels.inc");
 }
 
 // Stage 4b Task 6: the built-in Omens, drawn whole from its blocks, equals v1's composeStrip over the whole panel in
@@ -570,6 +571,47 @@ static void detail_matches_v1() {
     expect(tapsOk == 4, "detail_matches_v1: BACK, detail:more, client:prev, client:next once each with v1's rects (" + std::to_string(tapsOk) + "/4)");
 }
 
+// Stage 6b Task 6: the built-in Attune, drawn whole from its blocks, equals v1's composeStrip with controls set (the live half
+// the device draws) over the whole panel in every Attune fixture state on every palette.
+static Fb attuneBlocksFrame(const atnr::AttuneScene& sc) {
+    Fb fb((size_t)W * H, 0);
+    std::vector<uint16_t> buf((size_t)W * STRIP);
+    v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
+    const scanr::ChromeState c = v2draw::chromeOf(sc);
+    const int screen = builtin.screenFor(C_ATTUNE);
+    settingsctl::Text tx; settingsctl::text(sc.control, tx);
+    v2data::Ctx d{&c, {nullptr}, nullptr};
+    d.sc.attune = &sc; d.stext = &tx;
+    for (int i = 0; i < builtin.screens[screen].n; ++i) v2draw::stateOf(builtin, screen, builtin.screens[screen].first + i, d, st[i]);
+    for (int y = 0; y < H; y += STRIP) {
+        scanr::S s(buf.data(), W, y, STRIP);
+        v2draw::compose(s, builtin, screen, st, d, kNoAssets, kNoRing);
+        memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
+    }
+    return fb;
+}
+static void attune_matches_v1() {
+    int n = 0, same = 0;
+    const int scr = builtin.screenFor(C_ATTUNE);
+    expect(builtin.classicBlock(scr) < 0 && builtin.screens[scr].engine == C_ATTUNE, "attune_matches_v1: Attune is an engine screen with no classic block");
+    for (int th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (const auto& stt : v2sf::states()) {
+            const atnr::AttuneScene sc = v2sf::scene(stt.d, (uint8_t)th);
+            Fb v1((size_t)W * H);
+            std::vector<uint16_t> buf((size_t)W * STRIP);
+            for (int y = 0; y < H; y += STRIP) { scanr::S s(buf.data(), W, y, STRIP); atnr::composeStrip(s, W, H, sc); memcpy(v1.data() + (size_t)y * W, buf.data(), buf.size() * 2); }
+            const Fb v2 = attuneBlocksFrame(sc);
+            ++n;
+            if (v1 == v2) { ++same; continue; }
+            char what[96]; snprintf(what, sizeof what, "attune theme %d %s", th, stt.name.c_str());
+            firstDiff(v1, v2, what);
+        }
+    }
+    expect(n == pal::TH_COUNT * (int)v2sf::states().size() && same == n, "attune_matches_v1: " + std::to_string(same) + "/" + std::to_string(n) + " states x palettes equal composeStrip (controls)");
+    printf("    attune screen: %d blocks; theme: %d blocks\n", builtin.screens[scr].n, builtin.nBlocks);
+}
+
 static void menu_listed_difference() {
     int n = 0, ok = 0, inside = 0;
     for (const Golden& g : GOLDEN) {
@@ -890,7 +932,7 @@ int main() {
     for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].type != B_CLASSIC && moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
     bare = builtin;
     for (int i = 0; i < bare.nScreens; ++i) bare.screens[i].n = 1;
-    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
+    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
