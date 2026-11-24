@@ -40,7 +40,7 @@ The folder name follows the v1 rule: 1-31 letters, digits, `-` or `_`.
 ```
 
 `bg` (optional, default `void`) fills whatever no block covers. `engine` (optional: `"scan"`, `"codex"`,
-`"echoes"`, `"omens"` or `"files"`; any other value is refused and the message lists these names): an engine screen
+`"echoes"`, `"omens"`, `"files"`, `"mesh"`, `"domain"`, `"menu"` or `"detail"`; any other value is refused and the message lists these names): an engine screen
 stands for that screen of today without a classic block (see Scan blocks, Lists, Engine screens and modes). Blocks draw in file order (later blocks on top) and
 may overlap. A set file is `{"blocks": [...]}`; `{"include": "<id>"}` copies its blocks into the screen at that
 position (they count against the screen's limits). A set cannot hold a classic block or an include.
@@ -54,7 +54,7 @@ middle, nine-slice), `on_tap`, `on_hold` (actions), `when` (a screen mode, see E
 | type | keys | notes |
 |---|---|---|
 | `classic` | `screen` | one of today's screens: `scan domain codex menu mesh omens echoes attune aspect detail files` |
-| `text` | `text` + text keys | fixed words |
+| `text` | `text`, `edge` + text keys | fixed words; `edge` (colour) is a 1 px frame, and a blank text block with an edge is a frame (the built-in Detail frames its client cards so) |
 | `value` | `source`, `template`, `tones`, `show` + text keys | a live value (see Sources) |
 | `picture` | `art` | rect = the art's exact size; more than one frame animates |
 | `button` | `label`, `icon`, `pressed`, `selected` + text keys | `on_tap` required |
@@ -62,6 +62,8 @@ middle, nine-slice), `on_tap`, `on_hold` (actions), `when` (a screen mode, see E
 | `count` `badge` `channel` `radar` `spectrum` | see Scan blocks | the scan engine screen only |
 | `list` | `source`, `row_h`, `rows`, `empty_y`, `empty_y2`, `ink`, `ink2`, `scrollbar` | see Lists; an engine screen with a list source |
 | `para` | `source`, `line_h`, `lines`, `align` + text keys | firmware multi-line text (see Para blocks); the omens or files engine screen |
+| `map` | `inks` | see The map block; the domain engine screen only |
+| `chart` | `inks`, `when` | see The chart block; the detail engine screen only |
 
 Text keys: `ink` (colour, default `text`), `font` (`"5x7"` default, or a listed font), `scale` (1-4, default 1) or
 `fit` (1-4: the largest scale up to `fit` that fits `w - 8`), `align` (`left center right`, default `center`:
@@ -73,7 +75,9 @@ and an underline's `x + w` its width; either is refused otherwise.
 
 - `value`: `template` (default `"{}"`; `{}` is the source's text; a template without `{}` is a fixed label coloured
   by the source). `tones` maps `good warn off on alert` to colours (defaults `green amber dim bright red`; a neutral
-  value uses `ink`). `show`: `text` (default) or a firmware indicator `title battery sd poi rec` that draws exactly
+  value uses `ink`). `clip` (4-95): a value longer than `clip` characters shows its first `clip - 3` and then `...`, before the
+  template and before `fit` (the built-in Detail clips its facts and client lines at 68); without `clip` a value keeps up to 95
+  characters. `show`: `text` (default) or a firmware indicator `title battery sd poi rec` that draws exactly
   as v1.4 draws that piece, at the same offsets from the block's rect. `underline` `when: "on"` follows a source that
   reads on (`bridge.state`).
 - `button`: `icon` `none` (default) or `menu` (three bars). `edge` (colour): a 1 px frame on its rect. `pressed` /
@@ -84,7 +88,9 @@ and an underline's `x + w` its width; either is refused otherwise.
 Colours: a v1 role name (`void panel grid edge edgeLit dim text bright witch witchHi bone sweep sweepHi live liveHi
 magenta ice green amber red`, from the active palette, so palette packs still recolour), `#rrggbb`, or
 `mix:<role>,<role>,<n>/<d>` (two roles blended n/d of the way, 1 <= n < d <= 8: the panel tints today's screens use).
-In a list's cells only, `band`: the row's band colour (magenta 2.4 GHz, ice 5 GHz, green BLE).
+In a list's cells only, `band`: the row's band colour (magenta 2.4 GHz, ice 5 GHz, green BLE). Stage 6a: `band` is also an `ink` on
+any block of the `detail` engine screen: the Detail scene's band colour (the same colours, for the open device); anywhere else it is
+refused. A band `edge`, or an `edge` on a value, is still refused.
 
 ### The classic block
 
@@ -188,8 +194,17 @@ Para blocks and engine screens are described after this section. A `domain.rows`
 | `domain.header` | `N APs  /  BROWSE ALL >` (v1's contacts line); Domain engine screen only | neutral |
 | `domain.range` | the map's range (`250M`); Domain engine screen only. The map block draws this label itself, so a `domain.range` value placed elsewhere shows the range twice unless the map's own label is hidden (its `inks.text` set to the colour under it) | neutral |
 
-The prefixes `mesh.node.*`, `mesh.local.*` and `mesh.net.*` are reserved for later per-number sources; no source uses them
-yet and the loader refuses them as unknown.
+| `detail.name` `detail.addr` `detail.band` `detail.rssi` `detail.page` | the open device's name, address, band, signal and page; Detail engine screen only | neutral |
+| `detail.auth` `detail.cipher` | the security lines; Detail engine screen only | warn when the network is open |
+| `detail.where0` `detail.where1` | the two place lines (v1's where lines); Detail engine screen only | `where1` is off while the device is valid and has no location (v1's dim GPS hint) |
+| `detail.seen` `detail.why` | when it was seen, and why it is flagged; Detail engine screen only | neutral |
+| `detail.threat` | the threat line; Detail engine screen only | by confidence: alert, warn, good |
+| `detail.fact0` ... `detail.fact6` | the facts page's seven lines; Detail engine screen only | neutral |
+| `detail.clients.head` `detail.clients.range` `detail.clients.drops` | the Wi-Fi clients page's head, range and drops line; Detail engine screen only | drops: warn when anything was dropped |
+| `detail.client0.l0` ... `detail.client0.l2`, `detail.client1.l0` ... `detail.client1.l2` | the three lines of the first and second client card; Detail engine screen only | neutral |
+
+The prefixes `mesh.node.*`, `mesh.local.*`, `mesh.net.*` and `detail.raw.*` are reserved for later per-number sources; no source
+uses them yet and the loader refuses them as unknown.
 
 ## Para blocks and screen modes (stage 4b)
 
@@ -227,6 +242,8 @@ modes are not touched. A press in progress when the mode flips is cancelled unti
 | `files` | Files | `files.rows`, `files.status`, `files.range`, `files.delete`, `files.confirm_name`, `files.confirm_size`; mode `files.confirm` | `files.refresh`, `files.delete`, `files.yes`, `files.no` |
 | `mesh` | Mesh | `mesh.title`, `mesh.hint`, `mesh.line0`, `mesh.lines`, `mesh.enroll`, `mesh.help`; modes `mesh.handheld` `mesh.node` `mesh.node_ok` `mesh.node_stale` `mesh.network` `mesh.scanning` `mesh.connection` `mesh.pairing` | `mesh:prev` `mesh:next` `mesh:scanning` `mesh:connection` `mesh:network` `mesh:enroll` `mesh:reset` |
 | `domain` | Domain | `domain.rows`, `domain.header`, `domain.range`; mode `domain.empty`; the `map` block | `range:-`, `range:+` |
+| `menu` | Menu | modes `labels.brand` `labels.plain`; no sources (the tiles are buttons with `go:` actions) | |
+| `detail` | Detail | the `detail.*` sources; modes `detail.gone` `detail.page0` `detail.page1` `detail.page2` `detail.ble` `detail.located` `detail.clients.unavailable` `detail.clients.none` `detail.clients.drops` `detail.clients.prev` `detail.clients.next` `detail.client0` `detail.client1`; the `chart` block | `detail:more`, `client:prev`, `client:next` |
 
 Mesh modes: the page kind is `mesh.handheld`, `mesh.node` or `mesh.network`. On a node page `mesh.scanning` or
 `mesh.connection` says which tab is up, and `mesh.node_ok` or `mesh.node_stale` says whether the node's data is fresh
@@ -234,7 +251,33 @@ Mesh modes: the page kind is `mesh.handheld`, `mesh.node` or `mesh.network`. On 
 mode). `mesh.pairing` is on whenever the enroll window is open, on any page. Domain's `domain.empty` is v1's NO LOCATED APs
 panel (no rows to list). The Mesh actions reach only what v1 lists on the page shown: `mesh:scanning` and `mesh:connection`
 on a node page, `mesh:enroll` and `mesh:reset` on the network page. `range:-` and `range:+` step the map's range as v1's
-IN and OUT. FLEET SETTINGS is `open:fleet` (Attune on its NODES tab), allowed on any screen. A screen has at most 16 modes in all.
+IN and OUT. Menu modes: `labels.brand` is on while the Aspect label set is the brand names (ECHOES, OMENS), `labels.plain` while it is the plain ones
+(PROBES, ALERTS); a theme draws each tile's name twice, once per mode. Detail modes: `detail.gone` is on when the open device has
+left the list (v1's GONE) and then no other Detail mode is on. Exactly one of `detail.page0` (the first page), `detail.page1`
+(the facts) and `detail.page2` (the Wi-Fi clients) is on; `detail.ble` is on for a BLE device and `detail.located` when it has a
+position. On the clients page: `detail.clients.unavailable` (client capture is off), `detail.clients.none` (capture on, none seen),
+`detail.clients.drops` (something was dropped or evicted), `detail.clients.prev` and `detail.clients.next` (the paging arrows are
+on while the page shows), and `detail.client0` and `detail.client1` (a client card exists: frame a card only then). FLEET SETTINGS is `open:fleet` (Attune on its NODES tab), allowed on any screen. A screen has at most 16 modes in all.
+
+### The chart block (stage 6a)
+
+`{"type": "chart", "rect": [8, 224, 464, 44], "when": "!detail.page2"}`: Detail's signal history (v1's chart for the open device),
+on the `detail` engine screen only, one per screen. It takes `rect`, `when` and `inks` only. The rect must be at least 16 px tall and
+inside the body (`[8, 52, 464, 216]`). `inks` (each optional, given once): `panel` (default: `void` mixed with `panel`), `edge`
+(`edge`), `text` (`dim`); other inks are refused. The built-in Detail hides it on the clients page with `"when": "!detail.page2"`.
+
+```json
+{"type": "chart", "rect": [364, 52, 108, 32], "when": "!detail.page2", "inks": {"edge": "witch", "text": "witchHi"}}
+```
+
+### Menu and Detail (stage 6a)
+
+The built-in Menu and Detail are now blocks (`ui/v2/builtin/screens/menu.json`, `detail.json`), and a theme can restyle them. Menu
+is six tile buttons (`go:echoes`, `go:mesh`, `go:omens`, `go:files`, `go:attune`, `go:aspect`) and a THEMES button (`go:themes`; the
+theme lists a `themes` screen for it to open). Detail has BACK (`back`), MORE (`detail:more`: the next page of the device;
+it does nothing while the device is gone), and on the clients page the arrows `client:prev` and `client:next`. These three
+actions are refused on any other screen. Detail is reached from a list row (`open`); `go:detail` is refused. Menu draws no
+icons from the v1 theme pack in format 2. A blank `text` block with an `edge` makes a card frame (see the built-in Detail).
 
 ### The map block (stage 5)
 
@@ -261,7 +304,7 @@ Files a 4 px scrollbar and a confirm built as a group with a `when`.
 
 `mesh:*`, `range:-|+` and `open:fleet` are described under Engine screens and modes; `mesh:*` and `range:*` are refused on other screens.
 `go:<screen>`, `back` (the last screen; 8 deep; with none, the start screen; on classic `detail` it is today's Back),
-`menu`, `mark_poi`, `record.start`, `record.stop`, `record.toggle`, `set:bridge=on|off|toggle`, `open:gps`,
+`menu`, `detail:more`, `client:prev`, `client:next` (Detail only), `mark_poi`, `record.start`, `record.stop`, `record.toggle`, `set:bridge=on|off|toggle`, `open:gps`,
 `open:power`, `open:bridge` (today's header taps and the bridge chip's hold), `filter:wifi|wifi5|ble|located` (Codex
 filtered to that band, or to located devices, as today's tiles and filter cells), `open` (a list's row: its detail;
 `codex.filtered`, `omens.rows` and `domain.rows`), `page:prev|next` (the screen's list, by the rows shown; a screen with a list only), `open:threat` (the matched device's detail, as today's threat band; nothing
