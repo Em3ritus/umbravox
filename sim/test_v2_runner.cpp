@@ -20,7 +20,11 @@
 #include "../ui/echoes_render.h"
 #include "../ui/codex_render.h"
 #include "detail_fixture.h"
+#include "v2_menu_detail_fixture.h"
+#include "../device/clients.h"
+#include <algorithm>
 #include <map>
+#include <memory>
 #include <random>
 #include <cstdio>
 #include <cstring>
@@ -1429,6 +1433,369 @@ static void chart_block_signs_scene() {
     expect(same && sig(cb) == b4 && sig(tb) == t4, "chart_block_signs_scene: an unchanged history and band leave both signatures alone");
 }
 
+// ---- stage 6a, Task 5: Menu's tiles and Detail's actions (plan Names, Review Focus 1, 2, 5) ----
+static std::string rectJson(const uieng::Rect& r) {
+    return "[" + std::to_string(r.x) + "," + std::to_string(r.y) + "," + std::to_string(r.w) + "," + std::to_string(r.h) + "]";
+}
+static std::string tapBlock(const uieng::Rect& r, const char* label, const char* tap, const char* when = nullptr) {
+    return std::string("{\"type\":\"button\",\"rect\":") + rectJson(r) + ",\"label\":\"" + label + "\",\"on_tap\":\"" + tap + "\"" +
+           (when ? std::string(",\"when\":\"") + when + "\"" : "") + "}";
+}
+// The built-in files with an engine Menu: the six tiles at v1's cells (go:echoes ... go:aspect, v1's menuHits order) and the
+// built-in THEMES button and bars.
+static v2theme::Theme EM;
+static const char* const kMenuTiles[] = {"echoes", "mesh", "omens", "files", "attune", "aspect"};
+static bool makeEngineMenu() {
+    Files f;
+    const v2theme::Source b = v2builtin::source();
+    std::vector<char> buf(v2lim::MAX_SCREEN_FILE);
+    const char* ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files", "themes"};
+    auto get = [&](const std::string& path) { const long n = b.read(b.ctx, path.c_str(), buf.data(), buf.size()); return std::string(buf.data(), n > 0 ? (size_t)n : 0); };
+    f["theme.json"] = get("theme.json");
+    f["sets/bars.json"] = get("sets/bars.json");
+    for (const char* id : ids) f[std::string("screens/") + id + ".json"] = get(std::string("screens/") + id + ".json");
+    const uieng::MenuLayout m = uieng::menu(W, H);
+    std::string blocks = "{\"include\":\"bars\"},{\"type\":\"button\",\"rect\":[44,0,164,44],\"label\":\"THEMES\",\"on_tap\":\"go:themes\"}";
+    for (int i = 0; i < 6; ++i) blocks += "," + tapBlock(m.cells[i], kMenuTiles[i], (std::string("go:") + kMenuTiles[i]).c_str());
+    f["screens/menu.json"] = "{\"engine\":\"menu\",\"blocks\":[" + blocks + "]}";
+    char why[96] = "";
+    const bool ok = v2theme::load(v2theme::Source{&readMem, &f}, EM, buf.data(), buf.size(), why, sizeof why);
+    if (!ok) printf("    engine menu theme: %s\n", why);
+    return ok;
+}
+static int blockByTap(const v2theme::Theme& t, int screen, uint8_t kind, uint8_t arg) {
+    const v2theme::Screen& sc = t.screens[screen];
+    for (int i = 0; i < sc.n; ++i) if (t.blocks[sc.first + i].tap.kind == kind && t.blocks[sc.first + i].tap.arg == arg) return i;
+    return -1;
+}
+
+// Each tile tap is v1's menuHits Nav for its cell (action and payload), and moves the runner to that screen; the router follows
+// it there. THEMES still lands on the block-only Themes screen (no v1 hit).
+static void menu_tiles_navigate() {
+    const uieng::HitList v1 = uieng::menuHits(W, H);
+    const int menu = EM.screenFor(v2theme::C_MENU);
+    scanr::ChromeState c;
+    bool all = menu >= 0 && EM.classicBlock(menu) < 0 && EM.wraps(menu) == v2theme::C_MENU;
+    for (int i = 0; i < 6; ++i) {
+        v2run::Runner r; r.begin(&EM, &builtin);
+        uinav::Router router;
+        router.dispatch(*slot(uieng::scanHits(W, H, uieng::HitCtx{}), "nav-menu"));
+        r.follow(router.screen());
+        const int to = idx(EM, kMenuTiles[i]);
+        const uieng::Hit& want = v1.items[v1.count - 6 + i];   // menuHits: the chrome, then the six cells in order
+        int b = -1;                                            // the tile at v1's cell (the bars' NODES tab is go:mesh too)
+        for (int k = 0; k < EM.screens[menu].n; ++k) {
+            const v2theme::Block& q = EM.blocks[EM.screens[menu].first + k];
+            if (q.tap.kind == v2nav::ACT_GO && q.tap.arg == to && q.r.x == want.rect.x && q.r.y == want.rect.y && q.r.w == want.rect.w && q.r.h == want.rect.h) b = k;
+        }
+        uieng::Hit o{};
+        const bool hit = r.screen() == menu && b >= 0 && r.tap(b, cx(c), o);
+        const bool same = hit && o.action == want.action && o.payload == want.payload;
+        if (hit) router.dispatch(o);
+        const bool there = r.screen() == to && (int)router.screen() == EM.wraps(to) && !r.follow(router.screen());
+        expect(same && there, (std::string("menu_tiles_navigate: the ") + kMenuTiles[i] + " tile is v1's " + want.slot + " Nav and lands on " + kMenuTiles[i]).c_str());
+        all &= same && there;
+    }
+    v2run::Runner r; r.begin(&EM, &builtin);
+    r.go(menu);
+    uieng::Hit o{};
+    const bool hit = r.tap(blockAt(r, "THEMES"), cx(c), o);
+    expect(!hit && r.screen() == idx(EM, "themes") && r.blockOnly(), "menu_tiles_navigate: THEMES still lands on themes (no v1 hit)");
+    expect(all, "menu_tiles_navigate: an engine menu (no classic block)");
+}
+
+// An engine Detail drawn as v1 lays it out (uieng::detail, detailClients at 480x320): BACK (no when), MORE and the header while
+// the device is shown, the chart on pages 0-1 (a group hides it on page 2; it draws nothing while gone), GONE, and on the clients page prev/next and the range.
+static v2theme::Theme ED, EDW;
+static bool makeEngineDetail() {
+    const uieng::DetailLayout L = uieng::detail(W, H);
+    const uieng::ClientLayout C = uieng::detailClients(W, H);
+    const std::string blocks =
+        tapBlock(L.back, "BACK", "back") + "," +
+        tapBlock(L.more, "MORE", "detail:more", "!detail.gone") + "," +
+        "{\"type\":\"value\",\"rect\":[" + std::to_string(L.header.x) + "," + std::to_string(L.header.y) + "," + std::to_string(L.header.w) +
+            ",22],\"source\":\"detail.name\",\"when\":\"!detail.gone\"}," +
+        "{\"type\":\"value\",\"rect\":[" + std::to_string(L.stats.x) + "," + std::to_string(L.stats.y) + ",120,20],\"source\":\"detail.page\",\"when\":\"!detail.gone\"}," +
+        "{\"type\":\"group\",\"rect\":" + rectJson(L.spark) + ",\"when\":\"!detail.page2\",\"blocks\":[{\"type\":\"chart\",\"rect\":[0,0," +
+            std::to_string(L.spark.w) + "," + std::to_string(L.spark.h) + "]}]}," +
+        "{\"type\":\"text\",\"rect\":[" + std::to_string(L.stats.x) + "," + std::to_string(L.stats.y + 30) + ",200,20],\"text\":\"GONE\",\"when\":\"detail.gone\"}," +
+        tapBlock(C.prev, "<", "client:prev", "detail.clients.prev") + "," +
+        tapBlock(C.next, ">", "client:next", "detail.clients.next") + "," +
+        "{\"type\":\"value\",\"rect\":[" + std::to_string(C.page.x) + "," + std::to_string(C.page.y) + "," + std::to_string(C.page.w) +
+            ",20],\"source\":\"detail.clients.range\",\"when\":\"detail.page2\"}";
+    // The same taps with no when: the runner itself refuses what v1 would not offer.
+    const std::string bare = tapBlock(L.back, "BACK", "back") + "," + tapBlock(L.more, "MORE", "detail:more") + "," +
+                             tapBlock(C.prev, "<", "client:prev") + "," + tapBlock(C.next, ">", "client:next");
+    char why[96] = "";
+    if (!v2lfix::loadEngines(ED, {{"detail", blocks}}, why)) { printf("    engine detail theme: %s\n", why); return false; }
+    if (!v2lfix::loadEngines(EDW, {{"detail", bare}}, why)) { printf("    bare engine detail theme: %s\n", why); return false; }
+    return true;
+}
+
+// The device side of an engine Detail, as today: nav.detailPage / nav.clientOffset (ui/nav.h), the scene built from them
+// (device/main.cpp: on page 2 cap::fillClients through the real client table, device/clients.h, and the clamped offset written
+// back), and the hits applied as engine_adapter.cpp does (DetailPage cycles 3 pages, BLE 2; ClientPage steps by detailClients'
+// nRows through uiproj::pageOffset; Back through the router).
+static const uint8_t kAp[6] = {0x10, 2, 3, 4, 5, 6};   // the AP's BSSID in the client table
+struct DetH {
+    const v2theme::Theme& t;
+    v2run::Runner r;
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    uint32_t now = 10000;
+    detr::DetailScene sc{};
+    int page = 0, clientOffset = 0;
+    bool ble = false, gone = false;
+    uint32_t tnow = 6000;                       // the client table's clock
+    std::unique_ptr<clients::Table> table{new clients::Table()};
+    char lines[ui::CLIENT_ROWS][3][24]{};
+    explicit DetH(const v2theme::Theme& th) : t(th) { r.begin(&t, &builtin); r.follow(Screen::Detail); }
+    void observe(int i, uint32_t at) {          // client i of the AP heard at `at`
+        clients::Event e{};
+        memcpy(e.ap, kAp, 6);
+        const uint8_t sta[6] = {0x22, 0, 0, 0, 0, (uint8_t)(i + 1)};
+        memcpy(e.sta, sta, 6);
+        e.at = at; e.channel = 6; e.evidence = clients::DATA;
+        table->observe(e);
+    }
+    void snapshot() {
+        sc = v2mdx::detail(gone ? v2mdx::DT_GONE : ble ? v2mdx::DT_BLE_P0 : v2mdx::DT_WIFI_P0);
+        sc.page = (uint8_t)page;
+        if (page == 2 && !gone && !ble) {           // cap::fillClients(s, nav.clientOffset, nRows, millis())
+            ui::ClientList& out = sc.clients;
+            out = ui::ClientList{};
+            out.available = true;
+            const int limit = std::max(1, std::min(uieng::detailClients(W, H).nRows, ui::CLIENT_ROWS));
+            clients::Record rows[ui::CLIENT_ROWS];
+            int offset = clientOffset;
+            out.total = (uint16_t)table->page(kAp, tnow, offset, limit, rows);
+            out.offset = (uint16_t)offset;
+            out.count = (uint8_t)std::min(limit, int(out.total) - offset);
+            clientOffset = out.offset;              // nav.clientOffset = s.clients.offset
+            for (int i = 0; i < ui::CLIENT_ROWS; ++i)
+                for (int j = 0; j < 3; ++j) {
+                    snprintf(lines[i][j], sizeof lines[i][j], i < out.count ? "CLIENT %u LINE %d" : "", unsigned(offset + i + 1), j);
+                    sc.clientLines[i][j] = lines[i][j];
+                }
+        }
+    }
+    v2data::Ctx ctx() { v2data::Ctx d{&chrome, {}, nullptr}; d.sc.detail = &sc; return d; }
+    void present() { snapshot(); now += 20; r.present(ctx(), now, false, -1, -1, false, esc, 0); }
+    // A press on block b through the hit list, as the device does: false when it is not listed (hidden) or the runner refuses it.
+    bool press(int b, uieng::Hit& out) {
+        uieng::HitList h; r.hits(h, false);
+        for (int i = 0; i < h.count; ++i)
+            if (!strcmp(h.items[i].slot, "v2") && (h.items[i].payload & 0xFF) == b) return r.tapHit(h.items[i].payload, ctx(), out);
+        return false;
+    }
+    bool listed(int b) {
+        uieng::HitList h; r.hits(h, false);
+        for (int i = 0; i < h.count; ++i) if (!strcmp(h.items[i].slot, "v2") && (h.items[i].payload & 0xFF) == b) return true;
+        return false;
+    }
+    void apply(const uieng::Hit& o) {
+        if (o.action == uieng::Action::DetailPage) page = (page + 1) % (sc.band == ui::BAND_BLE ? 2 : 3);
+        if (o.action == uieng::Action::ClientPage) {   // uiproj::pageOffset(s.clients.total, s.clients.offset +- per, per)
+            const int per = uieng::detailClients(W, H).nRows, total = sc.clients.total;
+            const int want = sc.clients.offset + (o.payload < 0 ? -per : per);
+            clientOffset = total <= 0 ? 0 : std::max(0, std::min(want, ((total - 1) / per) * per));
+        }
+    }
+    int block(uint8_t kind, uint8_t arg) const { return blockByTap(t, r.screen(), kind, arg); }
+    int value(v2data::Src s) const {
+        const v2theme::Screen& q = t.screens[r.screen()];
+        for (int i = 0; i < q.n; ++i) if (t.blocks[q.first + i].type == v2theme::B_VALUE && t.blocks[q.first + i].source == s) return i;
+        return -1;
+    }
+    bool mode(v2data::Mode m) { return v2draw::modeBits(ctx()) >> m & 1u; }
+};
+
+static bool sameHit(const uieng::Hit& a, const uieng::HitList& v1, const char* slotName) {
+    const uieng::Hit* w = slot(v1, slotName);
+    return w && !strcmp(a.slot, w->slot) && a.action == w->action && a.payload == w->payload;
+}
+
+// MORE is v1's detail-page hit and cycles the pages as v1 (Wi-Fi 3, BLE 2); client prev/next are v1's client-prev / client-next
+// and page by detailClients' nRows, stopping at the ends; on the bare theme (no when) the runner refuses paging off the clients
+// page, and on a BLE device, as v1 adds those taps only there.
+static void detail_actions() {
+    const uieng::HitList v1 = uieng::detailHits(W, H, true);
+    {   DetH h(ED);
+        for (int i = 0; i < 5; ++i) h.observe(i, 1000 + 1000 * (uint32_t)i);
+        h.present();
+        const int more = h.block(v2nav::ACT_DETAIL, 0), pg = h.value(v2data::S_DETAIL_PAGE);
+        std::string seen;
+        bool hits = h.r.screen() == ED.screenFor(v2theme::C_DETAIL);
+        for (int i = 0; i < 6; ++i) {
+            seen += std::string(i ? " " : "") + h.r.state(pg).text;
+            uieng::Hit o{};
+            const bool ok = h.press(more, o);
+            hits &= ok && sameHit(o, v1, "detail-page");
+            if (ok) h.apply(o);
+            h.present();
+        }
+        expect(hits && seen == "1/3 2/3 3/3 1/3 2/3 3/3", ("detail_actions: MORE is v1's detail-page and cycles Wi-Fi's 3 pages (" + seen + ")").c_str());
+        // Clients: 5 observed, 2 a page. On page 2 now (6 MOREs from page 0 = page 0; two more).
+        for (int i = 0; i < 2; ++i) { uieng::Hit o{}; if (h.press(more, o)) h.apply(o); h.present(); }
+        const int prev = h.block(v2nav::ACT_DETAIL, 1), next = h.block(v2nav::ACT_DETAIL, 2), range = h.value(v2data::S_DETAIL_CRANGE);
+        std::string walk = h.r.state(range).text;
+        bool ok = h.page == 2 && h.mode(v2data::M_DETAIL_PAGE2) && h.listed(prev) && h.listed(next);
+        const char* steps = "nnnpppp";
+        for (const char* s = steps; *s; ++s) {
+            uieng::Hit o{};
+            const bool tap = h.press(*s == 'n' ? next : prev, o);
+            ok &= tap && sameHit(o, v1, *s == 'n' ? "client-next" : "client-prev");
+            if (tap) h.apply(o);
+            h.present();
+            walk += std::string(" ") + *s + " " + h.r.state(range).text;
+        }
+        expect(ok && walk == "1-2 / 5 OBSERVED n 3-4 / 5 OBSERVED n 5-5 / 5 OBSERVED n 5-5 / 5 OBSERVED p 3-4 / 5 OBSERVED p 1-2 / 5 OBSERVED "
+                             "p 1-2 / 5 OBSERVED p 1-2 / 5 OBSERVED",
+               ("detail_actions: client prev/next are v1's hits, page by 2 and stop at the ends (" + walk + ")").c_str());
+    }
+    {   DetH h(ED);
+        h.ble = true;
+        h.present();
+        const int more = h.block(v2nav::ACT_DETAIL, 0), pg = h.value(v2data::S_DETAIL_PAGE);
+        std::string seen;
+        for (int i = 0; i < 4; ++i) {
+            seen += std::string(i ? " " : "") + h.r.state(pg).text;
+            uieng::Hit o{};
+            if (h.press(more, o)) h.apply(o);
+            h.present();
+        }
+        expect(seen == "1/2 2/2 1/2 2/2", ("detail_actions: a BLE device cycles 2 pages (" + seen + ")").c_str());
+    }
+    {   DetH h(EDW);
+        for (int i = 0; i < 5; ++i) h.observe(i, 1000 + 1000 * (uint32_t)i);
+        h.present();
+        const int more = h.block(v2nav::ACT_DETAIL, 0), prev = h.block(v2nav::ACT_DETAIL, 1), next = h.block(v2nav::ACT_DETAIL, 2);
+        bool ok = true;
+        for (int p = 0; p < 2; ++p) {   // pages 0 and 1: the arrows are listed (no when) but do nothing
+            uieng::Hit o{};
+            ok &= h.listed(next) && !h.press(next, o) && !h.press(prev, o);
+            if (h.press(more, o)) h.apply(o);
+            h.present();
+        }
+        uieng::Hit o{};
+        ok &= h.page == 2 && h.press(next, o) && o.action == uieng::Action::ClientPage && o.payload == 1;
+        expect(ok, "detail_actions: client:prev/next do nothing off the clients page (v1 adds them on page 2 only)");
+        DetH b(EDW);
+        b.ble = true; b.page = 1;
+        b.present();
+        expect(!b.press(b.block(v2nav::ACT_DETAIL, 2), o) && !b.press(b.block(v2nav::ACT_DETAIL, 1), o),
+               "detail_actions: and on a BLE device (no clients page)");
+    }
+}
+
+// Review Focus 1: the device goes away while Detail shows. detail.gone turns on; only BACK stays in the hit list; a tap where
+// MORE was (its old hit, or MORE with no when) does nothing; the frame equals a fresh compose of GONE (no stale header or chart).
+static std::vector<uint16_t> fullFrame(v2run::Runner& r, const v2data::Ctx& d) {
+    std::vector<uint16_t> fb((size_t)W * H, 0), buf((size_t)W * 16);
+    for (int y = 0; y < H; y += 16) { scanr::S s(buf.data(), W, y, 16); r.compose(s, d); memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2); }
+    return fb;
+}
+static void detail_goes_gone() {
+    DetH h(ED);
+    struct Feed { DetH& h; int left; bool present(v2run::Runner&) { if (!left) return false; --left; h.present(); return true; } v2data::Ctx ctx() { return h.ctx(); } };
+    v2loop::Mirror m;
+    Feed f{h, 1};
+    v2loop::run(h.r, f, 60, 4, &m);
+    const int back = h.block(v2nav::ACT_BACK, 0), more = h.block(v2nav::ACT_DETAIL, 0);
+    uieng::HitList before; h.r.hits(before, false);
+    int morePayload = -1;
+    for (int i = 0; i < before.count; ++i) if ((before.items[i].payload & 0xFF) == more) morePayload = before.items[i].payload;
+    const bool shown = m.valid && before.count == 2 && morePayload >= 0 && !h.mode(v2data::M_DETAIL_GONE);
+    h.gone = true;                                   // it ages out
+    f.left = 1;
+    v2loop::run(h.r, f, 60, 4, &m);
+    uieng::HitList after; h.r.hits(after, false);
+    uieng::Hit o{};
+    const bool onlyBack = after.count == 1 && (after.items[0].payload & 0xFF) == back && h.mode(v2data::M_DETAIL_GONE);
+    const bool stale = !h.r.tapHit(morePayload, h.ctx(), o) && !h.r.tap(more, h.ctx(), o);
+    v2run::Runner fresh; fresh.begin(&ED, &builtin); fresh.follow(Screen::Detail);
+    v2esc::Detector esc;
+    fresh.present(h.ctx(), 20000, false, -1, -1, false, esc, 0);
+    const bool pixels = m.px == fullFrame(fresh, h.ctx()) && m.px != std::vector<uint16_t>(m.px.size(), m.px[0]);
+    expect(shown && onlyBack, "detail_goes_gone: detail.gone on, only BACK left in the hit list");
+    expect(stale, "detail_goes_gone: MORE's old hit and a tap where MORE was do nothing");
+    expect(pixels, "detail_goes_gone: the frame equals a fresh GONE compose (no stale header or chart pixels)");
+    uieng::Hit b{};
+    expect(h.press(back, b) && b.action == uieng::Action::Back, "detail_goes_gone: BACK still answers (v1 Back)");
+    DetH w(EDW);
+    w.page = 2; w.gone = true;
+    w.present();
+    expect(!w.press(w.block(v2nav::ACT_DETAIL, 0), o) && !w.press(w.block(v2nav::ACT_DETAIL, 1), o) && !w.press(w.block(v2nav::ACT_DETAIL, 2), o),
+           "detail_goes_gone: with no when, MORE and the arrows do nothing on a gone device");
+}
+
+// Review Focus 2: the client list shrinks under its offset on page 2 (clients age out between presents). The offset clamps as
+// v1's (device/clients.h Table::page, written back to nav.clientOffset), prev/next follow, and the range line is v1's text.
+static void clients_shrink_under_offset() {
+    DetH h(ED);
+    for (int i = 0; i < 5; ++i) h.observe(i, 1000 + 1000 * (uint32_t)i);
+    h.page = 2; h.clientOffset = 4;
+    h.present();
+    const int prev = h.block(v2nav::ACT_DETAIL, 1), next = h.block(v2nav::ACT_DETAIL, 2), range = h.value(v2data::S_DETAIL_CRANGE);
+    const std::string last = h.r.state(range).text;
+    h.tnow = clients::RETAIN_MS + 2500;              // the two oldest age out: 3 left, offset 4 is past the end
+    h.present();
+    detr::DetailText v1t; detr::detailText(h.sc, v1t);
+    const std::string shrunk = h.r.state(range).text;
+    bool ok = last == "5-5 / 5 OBSERVED" && h.clientOffset == 2 && h.sc.clients.count == 1 && shrunk == "3-3 / 3 OBSERVED" && shrunk == v1t.cRange &&
+              h.mode(v2data::M_DETAIL_C_PREV) && h.mode(v2data::M_DETAIL_C_NEXT) && h.mode(v2data::M_DETAIL_CLIENT0) && !h.mode(v2data::M_DETAIL_CLIENT1) &&
+              h.listed(prev) && h.listed(next);
+    expect(ok, ("clients_shrink_under_offset: the offset clamps 4 -> 2 as v1, one card, range " + shrunk).c_str());
+    uieng::Hit o{};
+    bool n = h.press(next, o); if (n) h.apply(o); h.present();
+    const std::string atEnd = h.r.state(range).text;
+    bool p = h.press(prev, o); if (p) h.apply(o); h.present();
+    const std::string back = h.r.state(range).text;
+    expect(n && p && atEnd == "3-3 / 3 OBSERVED" && back == "1-2 / 3 OBSERVED" && h.mode(v2data::M_DETAIL_CLIENT1),
+           ("clients_shrink_under_offset: next stays at the end, prev pages back (" + atEnd + ", " + back + ")").c_str());
+    h.clientOffset = 2; h.present();
+    h.tnow = clients::RETAIN_MS + 9000;              // all of them age out
+    h.present();
+    detr::DetailText none; detr::detailText(h.sc, none);
+    expect(h.clientOffset == 0 && h.sc.clients.total == 0 && h.mode(v2data::M_DETAIL_C_NONE) && !h.mode(v2data::M_DETAIL_CLIENT0) &&
+           !strcmp(h.r.state(range).text, none.cRange) && !strcmp(none.cRange, "0-0 / 0 OBSERVED"),
+           ("clients_shrink_under_offset: all aged out: offset 0, NONE OBSERVED, range " + std::string(h.r.state(range).text)).c_str());
+}
+
+// Review Focus 5: BACK from an engine Detail opened from Domain, a Scan threat and a Codex row is v1's Back: the router returns to
+// the origin with its scope, scroll and range as before, and the runner follows it there; BACK never pops the v2 history itself.
+static void detail_back_origins() {
+    using A = uieng::Action;
+    struct Origin { const char* name; Screen s; A open; };
+    const Origin os[] = {{"domain", Screen::Domain, A::OpenDeviceDetail}, {"scan threat", Screen::Scan, A::OpenThreatDetail},
+                         {"codex row", Screen::Codex, A::OpenDeviceDetail}};
+    for (const Origin& og : os) {
+        DetH h(ED);
+        uinav::Router router;
+        const int range0 = router.rangeIdx();
+        router.dispatch(uieng::Hit{"filter", {}, A::CodexFilter, 1, nullptr, ""});   // scope: 5 GHz
+        router.setCodexScroll(6);
+        router.dispatch(uieng::Hit{"range", {}, A::RangeStep, 1, nullptr, ""});
+        router.dispatch(uieng::Hit{"range", {}, A::RangeStep, 1, nullptr, ""});
+        if (og.s != Screen::Codex) router.dispatch(uieng::Hit{"nav", {}, A::Nav, (int)og.s, nullptr, ""});
+        h.r.follow(router.screen());
+        const int origin = h.r.screen();
+        const int scope = router.codexScope(), scroll = router.codexScroll(), rangeIdx = router.rangeIdx();
+        router.dispatch(uieng::Hit{"row", {}, og.open, 0, "w:aabbccddeeff", ""});
+        h.r.follow(router.screen());
+        const int detail = h.r.screen();
+        h.present();
+        uieng::Hit o{};
+        const bool tapped = h.press(h.block(v2nav::ACT_BACK, 0), o);
+        const bool stays = h.r.screen() == detail && detail == ED.screenFor(v2theme::C_DETAIL);   // the runner waits for the router
+        if (tapped) router.dispatch(o);
+        h.r.follow(router.screen());
+        expect(tapped && o.action == A::Back && stays && router.screen() == og.s && h.r.screen() == origin && ED.wraps(origin) == (int)og.s &&
+                   router.codexScope() == scope && scope == 1 && router.codexScroll() == scroll && scroll == 6 && router.rangeIdx() == rangeIdx && rangeIdx != range0,
+               (std::string("detail_back_origins: from ") + og.name + ": v1 Back, back to " + og.name + " with scope, scroll and range kept").c_str());
+    }
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -1460,6 +1827,9 @@ int main() {
     chart_block_signs_scene();
     mesh_one_page_text_per_present();
     hidden_blocks_have_no_taps(); alert_test_moves_to_scan(); detail_survives_evict(); page_in_detail(); detail_page_step(); window_rows_in_mode();
+    if (!makeEngineMenu()) { printf("  FAIL engine menu theme load\n"); return 1; }
+    if (!makeEngineDetail()) { printf("  FAIL engine detail theme load\n"); return 1; }
+    menu_tiles_navigate(); detail_actions(); detail_goes_gone(); clients_shrink_under_offset(); detail_back_origins();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

@@ -128,7 +128,8 @@ inline int target(const v2theme::Theme& t, int screen, const v2theme::Action& a)
 }
 
 // The first screen (manifest order) not reachable from start through go/menu/filter actions and the classic
-// edges, or -1. An engine screen has no classic block: only its blocks' actions lead anywhere.
+// edges, or -1. An engine screen has no classic block: only its blocks' actions lead anywhere (stage 6a: an engine Menu's
+// six tile buttons, go:echoes ... go:aspect, are its only edges to those screens; sim/test_v2_nav reach_engine_menu).
 inline int unreachable(const v2theme::Theme& t) {
     bool seen[v2lim::MAX_SCREENS] = {};
     int queue[v2lim::MAX_SCREENS], head = 0, tail = 0;

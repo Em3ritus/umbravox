@@ -445,11 +445,11 @@ private:
             push(screen_);
             return moveTo(to, r, out);
         }
-        case v2nav::ACT_BACK: {
-            const int cb = theme_->classicBlock(screen_);
-            if (cb >= 0 && theme_->blocks[cb].classic == v2theme::C_DETAIL) { out = hit("v2-back", r, A::Back, 0); return true; }
+        case v2nav::ACT_BACK:
+            // On Detail (its classic block or the stage 6a engine screen): v1's Back, so the router returns to the origin with
+            // its scope, scroll and range, and the runner follows it there; never the v2 history.
+            if (theme_->wraps(screen_) == v2theme::C_DETAIL) { out = hit("v2-back", r, A::Back, 0); return true; }
             return moveTo(popBack(), r, out);
-        }
         case v2nav::ACT_MARK_POI: out = hit("v2-poi", r, A::MarkPoi, 0); return true;
         case v2nav::ACT_REC_START: if (saving || recOn) return false; out = hit("v2-rec", r, A::ToggleLogging, 0); return true;
         case v2nav::ACT_REC_STOP: if (saving || !recOn) return false; out = hit("v2-rec", r, A::ToggleLogging, 0); return true;
@@ -498,6 +498,18 @@ private:
             return true;
         }
         case v2nav::ACT_RANGE: out = hit(a.arg ? "range-plus" : "range-minus", r, A::RangeStep, a.arg ? 1 : -1); return true;
+        // Stage 6a: Detail's taps are v1's (uieng::detailHits: slot, action, payload), applied by the device as today (DetailPage
+        // cycles nav.detailPage, 3 pages or BLE 2; ClientPage steps nav.clientOffset by detailClients' nRows, clamped by
+        // uiproj::pageOffset). They reach only what v1 offers: nothing while the device is gone (only BACK remains), and the client
+        // arrows only on the clients page (page 2 of a Wi-Fi device), where v1 adds both.
+        case v2nav::ACT_DETAIL: {
+            const detr::DetailScene* x = d.sc.detail;
+            if (!x || !x->valid || a.arg >= v2nav::kNDetailActs) return false;
+            if (a.arg == 0) { out = hit("detail-page", r, A::DetailPage, 0); return true; }
+            if (x->page != 2 || x->band == ui::BAND_BLE) return false;
+            out = a.arg == 1 ? hit("client-prev", r, A::ClientPage, -1) : hit("client-next", r, A::ClientPage, 1);
+            return true;
+        }
         // FLEET SETTINGS: v1's node-tune hit (the adapter opens Attune on its NODES tab by this slot); the runner follows.
         case v2nav::ACT_OPEN_FLEET: out = hit("node-tune", r, A::Nav, (int)uieng::ScreenId::Attune); return true;
         case v2nav::ACT_THEME_PREV: pick_.step(-1); return false;

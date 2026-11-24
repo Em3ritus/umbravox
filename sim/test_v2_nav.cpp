@@ -302,10 +302,42 @@ static void reach_open() {
     expect(target(T, indexOf("codex"), Action{ACT_FILTER, 3}) == T.screenFor(C_CODEX), "reach_open: filter:located targets codex");
 }
 
+// Stage 6a (T6 carry): an engine Menu has no classic block, so its six tile buttons (go:) are the only edges to Echoes, Mesh,
+// Omens, Files, Attune and Aspect (v1's menuHits Navs). Each tile's edge counts: drop one and that screen is unreachable.
+static const char* const kTiles[] = {"echoes", "mesh", "omens", "files", "attune", "aspect"};
+static Files engineMenu(int drop) {
+    Files f = shape();
+    const uieng::MenuLayout m = uieng::menu(480, 320);
+    std::string blocks = kMenuBtn + "," + kDomainTab;
+    for (int i = 0; i < 6; ++i)
+        if (i != drop) blocks += "," + button(m.cells[i].x, m.cells[i].y, m.cells[i].w, m.cells[i].h, std::string("go:") + kTiles[i]);
+    f["screens/menu.json"] = "{\"engine\":\"menu\",\"blocks\":[" + blocks + "]}";
+    return f;
+}
+static void reach_engine_menu() {
+    if (loads(engineMenu(-1), "reach_engine_menu: an engine menu with its six tiles loads")) {
+        const int mn = indexOf("menu");
+        expect(T.classicBlock(mn) < 0 && T.wraps(mn) == C_MENU && unreachable(T) == -1, "reach_engine_menu: no classic edge, every screen reachable");
+        const Screen& sc = T.screens[mn];
+        int n = 0;
+        for (int i = 0; i < sc.n; ++i) {
+            const Block& b = T.blocks[sc.first + i];
+            for (int k = 0; k < 6; ++k) n += b.tap.kind == ACT_GO && target(T, mn, b.tap) == indexOf(kTiles[k]);
+        }
+        expect(n == 6, "reach_engine_menu: the six tiles are the menu's edges to their screens");
+    }
+    for (int i = 0; i < 6; ++i)   // attune is also reached by mesh's classic body (v1 node-tune): its tile alone is not its only edge
+        if (strcmp(kTiles[i], "attune"))
+            refuses(engineMenu(i), (std::string("screen \"") + kTiles[i] + "\" cannot be reached from \"scan\"").c_str(),
+                    std::string("reach_engine_menu: without the ") + kTiles[i] + " tile");
+    if (loads(engineMenu(4), "reach_engine_menu: without the attune tile, mesh's body still reaches attune"))
+        expect(unreachable(T) == -1, "reach_engine_menu: (mesh's classic edge)");
+}
+
 int main() {
     parse_actions(); classic_edges_match_v1_hits(); reachable_builtin_shape(); unreachable_reported(); tap_size();
     taps_limit_classic(); one_hold(); button_needs_tap(); stage1_full_classics_reachable();
-    body_hits_match_v1(); taps_limit_per_classic(); reach_engine(); reach_open();
+    body_hits_match_v1(); taps_limit_per_classic(); reach_engine(); reach_open(); reach_engine_menu();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
