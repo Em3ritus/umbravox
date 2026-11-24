@@ -409,7 +409,11 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
             if (v2_ && v2_->listRows() > 0) { v2proj::codex(eCodex_.back(), s, c, v2_->listRows()); eCodex_.commit(); break; }   // the theme's rows
 #endif
             uiproj::codex(eCodex_.back(), s, c, W_, H_);   eCodex_.commit();  break;
-        case uinav::Screen::Menu:   uiproj::menu(eMenu_.back(), s, c);     eMenu_.commit();   break;
+        case uinav::Screen::Menu:
+#if defined(UMBRAVOX_V2)
+            if (v2_) { v2proj::menu(eMenu_.back(), s, c); eMenu_.commit(); break; }   // equal to uiproj::menu (stage 6a)
+#endif
+            uiproj::menu(eMenu_.back(), s, c);     eMenu_.commit();   break;
         case uinav::Screen::Mesh:
 #if defined(UMBRAVOX_V2)
             if (v2_) { v2proj::mesh(eMesh_.back(), s, c); eMesh_.commit(); break; }   // equal to uiproj::mesh (stage 5)
@@ -438,7 +442,11 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
             if(display_.editor!=6)display_.sensitivity=touch::sensitivity();
             if(display_.editor==4){const auto p=touch::observed();displayctl::sample(display_,W_,H_,p.any,p.panelX,p.panelY);}
             uiproj::aspect(eAspect_.back(), s, c);eAspect_.back().controls(display_,s.set);eAspect_.commit();break;
-        case uinav::Screen::Detail: uiproj::detail(eDetail_.back(), s, c); eDetail_.commit(); break;
+        case uinav::Screen::Detail:
+#if defined(UMBRAVOX_V2)
+            if (v2_) { v2proj::detail(eDetail_.back(), s, c); eDetail_.commit(); break; }   // equal to uiproj::detail (stage 6a)
+#endif
+            uiproj::detail(eDetail_.back(), s, c); eDetail_.commit(); break;
         case uinav::Screen::Files:
 #if defined(UMBRAVOX_V2)
             if (v2_ && v2_->listRows() > 0) { v2proj::files(eFiles_.back(), s, c, v2_->listRows()); eFiles_.commit(); break; }   // the theme's rows
@@ -471,6 +479,8 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
         if (cur_ == uinav::Screen::Files) scenes.files = &eFiles_.scene();
         if (cur_ == uinav::Screen::Mesh) scenes.mesh = &eMesh_.scene();       // stage 5: the gated mesh taps read it
         if (cur_ == uinav::Screen::Domain) scenes.domain = &eDomain_.scene();
+        if (cur_ == uinav::Screen::Menu) scenes.menu = &eMenu_.scene();       // stage 6a: the gated menu/detail taps read them
+        if (cur_ == uinav::Screen::Detail) scenes.detail = &eDetail_.scene();
         v2_->snapshot(cs, scenes, s.omenScroll, v1Chrome_);
         if (v2Owned()) drainV1();   // the runner draws this screen: today's schedule is served without drawing
     }

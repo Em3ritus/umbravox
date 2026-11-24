@@ -87,6 +87,7 @@ bool takeFrame(FrameRec& out);     // true once per finished frame while on
 // an open detail by the para block (paraLines, paraCols); a Files row tap selects by v2run::fileSelectIndex.
 // Stage 5: an engine Mesh/Domain is served to the runner (Scenes::mesh/domain); Domain is projected with the theme's
 // list rows and its map block's radius (mapRadius).
+// Stage 6a: an engine Menu/Detail is served to the runner too (Scenes::menu/detail); their projections are v1's.
 struct V2Hooks {
     // after every snapshot(); scenes: each engine screen's served scene, on that screen only (null elsewhere)
     // omenOffset: State::omenScroll (omens.rows' page offset)
