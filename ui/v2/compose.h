@@ -37,6 +37,14 @@ inline void applyTemplate(const char* tmpl, const char* value, char* out, size_t
     out[n] = 0;
 }
 
+// A value's clip (stage 6a, plan decision 1): longer than clip chars, it becomes its first clip - 3 chars and "..." (v1's fact
+// and client lines); clip 0 is none. Applied to the source's value, before the template and before fit.
+inline void clipValue(char* v, int clip) {
+    if (clip < 4 || strlen(v) <= (size_t)clip) return;
+    v[clip - 3] = v[clip - 2] = v[clip - 1] = '.';
+    v[clip] = 0;
+}
+
 // The present step's state of one block of `screen` (everything but sig, pressed and frame):
 // a value's formatted text and tone, on (the source reads on), selected (a button whose on_tap
 // opens the current screen; stage 4: a filter:k button when the filter is k), disabled (stage 4: page:prev at the
@@ -48,9 +56,10 @@ inline void stateOf(const v2theme::Theme& t, int screen, int block, const v2data
     out.tone = v2theme::T_NEUTRAL;
     out.on = out.selected = out.disabled = false;
     if (b.type == v2theme::B_VALUE) {
-        char v[32];
+        char v[128];   // the longest source (Detail's auth line, 119 chars) whole, so the clip sees its real length
         v2theme::Tone tone = v2theme::T_NEUTRAL;
         v2data::read((v2data::Src)b.source, d, v, sizeof v, tone);
+        clipValue(v, b.value.clip);
         applyTemplate(t.str(b.str), v, out.text, sizeof out.text);
         out.tone = tone;
         out.on = tone == v2theme::T_ON;

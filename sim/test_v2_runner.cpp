@@ -19,6 +19,7 @@
 #include "v2_mesh_domain_fixture.h"
 #include "../ui/echoes_render.h"
 #include "../ui/codex_render.h"
+#include "detail_fixture.h"
 #include <map>
 #include <random>
 #include <cstdio>
@@ -1385,6 +1386,49 @@ static void map_block_signs_scene() {
     expect(same && sig() == b4, "map_block_signs_scene: an unchanged scene, or a list-only change, leaves the signature alone");
 }
 
+// ---- stage 6a, Task 4: the chart reports a change when its history (count, any sample) or the band changes; a band-ink
+// block when the band changes ----
+static v2theme::Theme DC;
+static void chart_block_signs_scene() {
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    static int8_t hist[ui::HIST_N];
+    for (int i = 0; i < ui::HIST_N; ++i) hist[i] = (int8_t)(-90 + i);
+    detr::DetailScene sc = detfix::demo(pal::TH_UMBRAVOX, true, 5000);
+    sc.hist = hist; sc.histN = 12; sc.band = ui::BAND_24;
+    v2run::Runner r;
+    r.begin(&DC, &builtin);
+    r.go(DC.screenFor(v2theme::C_DETAIL));
+    v2data::Ctx d{&chrome, {}, nullptr};
+    d.sc.detail = &sc;
+    uint32_t now = 10000;
+    auto step = [&] { now += 20; r.present(d, now, false, -1, -1, false, esc, 0); };
+    step();
+    const v2theme::Screen& scr = DC.screens[r.screen()];
+    int cb = -1, tb = -1;
+    for (int i = 0; i < scr.n; ++i) {
+        if (DC.blocks[scr.first + i].type == v2theme::B_CHART) cb = i;
+        if (DC.blocks[scr.first + i].type == v2theme::B_TEXT) tb = i;
+    }
+    auto sig = [&](int i) { return r.state(i).sig; };
+    const uint32_t c0 = sig(cb), t0 = sig(tb);
+    step();
+    const bool same = cb >= 0 && tb >= 0 && sig(cb) == c0 && sig(tb) == t0;
+    auto changes = [&](const char* what, bool text, auto&& edit) {
+        const uint32_t bc = sig(cb), bt = sig(tb);
+        edit(); step();
+        expect(sig(cb) != bc && (!text || sig(tb) != bt), (std::string("chart_block_signs_scene: ") + what + " changes the chart's signature" + (text ? " and the band-ink block's" : "")).c_str());
+    };
+    changes("histN", false, [&] { sc.histN = 13; });
+    changes("the last sample", false, [&] { hist[12] = (int8_t)(hist[12] + 5); });
+    changes("an earlier sample (the window shifts at the cap)", false, [&] { hist[3] = (int8_t)(hist[3] - 4); });
+    changes("the band", true, [&] { sc.band = ui::BAND_5; });
+    changes("no history", false, [&] { sc.histN = 0; sc.hist = nullptr; });
+    const uint32_t b4 = sig(cb), t4 = sig(tb);
+    sc.now += 5000; sc.rssi -= 3; step();
+    expect(same && sig(cb) == b4 && sig(tb) == t4, "chart_block_signs_scene: an unchanged history and band leave both signatures alone");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -1410,6 +1454,10 @@ int main() {
         const char* dmBlocks = "{\"type\":\"map\",\"rect\":[328,52,144,168]}";
         if (!v2lfix::loadEngines(DM, {{"domain", dmBlocks}}, why)) { printf("  FAIL domain theme: %s\n", why); return 1; } }
     map_block_signs_scene();
+    {   char why[96] = "";
+        const char* dcBlocks = "{\"type\":\"chart\",\"rect\":[8,224,464,44]},{\"type\":\"text\",\"rect\":[60,60,100,20],\"text\":\"BAND\",\"ink\":\"band\"}";
+        if (!v2lfix::loadEngines(DC, {{"detail", dcBlocks}}, why)) { printf("  FAIL detail theme: %s\n", why); return 1; } }
+    chart_block_signs_scene();
     mesh_one_page_text_per_present();
     hidden_blocks_have_no_taps(); alert_test_moves_to_scan(); detail_survives_evict(); page_in_detail(); detail_page_step(); window_rows_in_mode();
     printf("%d/%d checks passed\n", checks - fails, checks);

@@ -516,6 +516,10 @@ uint16_t colour(const Color& c, uint16_t fallback) {
     }
     return c.kind == 2 ? c.v : c.kind == 1 ? scanr::roleColor(c.v) : fallback;
 }
+uint16_t colour(const Color& c, uint16_t fallback, const v2data::Ctx& d) {
+    if (c.kind == 5) return d.sc.detail ? domr::bandColor(d.sc.detail->band) : fallback;
+    return colour(c, fallback);
+}
 
 uint64_t modeBits(const v2data::Ctx& d) {
     uint64_t bits = 1ull << v2data::M_NONE;
@@ -544,7 +548,7 @@ void para(S& s0, const Block& b, const v2data::Ctx& d0) {
     d.paraLines = b.para.lines;           // this block's page size and columns (the runner sets the same)
     const int cols = paraCols(b), scale = b.scale ? b.scale : 1;
     d.paraCols = cols;
-    const uint16_t ink = colour(b.ink, pal::TEXT);
+    const uint16_t ink = colour(b.ink, pal::TEXT, d0);
     for (int k = 0; k < b.para.lines; ++k) {
         const int y = b.r.y + k * b.para.lineH;
         if (y >= b.r.y + b.r.h) break;
@@ -580,7 +584,7 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
         if (l && l->edge.kind) edge = l->edge;
     }
     if (b.type == B_VALUE && st.tone > T_NEUTRAL && st.tone < T_N && b.value.tone[st.tone].kind) inkC = b.value.tone[st.tone];
-    const uint16_t ink = colour(inkC, pal::TEXT);
+    const uint16_t ink = colour(inkC, pal::TEXT, d);
     if (bg.kind) scanr::box(s, b.r.x, b.r.y, b.r.w, b.r.h, colour(bg, pal::VOID));
     if (b.frame.art < v2lim::MAX_ART_FILES && a.art[b.frame.art]) scanr::nineInto(s, *a.art[b.frame.art], urect(b.r), b.frame.slice);
     if (edge.kind) scanr::frame(s, b.r.x, b.r.y, b.r.w, b.r.h, colour(edge, pal::EDGE));
@@ -595,6 +599,12 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
             domr::drawMap(s, urect(b.r), *d.sc.domain, domr::MapInks{colour(b.map.panel, def.panel), colour(b.map.edge, def.edge), colour(b.map.grid, def.grid),
                                                                      colour(b.map.ring, def.ring), colour(b.map.text, def.text), colour(b.map.dim, def.dim)});
         }
+        return;
+    }
+    if (b.type == B_CHART) {   // Detail's RSSI history (v1's drawChart with the block's inks); none while the device is gone (v1)
+        if (d.sc.detail && d.sc.detail->valid)
+            detr::drawChart(s, urect(b.r), *d.sc.detail, colour(b.chart.panel, pal::PANEL, d), colour(b.chart.edge, pal::EDGE, d),
+                            colour(b.chart.text, pal::DIM, d));
         return;
     }
     if (b.type >= B_COUNT && b.type <= B_SPECTRUM) {   // Scan's parts: drawn from the Scan scene (none: only bg and frame)

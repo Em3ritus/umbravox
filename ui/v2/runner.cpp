@@ -242,6 +242,21 @@ uint32_t Runner::paraSig(const v2theme::Block& b, const v2data::Ctx& d0, uint32_
     return f.h | 1u;
 }
 
+// Stage 6a: the Detail scene's band (a band-ink block, the chart's bars) and, for a chart, validity and the whole history.
+uint32_t Runner::detailSig(const v2theme::Block& b, const v2data::Ctx& d, uint32_t look) {
+    Fnv f;
+    f.mix(look);
+    const detr::DetailScene* s = d.sc.detail;
+    if (!s) return f.h | 1u;
+    f.mix(s->band);   // the band ink, and the chart's bars
+    if (b.type == v2theme::B_CHART) {   // its whole history: at the cap a new sample shifts every bar, the last may repeat
+        f.mix(s->valid);
+        f.mix((uint32_t)s->histN);
+        for (int i = 0; s->hist && i < s->histN && i < ui::HIST_N; ++i) f.mix((uint8_t)s->hist[i]);
+    }
+    return f.h | 1u;
+}
+
 // The map's dots, track, range, counts and fix state (ui/screen_domain.cpp's test, dompres::sceneDirty's mapSame and gpsState).
 uint32_t Runner::mapSig(const v2data::Ctx& d, uint32_t look) {
     Fnv f;

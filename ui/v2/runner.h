@@ -205,6 +205,7 @@ public:
             n.sig = sign(n, b, c, d.sc.scan, clk);
             if (b.type == v2theme::B_PARA) n.sig = paraSig(b, d, n.sig);
             if (b.type == v2theme::B_MAP) n.sig = mapSig(d, n.sig);
+            if (b.type == v2theme::B_CHART || b.ink.kind == 5) n.sig = detailSig(b, d, n.sig);
             n.motion = motion(b, d.sc.scan, clk);
             n.at = st_[i].at;
             if (n.sig != st_[i].sig) { mark(b.r); n.at = clk; }
@@ -358,6 +359,8 @@ private:
     int paraBlock() const;                                  // the same for its first shown para block, or -1
     uint32_t paraSig(const v2theme::Block& b, const v2data::Ctx& d, uint32_t look) const;
     static uint32_t mapSig(const v2data::Ctx& d, uint32_t look);   // a map block's: what dompres::sceneDirty's mapSame + fix state compare
+    // a chart's (its history and band) or a band-ink block's (the band): what its pixels draw from the Detail scene
+    static uint32_t detailSig(const v2theme::Block& b, const v2data::Ctx& d, uint32_t look);
     void listSample(const v2data::Ctx& d, bool down, int x, int y, uint32_t touchDowns, v2esc::Detector& esc);
     void listEnded(v2touch::ListGesture::Ev ev);
     uint32_t listMeta(const v2theme::Block& b, const v2data::Ctx& d) const;

@@ -2,6 +2,7 @@
 // (text, value, button, picture, group), the clip to a block's rect and the escape ring.
 // Built with ASan/UBSan.
 #include "../ui/v2/draw.h"
+#include "../ui/v2/compose.h"
 #include "artfix.h"
 #include "fontfix.h"
 #include "v2_omens_files_fixture.h"
@@ -732,12 +733,202 @@ static void projection_matches_v1() {
     expect(sameDetail(a.scene(), b.scene()) && !b.scene().valid && b.scene().now == 7000, "projection_matches_v1: detail GONE equals uiproj::detail");
 }
 
+// ---- stage 6a, Task 4: the chart block, the band ink, the value clip ----
+// The loader's chart defaults (loader.cpp: mix:void,panel,1/2; edge; dim).
+static int mkChart(const Rect16& r) {
+    const int bi = mk(B_CHART, r);
+    T.blocks[bi].chart = {Color{3, (uint16_t)(0 | themepack::R_PANEL << 5 | 1 << 10 | (2 - 1) << 13)}, Color{1, themepack::R_EDGE}, Color{1, themepack::R_DIM}};
+    return bi;
+}
+static detr::DetailScene chartScene(int histN) {
+    detr::DetailScene sc = v2mdx::detail(v2mdx::DT_HIST28, pal::TH_UMBRAVOX);
+    sc.histN = (uint8_t)histN;
+    if (!histN) sc.hist = nullptr;
+    return sc;
+}
+static void chart_block_equals_v1() {
+    const uieng::DetailLayout L = uieng::detail(480, 320);
+    const Rect16 r = {(int16_t)L.spark.x, (int16_t)L.spark.y, (int16_t)L.spark.w, (int16_t)L.spark.h};
+    const int hs[4] = {0, 1, 2, ui::HIST_N};
+    bool ok = true, strips = true, drawn = true;
+    for (int th = 0; th < 10; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (int h : hs) {
+            reset();
+            const int bi = mkChart(r);
+            detr::DetailScene sc = chartScene(h);
+            sc.theme = (uint8_t)th;
+            v2data::Ctx d{}; d.sc.detail = &sc;
+            const Frame got = drawOne(bi, d);
+            Frame v1(0, 320);
+            { scanr::S s = v1.s(); detr::composeStrip(s, 480, 320, sc); }
+            int bad = 0;
+            for (int y = r.y; y < r.y + r.h; ++y) for (int x = r.x; x < r.x + r.w; ++x) bad += got.at(x, y) != v1.at(x, y);
+            if (bad) printf("    theme %d history %d: %d px differ from v1 composeStrip\n", th, h, bad);
+            ok &= bad == 0;
+            drawn &= !untouched(got);
+            Frame sl(0, 320);
+            for (int y = 0; y < 320; y += 16) {
+                Frame band(y, 16);
+                scanr::S s = band.s();
+                v2draw::drawBlock(s, T, bi, st0(), d, noAssets());
+                memcpy(&sl.px[(size_t)y * W], band.px.data(), band.px.size() * 2);
+            }
+            strips &= sl.px == got.px;
+        }
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    reset();
+    const int bi = mkChart(r);
+    expect(r.h == 44, "chart_block_equals_v1: v1's spark rect on the 480-wide panel is 44 high");
+    expect(ok && drawn, "chart_block_equals_v1: with the loader's default inks, the chart area equals v1 composeStrip's, history 0, 1, 2 and 28, all 10 palettes");
+    expect(strips, "chart_block_equals_v1: drawn in 16-line strips it equals the whole-frame draw");
+    expect(untouched(drawOne(bi, v2data::Ctx{})), "chart_block_equals_v1: no Detail scene draws nothing");
+    detr::DetailScene gone = v2mdx::detail(v2mdx::DT_GONE, pal::TH_UMBRAVOX);
+    v2data::Ctx gd{}; gd.sc.detail = &gone;
+    expect(untouched(drawOne(bi, gd)), "chart_block_equals_v1: a gone device draws no chart (v1 draws only GONE)");
+}
+// At other legal rects (16 high, 200 wide, and very narrow: the loader does not check a chart's width) it stays inside
+// its rect, draws something, equals drawChart clipped to the rect, and does not crash (ASan).
+static void chart_block_moved() {
+    const Rect16 rs[] = {{20, 60, 200, 16}, {100, 120, 200, 80}, {300, 200, 160, 16},
+                         {40, 60, 8, 16}, {60, 60, 9, 30}, {80, 60, 12, 16}, {100, 60, 20, 44}, {470, 250, 10, 16}};
+    const int hs[4] = {0, 1, 2, ui::HIST_N};
+    bool inside = true, same = true, drawn = true;
+    for (const Rect16& r : rs) for (int h : hs) {
+        reset();
+        const int bi = mkChart(r);
+        detr::DetailScene sc = chartScene(h);
+        v2data::Ctx d{}; d.sc.detail = &sc;
+        const Frame got = drawOne(bi, d);
+        for (int y = 0; y < 320; ++y) for (int x = 0; x < W; ++x) if (!inRect(x, y, r) && got.at(x, y) != 0x1234) inside = false;
+        Frame ref(0, 320);
+        { scanr::S s = ref.s(); scanr::S c = v2draw::clipTo(s, r);
+          detr::drawChart(c, uieng::Rect{r.x, r.y, r.w, r.h}, sc, ui::Canvas::mix(pal::VOID, pal::PANEL, 1, 2), pal::EDGE, pal::DIM); }
+        same &= got.px == ref.px;
+        drawn &= !untouched(got);
+        if (!inside || !same) { printf("    rect %d,%d %dx%d history %d: inside %d same %d\n", r.x, r.y, r.w, r.h, h, (int)inside, (int)same); break; }
+    }
+    expect(inside && same && drawn, "chart_block_moved: at 16 px high, 200 px wide and 8-20 px wide rects the chart stays inside its rect and equals drawChart there");
+}
+// The band ink: a block's ink "band" is domr::bandColor of the Detail scene's band; with no scene it is the fallback (text).
+static void band_ink() {
+    using namespace v2data;
+    const uint8_t bands[3] = {ui::BAND_24, ui::BAND_5, ui::BAND_BLE};
+    bool ok = true;
+    for (int th = 0; th < 10; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (uint8_t band : bands) {
+            reset();
+            const int bi = mk(B_VALUE, {20, 60, 200, 20}, "{}");
+            T.blocks[bi].source = S_DETAIL_BAND; T.blocks[bi].ink = Color{5, 0};
+            detr::DetailScene sc = v2mdx::detail(band == ui::BAND_BLE ? v2mdx::DT_BLE_P0 : v2mdx::DT_WIFI_P0, (uint8_t)th);
+            sc.band = band;
+            if (band == ui::BAND_5) sc.bandChan = "5GHZ CH36";
+            Ctx d{}; d.sc.detail = &sc;
+            v2draw::BlockState st = st0();
+            v2draw::stateOf(T, 0, bi, d, st);
+            Frame f(0, 320);
+            { scanr::S s = f.s(); v2draw::drawBlock(s, T, bi, st, d, noAssets()); }
+            int ink = 0, other = 0;
+            for (uint16_t p : f.px) { if (p == domr::bandColor(band)) ++ink; else if (p != 0x1234) ++other; }
+            if (!ink || other) printf("    theme %d band %d: %d band px, %d other\n", th, band, ink, other);
+            ok &= st.text[0] && ink > 0 && other == 0;
+        }
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    reset();
+    const int bi = mk(B_TEXT, {20, 60, 200, 20}, "BAND");
+    T.blocks[bi].ink = Color{5, 0};
+    const Frame f = drawOne(bi, v2data::Ctx{});
+    int text = 0; for (uint16_t p : f.px) text += p == pal::TEXT;
+    expect(ok, "band_ink: detail.band in band ink paints each band's domr::bandColor (2.4, 5, BLE; all 10 palettes)");
+    expect(text > 0, "band_ink: with no Detail scene the band ink is the text fallback");
+    expect(v2draw::colour(Color{5, 0}, 0x1234) == 0x1234, "band_ink: colour() alone (no scene) reads band as the fallback");
+}
+// The value clip: before fit, a value longer than clip chars becomes its first clip - 3 chars and "..." (v1's fact and client
+// lines); at or under clip it is untouched; then it fits as v1 (scanr::fitScale of the clipped line).
+static void value_clip() {
+    using namespace v2data;
+    static const char kLine70[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwx";   // 70 chars
+    static char line61[62], line62[63];
+    memcpy(line61, kLine70, 61); line61[61] = 0; memcpy(line62, kLine70, 62); line62[62] = 0;
+    auto stateFor = [](const char* fact, int clip, const char* tmpl, v2draw::BlockState& st) {
+        static detr::DetailScene sc; sc = v2mdx::detail(v2mdx::DT_WIFI_P1, pal::TH_UMBRAVOX);
+        sc.facts[3] = fact;
+        reset();
+        const int bi = mk(B_VALUE, {44, 100, 436, 18}, tmpl ? tmpl : "{}");
+        T.blocks[bi].source = S_DETAIL_FACT3; T.blocks[bi].value.clip = (uint8_t)clip;
+        T.blocks[bi].fit = 2; T.blocks[bi].textX = 4; T.blocks[bi].textY = 0;
+        Ctx d{}; d.sc.detail = &sc;
+        st = st0();
+        v2draw::stateOf(T, 0, bi, d, st);
+        return bi;
+    };
+    v2draw::BlockState st;
+    stateFor(kLine70, 61, nullptr, st);
+    const std::string want = std::string(kLine70, 58) + "...";
+    expect(strlen(kLine70) == 70 && st.text == want, "value_clip: a 70-char line with clip 61 is its first 58 chars plus ...");
+    stateFor(line61, 61, nullptr, st);
+    expect(st.text == std::string(line61), "value_clip: a line of exactly clip chars is untouched");
+    stateFor(line62, 61, nullptr, st);
+    expect(st.text == std::string(kLine70, 58) + "...", "value_clip: clip + 1 chars is clipped");
+    stateFor(kLine70, 0, nullptr, st);
+    expect(st.text == std::string(kLine70), "value_clip: clip 0 (none) keeps a 70-char line whole");
+    stateFor(v2mdx::longFact(), 95, nullptr, st);
+    expect(st.text == std::string(v2mdx::longFact()), "value_clip: a 95-char fact with clip 95 (the most) is whole");
+    stateFor(kLine70, 4, nullptr, st);
+    expect(st.text == std::string("0..."), "value_clip: clip 4 (the least) keeps 1 char and ...");
+    stateFor(kLine70, 61, "> {}", st);
+    expect(st.text == "> " + want, "value_clip: the clip is the value's, before the template");
+    {   // a long auth line (AUTH + 111 chars) with no clip keeps every char a 480 panel can show at scale 1 (80)
+        static detr::DetailScene sc; sc = v2mdx::detail(v2mdx::DT_LONGEST, pal::TH_UMBRAVOX); sc.page = 0;
+        reset();
+        const int bi = mk(B_VALUE, {44, 100, 436, 18}, "{}");
+        T.blocks[bi].source = S_DETAIL_AUTH;
+        Ctx d{}; d.sc.detail = &sc;
+        v2draw::BlockState s2 = st0();
+        v2draw::stateOf(T, 0, bi, d, s2);
+        expect(strlen(s2.text) >= 80 && !strncmp(s2.text, "AUTH WPA2-PSK", 13), "value_clip: an unclipped 116-char auth line keeps at least the 80 chars a panel shows");
+    }
+    // Then it fits as v1: the clipped line drawn at scanr::fitScale(line, w - 8, 2) from (x + 4, y).
+    const int bi = stateFor(kLine70, 61, nullptr, st);
+    const Frame got = [&] { Frame f(0, 320); scanr::S s = f.s(); v2data::Ctx d{}; v2draw::drawBlock(s, T, bi, st, d, noAssets()); return f; }();
+    Frame ref(0, 320);
+    { scanr::S s = ref.s(); scanr::S c = v2draw::clipTo(s, T.blocks[bi].r);
+      scanr::txt(c, 44 + 4, 100, want.c_str(), scanr::fitScale(want.c_str(), 436 - 8, 2), pal::TEXT); }
+    expect(got.px == ref.px && !untouched(got), "value_clip: then it fits as v1 (fitScale of the clipped line, drawn from x + 4)");
+    // And against v1 itself: Detail page 1's fact row 3 with v1's clip ((st.w - 8) / 6) draws v1's text pixels.
+    const uieng::DetailLayout L = uieng::detail(480, 320);
+    const int clip = (L.stats.w - 8) / 6, y = L.stats.y + 3 + 3 * 18;
+    static detr::DetailScene sc; sc = v2mdx::detail(v2mdx::DT_FACT_LONG, pal::TH_UMBRAVOX);
+    reset();
+    const int fb = mk(B_VALUE, {(int16_t)L.stats.x, (int16_t)y, (int16_t)L.stats.w, 18}, "{}");
+    T.blocks[fb].source = S_DETAIL_FACT3; T.blocks[fb].value.clip = (uint8_t)clip;
+    T.blocks[fb].fit = 2; T.blocks[fb].textX = 4; T.blocks[fb].textY = 0;
+    v2data::Ctx d{}; d.sc.detail = &sc;
+    v2draw::BlockState fs = st0();
+    v2draw::stateOf(T, 0, fb, d, fs);
+    Frame mine(0, 320);
+    { scanr::S s = mine.s(); v2draw::drawBlock(s, T, fb, fs, d, noAssets()); }
+    Frame v1(0, 320);
+    { scanr::S s = v1.s(); detr::composeStrip(s, 480, 320, sc); }
+    int bad = 0, ink = 0;
+    for (int yy = y; yy < y + 18; ++yy) for (int x = L.stats.x; x < L.stats.x + L.stats.w; ++x) {
+        const bool a = v1.at(x, yy) == pal::TEXT, b = mine.at(x, yy) == pal::TEXT;
+        bad += a != b; ink += b;
+    }
+    expect(strlen(v2mdx::longFact()) > (size_t)clip && strlen(fs.text) == (size_t)clip && bad == 0 && ink > 0,
+           "value_clip: Detail's long fact row with v1's clip draws v1's text pixels (" + std::to_string(clip) + " chars)");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     sources_text_and_tone(); text_align(); text_clipped_to_rect(); underline_when(); button_looks(); picture_frames(); ring_steps();
     hidden_block_draws_nothing(); para_page(); para_align();
     map_block_equals_v1(); map_block_inks(); map_block_moved(); para_fit(); mode16(); mode64();
     detail_sources_per_state(); menu_modes(); detail_longest_strings(); projection_matches_v1();
+    chart_block_equals_v1(); chart_block_moved(); band_ink(); value_clip();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
