@@ -264,6 +264,7 @@ void boot() {
     }
     snprintf(live_->configured, sizeof live_->configured, "%.31s", configured);
     live_->runner.begin(sd_ ? sd_ : builtin_, builtin_);
+    live_->runner.setIdlePeriod(20);   // present() every pass cost Menu 0.4-0.7 ms, Detail 0.7-1.4 ms; idle passes now wait up to 20 ms
     if (sd_) live_->runner.setAssets(&live_->assets.view);
     engineadapter::setV2(&kHooks);
     ready_ = true;

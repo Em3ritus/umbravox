@@ -1355,6 +1355,56 @@ static void mesh_one_page_text_per_present() {
     expect(!strcmp(r.state(title).text, ""), "mesh_one_page_text_per_present: with no Mesh scene the sources read empty");
 }
 
+// Stage 6a fix (owner ruling "fix present() cost before merge"): with an idle period set, an idle pass (no finger, nothing new
+// to enter) inside the period since the last full present does no work; a touch, a lift, a new touch-down, entering a screen,
+// the period running out, and the Scan screen (its sweep moves every pass) always present in full. Period 0: every pass.
+static void idle_present_throttled() {
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    mshr::MeshScene sc = v2md::mesh(v2md::MS_SCAN_FRESH);
+    v2run::Runner r;
+    r.begin(&MD, &builtin);
+    r.setIdlePeriod(20);
+    r.go(MD.screenFor(v2theme::C_MESH));
+    v2data::Ctx d{&chrome, {}, nullptr};
+    d.sc.mesh = &sc;
+    auto blockOf = [&](v2data::Src src) { const v2theme::Screen& s = MD.screens[r.screen()]; for (int i = 0; i < s.n; ++i) if (MD.blocks[s.first + i].source == src) return i; return -1; };
+    const int title = blockOf(v2data::S_MESH_TITLE);
+    r.present(d, 10000, false, -1, -1, false, esc, 0);                       // entry: full
+    expect(title >= 0 && !strcmp(r.state(title).text, "NODE 10:AA:01"), "idle_present_throttled: the entry present is full");
+    while (r.pending()) r.nextSlice(100);
+    sc.page = 0; sc.nRows = 0; sc.rows = nullptr;                             // the scene changes: the local page
+    r.present(d, 10005, false, -1, -1, false, esc, 0);
+    expect(!strcmp(r.state(title).text, "NODE 10:AA:01") && !r.pending(), "idle_present_throttled: an idle pass inside the period does nothing");
+    r.present(d, 10020, false, -1, -1, false, esc, 0);
+    expect(!strcmp(r.state(title).text, "THIS HANDHELD") && r.pending(), "idle_present_throttled: the period runs out: full");
+    while (r.pending()) r.nextSlice(100);
+    sc = v2md::mesh(v2md::MS_SCAN_FRESH);
+    r.present(d, 10021, true, 5, 300, false, esc, 1);                         // a finger down: full at once
+    expect(!strcmp(r.state(title).text, "NODE 10:AA:01"), "idle_present_throttled: a touch presents in full");
+    while (r.pending()) r.nextSlice(100);
+    sc.page = 0; sc.nRows = 0; sc.rows = nullptr;
+    r.present(d, 10022, false, -1, -1, false, esc, 1);                        // the lift: full
+    expect(!strcmp(r.state(title).text, "THIS HANDHELD"), "idle_present_throttled: the lift presents in full");
+    while (r.pending()) r.nextSlice(100);
+    sc = v2md::mesh(v2md::MS_SCAN_FRESH);
+    r.present(d, 10023, false, -1, -1, false, esc, 1);
+    expect(!strcmp(r.state(title).text, "THIS HANDHELD"), "idle_present_throttled: idle again after the lift");
+    r.present(d, 10024, false, -1, -1, false, esc, 2);                        // a tap between samples (touch-down count moved)
+    expect(!strcmp(r.state(title).text, "NODE 10:AA:01"), "idle_present_throttled: a touch-down between samples presents in full");
+    while (r.pending()) r.nextSlice(100);
+    r.go(MD.screenFor(v2theme::C_MESH));                                      // re-entered: full on the next pass
+    r.present(d, 10025, false, -1, -1, false, esc, 2);
+    expect(r.pending() && !strcmp(r.state(title).text, "NODE 10:AA:01"), "idle_present_throttled: entering presents in full");
+    // Scan: its sweep moves every pass, so it is never throttled.
+    ScanH h(builtin);
+    h.r.setIdlePeriod(20);
+    h.r.present(h.c(), h.scan.now, false, -1, -1, false, h.esc); h.drain();
+    h.scan.now += 1; h.step(1);
+    h.r.present(h.c(), h.scan.now, false, -1, -1, false, h.esc); h.drain();
+    expect(h.inc == h.full(), "idle_present_throttled: Scan presents every pass");
+}
+
 // ---- stage 5, Task 4: the map block reports a change when its dots, track, range or fix state change (screen_domain.cpp's test) ----
 static v2theme::Theme DM;
 static void map_block_signs_scene() {
@@ -1826,7 +1876,7 @@ int main() {
         const char* dcBlocks = "{\"type\":\"chart\",\"rect\":[8,224,464,44]},{\"type\":\"text\",\"rect\":[60,60,100,20],\"text\":\"BAND\",\"ink\":\"band\"}";
         if (!v2lfix::loadEngines(DC, {{"detail", dcBlocks}}, why)) { printf("  FAIL detail theme: %s\n", why); return 1; } }
     chart_block_signs_scene();
-    mesh_one_page_text_per_present();
+    mesh_one_page_text_per_present(); idle_present_throttled();
     hidden_blocks_have_no_taps(); alert_test_moves_to_scan(); detail_survives_evict(); page_in_detail(); detail_page_step(); window_rows_in_mode();
     if (!makeEngineMenu()) { printf("  FAIL engine menu theme load\n"); return 1; }
     if (!makeEngineDetail()) { printf("  FAIL engine detail theme load\n"); return 1; }
