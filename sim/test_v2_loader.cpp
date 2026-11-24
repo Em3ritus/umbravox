@@ -73,7 +73,6 @@ static void refusesBadEngine(Files f, const char* engine, const std::string& nam
     const bool ok = load(src, T, scratch.data(), scratch.size(), why, sizeof why);
     expect(!ok && want == why, name + ": \"" + want + "\"" + (ok ? " (loaded!)" : want != why ? std::string(" got \"") + why + "\"" : ""));
     char shortWhy[96];
-    why[0] = 0;
     const bool ok96 = run(f, shortWhy);
     expect(!ok96 && strlen(shortWhy) == std::min(want.size(), sizeof shortWhy - 1) && !want.compare(0, strlen(shortWhy), shortWhy),
            name + ": a 96-byte why holds its prefix");

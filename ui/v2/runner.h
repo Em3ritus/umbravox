@@ -35,6 +35,7 @@
 #include "../scan_present.h"
 #include "../omens_render.h"   // omnr::detailLines (alertDetailPage)
 #include "../mesh_render.h"    // mshr::PageText: one per present on the Mesh screen
+#include "../attune_render.h"  // settingsctl::Text: one per present on the Attune screen
 #include "../detail_render.h"  // detr::DetailText: one per present on the Detail screen
 
 namespace v2run {
@@ -171,6 +172,10 @@ public:
         if (d0.sc.detail && !d0.dtext) { detr::detailText(*d0.sc.detail, detailText_); detailOk_ = true; }
         else detailOk_ = false;   // no scene, or the caller's own text: never fall back to an older present's
         if (detailOk_ && d0.sc.detail && !d0.dtext) d0.dtext = &detailText_;
+        // Stage 6b (plan decision, Names): Attune's text likewise, read through Ctx::stext.
+        if (d0.sc.attune && !d0.stext) { settingsctl::text(d0.sc.attune->control, settingsText_); settingsOk_ = true; }
+        else settingsOk_ = false;
+        if (settingsOk_ && d0.sc.attune && !d0.stext) d0.stext = &settingsText_;
         const uint64_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
         const bool flip = bits != modeBits_;
         const uint64_t wasBits = modeBits_;
@@ -627,6 +632,8 @@ private:
     bool meshOk_ = false;        // meshText_ was formatted from a Mesh scene
     detr::DetailText detailText_{};  // stage 6a: the Detail text of the last present (PSRAM, as meshText_; ~2.3 KB)
     bool detailOk_ = false;          // detailText_ was formatted from a Detail scene
+    settingsctl::Text settingsText_{};  // stage 6b: the Attune text of the last present (PSRAM, as detailText_)
+    bool settingsOk_ = false;           // settingsText_ was formatted from an Attune scene
     uint64_t modeBits_ = 1;      // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
     uint8_t modeGen_ = 0;        // stage 4b: mode flips so far (in "v2" hit payloads: a hit from before a flip is refused)
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";

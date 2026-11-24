@@ -22,6 +22,7 @@
 #include "../ui/codex_render.h"
 #include "detail_fixture.h"
 #include "v2_menu_detail_fixture.h"
+#include "v2_settings_fixture.h"
 #include "../device/clients.h"
 #include <algorithm>
 #include <map>
@@ -1316,6 +1317,43 @@ static std::vector<uint16_t> meshFrame(v2run::Runner& r, const v2data::Ctx& d) {
     for (int y = 0; y < 320; y += 16) { scanr::S s(buf.data(), 480, y, 16); r.compose(s, d); memcpy(fb.data() + (size_t)y * 480, buf.data(), buf.size() * 2); }
     return fb;
 }
+// ---- stage 6b Task 4: one settingsctl::Text per present ----
+static v2theme::Theme AT;
+static void attune_text_once() {
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    atnr::AttuneScene sc = v2sf::scene(v2sf::states()[0].d);   // tab 0, DISCOVERY PASSIVE
+    v2run::Runner r;
+    r.begin(&AT, &builtin);
+    r.go(AT.screenFor(v2theme::C_ATTUNE));
+    v2data::Ctx d{&chrome, {}, nullptr};
+    d.sc.attune = &sc;
+    r.present(d, 10020, false, -1, -1, false, esc, 0);
+    auto blockOf = [&](v2data::Src src) { const v2theme::Screen& s = AT.screens[r.screen()]; for (int i = 0; i < s.n; ++i) if (AT.blocks[s.first + i].source == src) return i; return -1; };
+    const int title = blockOf(v2data::S_ATTUNE_C0_TITLE), value = blockOf(v2data::S_ATTUNE_C0_VALUE);
+    expect(title >= 0 && value >= 0 && !strcmp(r.state(title).text, "DISCOVERY") && !strcmp(r.state(value).text, "PASSIVE"),
+           "attune_text_once: the values read the cards");
+    const std::vector<uint16_t> before = meshFrame(r, d);
+    // The scene changes in place with NO present: the compose slices of this frame still read the text formatted at the
+    // present (one Text per present, not a formatting per block or per slice).
+    sc.control.settings.activeDiscovery = true;
+    const std::vector<uint16_t> during = meshFrame(r, d);
+    expect(during == before, "attune_text_once: compose after an in-place scene change draws the present's text");
+    r.present(d, 10040, false, -1, -1, false, esc, 0);
+    expect(!strcmp(r.state(value).text, "ACTIVE") && r.state(value).tone == v2theme::T_WARN, "attune_text_once: the next present formats the new text (amber is warn)");
+    expect(meshFrame(r, d) != before, "attune_text_once: and the frame follows it");
+    // A caller's own Text wins; a scene-less present clears the runner's copy.
+    settingsctl::Text own; settingsctl::text(v2sf::states()[1].d, own);
+    snprintf(own.value[0], sizeof own.value[0], "MINE");
+    v2data::Ctx d2{&chrome, {}, nullptr};
+    d2.sc.attune = &sc; d2.stext = &own;
+    r.present(d2, 10060, false, -1, -1, false, esc, 0);
+    expect(!strcmp(r.state(value).text, "MINE"), "attune_text_once: a Text the caller hands wins");
+    v2data::Ctx d3{&chrome, {}, nullptr};
+    r.present(d3, 10080, false, -1, -1, false, esc, 0);
+    expect(!strcmp(r.state(value).text, ""), "attune_text_once: no Attune scene: the value reads empty");
+}
+
 static void mesh_one_page_text_per_present() {
     scanr::ChromeState chrome;
     v2esc::Detector esc;
@@ -1936,6 +1974,11 @@ int main() {
         const char* dcBlocks = "{\"type\":\"chart\",\"rect\":[8,224,464,44]},{\"type\":\"text\",\"rect\":[60,60,100,20],\"text\":\"BAND\",\"ink\":\"band\"}";
         if (!v2lfix::loadEngines(DC, {{"detail", dcBlocks}}, why)) { printf("  FAIL detail theme: %s\n", why); return 1; } }
     chart_block_signs_scene();
+    {   char why[96] = "";
+        const std::string atBlocks = "{\"type\":\"value\",\"rect\":[8,60,200,10],\"source\":\"attune.card0.title\"},"
+                                      "{\"type\":\"value\",\"rect\":[8,76,200,10],\"source\":\"attune.card0.value\"}";
+        if (!v2lfix::loadEngines(AT, {{"attune", atBlocks}}, why)) { printf("  FAIL attune theme: %s\n", why); return 1; } }
+    attune_text_once();
     mesh_one_page_text_per_present(); idle_present_throttled();
     hidden_blocks_have_no_taps(); alert_test_moves_to_scan(); detail_survives_evict(); page_in_detail(); detail_page_step(); window_rows_in_mode();
     if (!makeEngineMenu()) { printf("  FAIL engine menu theme load\n"); return 1; }

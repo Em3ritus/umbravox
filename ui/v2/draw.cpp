@@ -13,6 +13,7 @@
 #include "../domain_render.h"
 #include "../menu_render.h"
 #include "../detail_render.h"
+#include "../attune_render.h"
 #include <algorithm>
 #include <stdio.h>
 #include <string.h>
@@ -172,6 +173,63 @@ void detailValue(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
     });
 }
 
+// Attune's text (stage 6b): the runner's, formatted once per present (d.stext), else formatted here from the scene (equal, slower).
+// As detailLocal, the fallback's Text lives in a function that is never inlined. f gets null with no Attune scene.
+template <class F>
+__attribute__((noinline)) auto attuneLocal(const Ctx& d, F f) -> decltype(f(nullptr)) {
+    settingsctl::Text local;
+    settingsctl::text(d.sc.attune->control, local);
+    return f(&local);
+}
+template <class F>
+auto withAttuneText(const Ctx& d, F f) -> decltype(f(nullptr)) {
+    if (!d.sc.attune) return f(nullptr);
+    if (d.stext) return f(d.stext);
+    return attuneLocal(d, f);
+}
+
+// attune.* (values): each reads its one settingsctl::Text field. Only a card's value has a tone (v1's inks: amber warn, green
+// good, dim off; an empty slot is neutral); the editor's strings and every title and hint are neutral (their block's ink).
+// The editor note is v1's fixed string, while an editor is open.
+void attuneValue(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
+    withAttuneText(d, [&](const settingsctl::Text* t) {
+        if (!t) return;
+        const char* v = "";
+        uint8_t tn = v2theme::T_NEUTRAL;
+        if (s == S_ATTUNE_ED_TITLE) v = t->edTitle;
+        else if (s == S_ATTUNE_ED_VALUE) v = t->edValue;
+        else if (s == S_ATTUNE_ED_HINT) v = t->edHint;
+        else if (s == S_ATTUNE_ED_NOTE) v = settingsctl::validEditor(d.sc.attune->control.view.editor) ? settingsctl::EDITOR_NOTE : "";
+        else {
+            const int k = (s - S_ATTUNE_C0_TITLE) / 3, f = (s - S_ATTUNE_C0_TITLE) % 3;
+            if (k >= 0 && k < 4) {
+                v = f == 0 ? t->title[k] : f == 1 ? t->value[k] : t->hint[k];
+                if (f == 1 && t->id[k] >= 0)
+                    tn = t->ink[k] == settingsctl::INK_AMBER ? v2theme::T_WARN : t->ink[k] == settingsctl::INK_GREEN ? v2theme::T_GOOD
+                       : t->ink[k] == settingsctl::INK_DIM ? v2theme::T_OFF : v2theme::T_NEUTRAL;
+            }
+        }
+        snprintf(text, cap, "%s", v);
+        tone = tn < v2theme::T_N ? (Tone)tn : v2theme::T_NEUTRAL;
+    });
+}
+
+// Attune's modes (stage 6b, plan decisions 4-6): exactly one of cards / editor (editor iff v1's validEditor), and in the cards
+// view each slot of the clamped tab is on when it has a card and live when v1 underlines and taps it; in the editor view no
+// card mode is on (the loader counts taps per view by this). Read from the scene alone, no Text.
+bool attuneMode(Mode m, const Ctx& d) {
+    if (!d.sc.attune) return false;
+    const settingsctl::Data& x = d.sc.attune->control;
+    const bool ed = settingsctl::validEditor(x.view.editor);
+    if (m == M_ATTUNE_EDITOR) return ed;
+    if (m == M_ATTUNE_CARDS) return !ed;
+    if (ed) return false;
+    const bool live = m >= M_ATTUNE_C0_LIVE;
+    const int k = live ? m - M_ATTUNE_C0_LIVE : m - M_ATTUNE_C0_ON;
+    const int id = settingsctl::cardId(std::max(0, std::min(settingsctl::TABS - 1, x.view.tab)), k);
+    return id >= 0 && (!live || settingsctl::live(id));
+}
+
 // Detail's modes (stage 6a, plan Names). gone: the device is gone (v1's GONE), and then no other Detail mode is on. The page
 // modes follow v1's composeStrip: page2 is the clients page (page 2 of a Wi-Fi device), page1 every other non-zero page (the
 // facts), page0 the first; exactly one is on. The client modes are on page 2 only: unavailable (v1's CLIENT CAPTURE
@@ -246,6 +304,8 @@ bool modeOn(Mode m, const Ctx& d) {
     case M_DETAIL_GONE: case M_DETAIL_PAGE0: case M_DETAIL_PAGE1: case M_DETAIL_PAGE2: case M_DETAIL_BLE: case M_DETAIL_LOCATED:
     case M_DETAIL_C_UNAVAIL: case M_DETAIL_C_NONE: case M_DETAIL_C_DROPS: case M_DETAIL_C_PREV: case M_DETAIL_C_NEXT:
     case M_DETAIL_CLIENT0: case M_DETAIL_CLIENT1: return detailMode(m, d);
+    case M_ATTUNE_CARDS: case M_ATTUNE_EDITOR: case M_ATTUNE_C0_ON: case M_ATTUNE_C1_ON: case M_ATTUNE_C2_ON: case M_ATTUNE_C3_ON:
+    case M_ATTUNE_C0_LIVE: case M_ATTUNE_C1_LIVE: case M_ATTUNE_C2_LIVE: case M_ATTUNE_C3_LIVE: return attuneMode(m, d);
     default: return false;
     }
 }
@@ -359,6 +419,7 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
     if (s == S_MESH_TITLE || s == S_MESH_HINT || s == S_MESH_LINE0 || s == S_MESH_ENROLL) { meshValue(s, d, text, cap); return; }   // stage 5
     if (s == S_DOMAIN_HEADER) { if (d.sc.domain) snprintf(text, cap, "%d APs  /  BROWSE ALL >", d.sc.domain->listTotal); return; }   // v1's contacts header count
     if (s >= S_DETAIL_NAME && s <= S_DETAIL_C1L2) { detailValue(s, d, text, cap, tone); return; }   // stage 6a
+    if (s >= S_ATTUNE_C0_TITLE && s <= S_ATTUNE_ED_NOTE) { attuneValue(s, d, text, cap, tone); return; }   // stage 6b
     if (s == S_DOMAIN_RANGE) { if (d.sc.domain) snprintf(text, cap, "%dM", d.sc.domain->rangeM); return; }   // v1's range label
     if (!d.chrome) return;
     const scanr::ChromeState& c = *d.chrome;

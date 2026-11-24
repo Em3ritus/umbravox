@@ -10,7 +10,9 @@
 #include "domain_fixture.h"
 #include "mesh_fixture.h"
 #include "v2_menu_detail_fixture.h"
+#include "v2_settings_fixture.h"
 #include "../ui/v2/project.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -685,6 +687,122 @@ static void detail_longest_strings() {
     expect(rd(L, S_DETAIL_CDROPS) == "QDROP 4294967295 / EVICT 4294967295", "detail_longest_strings: longest: drops (2^32-1)");
 }
 
+// ---- stage 6b Task 4: Attune's sources and modes ----
+static Tone attuneInkTone(settingsctl::Ink k) {
+    return k == settingsctl::INK_AMBER ? T_WARN : k == settingsctl::INK_GREEN ? T_GOOD : k == settingsctl::INK_DIM ? T_OFF : T_NEUTRAL;
+}
+static std::string readS(v2data::Src s, const v2data::Ctx& d, Tone& t) {
+    char got[160]; t = T_N;
+    v2data::read(s, d, got, sizeof got, t);
+    return got;
+}
+static const uint64_t ATTUNE_MODES = [] { uint64_t m = 0; for (int i = v2data::M_ATTUNE_CARDS; i <= v2data::M_ATTUNE_C3_LIVE; ++i) m |= 1ull << i; return m; }();
+
+static void attune_sources_per_state() {
+    using namespace v2data;
+    for (const v2sf::Named& st : v2sf::states()) {
+        const atnr::AttuneScene sc = v2sf::scene(st.d);
+        settingsctl::Text want; settingsctl::text(st.d, want);
+        Ctx withText{}; withText.sc.attune = &sc; withText.stext = &want;   // the runner's text
+        Ctx local{}; local.sc.attune = &sc;                                  // no text: the sources format it
+        bool text = true, tone = true;
+        std::string bad;
+        for (const Ctx* d : {&withText, &local}) {
+            for (int k = 0; k < 4; ++k) {
+                Tone t0, t1, t2;
+                const std::string a = readS((Src)(S_ATTUNE_C0_TITLE + 3 * k), *d, t0), b = readS((Src)(S_ATTUNE_C0_VALUE + 3 * k), *d, t1),
+                                  c = readS((Src)(S_ATTUNE_C0_HINT + 3 * k), *d, t2);
+                if (a != want.title[k] || b != want.value[k] || c != want.hint[k]) { text = false; bad += " card" + std::to_string(k); }
+                const Tone wantV = want.id[k] < 0 ? T_NEUTRAL : attuneInkTone(want.ink[k]);
+                if (t0 != T_NEUTRAL || t2 != T_NEUTRAL || t1 != wantV) { tone = false; bad += " tone:card" + std::to_string(k); }
+            }
+            Tone t0, t1, t2, t3;
+            const std::string a = readS(S_ATTUNE_ED_TITLE, *d, t0), b = readS(S_ATTUNE_ED_VALUE, *d, t1), c = readS(S_ATTUNE_ED_HINT, *d, t2),
+                              n = readS(S_ATTUNE_ED_NOTE, *d, t3);
+            const bool ed = settingsctl::validEditor(st.d.view.editor);
+            if (a != want.edTitle || b != want.edValue || c != want.edHint || n != (ed ? settingsctl::EDITOR_NOTE : "")) { text = false; bad += " editor"; }
+            if (t0 != T_NEUTRAL || t1 != T_NEUTRAL || t2 != T_NEUTRAL || t3 != T_NEUTRAL) { tone = false; bad += " tone:editor"; }
+        }
+        const std::string n = "attune_sources_per_state " + st.name;
+        expect(text, n + ": every source equals settingsctl::text" + bad);
+        expect(tone, n + ": tones are v1's inks");
+    }
+    // Spot values, so an empty Text cannot pass the loop above.
+    auto rd = [](const char* name, Src s) {
+        for (const v2sf::Named& st : v2sf::states()) if (st.name == name) {
+            static atnr::AttuneScene sc; sc = v2sf::scene(st.d);
+            Ctx d{}; d.sc.attune = &sc; Tone t; return readS(s, d, t);
+        }
+        return std::string("<no such state>");
+    };
+    expect(rd("tab0", S_ATTUNE_C0_TITLE) == "DISCOVERY" && rd("tab0", S_ATTUNE_C0_VALUE) == "PASSIVE", "attune_sources_per_state: spot: DISCOVERY / PASSIVE");
+    expect(rd("tab1", S_ATTUNE_C2_TITLE).empty() && rd("tab1", S_ATTUNE_C2_VALUE).empty(), "attune_sources_per_state: spot: RECORDING's third slot is empty");
+    expect(!rd("editor1", S_ATTUNE_ED_VALUE).empty() && rd("editor1", S_ATTUNE_ED_NOTE) == settingsctl::EDITOR_NOTE,
+           "attune_sources_per_state: spot: an editor has a value and the v1 note");
+    Ctx none{}; bool empty = true; Tone t;
+    for (int s = S_ATTUNE_C0_TITLE; s <= S_ATTUNE_ED_NOTE; ++s) empty = empty && readS((Src)s, none, t).empty() && t == T_NEUTRAL;
+    expect(empty && (v2draw::modeBits(none) & ATTUNE_MODES) == 0, "attune_sources_per_state: no scene: empty, neutral, no mode");
+    char got[160]; Tone t5;
+    const atnr::AttuneScene sc0 = v2sf::scene(v2sf::states()[0].d);
+    Ctx d0{}; d0.sc.attune = &sc0;
+    v2data::read(S_ATTUNE_C0_TITLE, d0, got, 5, t5);
+    expect(!strcmp(got, "DISC"), "attune_sources_per_state: a 5-byte cap holds 4 chars");
+}
+
+static void attune_modes_per_state() {
+    using namespace v2data;
+    for (const v2sf::Named& st : v2sf::states()) {
+        const atnr::AttuneScene sc = v2sf::scene(st.d);
+        settingsctl::Text want; settingsctl::text(st.d, want);
+        Ctx withText{}; withText.sc.attune = &sc; withText.stext = &want;
+        Ctx local{}; local.sc.attune = &sc;
+        const uint64_t bits = v2draw::modeBits(withText) & ATTUNE_MODES, lbits = v2draw::modeBits(local) & ATTUNE_MODES;
+        const bool ed = settingsctl::validEditor(st.d.view.editor);
+        const int tab = std::max(0, std::min(settingsctl::TABS - 1, st.d.view.tab));
+        const std::string n = "attune_modes_per_state " + st.name;
+        const bool cards = bits & (1ull << M_ATTUNE_CARDS), editor = bits & (1ull << M_ATTUNE_EDITOR);
+        expect(cards != editor && editor == ed && bits == lbits, n + ": exactly one of attune.cards / attune.editor (editor iff a valid editor)");
+        bool slots = true;
+        for (int k = 0; k < 4; ++k) {
+            const int id = settingsctl::cardId(tab, k);
+            const bool on = bits & (1ull << (M_ATTUNE_C0_ON + k)), live = bits & (1ull << (M_ATTUNE_C0_LIVE + k));
+            if (ed) { if (on || live) slots = false; }                              // the editor view: every card mode is off
+            else if (on != (id >= 0) || live != (id >= 0 && settingsctl::live(id))) slots = false;
+            if (id != want.id[k]) slots = false;                                     // the text's slots are the modes' slots
+        }
+        expect(slots, n + ": .on iff the slot has a card, .live iff live(id), all off in the editor view");
+        // viewOf holds: at most one view on, and a card mode that is on has the view that is on.
+        bool views = true;
+        for (int m = M_ATTUNE_CARDS; m <= M_ATTUNE_C3_LIVE; ++m) {
+            const Mode v = viewOf((Mode)m);
+            if (!(bits & (1ull << m))) continue;
+            if (v == M_NONE || !(bits & (1ull << v))) views = false;
+        }
+        expect(views, n + ": viewOf holds (every mode that is on lives in the view that is on)");
+    }
+}
+
+// Review Focus 5 (Attune half): the longest real strings reach the sources whole.
+static void attune_longest_strings() {
+    using namespace v2data;
+    auto rd = [](const char* name, Src s) {
+        for (const v2sf::Named& st : v2sf::states()) if (st.name == name) {
+            static atnr::AttuneScene sc; sc = v2sf::scene(st.d);
+            Ctx d{}; d.sc.attune = &sc; Tone t; return readS(s, d, t);
+        }
+        return std::string("<no such state>");
+    };
+    expect(strlen(v2sf::longBle()) == 23 && strlen(v2sf::longPcap()) == 23, "attune_longest_strings: the fixture strings are 23 chars");
+    expect(rd("longest_ble", S_ATTUNE_C0_HINT) == v2sf::longBle(), "attune_longest_strings: a 23-char BLE name is the BRIDGE hint, whole");
+    expect(rd("longest_pin", S_ATTUNE_C2_VALUE) == "PIN 999999", "attune_longest_strings: PIN 999999");
+    expect(rd("longest_phones", S_ATTUNE_C3_VALUE) == "99 PHONES", "attune_longest_strings: 99 PHONES (150 clamps)");
+    expect(rd("longest_pcap", S_ATTUNE_ED_VALUE) == v2sf::longPcap(), "attune_longest_strings: a 23-char pcap status in the editor value");
+    expect(rd("longest_pcap_card", S_ATTUNE_C1_VALUE) == v2sf::longPcap(), "attune_longest_strings: a 23-char pcap status on its card");
+    expect(rd("forget_armed", S_ATTUNE_C3_VALUE) == "TAP AGAIN", "attune_longest_strings: TAP AGAIN");
+    expect(rd("tab7", S_ATTUNE_C0_TITLE) == rd("tab4", S_ATTUNE_C0_TITLE) && !rd("tab7", S_ATTUNE_C0_TITLE).empty(),
+           "attune_longest_strings: tab 7 reads NODES' cards (v1 clamps)");
+}
+
 // v2proj::menu / detail equal uiproj::menu / detail (as stage 5's mesh): the same scene, field for field.
 static bool sameMenu(const menr::MenuScene& a, const menr::MenuScene& b) {
     bool status = true, body = true;
@@ -928,7 +1046,7 @@ int main() {
     sources_text_and_tone(); text_align(); text_clipped_to_rect(); underline_when(); button_looks(); picture_frames(); ring_steps();
     hidden_block_draws_nothing(); para_page(); para_align();
     map_block_equals_v1(); map_block_inks(); map_block_moved(); para_fit(); mode16(); mode64();
-    detail_sources_per_state(); menu_modes(); detail_longest_strings(); projection_matches_v1();
+    detail_sources_per_state(); menu_modes(); detail_longest_strings(); attune_sources_per_state(); attune_modes_per_state(); attune_longest_strings(); projection_matches_v1();
     chart_block_equals_v1(); chart_block_moved(); band_ink(); value_clip();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

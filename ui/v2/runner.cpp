@@ -39,6 +39,7 @@ v2data::Ctx Runner::withPick(const v2data::Ctx& d) const {
     if (!o.listRows) o.listRows = listRows();
     if (!o.mpage && o.sc.mesh && meshOk_) o.mpage = &meshText_;   // the last present's (compose and taps follow a present)
     if (!o.dtext && o.sc.detail && detailOk_) o.dtext = &detailText_;   // stage 6a, likewise
+    if (!o.stext && o.sc.attune && settingsOk_) o.stext = &settingsText_;   // stage 6b, likewise
     const int p = paraBlock();
     if (p >= 0) {
         const v2theme::Block& b = theme_->blocks[theme_->screens[screen_].first + p];

@@ -119,13 +119,15 @@ inline void text(const Data& d,Text& t){
  const int ed=d.view.editor;t.edTitle[0]=t.edValue[0]=t.edHint[0]=0;
  if(validEditor(ed)){snprintf(t.edTitle,sizeof t.edTitle,"%s",title(ed));value(d,ed,t.edValue,sizeof t.edValue);snprintf(t.edHint,sizeof t.edHint,"%s",hint(ed));}
 }
+// The editor's fixed note (drawn when the panel is 320 high or more; the engine's panel always is).
+constexpr const char* EDITOR_NOTE="Changes apply live and save automatically";
 inline void draw(scanr::S& s,int w,int h,const Data& d){
  using namespace scanr;const auto l=layout(w,h);const int ed=d.view.editor;Text t;text(d,t);
  if(validEditor(ed)){
   centered(s,w/2,56,t.edTitle,1,pal::DIM);
   centered(s,w/2,85,t.edValue,fitScale(t.edValue,w-24,3),pal::BRIGHT);
   centered(s,w/2,119,t.edHint,fitScale(t.edHint,w-16,1),pal::DIM);
-  if(h>=320)centered(s,w/2,148,"Changes apply live and save automatically",1,pal::DIM);
+  if(h>=320)centered(s,w/2,148,EDITOR_NOTE,1,pal::DIM);
   subr::stepBtn(s,l.minus,"-",true);subr::stepBtn(s,l.plus,"+",true);
   for(int i=0;i<2;i++){auto r=i?l.done:l.reset;frame(s,r.x,r.y,r.w,r.h,pal::EDGE_LIT);centered(s,r.x+r.w/2,r.y+17,i?"DONE":"DEFAULT",1,pal::BRIGHT);}return;
  }
