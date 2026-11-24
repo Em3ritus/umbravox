@@ -199,7 +199,7 @@ least 64x64, inside the body *(author's call)*. Repaints mark only the pad rect 
 `attune.json` and `aspect.json` become block files at v1's rects (`displayctl::layout()`, `settingsctl` tab rects at
 480x320) plus `{"include": "bars"}`; `builtin_theme.inc` regenerated. The blocks-demo example's `attune.json` and
 `aspect.json` move to blocks too, so the hand check exercises them; update `docs/v2/format.md` (new engines, sources,
-modes, actions, `touchpad`, `highlight` ink).
+modes, actions, `touchpad`).
 
 ### Order of work
 
@@ -209,7 +209,7 @@ ends green on host tests and regress; hardware timing and hand checks run once a
 
 ## Testing
 
-- Loader: new engines, sources, modes, actions, `touchpad` and `highlight` accepted on their screen and refused
+- Loader: new engines, sources, modes, actions, and `touchpad` accepted on their screen and refused
   elsewhere; touchpad size limits; unknown `attune.*`/`aspect.*` refused.
 - Render vs v1.4 (whole panel, all palettes, as `mesh_matches_v1`): Attune every tab (cards view) and every editor;
   value inks: discovery active (amber), paused, bridge on/off, PIN shown, FORGET armed (TAP AGAIN), non-live cards;
