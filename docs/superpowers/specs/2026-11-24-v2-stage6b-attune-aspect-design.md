@@ -1,6 +1,6 @@
 # UMBRAVOX 2.0 stage 6b: Attune and Aspect as engine screens (design)
 
-Date: 2026-11-24. Status: **draft, for owner approval**. Written from the stage 6 survey
+Date: 2026-11-24. Status: **approved by the owner 2026-11-24** ("everything sounds good"), with every author's call below. Written from the stage 6 survey
 (`private/agent/notes/stage6-survey.md`, line numbers there are from main @ 3e43598: re-check them on main @ 491f4cf) and
 the 6a design (`docs/superpowers/specs/2026-11-21-v2-stage6a-menu-detail-design.md`), which this stage follows. Parent
 spec: `docs/superpowers/specs/2026-11-19-v2-theme-engine-design.md`. Every call marked *(author's call)* is open to
