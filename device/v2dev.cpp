@@ -116,9 +116,10 @@ bool hookTap(int payload, uieng::Hit& out, bool& moved) {
     return hit;
 }
 bool hookHold(bool v1Chrome, uieng::Hit& out) { return live_->runner.hold(live_->ctx(), v1Chrome, out); }
+void hookInvalidate() { live_->runner.invalidateAll(); }
 const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookBlockOnly, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold,
                                        &hookEngine, &hookRegions, &hookCompose, &hookListPress, &hookTakeScroll, &hookTakeListTap,
-                                       &hookListRows, &hookEntryShown, &hookParaLines, &hookParaCols, &hookMapRadius};
+                                       &hookListRows, &hookEntryShown, &hookParaLines, &hookParaCols, &hookMapRadius, &hookInvalidate};
 
 // --- the theme picker (MENU > THEMES): list the card, write the choice ---
 struct Listing { char (*names)[v2pick::NAME]; int n, cap; };

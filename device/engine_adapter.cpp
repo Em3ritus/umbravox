@@ -316,6 +316,9 @@ void themeChanged() {
         default: enter(fromNav(cur_)); break;   // force a full repaint via re-enter (sets burst_)
     }
     burst_ = true;
+#if defined(UMBRAVOX_V2)
+    if (v2Owned()) v2_->invalidate();   // a v2-owned screen's block signatures do not include the palette (stage 6b, plan decision 1)
+#endif
 }
 void cancelInput() { pendingHit_.cancel(); touch::cancelPresses(); }
 void invalidatePanel() { frame_.invalidate(); }

@@ -150,8 +150,8 @@ static void limits() {
       for (int i = 0; i < 22; ++i) { const std::string id = "x" + std::to_string(i); ids += ",\"" + id + "\""; f["screens/" + id + ".json"] = screenFile("scan"); }
       f["theme.json"] = manifest(ids); refuses(f, "too many screens", "33 screens"); }
     { Files f = valid(); std::string b = "{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"scan\"}", bl = b;
-      for (int i = 1; i < 65; ++i) bl += "," + b;
-      f["screens/scan.json"] = "{\"blocks\":[" + bl + "]}"; refuses(f, "screen \"scan\": too many blocks", "65 blocks"); }
+      for (int i = 1; i < 97; ++i) bl += "," + b;
+      f["screens/scan.json"] = "{\"blocks\":[" + bl + "]}"; refuses(f, "screen \"scan\": too many blocks", "97 blocks"); }
     { Files f = valid(); std::string m = manifest(allIds()); m.resize(v2lim::MAX_MANIFEST, ' '); f["theme.json"] = m; char why[96];
       expect(run(f, why), std::string("manifest exactly at cap loads (") + why + ")"); }
     { Files f = valid(); std::string m = manifest(allIds()); m.resize(v2lim::MAX_MANIFEST + 1, ' '); f["theme.json"] = m; refuses(f, "theme.json over 8192 bytes", "manifest one over cap"); }
@@ -299,11 +299,11 @@ static void sets_include() {
         expect(all, "sets_include: every prefix of sets/bars.json refused");
     }
     {   std::string xb;
-        for (int i = 0; i < 63; ++i) xb += text(0, 0, 100, 20, "T") + ",";
+        for (int i = 0; i < 95; ++i) xb += text(0, 0, 100, 20, "T") + ",";
         xb += "{\"include\":\"bars\"}";
         Files f = withX(xb, ",\"sets\":[\"bars\"]");
         f["sets/bars.json"] = "{\"blocks\":[" + two + "]}";
-        refuses(f, "screen \"x\": too many blocks", "sets_include: 65 blocks after include");
+        refuses(f, "screen \"x\": too many blocks", "sets_include: 97 blocks after include");
     }
 }
 
@@ -389,9 +389,17 @@ static void stage1_themes_still_load() {
     expect(T.nBlocks == 11 && T.blocks[0].type == B_CLASSIC && T.blocks[0].str == 0xFFFF && T.blocks[0].group == -1, "stage1_themes_still_load: 11 classics, no strings");
 }
 
+static void blocks_96_per_screen() {
+    std::string b = text(0, 0, 100, 20, "T"), bl = b;
+    for (int i = 1; i < 96; ++i) bl += "," + b;
+    loads(withX(bl), "blocks_96_per_screen: 96 blocks load");
+    refuses(withX(bl + "," + b), "screen \"x\": too many blocks", "blocks_96_per_screen: 97 refused");
+    expect(v2lim::MAX_BLOCKS == 1024 && v2lim::MAX_BLOCKS_PER_SCREEN == 96, "blocks_96_per_screen: the limits");
+}
+
 static void theme_size() {
     printf("    sizeof(Theme) = %zu, sizeof(Block) = %zu\n", sizeof(Theme), sizeof(Block));
-    expect(sizeof(Theme) <= 65536, "theme_size: Theme <= 64 KB");
+    expect(sizeof(Theme) <= 131072, "theme_size: Theme <= 128 KB");
 }
 
 static void text_y_and_underline_box() {
@@ -1235,7 +1243,7 @@ int main() {
     valid_theme_loads(); start_not_first(); classic_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
     blocks_parse(); group_relative(); classic_body_rect(); sets_include(); strings_limit(); sizes(); fields();
-    assets_listed(); menu_key(); stage1_themes_still_load(); theme_size(); text_y_and_underline_box();
+    assets_listed(); menu_key(); stage1_themes_still_load(); theme_size(); blocks_96_per_screen(); text_y_and_underline_box();
     engine_screen_loads(); engine_rules(); scan_only_on_engine(); scan_block_sizes(); count_defaults(); parse_new_actions();
     text_y_bounds(); underline_bounds(); names_19();
     list_loads(); engine_codex_echoes(); list_rules(); list_needs_engine(); colour_forms(); button_edge_disabled(); parse_list_actions(); stage3_messages();

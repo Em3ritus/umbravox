@@ -150,7 +150,7 @@ public:
     // touchDowns: the sampler's touch-down count (the list gesture's lift between samples). A drag on the list disarms
     // esc for that press (plan decision 5).
     void present(const v2data::Ctx& in, uint32_t now, bool down, int x, int y, bool v1Chrome, v2esc::Detector& esc, uint32_t touchDowns = 0) {
-        if (idleMs_ && !force_ && !in.sc.scan && !down && !lastDown_ && !gesture_.active() && touchDowns == lastDowns_ && v1Chrome == lastV1_ &&
+        if (idleMs_ && !force_ && !in.sc.scan && !down && !lastDown_ && !gesture_.active() && touchDowns == lastDowns_ && v1Chrome == lastV1_ && (in.chrome ? in.chrome->theme : 0) == lastTheme_ &&
             now - lastFullAt_ < idleMs_) {
             presentPending_ = sched_.pending();
             if (!presentPending_) { nreg_ = 0; regionsOk_ = theme_->classicBlock(screen_) < 0; }
@@ -190,6 +190,8 @@ public:
         if (!presentPending_) { nreg_ = 0; regionsOk_ = theme_->classicBlock(screen_) < 0; }
         fresh_ = false;
         if (v1Chrome != lastV1_) { lastV1_ = v1Chrome; invalidateAll(); }
+        // A palette change repaints the screen: block signatures do not include the palette (stage 6b, plan decision 1).
+        if (c.theme != lastTheme_) { const bool first = lastTheme_ < 0; lastTheme_ = c.theme; if (!first) invalidateAll(); }   // (the idle gate above lets it through)
         // A mode flip repaints what the flip changes, once: a block that turns on is signed from zero below (so it is marked),
         // a block that turns off is marked here; blocks shown in both modes (the chrome) are not touched (v1 repaints its
         // body band only; the speed gate, Task 8, holds the flip to that).
@@ -605,6 +607,7 @@ private:
     int8_t hist_[v2lim::HISTORY] = {};
     int nHist_ = 0;
     bool changed_ = false, lastV1_ = false;
+    int lastTheme_ = -1;   // the chrome's palette id at the last present (stage 6b, plan decision 1)
     v2draw::BlockState st_[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
     v2draw::Ring ring_ = {false, 0, 0, 0};
     scanpres::StripScheduler sched_;

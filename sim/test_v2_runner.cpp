@@ -1863,6 +1863,50 @@ static void detail_back_origins() {
     }
 }
 
+// ---- stage 6b, Task 2: a palette change repaints a screen whose blocks all stay unchanged (plan decision 1) ----
+static void palette_change_repaints() {
+    struct Case { const char* name; const v2theme::Theme* th; v2theme::Classic c; };
+    const Case cases[] = {{"Menu", &EM, v2theme::C_MENU}, {"Domain", &DM, v2theme::C_DOMAIN}};
+    for (const Case& k : cases) {
+        pal::setTheme(0);
+        scanr::ChromeState chrome; chrome.theme = 0;
+        v2esc::Detector esc;
+        menr::MenuScene ms = menfix::demo(0, false, 5000);
+        domr::DomainScene ds = domfix::demo(0, true);
+        v2run::Runner r; r.begin(k.th, &builtin);
+        r.go(k.th->screenFor(k.c));
+        auto ctx = [&] { v2data::Ctx d{&chrome, {}, nullptr}; if (k.c == v2theme::C_MENU) d.sc.menu = &ms; else d.sc.domain = &ds; return d; };
+        std::vector<uint16_t> inc((size_t)W * H, 0), buf((size_t)W * 16);
+        auto drain = [&](std::vector<bool>* rows) {
+            while (r.pending()) {
+                const auto sl = r.nextSlice(4);
+                for (int sy = sl.y0; sy < sl.y1; sy += 16) {
+                    const int sh = sy + 16 > sl.y1 ? sl.y1 - sy : 16;
+                    scanr::S s(buf.data(), W, sy, sh);
+                    r.compose(s, ctx());
+                    memcpy(inc.data() + (size_t)sy * W, buf.data(), (size_t)W * sh * 2);
+                    if (rows) for (int y = sy; y < sy + sh; ++y) (*rows)[y] = true;
+                }
+            }
+        };
+        uint32_t now = 10000;
+        r.present(ctx(), now, false, -1, -1, false, esc, 0); drain(nullptr);
+        r.present(ctx(), now += 20, false, -1, -1, false, esc, 0);
+        expect(!r.pending(), (std::string("palette_change_repaints: ") + k.name + ": settled, nothing pending").c_str());
+        pal::setTheme(1); chrome.theme = 1;
+        ms = menfix::demo(1, false, 5000); ds = domfix::demo(1, true);
+        r.present(ctx(), now += 20, false, -1, -1, false, esc, 0);
+        std::vector<bool> rows(H, false);
+        drain(&rows);
+        bool all = true; for (int y = 0; y < H; ++y) all &= rows[y];
+        std::vector<uint16_t> full((size_t)W * H, 0);
+        for (int y = 0; y < H; y += 16) { scanr::S s(buf.data(), W, y, 16); r.compose(s, ctx()); memcpy(full.data() + (size_t)y * W, buf.data(), buf.size() * 2); }
+        expect(all, (std::string("palette_change_repaints: ") + k.name + ": every row 0..319 is marked").c_str());
+        expect(inc == full, (std::string("palette_change_repaints: ") + k.name + ": the repaint equals a full compose in palette 1").c_str());
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -1896,7 +1940,7 @@ int main() {
     hidden_blocks_have_no_taps(); alert_test_moves_to_scan(); detail_survives_evict(); page_in_detail(); detail_page_step(); window_rows_in_mode();
     if (!makeEngineMenu()) { printf("  FAIL engine menu theme load\n"); return 1; }
     if (!makeEngineDetail()) { printf("  FAIL engine detail theme load\n"); return 1; }
-    menu_tiles_navigate(); detail_actions(); detail_goes_gone(); clients_shrink_under_offset(); detail_back_origins();
+    menu_tiles_navigate(); palette_change_repaints(); detail_actions(); detail_goes_gone(); clients_shrink_under_offset(); detail_back_origins();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

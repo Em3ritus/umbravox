@@ -110,6 +110,7 @@ struct V2Hooks {
     int (*paraLines)();                                              // the shown para block's lines per page (Omens' detail), else 0
     int (*paraCols)();                                               // its columns, else 0
     int (*mapRadius)();                                              // stage 5: the shown map block's radius (Domain), else 0
+    void (*invalidate)();                                            // stage 6b: repaint the whole screen (a palette change)
 };
 void setV2(const V2Hooks* h);   // nullptr: today's behaviour
 #endif
