@@ -122,14 +122,14 @@ constexpr uint64_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN
 const char* const kTypes[] = {"classic", "text", "value", "picture", "button", "group",   // BlockType order
                                "count", "badge", "channel", "radar", "spectrum", "list", "para", "map", "chart"};
 constexpr int kNTypes = sizeof kTypes / sizeof kTypes[0];
-const uint64_t kAllowed[] = {K_TYPE | K_RECT | K_SCREEN, COMMON | TEXTF | K_TEXT,
+const uint64_t kAllowed[] = {K_TYPE | K_RECT | K_SCREEN, COMMON | TEXTF | K_TEXT | K_EDGE,
                              COMMON | TEXTF | K_SOURCE | K_TEMPLATE | K_TONES | K_SHOW | K_CLIP, COMMON | K_ART,
                              COMMON | TEXTF | K_LABEL | K_ICON | K_PRESSED | K_SELECTED | K_EDGE | K_DISABLED, COMMON | K_BLOCKS,
                              COMMON | K_SOURCE | K_LABEL | K_ACCENT, COMMON, COMMON, COMMON, COMMON,
                              COMMON | K_SOURCE | K_INK | K_ROW_H | K_ROWS | K_EMPTY_Y | K_EMPTY_Y2 | K_INK2 | K_SCROLLBAR,
                              K_TYPE | K_RECT | K_BG | K_FRAME | K_WHEN | K_SOURCE | K_INK | K_FONT | K_SCALE | K_FIT | K_TEXT_X | K_LINE_H | K_LINES | K_ALIGN,
                              K_TYPE | K_RECT | K_INKS,    // map (plan decision 9): its rect and its inks only
-                             K_TYPE | K_RECT | K_INKS};   // chart (stage 6a, plan decision 4): likewise
+                             K_TYPE | K_RECT | K_WHEN | K_INKS};   // chart (stage 6a, plan decision 4): likewise, and a mode (Detail hides it on the clients page)
 static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_CHART + 1, "one key set per block type");
 // Scan's parts (stage 3, plan decision 5): the smallest w x h each draws in (the radar: square, MIN..MAX_RADAR_BOX).
 struct MinSize { uint8_t w, h; };

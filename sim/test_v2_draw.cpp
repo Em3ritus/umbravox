@@ -547,6 +547,7 @@ static v2theme::Tone detailToneWant(v2data::Src s, const detr::DetailScene& sc) 
     if (!sc.valid) return T_NEUTRAL;
     if (s == S_DETAIL_AUTH || s == S_DETAIL_CIPHER) return sc.authOpen ? T_WARN : T_NEUTRAL;
     if (s == S_DETAIL_THREAT) return !(sc.threat && sc.threat[0]) ? T_NEUTRAL : sc.conf >= 2 ? T_ALERT : sc.conf == 1 ? T_WARN : T_GOOD;
+    if (s == S_DETAIL_WHERE1) return sc.located ? T_NEUTRAL : T_OFF;   // v1: the GPS hint is DIM, coordinates TEXT
     if (s == S_DETAIL_CDROPS) return sc.clients.drops || sc.clients.evictions ? T_WARN : T_OFF;
     return T_NEUTRAL;
 }

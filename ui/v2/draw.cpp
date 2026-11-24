@@ -140,7 +140,7 @@ auto withDetailText(const Ctx& d, F f) -> decltype(f(nullptr)) {
 }
 
 // detail.* (values): each reads its one DetailText field. Tones are the text's (v1's inks: auth and cipher warn when open, the
-// threat by confidence, the queue-drop line warn or off); every other line is neutral (its block's ink).
+// threat by confidence, the queue-drop line warn or off, the where1 line off while the device has no location); every other line is neutral (its block's ink).
 void detailValue(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
     withDetailText(d, [&](const detr::DetailText* t) {
         if (!t) return;
@@ -155,7 +155,7 @@ void detailValue(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
         case S_DETAIL_AUTH: v = t->auth; tn = t->authTone; break;
         case S_DETAIL_CIPHER: v = t->cipher; tn = t->cipherTone; break;
         case S_DETAIL_WHERE0: v = t->where0; break;
-        case S_DETAIL_WHERE1: v = t->where1; break;
+        case S_DETAIL_WHERE1: v = t->where1; if (d.sc.detail->valid && !d.sc.detail->located) tn = v2theme::T_OFF; break;   // v1: the GPS hint is DIM, coordinates TEXT
         case S_DETAIL_SEEN: v = t->seen; break;
         case S_DETAIL_THREAT: v = t->threat; tn = t->threatTone; break;
         case S_DETAIL_WHY: v = t->why; break;
@@ -576,6 +576,7 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
     S s = clipTo(s0, b.r);
     if (s.h <= 0 || s.hi <= s.lo) return;
     Color bg = b.bg, inkC = b.ink, edge = Color{0, 0};
+    if (b.type == B_TEXT) edge = b.edge;   // stage 6a: a text block may carry a frame (Detail's cards and BACK)
     if (b.type == B_BUTTON) {
         edge = b.edge;
         const Look* l = st.disabled ? &b.disabled : st.pressed ? &b.pressed : st.selected ? &b.selected : nullptr;

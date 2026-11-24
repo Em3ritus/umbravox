@@ -654,7 +654,8 @@ static void button_edge_disabled() {
         const Block& k = T.blocks[T.screens[indexOf("x")].first];
         expect(k.edge.kind == 0 && k.disabled.ink.kind == 0 && k.textX == 0xFF, "button_edge_disabled: no edge, no disabled look, no text_x");
     }
-    refuses(withX(text(0, 0, 100, 40, "A", ",\"edge\":\"edge\"")), "screens/x.json: unknown key \"edge\"", "button_edge_disabled: edge only on buttons");
+    loads(withX(text(0, 0, 100, 40, "A", ",\"edge\":\"edge\"")), "button_edge_disabled: a text block may carry an edge (stage 6a: Detail's frames)");
+    refuses(withX("{\"type\":\"value\",\"rect\":[0,0,100,40],\"source\":\"gps.fix\",\"edge\":\"edge\"}"), "screens/x.json: unknown key \"edge\"", "button_edge_disabled: edge not on a value");
     refuses(withX(text(0, 0, 100, 40, "A", ",\"text_x\":100")), "screen \"x\": block 0: text_x outside the block", "button_edge_disabled: text_x past the block");
 }
 
@@ -1191,10 +1192,11 @@ static void chart_keys() {
         refuses(withDetail(blk("chart", 8, 224, 464, 44, std::string(",\"inks\":{\"") + ink + "\":\"edge\"}")), "screen \"detail\": block 0: bad inks",
                 std::string("chart_keys: ink ") + ink + " refused on a chart");
     refuses(withDetail(blk("chart", 8, 224, 464, 44, ",\"inks\":{\"edge\":\"edge\",\"edge\":\"dim\"}")), "screen \"detail\": block 0: bad inks", "chart_keys: an ink twice");
-    for (const char* k : {"\"bg\":\"void\"", "\"on_tap\":\"back\"", "\"when\":\"detail.page0\"", "\"ink\":\"dim\""})
+    for (const char* k : {"\"bg\":\"void\"", "\"on_tap\":\"back\"", "\"ink\":\"dim\""})
         refuses(withDetail(blk("chart", 8, 224, 464, 44, std::string(",") + k)),
                 (std::string("screens/detail.json: unknown key \"") + std::string(k).substr(1, std::string(k).find('"', 1) - 1) + "\"").c_str(),
                 std::string("chart_keys: ") + k + " refused on a chart");
+    loads(withDetail(blk("chart", 8, 224, 464, 44, ",\"when\":\"!detail.page2\"")), "chart_keys: a chart takes a mode (Detail hides it on the clients page)");
     loads(withDomain(blk("map", 328, 52, 144, 168, ",\"inks\":{\"grid\":\"edge\",\"dim\":\"text\"}")), "chart_keys: a map's grid and dim inks still load");
 }
 
