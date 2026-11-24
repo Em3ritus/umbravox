@@ -525,10 +525,14 @@ bench_v2_scan: bench_v2_scan.cpp v2_loop.h scan_fixture.h ../ui/v2/frame.h ../ui
 bench_v2_lists: bench_v2_lists.cpp v2_loop.h ../ui/v2/frame.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/codex_present.h ../ui/echoes_present.h ../ui/omens_present.h ../ui/files_present.h ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp $(ENGINE_HDR) $(PAL_DEPS)
 	$(CXX) $(CXXFLAGS) -o $@ bench_v2_lists.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
 
-bench: bench_draw bench_v2_scan bench_v2_lists
+bench_v2_menu_detail: bench_v2_menu_detail.cpp v2_loop.h v2_menu_detail_fixture.h menu_fixture.h detail_fixture.h ../ui/v2/frame.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp $(ENGINE_HDR) $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ bench_v2_menu_detail.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
+
+bench: bench_draw bench_v2_scan bench_v2_lists bench_v2_menu_detail
 	@./bench_draw 2000
 	@./bench_v2_scan
 	@./bench_v2_lists
+	@./bench_v2_menu_detail
 
 .PHONY: bench run sheet clean test regress emblem-check sdput-check v2-builtin-check v2-nofloat-check
 
