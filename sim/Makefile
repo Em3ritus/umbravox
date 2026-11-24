@@ -101,8 +101,8 @@ test_v2_builtin: test_v2_builtin.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin.h ../
 test_v2_nav: test_v2_nav.cpp ../ui/v2/nav.h ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/json.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/data.h ../ui/layout_engine.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_nav.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp -lm
 
-test_v2_draw: test_v2_draw.cpp artfix.h fontfix.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h $(ENGINE_HDR) $(PAL_DEPS)
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_draw.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp $(PAL_DEPS) -lm
+test_v2_draw: test_v2_draw.cpp artfix.h fontfix.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h v2_menu_detail_fixture.h menu_fixture.h detail_fixture.h ../ui/v2/project.h ../ui/project.h ../ui/oui_data.inc ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h $(ENGINE_HDR) $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_draw.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
 
 test_v2_scan_draw: test_v2_scan_draw.cpp scan_fixture.h ../ui/v2/scan_blocks.h ../ui/v2/scan_blocks.cpp ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h $(ENGINE_HDR) $(PAL_DEPS)
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_scan_draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/draw.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp $(PAL_DEPS) -lm

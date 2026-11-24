@@ -8,6 +8,8 @@
 #include "../ui/omens_render.h"
 #include "domain_fixture.h"
 #include "mesh_fixture.h"
+#include "v2_menu_detail_fixture.h"
+#include "../ui/v2/project.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -519,11 +521,219 @@ static void mode64() {
            "mode64: a block on mode index 40 shows and hides with bit 40");
 }
 
+// ---- stage 6a Task 3: Menu and Detail sources, modes, projections ----
+
+// The Detail source of a DetailText field, by source (the sources' contract: each reads its one field).
+static const char* detailField(v2data::Src s, const detr::DetailText& t) {
+    using namespace v2data;
+    switch (s) {
+    case S_DETAIL_NAME: return t.name; case S_DETAIL_ADDR: return t.addr; case S_DETAIL_BAND: return t.band;
+    case S_DETAIL_RSSI: return t.rssi; case S_DETAIL_PAGE: return t.page; case S_DETAIL_AUTH: return t.auth;
+    case S_DETAIL_CIPHER: return t.cipher; case S_DETAIL_WHERE0: return t.where0; case S_DETAIL_WHERE1: return t.where1;
+    case S_DETAIL_SEEN: return t.seen; case S_DETAIL_THREAT: return t.threat; case S_DETAIL_WHY: return t.why;
+    case S_DETAIL_CHEAD: return t.cHead; case S_DETAIL_CRANGE: return t.cRange; case S_DETAIL_CDROPS: return t.cDrops;
+    default:
+        if (s >= S_DETAIL_FACT0 && s <= S_DETAIL_FACT6) return t.fact[s - S_DETAIL_FACT0];
+        if (s >= S_DETAIL_C0L0 && s <= S_DETAIL_C1L2) return t.client[(s - S_DETAIL_C0L0) / 3][(s - S_DETAIL_C0L0) % 3];
+        return "";
+    }
+}
+// v1's ink for a Detail line, as a tone (detail_render.h composeStrip): auth and cipher AMBER when open (warn); the threat by
+// confidence (confInk: RED alert, AMBER warn, WITCH good); the queue-drop line AMBER when anything dropped (warn), else DIM
+// (off). Every other line has one fixed ink (its block's). GONE draws none of them: neutral.
+static v2theme::Tone detailToneWant(v2data::Src s, const detr::DetailScene& sc) {
+    using namespace v2data;
+    if (!sc.valid) return T_NEUTRAL;
+    if (s == S_DETAIL_AUTH || s == S_DETAIL_CIPHER) return sc.authOpen ? T_WARN : T_NEUTRAL;
+    if (s == S_DETAIL_THREAT) return !(sc.threat && sc.threat[0]) ? T_NEUTRAL : sc.conf >= 2 ? T_ALERT : sc.conf == 1 ? T_WARN : T_GOOD;
+    if (s == S_DETAIL_CDROPS) return sc.clients.drops || sc.clients.evictions ? T_WARN : T_OFF;
+    return T_NEUTRAL;
+}
+static uint64_t bit(v2data::Mode m) { return 1ull << m; }
+// The Detail modes each fixture state must have on (and no other Detail or Menu mode).
+static uint64_t detailModesWant(v2mdx::DetailState st) {
+    using namespace v2data; using namespace v2mdx;
+    const uint64_t P0 = bit(M_DETAIL_PAGE0), P1 = bit(M_DETAIL_PAGE1), P2 = bit(M_DETAIL_PAGE2), LOC = bit(M_DETAIL_LOCATED);
+    switch (st) {
+    case DT_WIFI_P0: return P0 | LOC;
+    case DT_WIFI_P1: return P1 | LOC;
+    case DT_WIFI_P2: return P2 | LOC;                         // 1-2 of 2: neither arrow can page
+    case DT_BLE_P0: return P0 | bit(M_DETAIL_BLE);
+    case DT_BLE_P1: return P1 | bit(M_DETAIL_BLE);
+    case DT_GONE: case DT_GONE_P2: return bit(M_DETAIL_GONE);
+    case DT_OPEN: case DT_THREAT_MED: case DT_THREAT_LOW: case DT_THREAT_NONE: case DT_HIST0: case DT_HIST28:
+    case DT_LONG_SSID: case DT_HIDDEN: return P0 | LOC;
+    case DT_UNLOCATED: return P0;
+    case DT_C_UNAVAIL: return P2 | LOC | bit(M_DETAIL_C_UNAVAIL);
+    case DT_C_NONE: return P2 | LOC | bit(M_DETAIL_C_NONE);
+    case DT_C_ONE: return P2 | LOC;
+    case DT_C_PAGED: return P2 | LOC | bit(M_DETAIL_C_PREV) | bit(M_DETAIL_C_NEXT);   // 3-4 of 5
+    case DT_C_LAST: return P2 | LOC | bit(M_DETAIL_C_PREV);                           // 5 of 5
+    case DT_DROPS: return P2 | LOC | bit(M_DETAIL_C_DROPS);
+    case DT_FACT_LONG: return P1 | LOC;
+    case DT_C_3DIGIT: return P2 | LOC | bit(M_DETAIL_C_PREV) | bit(M_DETAIL_C_NEXT);  // 121-122 of 123: 123 is on the next page
+    case DT_LONGEST: return P2 | LOC | bit(M_DETAIL_C_PREV) | bit(M_DETAIL_C_NEXT) | bit(M_DETAIL_C_DROPS);   // 65533-65534 of 65535
+    default: return 0;
+    }
+}
+static uint64_t menuDetailBits(uint64_t bits) {
+    uint64_t m = 0;
+    for (int i = v2data::M_MENU_BRAND; i <= v2data::M_DETAIL_C_NEXT; ++i) m |= 1ull << i;
+    return bits & m;
+}
+
+static void detail_sources_per_state() {
+    using namespace v2data;
+    for (int k = 0; k < v2mdx::DT_N; ++k) {
+        const v2mdx::DetailState st = (v2mdx::DetailState)k;
+        const detr::DetailScene sc = v2mdx::detail(st, pal::TH_UMBRAVOX);
+        detr::DetailText want; detr::detailText(sc, want);
+        Ctx withText{}; withText.sc.detail = &sc; withText.dtext = &want;   // the runner's text
+        Ctx local{}; local.sc.detail = &sc;                                  // no text: the sources format it
+        bool text = true, tone = true;
+        std::string bad;
+        for (int s = S_DETAIL_NAME; s <= S_DETAIL_C1L2; ++s) {
+            for (const Ctx* d : {&withText, &local}) {
+                char got[160]; Tone t = T_N;
+                read((Src)s, *d, got, sizeof got, t);
+                if (strcmp(got, detailField((Src)s, want))) { text = false; bad += std::string(" ") + srcName((Src)s) + "=\"" + got + "\""; }
+                if (t != detailToneWant((Src)s, sc)) { tone = false; bad += std::string(" tone:") + srcName((Src)s); }
+            }
+        }
+        const uint64_t bits = v2draw::modeBits(withText), lbits = v2draw::modeBits(local);
+        const std::string n = std::string("detail_sources_per_state ") + v2mdx::detailName(st);
+        expect(text, n + ": every source equals detailText" + bad);
+        expect(tone, n + ": tones are v1's inks");
+        expect(menuDetailBits(bits) == detailModesWant(st) && bits == lbits, n + ": exactly its modes are on");
+        const uint64_t pages = bits & (bit(M_DETAIL_PAGE0) | bit(M_DETAIL_PAGE1) | bit(M_DETAIL_PAGE2));
+        expect(sc.valid ? (pages && !(pages & (pages - 1))) : menuDetailBits(bits) == bit(M_DETAIL_GONE),
+               n + (sc.valid ? ": exactly one page mode" : ": gone, and nothing else"));
+    }
+    // Spot values, so an empty detailText cannot pass the loop above.
+    const detr::DetailScene p0 = v2mdx::detail(v2mdx::DT_WIFI_P0, pal::TH_UMBRAVOX);
+    Ctx d{}; d.sc.detail = &p0;
+    char got[160]; Tone t;
+    read(S_DETAIL_NAME, d, got, sizeof got, t); const bool name = !strcmp(got, "FLOCK-CAM");
+    read(S_DETAIL_THREAT, d, got, sizeof got, t); const bool threat = !strcmp(got, "FLOCK / HIGH") && t == T_ALERT;
+    read(S_DETAIL_FACT1, d, got, sizeof got, t); const bool fact = !strcmp(got, "OBSERVATIONS 412");
+    read(S_DETAIL_C1L2, d, got, sizeof got, t); const bool client = !strcmp(got, "CH6 LOCAL MAC / VENDOR UNKNOWN");
+    read(S_DETAIL_CRANGE, d, got, sizeof got, t); const bool range = !strcmp(got, "1-2 / 2 OBSERVED");
+    read(S_DETAIL_CDROPS, d, got, sizeof got, t); const bool drops = !strcmp(got, "QDROP 0 / EVICT 0") && t == T_OFF;
+    expect(name && threat && fact && client && range && drops, "detail_sources_per_state: spot values (name, threat, fact, client line, range, drops)");
+    // No Detail scene: every Detail source reads empty and neutral, and no Detail mode is on.
+    Ctx none{};
+    bool empty = true;
+    for (int s = S_DETAIL_NAME; s <= S_DETAIL_C1L2; ++s) { read((Src)s, none, got, sizeof got, t); empty = empty && !got[0] && t == T_NEUTRAL; }
+    expect(empty && menuDetailBits(v2draw::modeBits(none)) == 0, "detail_sources_per_state: no scene: empty, neutral, no mode");
+    // A small cap cuts the text and terminates it (no overrun).
+    read(S_DETAIL_FACT1, d, got, 5, t);
+    expect(!strcmp(got, "OBSE"), "detail_sources_per_state: a 5-byte cap holds 4 chars");
+}
+
+static void menu_modes() {
+    using namespace v2data;
+    for (int k = 0; k < v2mdx::MN_N; ++k) {
+        const menr::MenuScene sc = v2mdx::menu((v2mdx::MenuState)k, pal::TH_UMBRAVOX);
+        Ctx d{}; d.sc.menu = &sc;
+        const uint64_t want = sc.plain ? bit(M_MENU_PLAIN) : bit(M_MENU_BRAND);
+        expect(menuDetailBits(v2draw::modeBits(d)) == want,
+               std::string("menu_modes ") + v2mdx::menuName((v2mdx::MenuState)k) + ": exactly " + (sc.plain ? "labels.plain" : "labels.brand") + " is on");
+    }
+    Ctx none{};
+    const detr::DetailScene p0 = v2mdx::detail(v2mdx::DT_WIFI_P0);
+    Ctx det{}; det.sc.detail = &p0;
+    const uint64_t labels = bit(M_MENU_BRAND) | bit(M_MENU_PLAIN);
+    expect(!(v2draw::modeBits(none) & labels) && !(v2draw::modeBits(det) & labels), "menu_modes: no Menu scene: neither label mode");
+}
+
+// Review Focus 4: the longest real strings reach the sources whole (no DetailText array cuts them; the drawer clips).
+static void detail_longest_strings() {
+    using namespace v2data;
+    auto rd = [](v2mdx::DetailState st, Src s) {
+        static detr::DetailScene sc; sc = v2mdx::detail(st, pal::TH_UMBRAVOX);
+        Ctx d{}; d.sc.detail = &sc;
+        static char got[160]; Tone t;
+        read(s, d, got, sizeof got, t);
+        return std::string(got);
+    };
+    expect(rd(v2mdx::DT_LONG_SSID, S_DETAIL_NAME) == v2mdx::longSsid() && strlen(v2mdx::longSsid()) == 32, "detail_longest_strings: a 32-char SSID whole");
+    expect(rd(v2mdx::DT_HIDDEN, S_DETAIL_NAME) == "<HIDDEN>", "detail_longest_strings: a hidden SSID reads <HIDDEN>");
+    expect(rd(v2mdx::DT_FACT_LONG, S_DETAIL_FACT3) == v2mdx::longFact() && strlen(v2mdx::longFact()) == 95,
+           "detail_longest_strings: a 95-char fact line (longer than v1's clip) whole: the clip is the drawer's");
+    expect(rd(v2mdx::DT_C_3DIGIT, S_DETAIL_CRANGE) == "121-122 / 123 OBSERVED", "detail_longest_strings: a 3-digit client count");
+    const v2mdx::DetailState L = v2mdx::DT_LONGEST;
+    expect(rd(L, S_DETAIL_NAME) == v2mdx::longSsid(), "detail_longest_strings: longest: name");
+    expect(rd(L, S_DETAIL_AUTH) == std::string("AUTH ") + v2mdx::longAuth() && strlen(v2mdx::longAuth()) == 111, "detail_longest_strings: longest: auth (111 chars)");
+    expect(rd(L, S_DETAIL_CIPHER) == "CIPHER CCMP TKIP GCMP-256 WEP4", "detail_longest_strings: longest: cipher (23 chars)");
+    expect(rd(L, S_DETAIL_THREAT) == "ABCDEFGHIJKLMNOPQRSTUVWXYZ-THREA / HIGH", "detail_longest_strings: longest: threat (32 + level)");
+    expect(rd(L, S_DETAIL_WHY) == "OUI+SSID+PROBE+NAME+SEQ+TIMING+X", "detail_longest_strings: longest: why (32)");
+    expect(rd(L, S_DETAIL_SEEN) == "FIRST 1234567 AGO / LAST 7654321 AGO", "detail_longest_strings: longest: seen (7-char ages)");
+    expect(rd(L, S_DETAIL_WHERE0) == "HEARD HERE / BEST -100 dBm" && rd(L, S_DETAIL_WHERE1) == "-180.0000000, -180.0000000",
+           "detail_longest_strings: longest: where0/where1");
+    expect(rd(L, S_DETAIL_RSSI) == "-100 dBm" && rd(L, S_DETAIL_BAND) == "5GHZ CH165" && rd(L, S_DETAIL_ADDR) == "BSSID AA:BB:CC:DD:EE:FF",
+           "detail_longest_strings: longest: rssi, band, addr");
+    expect(rd(L, S_DETAIL_FACT3) == v2mdx::longFact(), "detail_longest_strings: longest: fact");
+    expect(rd(L, S_DETAIL_C0L2) == v2mdx::longClient() && rd(L, S_DETAIL_C1L2) == v2mdx::longClient() && strlen(v2mdx::longClient()) == 79,
+           "detail_longest_strings: longest: client lines (79 chars)");
+    expect(rd(L, S_DETAIL_CRANGE) == "65533-65534 / 65535 OBSERVED", "detail_longest_strings: longest: range");
+    expect(rd(L, S_DETAIL_CDROPS) == "QDROP 4294967295 / EVICT 4294967295", "detail_longest_strings: longest: drops (2^32-1)");
+}
+
+// v2proj::menu / detail equal uiproj::menu / detail (as stage 5's mesh): the same scene, field for field.
+static bool sameMenu(const menr::MenuScene& a, const menr::MenuScene& b) {
+    bool status = true, body = true;
+    menpres::sceneDirty(a, b, status, body);
+    return !status && !body && a.plain == b.plain && a.theme == b.theme && a.now == b.now && a.poi == b.poi && a.gps.ageMs == b.gps.ageMs;
+}
+static bool sameDetail(const detr::DetailScene& a, const detr::DetailScene& b) {
+    bool status = true, body = true;
+    detpres::sceneDirty(a, b, status, body);
+    bool ok = !status && !body && a.theme == b.theme && a.now == b.now && a.poi == b.poi && a.gps.ageMs == b.gps.ageMs &&
+              !strcmp(a.coordinates, b.coordinates) && a.histN == b.histN;
+    return ok;
+}
+static void projection_matches_v1() {
+    uiproj::Chrome ch; ch.now = 7000; ch.batt = 64; ch.hasCell = true; ch.gps = {true, 3, 9, 800};
+    for (int labels = 0; labels < 2; ++labels) {
+        ui::State s; s.set.theme = pal::TH_BAPH0MAU5; s.set.labels = (uint8_t)labels;
+        static menpres::MenuStore a, b;
+        uiproj::menu(a, s, ch);
+        v2proj::menu(b, s, ch);
+        expect(sameMenu(a.scene(), b.scene()) && b.scene().plain == (labels != 0) && b.scene().now == 7000,
+               std::string("projection_matches_v1: menu, labels ") + (labels ? "plain" : "brand") + ", equals uiproj::menu");
+    }
+    ui::State s; s.set.theme = pal::TH_BAPH0MAU5;
+    s.detail.valid = true; snprintf(s.detail.ssid, ui::SSID_MAX, "FLOCK-CAM"); for (int k = 0; k < 6; k++) s.detail.mac[k] = (uint8_t)(0xAA + k);
+    s.detail.rssi = -58; s.detail.band = ui::BAND_24; s.detail.chan = 6; s.detail.threat = ui::TH_FLOCK; s.detail.conf = ui::CONF_HIGH;
+    s.detail.auth = ui::AUTH_WPA2 | ui::AUTH_PSK | ui::AUTH_CCMP; snprintf(s.detail.why, 20, "OUI+SSID"); s.detail.firstAgoS = 10800; s.detail.lastAgoS = 2;
+    s.detail.histN = 6; for (int i = 0; i < 6; i++) s.detail.hist[i] = (int8_t)(-80 + i * 4);
+    s.detail.located = true; s.detail.lat7 = -1234567; s.detail.lon7 = -876321234; s.detail.bestRssi = -37;
+    s.detail.info.valid = true; s.detail.info.width = 80; s.detail.info.phy = 3; s.detail.observations = 123;
+    s.clients.available = true; s.clients.total = 5; s.clients.offset = 2; s.clients.count = 2; s.clients.drops = 1;
+    for (int i = 0; i < 2; ++i) { for (int k = 0; k < 6; ++k) s.clients.rows[i].mac[k] = (uint8_t)(0x10 * i + k); s.clients.rows[i].hasRssi = i == 0;
+        s.clients.rows[i].rssi = -60; s.clients.rows[i].evidence = (uint8_t)(i + 1); s.clients.rows[i].ageS = 12; s.clients.rows[i].frames = 40; s.clients.rows[i].channel = 6; }
+    static detpres::DetailStore a, b;
+    for (int page = 0; page < 3; ++page) {
+        s.detailPage = (uint8_t)page;
+        uiproj::detail(a, s, ch);
+        v2proj::detail(b, s, ch);
+        expect(sameDetail(a.scene(), b.scene()) && b.scene().valid && b.scene().page == page && b.scene().clients.count == 2 && b.scene().facts[1][0],
+               "projection_matches_v1: detail Wi-Fi page " + std::to_string(page) + " equals uiproj::detail");
+    }
+    ui::State ble = s; ble.detail.band = ui::BAND_BLE; ble.detailPage = 1;
+    uiproj::detail(a, ble, ch); v2proj::detail(b, ble, ch);
+    expect(sameDetail(a.scene(), b.scene()) && !strcmp(b.scene().bandChan, "BLE"), "projection_matches_v1: detail BLE equals uiproj::detail");
+    ui::State gone = s; gone.detail.valid = false;
+    uiproj::detail(a, gone, ch); v2proj::detail(b, gone, ch);
+    expect(sameDetail(a.scene(), b.scene()) && !b.scene().valid && b.scene().now == 7000, "projection_matches_v1: detail GONE equals uiproj::detail");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     sources_text_and_tone(); text_align(); text_clipped_to_rect(); underline_when(); button_looks(); picture_frames(); ring_steps();
     hidden_block_draws_nothing(); para_page(); para_align();
     map_block_equals_v1(); map_block_inks(); map_block_moved(); para_fit(); mode16(); mode64();
+    detail_sources_per_state(); menu_modes(); detail_longest_strings(); projection_matches_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

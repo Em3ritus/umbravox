@@ -35,6 +35,7 @@
 #include "../scan_present.h"
 #include "../omens_render.h"   // omnr::detailLines (alertDetailPage)
 #include "../mesh_render.h"    // mshr::PageText: one per present on the Mesh screen
+#include "../detail_render.h"  // detr::DetailText: one per present on the Detail screen
 
 namespace v2run {
 
@@ -150,6 +151,10 @@ public:
         if (d0.sc.mesh && !d0.mpage) { mshr::pageText(*d0.sc.mesh, meshText_); meshOk_ = true; }
         else if (!d0.sc.mesh) meshOk_ = false;
         if (meshOk_ && d0.sc.mesh && !d0.mpage) d0.mpage = &meshText_;
+        // Stage 6a (plan decision 2): the Detail text likewise, read through Ctx::dtext.
+        if (d0.sc.detail && !d0.dtext) { detr::detailText(*d0.sc.detail, detailText_); detailOk_ = true; }
+        else if (!d0.sc.detail) detailOk_ = false;
+        if (detailOk_ && d0.sc.detail && !d0.dtext) d0.dtext = &detailText_;
         const uint64_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
         const bool flip = bits != modeBits_;
         const uint64_t wasBits = modeBits_;
@@ -584,6 +589,8 @@ private:
     int listRaw_ = 0;            // the device's offset as presented (listOff_: the same, clamped when past the end)
     mshr::PageText meshText_{};  // stage 5: the Mesh page's text of the last present (the runner lives in PSRAM; ~700 B)
     bool meshOk_ = false;        // meshText_ was formatted from a Mesh scene
+    detr::DetailText detailText_{};  // stage 6a: the Detail text of the last present (PSRAM, as meshText_; ~2.3 KB)
+    bool detailOk_ = false;          // detailText_ was formatted from a Detail scene
     uint64_t modeBits_ = 1;      // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
     uint8_t modeGen_ = 0;        // stage 4b: mode flips so far (in "v2" hit payloads: a hit from before a flip is refused)
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";

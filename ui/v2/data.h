@@ -19,6 +19,8 @@ namespace omnr { struct OmenScene; }
 namespace flsr { struct FilesScene; }
 namespace mshr { struct MeshScene; struct PageText; }
 namespace domr { struct DomainScene; }
+namespace menr { struct MenuScene; }
+namespace detr { struct DetailScene; struct DetailText; }
 namespace v2pick { class Picker; }
 namespace v2ctx { struct Context; }
 
@@ -193,6 +195,7 @@ struct Scenes {
     const scanr::ScanScene* scan = nullptr; const codr::CodexScene* codex = nullptr; const echr::EchoScene* echoes = nullptr;
     const omnr::OmenScene* omens = nullptr; const flsr::FilesScene* files = nullptr;
     const mshr::MeshScene* mesh = nullptr; const domr::DomainScene* domain = nullptr;   // stage 5
+    const menr::MenuScene* menu = nullptr; const detr::DetailScene* detail = nullptr;   // stage 6a
 };
 
 // What the sources read: the current screen's chrome state, its engine scenes (sc; each null off that engine screen),
@@ -204,6 +207,8 @@ struct Ctx {
     int omenOffset = 0;  // Omens' list offset (State::omenScroll; the device sets it): omens.rows' page offset
     const mshr::PageText* mpage = nullptr;   // the Mesh page's text, formatted once per present by the runner (null: the sources
                                              // format it from sc.mesh themselves, slower but equal)
+    const detr::DetailText* dtext = nullptr;  // stage 6a (plan decision 2): the Detail text, formatted once per present by the
+                                              // runner (null: the sources format it from sc.detail themselves, slower but equal)
     int paraCols = 38;   // its columns, for omens.detail_page's page count (v1 Omens: 38; the runner sets it from the block)
 };
 
@@ -218,8 +223,9 @@ int paraLine(Src s, const Ctx& d, int cols, int line, char* out, size_t cap);
 
 // Whether a screen mode is on: M_NONE always; M_OMENS_DETAIL while the Omens scene has a detail; M_FILES_CONFIRM while the
 // Files scene's confirm is up; Mesh's (stage 5): from the page kind of mshr::pageText (handheld / node / network; on a node page
-// scanning or connection, and node_ok or node_stale by v1's amber rule), pairing while the enroll window is open; false with no
-// scene (or for M_N).
+// scanning or connection, and node_ok or node_stale by v1's amber rule), pairing while the enroll window is open. Stage 6a: labels.brand /
+// labels.plain from the Menu scene's label set (exactly one on); Detail's from the Detail scene (draw.cpp detailMode: gone alone
+// when the device is gone, else exactly one page mode, and the client modes on page 2 only). False with no scene (or for M_N).
 bool modeOn(Mode m, const Ctx& d);
 
 }  // namespace v2data

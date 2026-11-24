@@ -11,6 +11,8 @@
 #include "../files_render.h"
 #include "../mesh_render.h"
 #include "../domain_render.h"
+#include "../menu_render.h"
+#include "../detail_render.h"
 #include <algorithm>
 #include <stdio.h>
 #include <string.h>
@@ -120,6 +122,92 @@ bool meshMode(Mode m, const Ctx& d) {
     });
 }
 
+
+// Detail's text (stage 6a, plan decision 2): the runner's, formatted once per present (d.dtext), else formatted here from the
+// scene (equal; it only costs the formatting per read). As meshLocal, the fallback's DetailText (~2 KB) lives in a function
+// that is never inlined, so the device's path (d.dtext set) does not pay that stack per call. f gets null with no Detail scene.
+template <class F>
+__attribute__((noinline)) auto detailLocal(const Ctx& d, F f) -> decltype(f(nullptr)) {
+    detr::DetailText local;
+    detr::detailText(*d.sc.detail, local);
+    return f(&local);
+}
+template <class F>
+auto withDetailText(const Ctx& d, F f) -> decltype(f(nullptr)) {
+    if (!d.sc.detail) return f(nullptr);
+    if (d.dtext) return f(d.dtext);
+    return detailLocal(d, f);
+}
+
+// detail.* (values): each reads its one DetailText field. Tones are the text's (v1's inks: auth and cipher warn when open, the
+// threat by confidence, the queue-drop line warn or off); every other line is neutral (its block's ink).
+void detailValue(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
+    withDetailText(d, [&](const detr::DetailText* t) {
+        if (!t) return;
+        const char* v = "";
+        uint8_t tn = v2theme::T_NEUTRAL;
+        switch (s) {
+        case S_DETAIL_NAME: v = t->name; break;
+        case S_DETAIL_ADDR: v = t->addr; break;
+        case S_DETAIL_BAND: v = t->band; break;
+        case S_DETAIL_RSSI: v = t->rssi; break;
+        case S_DETAIL_PAGE: v = t->page; break;
+        case S_DETAIL_AUTH: v = t->auth; tn = t->authTone; break;
+        case S_DETAIL_CIPHER: v = t->cipher; tn = t->cipherTone; break;
+        case S_DETAIL_WHERE0: v = t->where0; break;
+        case S_DETAIL_WHERE1: v = t->where1; break;
+        case S_DETAIL_SEEN: v = t->seen; break;
+        case S_DETAIL_THREAT: v = t->threat; tn = t->threatTone; break;
+        case S_DETAIL_WHY: v = t->why; break;
+        case S_DETAIL_CHEAD: v = t->cHead; break;
+        case S_DETAIL_CRANGE: v = t->cRange; break;
+        case S_DETAIL_CDROPS: v = t->cDrops; tn = t->dropsTone; break;
+        default:
+            if (s >= S_DETAIL_FACT0 && s <= S_DETAIL_FACT6) v = t->fact[s - S_DETAIL_FACT0];
+            else if (s >= S_DETAIL_C0L0 && s <= S_DETAIL_C1L2) v = t->client[(s - S_DETAIL_C0L0) / 3][(s - S_DETAIL_C0L0) % 3];
+            break;
+        }
+        snprintf(text, cap, "%s", v);
+        tone = tn < v2theme::T_N ? (Tone)tn : v2theme::T_NEUTRAL;
+    });
+}
+
+// v1's client page step (uiproj::pageOffset, ui/project.h): the offset a tap pages to, clamped to the last page's start.
+int clientPageOffset(int total, int offset, int per) {
+    if (total <= 0 || per <= 0) return 0;
+    const int last = ((total - 1) / per) * per;
+    return std::max(0, std::min(offset, last));
+}
+
+// Detail's modes (stage 6a, plan Names). gone: the device is gone (v1's GONE), and then no other Detail mode is on. The page
+// modes follow v1's composeStrip: page2 is the clients page (page 2 of a Wi-Fi device), page1 every other non-zero page (the
+// facts), page0 the first; exactly one is on. The client modes are on page 2 only: unavailable (v1's CLIENT CAPTURE
+// UNAVAILABLE), none (available, none observed), drops (anything dropped or evicted: the counts line's AMBER), and prev / next
+// while that arrow pages somewhere: v1 gates both arrows on page 2 of a Wi-Fi device (uieng::detailHits) and a tap moves the
+// offset by v1's rows per page, clamped (engine_adapter ClientPage); the mode is on when that move changes the offset.
+bool detailMode(Mode m, const Ctx& d) {
+    if (!d.sc.detail) return false;
+    const detr::DetailScene& x = *d.sc.detail;
+    if (m == M_DETAIL_GONE) return !x.valid;
+    if (!x.valid) return false;
+    const bool ble = x.band == ui::BAND_BLE, clients = x.page == 2 && !ble;
+    const ui::ClientList& c = x.clients;
+    const int per = uieng::detailClients(v2lim::PANEL_W, v2lim::PANEL_H).nRows;
+    switch (m) {
+    case M_DETAIL_PAGE0: return x.page == 0;
+    case M_DETAIL_PAGE1: return x.page != 0 && !clients;
+    case M_DETAIL_PAGE2: return clients;
+    case M_DETAIL_BLE: return ble;
+    case M_DETAIL_LOCATED: return x.located;
+    case M_DETAIL_C_UNAVAIL: return clients && !c.available;
+    case M_DETAIL_C_NONE: return clients && c.available && c.total == 0;
+    case M_DETAIL_C_DROPS: return clients && (c.drops || c.evictions);
+    case M_DETAIL_C_PREV: return clients && clientPageOffset(c.total, c.offset - per, per) != c.offset;
+    case M_DETAIL_C_NEXT: return clients && clientPageOffset(c.total, c.offset + per, per) != c.offset;
+    default: return false;
+    }
+}
+
 }  // namespace
 
 int paraLine(Src s, const Ctx& d, int cols, int line, char* out, size_t cap) {
@@ -159,6 +247,10 @@ bool modeOn(Mode m, const Ctx& d) {
     case M_MESH_HANDHELD: case M_MESH_NODE: case M_MESH_NODE_OK: case M_MESH_NODE_STALE: case M_MESH_NETWORK:
     case M_MESH_SCANNING: case M_MESH_CONNECTION: case M_MESH_PAIRING: return meshMode(m, d);
     case M_DOMAIN_EMPTY: return d.sc.domain && d.sc.domain->nRows == 0;   // v1's "NO LOCATED APs" panel
+    case M_MENU_BRAND: return d.sc.menu && !d.sc.menu->plain;            // v1's set.labels (menr::kMenuEntries brand / plain)
+    case M_MENU_PLAIN: return d.sc.menu && d.sc.menu->plain;
+    case M_DETAIL_GONE: case M_DETAIL_PAGE0: case M_DETAIL_PAGE1: case M_DETAIL_PAGE2: case M_DETAIL_BLE: case M_DETAIL_LOCATED:
+    case M_DETAIL_C_UNAVAIL: case M_DETAIL_C_NONE: case M_DETAIL_C_DROPS: case M_DETAIL_C_PREV: case M_DETAIL_C_NEXT: return detailMode(m, d);
     default: return false;
     }
 }
@@ -271,6 +363,7 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
     }
     if (s == S_MESH_TITLE || s == S_MESH_HINT || s == S_MESH_LINE0 || s == S_MESH_ENROLL) { meshValue(s, d, text, cap); return; }   // stage 5
     if (s == S_DOMAIN_HEADER) { if (d.sc.domain) snprintf(text, cap, "%d APs  /  BROWSE ALL >", d.sc.domain->listTotal); return; }   // v1's contacts header count
+    if (s >= S_DETAIL_NAME && s <= S_DETAIL_C1L2) { detailValue(s, d, text, cap, tone); return; }   // stage 6a
     if (s == S_DOMAIN_RANGE) { if (d.sc.domain) snprintf(text, cap, "%dM", d.sc.domain->rangeM); return; }   // v1's range label
     if (!d.chrome) return;
     const scanr::ChromeState& c = *d.chrome;

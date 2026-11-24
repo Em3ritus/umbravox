@@ -112,4 +112,10 @@ inline void domain(dompres::DomainStore& st, const ui::State& s, const uiproj::C
 // changes what is projected). One function per screen, so the runner reads like the others.
 inline void mesh(mshpres::MeshStore& st, const ui::State& s, const uiproj::Chrome& c) { uiproj::mesh(st, s, c); }
 
+// Menu and Detail (stage 6a): v1's projections unchanged, as Mesh. Menu's label set (set.labels) is the scene's `plain`, which
+// the labels.brand / labels.plain modes read; Detail's page and client offset stay v1's (nav.detailPage, State::clients, the
+// device clamps the offset), and its text is formatted from this scene once per present (detr::detailText).
+inline void menu(menpres::MenuStore& st, const ui::State& s, const uiproj::Chrome& c) { uiproj::menu(st, s, c); }
+inline void detail(detpres::DetailStore& st, const ui::State& s, const uiproj::Chrome& c) { uiproj::detail(st, s, c); }
+
 }  // namespace v2proj
