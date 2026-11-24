@@ -86,6 +86,7 @@ static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bo
         if constexpr (std::is_same_v<Scene, flsr::FilesScene>) d0.sc.files = &sc;
         if constexpr (std::is_same_v<Scene, mshr::MeshScene>) d0.sc.mesh = &sc;
         if constexpr (std::is_same_v<Scene, domr::DomainScene>) d0.sc.domain = &sc;
+        if constexpr (std::is_same_v<Scene, menr::MenuScene>) d0.sc.menu = &sc;
         for (int i = 0; i < t->screens[screen].n; ++i) v2draw::stateOf(*t, screen, t->screens[screen].first + i, d0, st[i]);
     }
     const scanr::ScanScene* scan = nullptr;
@@ -97,6 +98,7 @@ static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bo
     if constexpr (std::is_same_v<Scene, flsr::FilesScene>) d.sc.files = &sc;
     if constexpr (std::is_same_v<Scene, mshr::MeshScene>) d.sc.mesh = &sc;
     if constexpr (std::is_same_v<Scene, domr::DomainScene>) d.sc.domain = &sc;
+    if constexpr (std::is_same_v<Scene, menr::MenuScene>) d.sc.menu = &sc;
     // A screen with no classic block (the built-in Scan since stage 3) is composed whole from its blocks; in the
     // v1-chrome fallback the device draws today's whole screen and only the ring over it (plan decision 3).
     const bool whole = t && t->classicBlock(screen) < 0 && !v1Chrome;
@@ -382,6 +384,97 @@ static void mode_flip_pixels() {
         }
     }
     expect(bad == 0 && checked == pal::TH_COUNT * 14, "mode_flip_pixels: " + std::to_string(checked) + " frames across detail/confirm flips, " + std::to_string(bad) + " differ from the whole-panel draw");
+}
+
+// Stage 6a Task 6: the built-in Menu, drawn whole from its blocks, equals v1's composeStrip over the whole panel in both
+// label sets (brand, plain) on every palette, but for the one listed difference (THEMES in x 44..207, rows 0..43).
+static Fb menuBlocksFrame(const menr::MenuScene& sc) {
+    Fb fb((size_t)W * H, 0);
+    std::vector<uint16_t> buf((size_t)W * STRIP);
+    v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
+    const scanr::ChromeState c = v2draw::chromeOf(sc);
+    const int screen = builtin.screenFor(C_MENU);
+    v2data::Ctx d{&c, {nullptr}, nullptr};
+    d.sc.menu = &sc;
+    for (int i = 0; i < builtin.screens[screen].n; ++i) v2draw::stateOf(builtin, screen, builtin.screens[screen].first + i, d, st[i]);
+    for (int y = 0; y < H; y += STRIP) {
+        scanr::S s(buf.data(), W, y, STRIP);
+        v2draw::compose(s, builtin, screen, st, d, kNoAssets, kNoRing);
+        memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
+    }
+    return fb;
+}
+static Fb menuV1Frame(const menr::MenuScene& sc) {
+    Fb v1((size_t)W * H);
+    std::vector<uint16_t> buf((size_t)W * STRIP);
+    for (int y = 0; y < H; y += STRIP) { scanr::S s(buf.data(), W, y, STRIP); menr::composeStrip(s, W, H, sc); memcpy(v1.data() + (size_t)y * W, buf.data(), buf.size() * 2); }
+    return v1;
+}
+static void menu_matches_v1() {
+    int n = 0, same = 0, inside = 0;
+    const int scr = builtin.screenFor(C_MENU);
+    expect(builtin.classicBlock(scr) < 0 && builtin.screens[scr].engine == C_MENU, "menu_matches_v1: Menu is an engine screen with no classic block");
+    for (int th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (int plain = 0; plain < 2; ++plain) {
+            const menr::MenuScene sc = menfix::demo((uint8_t)th, plain != 0);
+            const Fb v1 = menuV1Frame(sc), v2 = menuBlocksFrame(sc);
+            ++n;
+            int in = 0; for (int i = 0; i < W * H; ++i) in += v1[i] != v2[i] && inListed(i);
+            inside += in > 0;
+            if (diffOutsideListed(v1, v2) == 0) { ++same; continue; }
+            char what[64]; snprintf(what, sizeof what, "menu theme %d %s", th, plain ? "plain" : "brand");
+            firstDiff(v1, v2, what);
+        }
+    }
+    expect(n == pal::TH_COUNT * 2 && same == n && inside == n, "menu_matches_v1: " + std::to_string(same) + "/" + std::to_string(n) + " label sets x palettes equal composeStrip but for THEMES");
+    int taps = 0, bodyTaps = 0;
+    for (int i = 0; i < builtin.screens[scr].n; ++i) {
+        const Block& b = builtin.blocks[builtin.screens[scr].first + i];
+        if (b.tap.kind) { ++taps; bodyTaps += b.r.y >= 44 && b.r.y < 274; }
+    }
+    expect(bodyTaps == 6 && taps <= v2lim::MAX_TAPS, "menu_matches_v1: six tile taps in the body, taps within MAX_TAPS (" + std::to_string(taps) + ")");
+}
+
+// Review Focus 3: LABELS flipped on Aspect, then back to Menu: the other label set shows on the first frame, with no
+// pixels left from the old words. Through the board's loop, the mirror equals the whole-panel draw after every frame.
+struct MenuFlipFeed {
+    std::vector<menr::MenuScene> sc;
+    v2loop::Mirror* mirror = nullptr;
+    scanr::ChromeState chrome;
+    int i = 0, bad = 0, checked = 0, last = 0;
+    v2esc::Detector esc;
+    bool present(v2run::Runner& run) {
+        if (i > 0 && i != last && mirror->valid) {
+            last = i;
+            const Fb want = menuBlocksFrame(sc[i - 1]);
+            ++checked;
+            if (memcmp(want.data(), mirror->px.data(), want.size() * 2) != 0) ++bad;
+        }
+        if ((size_t)i >= sc.size()) return false;
+        chrome = v2draw::chromeOf(sc[i]);
+        ++i;
+        run.present(ctx(), 5000, false, -1, -1, false, esc, 0);
+        return true;
+    }
+    v2data::Ctx ctx() {
+        v2data::Ctx d{&chrome, {}, nullptr};
+        d.sc.menu = &sc[(size_t)(i ? i - 1 : 0)];
+        return d;
+    }
+};
+static void menu_label_flip() {
+    int bad = 0, checked = 0;
+    for (int th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme((uint8_t)th);
+        MenuFlipFeed f; v2loop::Mirror m; f.mirror = &m;
+        for (int plain : {0, 1, 0, 1, 1, 0}) f.sc.push_back(menfix::demo((uint8_t)th, plain != 0));
+        std::unique_ptr<v2run::Runner> r(new v2run::Runner());
+        r->begin(&builtin, &builtin); r->go(builtin.screenFor(C_MENU));
+        v2loop::run(*r, f, 400, 4, &m);
+        bad += f.bad; checked += f.checked;
+    }
+    expect(bad == 0 && checked == pal::TH_COUNT * 6, "menu_label_flip: " + std::to_string(checked) + " frames across label flips, " + std::to_string(bad) + " differ from the whole-panel draw");
 }
 
 static void menu_listed_difference() {
@@ -704,7 +797,7 @@ int main() {
     for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].type != B_CLASSIC && moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
     bare = builtin;
     for (int i = 0; i < bare.nScreens; ++i) bare.screens[i].n = 1;
-    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
+    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
