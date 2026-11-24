@@ -34,7 +34,8 @@ namespace v2data {
 // and Domain's list and range, each on its own engine screen only. The prefixes "mesh.node.", "mesh.local." and "mesh.net."
 // are reserved for later per-number sources (the B door): no name here uses them, so the loader refuses them as unknown.
 // Stage 6a (plan Names): Detail's text (detr::DetailText; values only, on the detail engine screen). The prefix "detail.raw."
-// is reserved likewise.
+// is reserved likewise. Stage 6b (plan Names): Attune's card and editor text (settingsctl::Text; values only, on the attune
+// engine screen). The prefix "attune.raw." is reserved likewise.
 enum Src : uint8_t { S_GPS_FIX, S_MESH_NODES, S_BRIDGE, S_BATTERY, S_SD, S_REC, S_POI, S_TITLE,
                      S_WIFI, S_WIFI5, S_BLE, S_CHANNEL, S_PICK, S_ACTIVE, S_PSTATUS,
                      S_CODEX_ROWS, S_ECHO_ROWS, S_CODEX_RANGE, S_CODEX_TOTAL, S_CODEX_FILTER,
@@ -47,7 +48,10 @@ enum Src : uint8_t { S_GPS_FIX, S_MESH_NODES, S_BRIDGE, S_BATTERY, S_SD, S_REC, 
                      S_DETAIL_WHERE0, S_DETAIL_WHERE1, S_DETAIL_SEEN, S_DETAIL_THREAT, S_DETAIL_WHY,
                      S_DETAIL_FACT0, S_DETAIL_FACT1, S_DETAIL_FACT2, S_DETAIL_FACT3, S_DETAIL_FACT4, S_DETAIL_FACT5, S_DETAIL_FACT6,
                      S_DETAIL_CHEAD, S_DETAIL_CRANGE, S_DETAIL_CDROPS,
-                     S_DETAIL_C0L0, S_DETAIL_C0L1, S_DETAIL_C0L2, S_DETAIL_C1L0, S_DETAIL_C1L1, S_DETAIL_C1L2, S_N };
+                     S_DETAIL_C0L0, S_DETAIL_C0L1, S_DETAIL_C0L2, S_DETAIL_C1L0, S_DETAIL_C1L1, S_DETAIL_C1L2,
+                     S_ATTUNE_C0_TITLE, S_ATTUNE_C0_VALUE, S_ATTUNE_C0_HINT, S_ATTUNE_C1_TITLE, S_ATTUNE_C1_VALUE, S_ATTUNE_C1_HINT,
+                     S_ATTUNE_C2_TITLE, S_ATTUNE_C2_VALUE, S_ATTUNE_C2_HINT, S_ATTUNE_C3_TITLE, S_ATTUNE_C3_VALUE, S_ATTUNE_C3_HINT,
+                     S_ATTUNE_ED_TITLE, S_ATTUNE_ED_VALUE, S_ATTUNE_ED_HINT, S_ATTUNE_ED_NOTE, S_N };
 
 inline const char* srcName(Src s) {
     static const char* const k[S_N] = {"gps.fix", "mesh.nodes", "bridge.state", "power.battery",
@@ -65,7 +69,12 @@ inline const char* srcName(Src s) {
                                        "detail.fact0", "detail.fact1", "detail.fact2", "detail.fact3", "detail.fact4", "detail.fact5", "detail.fact6",
                                        "detail.clients.head", "detail.clients.range", "detail.clients.drops",
                                        "detail.client0.l0", "detail.client0.l1", "detail.client0.l2",
-                                       "detail.client1.l0", "detail.client1.l1", "detail.client1.l2"};
+                                       "detail.client1.l0", "detail.client1.l1", "detail.client1.l2",
+                                       "attune.card0.title", "attune.card0.value", "attune.card0.hint",
+                                       "attune.card1.title", "attune.card1.value", "attune.card1.hint",
+                                       "attune.card2.title", "attune.card2.value", "attune.card2.hint",
+                                       "attune.card3.title", "attune.card3.value", "attune.card3.hint",
+                                       "attune.editor.title", "attune.editor.value", "attune.editor.hint", "attune.editor.note"};
     return s < S_N ? k[s] : "";
 }
 inline bool srcFrom(const char* name, Src& out) {
@@ -83,14 +92,17 @@ enum DomainField : uint8_t { DOF_LABEL, DOF_BAND, DOF_RSSI, DOF_CHAN, DOF_MAC, D
 // A screen mode (stage 4b, plan decision 1): a block's "when" shows it only while the mode is on (or off, negated).
 // M_NONE (0, so a zeroed Block has no mode): always shown. M_N: the count. Stage 5 (plan decision 3): Mesh's page kinds;
 // node_ok / node_stale split node by v1's amber rule (!known || ageS >= 10), since a block has one "when". Stage 6a (plan
-// Names): Menu's label set (engine menu) and Detail's states (engine detail).
+// Names): Menu's label set (engine menu) and Detail's states (engine detail). Stage 6b (plan Names, decisions 4-6): Attune's
+// two exclusive views (attune.cards, attune.editor) and each card slot's on / live state (on only in the cards view).
 enum Mode : uint8_t { M_NONE, M_OMENS_DETAIL, M_FILES_CONFIRM,
                       M_MESH_HANDHELD, M_MESH_NODE, M_MESH_NODE_OK, M_MESH_NODE_STALE, M_MESH_NETWORK,
                       M_MESH_SCANNING, M_MESH_CONNECTION, M_MESH_PAIRING, M_DOMAIN_EMPTY,
                       M_MENU_BRAND, M_MENU_PLAIN,
                       M_DETAIL_GONE, M_DETAIL_PAGE0, M_DETAIL_PAGE1, M_DETAIL_PAGE2, M_DETAIL_BLE, M_DETAIL_LOCATED,
                       M_DETAIL_C_UNAVAIL, M_DETAIL_C_NONE, M_DETAIL_C_DROPS, M_DETAIL_C_PREV, M_DETAIL_C_NEXT,
-                      M_DETAIL_CLIENT0, M_DETAIL_CLIENT1, M_N };
+                      M_DETAIL_CLIENT0, M_DETAIL_CLIENT1,
+                      M_ATTUNE_CARDS, M_ATTUNE_EDITOR, M_ATTUNE_C0_ON, M_ATTUNE_C1_ON, M_ATTUNE_C2_ON, M_ATTUNE_C3_ON,
+                      M_ATTUNE_C0_LIVE, M_ATTUNE_C1_LIVE, M_ATTUNE_C2_LIVE, M_ATTUNE_C3_LIVE, M_N };
 static_assert(M_N <= 64, "the runner's mode mask (modeBits) is 64 bits");
 inline const char* modeName(Mode m) {
     static const char* const k[M_N] = {"", "omens.detail", "files.confirm",
@@ -100,7 +112,9 @@ inline const char* modeName(Mode m) {
                                        "detail.gone", "detail.page0", "detail.page1", "detail.page2", "detail.ble", "detail.located",
                                        "detail.clients.unavailable", "detail.clients.none", "detail.clients.drops",
                                        "detail.clients.prev", "detail.clients.next",
-                                       "detail.client0", "detail.client1"};
+                                       "detail.client0", "detail.client1",
+                                       "attune.cards", "attune.editor", "attune.card0.on", "attune.card1.on", "attune.card2.on", "attune.card3.on",
+                                       "attune.card0.live", "attune.card1.live", "attune.card2.live", "attune.card3.live"};
     return m < M_N ? k[m] : "";
 }
 inline bool modeFrom(const char* name, Mode& out) {
@@ -115,7 +129,16 @@ inline v2theme::Classic engineOf(Mode m) {
     if (m == M_DOMAIN_EMPTY) return v2theme::C_DOMAIN;
     if (m == M_MENU_BRAND || m == M_MENU_PLAIN) return v2theme::C_MENU;
     if (m >= M_DETAIL_GONE && m <= M_DETAIL_CLIENT1) return v2theme::C_DETAIL;
+    if (m >= M_ATTUNE_CARDS && m <= M_ATTUNE_C3_LIVE) return v2theme::C_ATTUNE;
     return v2theme::C_N;
+}
+// The exclusive view a mode lives in (plan decision 4): a view mode is its own view; a mode that can be on only inside a
+// view (Attune's card modes: the cards view) has that view. M_NONE: no view (a "when" on it says nothing of the view).
+// At most one view of an engine is on at a time; the loader counts a screen's taps per view by this.
+inline Mode viewOf(Mode m) {
+    if (m == M_ATTUNE_EDITOR) return M_ATTUNE_EDITOR;
+    if (m >= M_ATTUNE_CARDS && m <= M_ATTUNE_C3_LIVE) return M_ATTUNE_CARDS;
+    return M_NONE;
 }
 
 }  // namespace v2data
@@ -173,6 +196,7 @@ inline v2theme::Classic engineOf(Src s) {
     if (s >= S_MESH_TITLE && s <= S_MESH_HELP) return v2theme::C_MESH;
     if (s == S_DOMAIN_ROWS || s == S_DOMAIN_RANGE || s == S_DOMAIN_HEADER) return v2theme::C_DOMAIN;
     if (s >= S_DETAIL_NAME && s <= S_DETAIL_C1L2) return v2theme::C_DETAIL;
+    if (s >= S_ATTUNE_C0_TITLE && s <= S_ATTUNE_ED_NOTE) return v2theme::C_ATTUNE;
     return v2theme::C_N;
 }
 // A para source: only a para block reads it (firmware multi-line text, plan decision 2), never a value block.

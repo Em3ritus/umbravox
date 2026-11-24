@@ -27,6 +27,8 @@ namespace v2theme {
 enum Classic : uint8_t { C_SCAN, C_DOMAIN, C_CODEX, C_MENU, C_MESH, C_OMENS, C_ECHOES, C_ATTUNE, C_ASPECT, C_DETAIL, C_FILES, C_N };
 const char* classicName(Classic c);                 // "scan" ... "files"; "" for C_N
 bool classicFrom(const char* name, Classic& out);
+// The engines a screen's "engine" key accepts, as the loader's bad-engine refusal lists them (one text: tests read it too).
+inline constexpr char kEngineList[] = "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune)";
 
 enum BlockType : uint8_t { B_CLASSIC, B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP,
                            B_COUNT, B_BADGE, B_CHANNEL, B_RADAR, B_SPECTRUM,     // stage 3: Scan's parts (engine screen only)

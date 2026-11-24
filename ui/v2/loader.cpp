@@ -773,10 +773,10 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
             char v[16];
             if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
             static const Classic kEngines[] = {C_SCAN, C_CODEX, C_ECHOES, C_OMENS, C_FILES, C_MESH, C_DOMAIN,   // 4b: omens, files; 5: mesh, domain
-                                               C_MENU, C_DETAIL};                                                 // 6a: menu, detail
+                                               C_MENU, C_DETAIL, C_ATTUNE};                                       // 6a: menu, detail; 6b: attune
             Classic e = C_N;
             for (Classic k : kEngines) if (!strcmp(v, kClassic[k])) e = k;
-            if (e == C_N) return say(c.why, c.whyCap, "%s: bad engine \"%s\" (scan,codex,echoes,omens,files,mesh,domain,menu,detail)", c.label, v);
+            if (e == C_N) return say(c.why, c.whyCap, "%s: bad engine \"%s\" %s", c.label, v, kEngineList);
             *engine = e;
             continue;
         }
@@ -801,10 +801,35 @@ int listOf(const Theme& t, int s) {   // the screen-relative index of the screen
     return -1;
 }
 
-// The tap rules of one loaded screen (plan decision 8), run after every screen is read.
+// The exclusive views a tap block can show in (stage 6b plan decision 4), as a mask over the engine's views (bit i: views[i]).
+// Walks the block then its group (as v2draw::shownUnder) and keeps only the views every "when" on the way allows: "V" or a
+// mode inside V (viewOf) allows V alone; "!V" every view but V; any other "when" (a negated card mode, a mode with no view)
+// says nothing of the view. A block shows only when all of them hold, so it can never show in a view outside the mask.
+uint32_t tapViews(const Theme& t, int bi, const v2data::Mode* views, int nViews) {
+    uint32_t mask = (1u << nViews) - 1;
+    for (int guard = 0; bi >= 0 && bi < t.nBlocks && guard < 2; ++guard) {   // the block, then its group (groups do not nest)
+        const Block& b = t.blocks[bi];
+        const v2data::Mode v = v2data::viewOf((v2data::Mode)b.mode);
+        for (int i = 0; v != v2data::M_NONE && i < nViews; ++i) {
+            if (views[i] != v) continue;
+            if (!b.modeNot) mask &= 1u << i;
+            else if (b.mode == v) mask &= ~(1u << i);
+        }
+        bi = b.group;
+    }
+    return mask;
+}
+
+// The tap rules of one loaded screen (plan decision 8), run after every screen is read. Stage 6b (plan decision 4): on an
+// engine screen with two or more exclusive views, the taps are counted per view (the most in any one view must fit).
 bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
     const Screen& sc = t.screens[s];
-    int taps = 0, holds = 0;
+    v2data::Mode views[8];   // the engine's exclusive views (none off an engine screen)
+    int nViews = 0;
+    for (int m = v2data::M_NONE + 1; sc.engine < C_N && m < v2data::M_N && nViews < 8; ++m)
+        if (v2data::viewOf((v2data::Mode)m) == m && v2data::engineOf((v2data::Mode)m) == sc.engine) views[nViews++] = (v2data::Mode)m;
+    if (nViews < 2) nViews = 0;   // fewer than two views: every tap block counts (today's total)
+    int taps = 0, holds = 0, perView[8] = {};
     for (int i = 0; i < sc.n; ++i) {
         const Block& b = t.blocks[sc.first + i];
         const bool tap = b.tap.kind || b.hold.kind;
@@ -833,10 +858,18 @@ bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
             const Block& g = t.blocks[b.group];
             if (g.tap.kind || g.hold.kind) return say(why, whyCap, "screen \"%s\": a group with on_tap cannot hold taps", sc.id);
         }
-        taps += tap && b.type != B_LIST;   // a list's rows are not in the hit list (the runner routes presses on it)
+        if (tap && b.type != B_LIST) {     // a list's rows are not in the hit list (the runner routes presses on it)
+            ++taps;
+            const uint32_t in = nViews ? tapViews(t, sc.first + i, views, nViews) : 0;
+            for (int v = 0; v < nViews; ++v) perView[v] += (in >> v) & 1u;
+        }
         holds += b.hold.kind != 0;
     }
     if (holds > 1) return say(why, whyCap, "screen \"%s\": more than one on_hold", sc.id);
+    if (nViews) {   // the most taps that can show together
+        taps = 0;
+        for (int v = 0; v < nViews; ++v) taps = perView[v] > taps ? perView[v] : taps;
+    }
     const int cb = t.classicBlock(s);
     if (taps > v2lim::MAX_TAPS - (cb >= 0 ? v2nav::kBodyHits[t.blocks[cb].classic] : 0)) return say(why, whyCap, "screen \"%s\": too many taps", sc.id);
     return true;

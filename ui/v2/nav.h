@@ -22,7 +22,9 @@ enum ActionKind : uint8_t { ACT_NONE, ACT_GO, ACT_BACK, ACT_MENU, ACT_MARK_POI, 
                             // NODES tab, as v1's node-tune; any screen)
                             ACT_MESH, ACT_RANGE, ACT_OPEN_FLEET,
                             // stage 6a (plan Names): Detail's MORE and client paging (arg = kDetailActs index; the Detail engine screen only)
-                            ACT_DETAIL };
+                            ACT_DETAIL,
+                            // stage 6b (plan Names, decision 9): Attune's tabs, cards and editor (arg = kSettingsActs index; the Attune engine screen only)
+                            ACT_SETTINGS };
 
 // Stage 5: ACT_MESH's args in order (plan decision 7) and ACT_RANGE's.
 inline constexpr const char* kMeshActs[] = {"mesh:prev", "mesh:next", "mesh:scanning", "mesh:connection", "mesh:network", "mesh:enroll", "mesh:reset"};
@@ -31,14 +33,20 @@ inline constexpr const char* kRangeActs[] = {"range:-", "range:+"};
 // Stage 6a: ACT_DETAIL's args in order.
 inline constexpr const char* kDetailActs[] = {"detail:more", "client:prev", "client:next"};
 inline constexpr int kNDetailActs = sizeof kDetailActs / sizeof kDetailActs[0];
+// Stage 6b: ACT_SETTINGS's args in order (tab 0..4, card 0..3, then the editor's four).
+inline constexpr const char* kSettingsActs[] = {"settings:tab=0", "settings:tab=1", "settings:tab=2", "settings:tab=3", "settings:tab=4",
+                                                "settings:card=0", "settings:card=1", "settings:card=2", "settings:card=3",
+                                                "settings:minus", "settings:plus", "settings:default", "settings:done"};
+inline constexpr int kNSettingsActs = sizeof kSettingsActs / sizeof kSettingsActs[0];
 
 // Stage 4b: the screen-bound actions' names and the engine screen each needs (C_N: any screen). Stage 5: Mesh's and
-// Domain's, named by their arg. Stage 6a: Detail's, named by their arg.
+// Domain's, named by their arg. Stage 6a: Detail's, named by their arg. Stage 6b: Attune's, named by their arg.
 inline const char* actionName(uint8_t kind, uint8_t arg = 0) {
     static const char* const k[] = {"alert.test", "alert.close", "files.refresh", "files.delete", "files.yes", "files.no"};
     if (kind == ACT_MESH) return arg < kNMeshActs ? kMeshActs[arg] : "";
     if (kind == ACT_RANGE) return arg < 2 ? kRangeActs[arg] : "";
     if (kind == ACT_DETAIL) return arg < kNDetailActs ? kDetailActs[arg] : "";
+    if (kind == ACT_SETTINGS) return arg < kNSettingsActs ? kSettingsActs[arg] : "";
     return kind >= ACT_ALERT_TEST && kind <= ACT_FILES_NO ? k[kind - ACT_ALERT_TEST] : "";
 }
 inline v2theme::Classic actionEngine(uint8_t kind) {
@@ -47,6 +55,7 @@ inline v2theme::Classic actionEngine(uint8_t kind) {
     if (kind == ACT_MESH) return v2theme::C_MESH;
     if (kind == ACT_RANGE) return v2theme::C_DOMAIN;
     if (kind == ACT_DETAIL) return v2theme::C_DETAIL;
+    if (kind == ACT_SETTINGS) return v2theme::C_ATTUNE;
     return v2theme::C_N;
 }
 
@@ -75,6 +84,8 @@ inline bool parseAction(const char* s, const char* const* ids, int nIds, v2theme
         if (!strcmp(s, kRangeActs[i])) { out = v2theme::Action{ACT_RANGE, (uint8_t)i}; return true; }
     for (int i = 0; i < kNDetailActs; ++i)
         if (!strcmp(s, kDetailActs[i])) { out = v2theme::Action{ACT_DETAIL, (uint8_t)i}; return true; }
+    for (int i = 0; i < kNSettingsActs; ++i)
+        if (!strcmp(s, kSettingsActs[i])) { out = v2theme::Action{ACT_SETTINGS, (uint8_t)i}; return true; }
     if (!strcmp(s, "open:fleet")) { out = v2theme::Action{ACT_OPEN_FLEET, 0}; return true; }
     if (!strncmp(s, "go:", 3)) {
         for (int i = 0; i < nIds; ++i)

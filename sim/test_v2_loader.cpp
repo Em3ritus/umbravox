@@ -5,6 +5,7 @@
 #include "../ui/themepack.h"
 #include "../ui/v2/nav.h"
 #include "../ui/v2/data.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -60,6 +61,22 @@ static void refusesPrefix(Files f, const char* want, const char* name) {
     char why[96];
     const bool ok = run(f, why);
     expect(!ok && !strncmp(why, want, strlen(want)) && strstr(why, " at byte "), std::string(name) + ": got \"" + why + "\"");
+}
+
+// The bad-engine refusal (one text, v2theme::kEngineList). Its full text is longer than the 96-byte why the device and the
+// other checks use (stage 6b Task 3 report), so it is read into a wider buffer here; a 96-byte why holds a clean prefix.
+static void refusesBadEngine(Files f, const char* engine, const std::string& name) {
+    const std::string want = std::string("screen \"scan\": bad engine \"") + engine + "\" " + kEngineList;
+    char why[160];
+    Source src{&readMem, &f};
+    why[0] = 0;
+    const bool ok = load(src, T, scratch.data(), scratch.size(), why, sizeof why);
+    expect(!ok && want == why, name + ": \"" + want + "\"" + (ok ? " (loaded!)" : want != why ? std::string(" got \"") + why + "\"" : ""));
+    char shortWhy[96];
+    why[0] = 0;
+    const bool ok96 = run(f, shortWhy);
+    expect(!ok96 && strlen(shortWhy) == std::min(want.size(), sizeof shortWhy - 1) && !want.compare(0, strlen(shortWhy), shortWhy),
+           name + ": a 96-byte why holds its prefix");
 }
 
 static int indexOf(const char* id) { for (int i = 0; i < T.nScreens; ++i) if (!strcmp(T.screens[i].id, id)) return i; return -1; }
@@ -446,7 +463,7 @@ static void engine_screen_loads() {
 }
 
 static void engine_rules() {
-    refuses(withEngine(scanBlocks(), "aspect"), "screen \"scan\": bad engine \"aspect\" (scan,codex,echoes,omens,files,mesh,domain,menu,detail)", "engine_rules: engine aspect");
+    refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "engine_rules: engine themes");
     refuses(withEngine(body("scan") + "," + blk("badge", 124, 0, 62, 40)), "screen \"scan\": an engine screen cannot hold a classic block",
             "engine_rules: a classic block on an engine screen");
     {   Files f = withX(scanBlocks());
@@ -686,7 +703,7 @@ static void parse_list_actions() {
 
 static void stage3_messages() {
     refuses(withX(blk("radar", 0, 0, 101, 101)), "screen \"x\": block 0: radar needs the scan screen", "stage3_messages: radar on x");
-    refuses(withEngine(scanBlocks(), "attune"), "screen \"scan\": bad engine \"attune\" (scan,codex,echoes,omens,files,mesh,domain,menu,detail)", "stage3_messages: engine attune");
+    refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "stage3_messages: engine themes");
     Files f = withX(scanBlocks());
     f["screens/x.json"] = "{\"engine\":\"scan\",\"blocks\":[" + scanBlocks() + "]}";
     refuses(f, "scan is wrapped twice", "stage3_messages: scan wrapped twice");
@@ -721,7 +738,7 @@ static void engine_omens_files() {
         expect(T.screens[indexOf("omens")].engine == C_OMENS && T.screenFor(C_OMENS) == indexOf("omens"), "engine_omens_files: omens wraps C_OMENS");
     if (loads(withFiles(text(8, 52, 100, 20, "FILES")), "engine_omens_files: a files engine screen loads"))
         expect(T.screens[indexOf("files")].engine == C_FILES && T.screenFor(C_FILES) == indexOf("files"), "engine_omens_files: files wraps C_FILES");
-    refuses(withEngine(scanBlocks(), "aspect"), "screen \"scan\": bad engine \"aspect\" (scan,codex,echoes,omens,files,mesh,domain,menu,detail)", "engine_omens_files: engine aspect");
+    refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "engine_omens_files: engine themes");
     expect(v2data::engineOf(v2data::S_OMEN_LEVEL) == C_OMENS && v2data::engineOf(v2data::S_OMEN_ROWS) == C_OMENS &&
            v2data::engineOf(v2data::S_FILE_CSIZE) == C_FILES && v2data::engineOf(v2data::S_FILE_ROWS) == C_FILES &&
            v2data::engineOf(v2data::M_OMENS_DETAIL) == C_OMENS && v2data::engineOf(v2data::M_FILES_CONFIRM) == C_FILES,
@@ -895,7 +912,6 @@ static Files withDomain(const std::string& blocks) {
 static std::string button(const std::string& act, const std::string& rect = "[8,224,96,44]") {
     return "{\"type\":\"button\",\"rect\":" + rect + ",\"label\":\"B\",\"on_tap\":\"" + act + "\"}";
 }
-static const char kEngineList[] = "(scan,codex,echoes,omens,files,mesh,domain,menu,detail)";
 static const char kMapSize[] = "map must be 104 to 464 px wide, 80 to 216 tall";
 
 static void engine_mesh_domain() {
@@ -903,7 +919,7 @@ static void engine_mesh_domain() {
         expect(T.screens[indexOf("mesh")].engine == C_MESH && T.screenFor(C_MESH) == indexOf("mesh"), "engine_mesh_domain: mesh wraps C_MESH");
     if (loads(withDomain(text(8, 52, 100, 20, "DOMAIN")), "engine_mesh_domain: a domain engine screen loads"))
         expect(T.screens[indexOf("domain")].engine == C_DOMAIN && T.screenFor(C_DOMAIN) == indexOf("domain"), "engine_mesh_domain: domain wraps C_DOMAIN");
-    refuses(withEngine(scanBlocks(), "attune"), (std::string("screen \"scan\": bad engine \"attune\" ") + kEngineList).c_str(), "engine_mesh_domain: engine attune");
+    refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "engine_mesh_domain: engine themes");
 }
 
 static void mesh_modes() {
@@ -1082,8 +1098,7 @@ static void engine_menu_detail() {
                T.classicBlock(indexOf("menu")) == -1, "engine_menu_detail: menu wraps C_MENU, is the theme's menu");
     if (loads(withDetail(text(8, 52, 100, 20, "DETAIL")), "engine_menu_detail: a detail engine screen loads"))
         expect(T.screens[indexOf("detail")].engine == C_DETAIL && T.screenFor(C_DETAIL) == indexOf("detail"), "engine_menu_detail: detail wraps C_DETAIL");
-    refuses(withEngine(scanBlocks(), "attune"), "screen \"scan\": bad engine \"attune\" (scan,codex,echoes,omens,files,mesh,domain,menu,detail)",
-            "engine_menu_detail: engine attune, the accepted names listed");
+    refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "engine_menu_detail: engine themes, the accepted names listed");
     refuses(withMenu(text(8, 52, 100, 20, "MENU"), false), "screen \"omens\" cannot be reached from \"scan\"",
             "engine_menu_detail: an engine menu has no classic edges");
     {   Files f = withX(scanBlocks());   // a second menu wrapper
@@ -1110,7 +1125,7 @@ static void menu_detail_modes() {
         expect(v2data::modeFrom(names[i], m) && m == modes[i] && v2data::engineOf(m) == (i < 2 ? C_MENU : C_DETAIL) && !strcmp(v2data::modeName(m), names[i]),
                std::string("menu_detail_modes: ") + names[i] + " names its mode, on " + (i < 2 ? "menu" : "detail"));
     }
-    expect(v2data::M_N == 27, "menu_detail_modes: M_N is 27");
+    expect(v2data::M_DETAIL_CLIENT1 + 1 == v2data::M_ATTUNE_CARDS, "menu_detail_modes: the detail modes end before attune's");
     if (loads(withMenu(text(8, 52, 100, 20, "A", ",\"when\":\"labels.plain\"")), "menu_detail_modes: labels.plain loads on menu"))
         expect(first("menu").mode == v2data::M_MENU_PLAIN && !first("menu").modeNot, "menu_detail_modes: stored");
     refuses(withMenu(text(8, 52, 100, 20, "A", ",\"when\":\"detail.page2\"")), "screen \"menu\": block 0: detail.page2 needs the detail screen",
@@ -1136,7 +1151,7 @@ static void detail_sources() {
         expect(v2data::srcFrom(names[i], s) && s == v2data::S_DETAIL_NAME + i && v2data::engineOf(s) == C_DETAIL && !v2data::paraSrc(s) &&
                !v2data::listSrc(s) && !strcmp(v2data::srcName(s), names[i]), std::string("detail_sources: ") + names[i] + " is a value on detail");
     }
-    expect(v2data::S_DETAIL_C1L2 + 1 == v2data::S_N, "detail_sources: the detail sources end the list");
+    expect(v2data::S_DETAIL_C1L2 + 1 == v2data::S_ATTUNE_C0_TITLE, "detail_sources: the detail sources end before attune's");
     if (loads(withDetail(blk("value", 8, 52, 100, 20, ",\"source\":\"detail.fact6\"")), "detail_sources: detail.fact6 on a value loads"))
         expect(first("detail").source == v2data::S_DETAIL_FACT6, "detail_sources: stored");
     refuses(withDetail(para("detail.fact6", 12, 1)), "screen \"detail\": block 0: bad source", "detail_sources: detail.fact6 on a para");
@@ -1239,6 +1254,140 @@ static void value_clip() {
         expect(first("detail").value.clip == 61 && first("detail").value.tone[T_ALERT].v == themepack::R_RED, "value_clip: clip and tones both kept");
 }
 
+// Stage 6b Task 3: the attune engine screen, its sources, modes and actions; taps counted per exclusive view (plan decision 4).
+static Files withAttune(const std::string& blocks) {
+    Files f = valid();
+    f["screens/attune.json"] = "{\"engine\":\"attune\",\"blocks\":[" + blocks + "]}";
+    return f;
+}
+
+static void engine_attune() {
+    if (loads(withAttune(text(8, 52, 100, 20, "ATTUNE")), "engine_attune: an attune engine screen loads"))
+        expect(T.screens[indexOf("attune")].engine == C_ATTUNE && T.screenFor(C_ATTUNE) == indexOf("attune") && T.classicBlock(indexOf("attune")) == -1,
+               "engine_attune: attune wraps C_ATTUNE, no classic block");
+    expect(!strcmp(kEngineList, "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune)"), "engine_attune: the bad-engine list ends ...,detail,attune");
+    refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "engine_attune: engine themes refused, the accepted names listed");
+}
+
+static void attune_names() {
+    const char* srcs[] = {"attune.card0.title", "attune.card0.value", "attune.card0.hint", "attune.card1.title", "attune.card1.value", "attune.card1.hint",
+                          "attune.card2.title", "attune.card2.value", "attune.card2.hint", "attune.card3.title", "attune.card3.value", "attune.card3.hint",
+                          "attune.editor.title", "attune.editor.value", "attune.editor.hint", "attune.editor.note"};
+    static_assert(sizeof srcs / sizeof srcs[0] == 16, "16 attune sources");
+    for (int i = 0; i < 16; ++i) {
+        v2data::Src s;
+        expect(v2data::srcFrom(srcs[i], s) && s == v2data::S_ATTUNE_C0_TITLE + i && v2data::engineOf(s) == C_ATTUNE && !v2data::paraSrc(s) &&
+               !v2data::listSrc(s) && !strcmp(v2data::srcName(s), srcs[i]), std::string("attune_names: ") + srcs[i] + " is a value on attune");
+    }
+    expect(v2data::S_ATTUNE_ED_NOTE + 1 == v2data::S_N, "attune_names: the attune sources end the list");
+    const char* modes[] = {"attune.cards", "attune.editor", "attune.card0.on", "attune.card1.on", "attune.card2.on", "attune.card3.on",
+                           "attune.card0.live", "attune.card1.live", "attune.card2.live", "attune.card3.live"};
+    for (int i = 0; i < 10; ++i) {
+        v2data::Mode m;
+        expect(v2data::modeFrom(modes[i], m) && m == v2data::M_ATTUNE_CARDS + i && v2data::engineOf(m) == C_ATTUNE && !strcmp(v2data::modeName(m), modes[i]),
+               std::string("attune_names: ") + modes[i] + " names its mode, on attune");
+    }
+    expect(v2data::M_ATTUNE_C3_LIVE + 1 == v2data::M_N && v2data::M_N == 37, "attune_names: the attune modes end the list, M_N is 37");
+    const char* ids[] = {"scan"};
+    const char* acts[] = {"settings:tab=0", "settings:tab=1", "settings:tab=2", "settings:tab=3", "settings:tab=4", "settings:card=0", "settings:card=1",
+                          "settings:card=2", "settings:card=3", "settings:minus", "settings:plus", "settings:default", "settings:done"};
+    static_assert(sizeof acts / sizeof acts[0] == 13 && v2nav::kNSettingsActs == 13, "13 settings actions");
+    for (int i = 0; i < 13; ++i) {
+        Action a{0, 0}; char why[64] = "";
+        expect(v2nav::parseAction(acts[i], ids, 1, a, why, sizeof why) && a.kind == v2nav::ACT_SETTINGS && a.arg == i &&
+               v2nav::actionEngine(a.kind) == C_ATTUNE && !strcmp(v2nav::actionName(a.kind, a.arg), acts[i]) && !strcmp(v2nav::kSettingsActs[i], acts[i]),
+               std::string("attune_names: ") + acts[i] + " parses (arg " + std::to_string(i) + "), needs attune");
+    }
+    {   Action a{0, 0}; char why[64] = "";
+        for (const char* bad : {"settings:tab=5", "settings:card=4", "settings:", "settings:done ", "setting:done", "settings:tab=-1"})
+            expect(!v2nav::parseAction(bad, ids, 1, a, why, sizeof why), std::string("attune_names: \"") + bad + "\" refused");
+        expect(!strcmp(v2nav::actionName(v2nav::ACT_SETTINGS, 13), ""), "attune_names: an out-of-range arg has no name"); }
+    if (loads(withAttune(blk("value", 8, 52, 100, 20, ",\"source\":\"attune.card3.hint\"")), "attune_names: attune.card3.hint on a value loads on attune"))
+        expect(first("attune").source == v2data::S_ATTUNE_C3_HINT, "attune_names: stored");
+    refuses(withCodex(codexList() + "," + blk("value", 400, 52, 76, 20, ",\"source\":\"attune.card3.hint\"")),
+            "screen \"codex\": block 1: attune.card3.hint needs the attune screen", "attune_names: attune.card3.hint on codex");
+    for (const char* v : {"attune.raw.x", "attune.raw.", "attune.card4.title", "attune.editor", "attune.card0.title "})
+        refuses(withAttune(blk("value", 8, 52, 100, 20, std::string(",\"source\":\"") + v + "\"")),
+                (std::string("screen \"attune\": block 0: unknown source \"") + v + "\"").c_str(), std::string("attune_names: ") + v + " unknown");
+    refuses(withDetail(text(8, 52, 100, 20, "A", ",\"when\":\"attune.card2.live\"")), "screen \"detail\": block 0: attune.card2.live needs the attune screen",
+            "attune_names: when attune.card2.live on detail");
+    refuses(withDetail(text(8, 52, 100, 20, "A", ",\"when\":\"attune.card4.on\"")), "screen \"detail\": block 0: bad when", "attune_names: no attune.card4.on");
+    if (loads(withAttune(text(8, 52, 100, 20, "A", ",\"when\":\"!attune.editor\"")), "attune_names: !attune.editor loads on attune"))
+        expect(first("attune").mode == v2data::M_ATTUNE_EDITOR && first("attune").modeNot, "attune_names: negated, stored");
+    refuses(withEngine(scanBlocks() + "," + button("settings:card=3", "[200,276,96,44]")), "screen \"scan\": block 6: settings:card=3 needs the attune screen",
+            "attune_names: settings:card=3 on scan");
+    refuses(withAttune(button("settings:tab=5")), "screen \"attune\": block 0: unknown action \"settings:tab=5\"", "attune_names: settings:tab=5 unknown");
+    for (const char* a : acts) loads(withAttune(button(a)), std::string("attune_names: ") + a + " on attune");
+}
+
+// The bars' 10 taps (no when: every view), then the given blocks.
+static std::string bars() {
+    std::string s;
+    for (int i = 0; i < 10; ++i) s += (i ? "," : "") + button("back", "[" + std::to_string(i * 48) + ",276,48,44]");
+    return s;
+}
+static std::string whenKey(const std::string& when) { return when.empty() ? "" : ",\"when\":\"" + when + "\""; }
+// Five tabs, each under tabWhen; four cards in a group under groupWhen, card k under cardWhen with k for '#'.
+static std::string tabsAndCards(const std::string& tabWhen, const std::string& groupWhen, const std::string& cardWhen) {
+    std::string s;
+    for (int i = 0; i < 5; ++i)
+        s += ",{\"type\":\"button\",\"rect\":[" + std::to_string(i * 96) + ",0,96,44],\"label\":\"T\",\"on_tap\":\"settings:tab=" + std::to_string(i) + "\"" +
+             whenKey(tabWhen) + "}";
+    s += ",{\"type\":\"group\",\"rect\":[0,48,480,100]" + whenKey(groupWhen) + ",\"blocks\":[";
+    for (int k = 0; k < 4; ++k) {
+        std::string w = cardWhen;
+        const size_t at = w.find('#');
+        if (at != std::string::npos) w[at] = (char)('0' + k);
+        s += std::string(k ? "," : "") + "{\"type\":\"button\",\"rect\":[" + std::to_string(k * 120) + ",0,110,44],\"label\":\"C\",\"on_tap\":\"settings:card=" +
+             std::to_string(k) + "\"" + whenKey(w) + "}";
+    }
+    return s + "]}";
+}
+static std::string editorTaps(const std::string& when) {
+    std::string s;
+    const char* acts[] = {"settings:minus", "settings:plus", "settings:default", "settings:done"};
+    for (int i = 0; i < 4; ++i)
+        s += ",{\"type\":\"button\",\"rect\":[" + std::to_string(i * 120) + ",160,110,44],\"label\":\"E\",\"on_tap\":\"" + acts[i] + "\"" + whenKey(when) + "}";
+    return s;
+}
+
+static void taps_per_view() {
+    // 23 tap blocks: cards view 10 + 5 + 4 = 19, editor view 10 + 4 = 14.
+    loads(withAttune(bars() + tabsAndCards("attune.cards", "attune.cards", "attune.card#.live") + editorTaps("attune.editor")),
+          "taps_per_view: 23 tap blocks, 19 in cards and 14 in editor, load");
+    loads(withAttune(bars() + tabsAndCards("", "attune.cards", "attune.card#.on") + editorTaps("attune.editor")),
+          "taps_per_view: tabs with no when count in every view (19 / 19), cards by their own mode");
+    refuses(withAttune(bars() + tabsAndCards("", "", "") + editorTaps("")), "screen \"attune\": too many taps", "taps_per_view: the same 13 with no when");
+    loads(withAttune(bars() + tabsAndCards("!attune.editor", "!attune.editor", "") + editorTaps("attune.editor")),
+          "taps_per_view: 9 under !attune.editor (tabs, and cards by their group), 4 under attune.editor, the bars: 19 / 14");
+    refuses(withAttune(bars() + tabsAndCards("attune.cards", "", "!attune.card#.live") + editorTaps("attune.cards") + editorTaps("attune.editor")),
+            "screen \"attune\": too many taps", "taps_per_view: !attune.card<k>.live says nothing of the view: cards view 10 + 5 + 4 + 4 = 23");
+    loads(withAttune(bars() + tabsAndCards("attune.cards", "attune.cards", "") + editorTaps("attune.editor") + editorTaps("attune.editor")),
+          "taps_per_view: editor 10 + 8 = 18 and cards 19 load");
+    refuses(withAttune(bars() + tabsAndCards("attune.cards", "attune.cards", "") + editorTaps("attune.editor") + editorTaps("attune.editor") +
+                       editorTaps("attune.editor") + editorTaps("")), "screen \"attune\": too many taps", "taps_per_view: editor 10 + 12 + 4 = 26 refused");
+    {   // a non-engine screen counts every tap block, as today: the bars + 13 = 23
+        std::string x = bars();
+        for (int i = 0; i < 13; ++i) x += "," + button("back", "[" + std::to_string((i % 5) * 96) + "," + std::to_string(48 * (i / 5)) + ",96,44]");
+        refuses(withX(x), "screen \"x\": too many taps", "taps_per_view: a plain screen with 23 tap blocks");
+        std::string y = bars();
+        for (int i = 0; i < 12; ++i) y += "," + button("back", "[" + std::to_string((i % 5) * 96) + "," + std::to_string(48 * (i / 5)) + ",96,44]");
+        loads(withX(y), "taps_per_view: a plain screen with 22 tap blocks");
+    }
+}
+
+static void view_of() {
+    bool ok = true;
+    for (int m = v2data::M_NONE; m < v2data::M_N; ++m) {
+        const v2data::Mode v = v2data::viewOf((v2data::Mode)m);
+        const bool attune = m >= v2data::M_ATTUNE_CARDS && m <= v2data::M_ATTUNE_C3_LIVE;
+        const v2data::Mode want = !attune ? v2data::M_NONE : m == v2data::M_ATTUNE_EDITOR ? v2data::M_ATTUNE_EDITOR : v2data::M_ATTUNE_CARDS;
+        if (v != want) { ok = false; printf("    mode %d (%s): view %d, want %d\n", m, v2data::modeName((v2data::Mode)m), v, want); }
+    }
+    expect(ok, "view_of: attune.cards / attune.editor for the attune modes (cards, card<k>.on, card<k>.live in cards), M_NONE otherwise");
+    expect(v2data::viewOf(v2data::M_N) == v2data::M_NONE, "view_of: M_N has no view");
+}
+
 int main() {
     valid_theme_loads(); start_not_first(); classic_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
@@ -1250,6 +1399,7 @@ int main() {
     engine_omens_files(); mode_keys(); para_keys(); para_align(); list_ext_keys(); row_actions(); new_actions_need_screen();
     engine_mesh_domain(); mesh_modes(); mesh_sources(); screen_actions(); map_keys(); para_fit();
     engine_menu_detail(); menu_detail_modes(); detail_sources(); detail_actions(); chart_keys(); band_ink(); value_clip();
+    engine_attune(); attune_names(); taps_per_view(); view_of();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
