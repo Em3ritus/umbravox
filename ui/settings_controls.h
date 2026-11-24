@@ -29,6 +29,18 @@ constexpr int TABS=5;
 inline int cardId(int tab,int i){static constexpr int ids[TABS][4]={{0,1,2,3},{4,5,-1,-1},{6,7,16,-1},{8,9,10,11},{12,13,14,15}};return tab>=0&&tab<TABS&&i>=0&&i<4?ids[tab][i]:-1;}
 inline displayctl::Layout layout(int w,int h){return displayctl::layout(w,h);}
 inline uieng::Rect tabRect(int w,int i){return {i*w/TABS,44,(i+1)*w/TABS-i*w/TABS,44};}
+// A card with a tap (and v1's live underline): every valid editor, PAIRED PHONES (11) and NODES (14).
+inline bool live(int id){return validEditor(id)||id==11||id==14;}
+static constexpr const char* kTabSlot[TABS]={"settings-scanning","settings-recording","settings-alerts","settings-bridge","settings-nodes"};
+static constexpr const char* kCardSlot[4]={"setting-card0","setting-card1","setting-card2","setting-card3"};
+// The hit slot i of tab emits at rect r: false for an empty slot and the cards without a tap (10, 15).
+inline bool cardHit(int tab,int i,uieng::Rect r,uieng::Hit& out){
+ using namespace uieng;const int id=cardId(tab,i);
+ if(id==14){out={kCardSlot[i],r,Action::Nav,int(ScreenId::Mesh),nullptr,"Open nodes"};return true;}
+ if(id==11){out={kCardSlot[i],r,Action::SettingsControl,FORGET_PHONES,nullptr,"Forget paired phones"};return true;}
+ if(validEditor(id)){out={kCardSlot[i],r,Action::SettingsControl,10+id,nullptr,"Open setting editor"};return true;}
+ return false;
+}
 inline uieng::HitList hits(int w,int h,const State& v){
  using namespace uieng;HitList out;addChromeHits(out,w,h);auto l=layout(w,h);
  if(validEditor(v.editor)){
@@ -37,17 +49,10 @@ inline uieng::HitList hits(int w,int h,const State& v){
   out.add("setting-default",l.reset,Action::SettingsControl,32,nullptr,"Default for this setting");
   out.add("setting-done",l.done,Action::SettingsControl,33,nullptr,"Return to category");return out;
  }
- static const char* tabs[]={"settings-scanning","settings-recording","settings-alerts","settings-bridge","settings-nodes"};
- for(int i=0;i<TABS;i++)out.add(tabs[i],tabRect(w,i),Action::SettingsControl,i,nullptr,"Settings category");
- static const char* cards[]={"setting-card0","setting-card1","setting-card2","setting-card3"};
+ for(int i=0;i<TABS;i++)out.add(kTabSlot[i],tabRect(w,i),Action::SettingsControl,i,nullptr,"Settings category");
  const int tab=std::max(0,std::min(TABS-1,v.tab));
- for(int i=0;i<4;i++){
-  const int id=cardId(tab,i);
-  if(id<0)continue;
-  if(id==14)out.add(cards[i],l.cards[i],Action::Nav,int(ScreenId::Mesh),nullptr,"Open nodes");
-  else if(id==11)out.add(cards[i],l.cards[i],Action::SettingsControl,FORGET_PHONES,nullptr,"Forget paired phones");
-  else if(validEditor(id))out.add(cards[i],l.cards[i],Action::SettingsControl,10+id,nullptr,"Open setting editor");
- }return out;
+ for(int i=0;i<4;i++){Hit c;if(cardHit(tab,i,l.cards[i],c))out.add(c.slot,c.rect,c.action,c.payload,c.key,c.desc);}
+ return out;
 }
 // Opening a card is navigation only. Changes reuse the production setting path.
 inline void apply(State& v,ui::Settings& s,int p){
@@ -89,23 +94,48 @@ inline void value(const Data& d,int id,char* b,int n){const auto& s=d.settings;
 }
 inline bool sameSettings(const ui::Settings& a,const ui::Settings& b){return a.activeDiscovery==b.activeDiscovery&&a.dwellMs==b.dwellMs&&a.bleDuty==b.bleDuty&&a.bands==b.bands&&a.autoLog==b.autoLog&&a.pcapEnabled==b.pcapEnabled&&a.alertMin==b.alertMin&&a.sound==b.sound&&a.alertRepeat==b.alertRepeat&&a.bleBridge==b.bleBridge&&a.bridgeApp==b.bridgeApp&&a.meshProfile==b.meshProfile&&a.nodeDwellMs==b.nodeDwellMs;}
 inline bool same(const Data& a,const Data& b){return a.view.tab==b.view.tab&&a.view.editor==b.view.editor&&sameSettings(a.settings,b.settings)&&a.connected==b.connected&&a.paused==b.paused&&a.streaming==b.streaming&&a.pin==b.pin&&a.phones==b.phones&&a.forgetArmed==b.forgetArmed&&a.netId==b.netId&&!strcmp(a.name,b.name)&&!strcmp(a.pcap,b.pcap);}
+// A card value's ink, v1's rule in v1's order: the PIN and the armed forget are amber, a card without a tap dim,
+// ACTIVE discovery amber, the bridge on green.
+enum Ink : uint8_t { INK_BRIGHT, INK_AMBER, INK_GREEN, INK_DIM };
+inline Ink valueInk(const Data& d,int id){
+ if((id==10&&d.settings.bleBridge&&d.pin>=0)||(id==11&&d.forgetArmed))return INK_AMBER;
+ if(!live(id))return INK_DIM;
+ if(id==0&&d.settings.activeDiscovery&&!d.paused)return INK_AMBER;
+ if(id==8&&d.settings.bleBridge)return INK_GREEN;
+ return INK_BRIGHT;
+}
+inline uint16_t inkColor(Ink k){return k==INK_AMBER?pal::AMBER:k==INK_GREEN?pal::GREEN:k==INK_DIM?pal::DIM:pal::BRIGHT;}
+// A card's hint: the advertised BLE name on BLE BRIDGE while the bridge is on, else the fixed hint.
+inline const char* hintFor(const Data& d,int id){return (id==8&&d.settings.bleBridge&&d.name[0])?d.name:hint(id);}
+// Everything Attune writes, for the clamped tab's four slots (id -1: empty, all strings empty) and the open editor
+// (strings empty when no valid editor is open).
+struct Text { int8_t id[4]; char title[4][16], value[4][32], hint[4][48]; Ink ink[4]; char edTitle[16], edValue[32], edHint[48]; };
+inline void text(const Data& d,Text& t){
+ const int tab=std::max(0,std::min(TABS-1,d.view.tab));
+ for(int i=0;i<4;i++){const int id=cardId(tab,i);t.id[i]=(int8_t)id;t.ink[i]=INK_BRIGHT;
+  if(id<0){t.title[i][0]=t.value[i][0]=t.hint[i][0]=0;continue;}
+  snprintf(t.title[i],sizeof t.title[i],"%s",title(id));value(d,id,t.value[i],sizeof t.value[i]);
+  snprintf(t.hint[i],sizeof t.hint[i],"%s",hintFor(d,id));t.ink[i]=valueInk(d,id);}
+ const int ed=d.view.editor;t.edTitle[0]=t.edValue[0]=t.edHint[0]=0;
+ if(validEditor(ed)){snprintf(t.edTitle,sizeof t.edTitle,"%s",title(ed));value(d,ed,t.edValue,sizeof t.edValue);snprintf(t.edHint,sizeof t.edHint,"%s",hint(ed));}
+}
 inline void draw(scanr::S& s,int w,int h,const Data& d){
- using namespace scanr;const auto l=layout(w,h);const int ed=d.view.editor;
+ using namespace scanr;const auto l=layout(w,h);const int ed=d.view.editor;Text t;text(d,t);
  if(validEditor(ed)){
-  char v[32];value(d,ed,v,sizeof v);centered(s,w/2,56,title(ed),1,pal::DIM);
-  centered(s,w/2,85,v,fitScale(v,w-24,3),pal::BRIGHT);
-  centered(s,w/2,119,hint(ed),fitScale(hint(ed),w-16,1),pal::DIM);
+  centered(s,w/2,56,t.edTitle,1,pal::DIM);
+  centered(s,w/2,85,t.edValue,fitScale(t.edValue,w-24,3),pal::BRIGHT);
+  centered(s,w/2,119,t.edHint,fitScale(t.edHint,w-16,1),pal::DIM);
   if(h>=320)centered(s,w/2,148,"Changes apply live and save automatically",1,pal::DIM);
   subr::stepBtn(s,l.minus,"-",true);subr::stepBtn(s,l.plus,"+",true);
   for(int i=0;i<2;i++){auto r=i?l.done:l.reset;frame(s,r.x,r.y,r.w,r.h,pal::EDGE_LIT);centered(s,r.x+r.w/2,r.y+17,i?"DONE":"DEFAULT",1,pal::BRIGHT);}return;
  }
  const char* tabs[]={"SCANNING","RECORDING","ALERTS","BRIDGE","NODES"};const int tab=std::max(0,std::min(TABS-1,d.view.tab));
  for(int i=0;i<TABS;i++){auto r=tabRect(w,i);box(s,r.x,r.y,r.w,r.h,pal::PANEL);centered(s,r.x+r.w/2,61,tabs[i],1,i==tab?pal::BRIGHT:pal::DIM);if(i==tab)box(s,r.x+8,84,r.w-16,2,scanr::highlightEdge(s.W,pal::WITCH_HI));}
- for(int i=0;i<4;i++){auto r=l.cards[i];int id=cardId(tab,i);if(id<0){box(s,r.x,r.y,r.w,r.h,pal::PANEL);continue;}bool live=validEditor(id)||id==7||id==11||id==14;char v[32];value(d,id,v,sizeof v);
-  box(s,r.x,r.y,r.w,r.h,pal::PANEL);frame(s,r.x,r.y,r.w,r.h,pal::EDGE);txt(s,r.x+8,r.y+7,title(id),1,pal::DIM);
-  txt(s,r.x+8,r.y+(r.h>=70?28:24),v,fitScale(v,r.w-16,2),(id==10&&d.settings.bleBridge&&d.pin>=0)||(id==11&&d.forgetArmed)?pal::AMBER:!live?pal::DIM:id==0&&d.settings.activeDiscovery&&!d.paused?pal::AMBER:id==8&&d.settings.bleBridge?pal::GREEN:pal::BRIGHT);
-  if(r.h>=70){const char* hn=(id==8&&d.settings.bleBridge&&d.name[0])?d.name:hint(id);txt(s,r.x+8,r.y+r.h-21,hn,fitScale(hn,r.w-16,1),pal::DIM);}
-  if(live)box(s,r.x+8,r.y+r.h-3,r.w-16,1,pal::WITCH_HI);
+ for(int i=0;i<4;i++){auto r=l.cards[i];const int id=t.id[i];if(id<0){box(s,r.x,r.y,r.w,r.h,pal::PANEL);continue;}const char* v=t.value[i];
+  box(s,r.x,r.y,r.w,r.h,pal::PANEL);frame(s,r.x,r.y,r.w,r.h,pal::EDGE);txt(s,r.x+8,r.y+7,t.title[i],1,pal::DIM);
+  txt(s,r.x+8,r.y+(r.h>=70?28:24),v,fitScale(v,r.w-16,2),inkColor(t.ink[i]));
+  if(r.h>=70){const char* hn=t.hint[i];txt(s,r.x+8,r.y+r.h-21,hn,fitScale(hn,r.w-16,1),pal::DIM);}
+  if(live(id))box(s,r.x+8,r.y+r.h-3,r.w-16,1,pal::WITCH_HI);
  }
 }
 }
