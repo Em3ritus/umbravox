@@ -40,6 +40,15 @@ int main(){
         FbSink gr(W,H); comp.renderFull(W,H,sc,gr);
         comp.renderRegion(W,H,stl,gcell,gr);
         bool gmatch=true; for(int i=0;i<W*H;i++) if(gr.fb[i]!=gf.fb[i]){ gmatch=false; break; }
+        // card value change: repainting the body over the old frame == a full repaint of the new scene
+        AttuneScene cv = sc; cv.control.settings.dwellMs = sc.control.settings.dwellMs + 100;  // card 1 on tab 0: CHANNEL DWELL
+        FbSink cf(W,H); comp.renderFull(W,H,cv,cf);
+        FbSink cr(W,H); comp.renderFull(W,H,sc,cr);
+        comp.renderRegion(W,H,cv,L.body,cr);
+        bool cdiff=false; for(int i=0;i<W*H;i++) if(fb.fb[i]!=cf.fb[i]){ cdiff=true; break; }
+        bool cmatch=true; for(int i=0;i<W*H;i++) if(cr.fb[i]!=cf.fb[i]){ cmatch=false; break; }
+        snprintf(m,sizeof m,"%dx%d attune_card_value_changes_pixels",W,H); expect(cdiff,m);
+        snprintf(m,sizeof m,"%dx%d attune_card_value_region: body repaint == full",W,H); expect(cmatch,m);
         snprintf(m,sizeof m,"%dx%d attune_gps_cell_region: GPS fresh->stale, region == full",W,H); expect(gmatch,m);
     }
     printf("\n%s  %d/%d checks passed\n", fails?"FAILED":"PASSED", checks-fails, checks);

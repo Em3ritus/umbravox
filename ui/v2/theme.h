@@ -7,7 +7,8 @@
 // whole theme with a one-line reason, and the device uses the built-in theme.
 //
 // Block types: text, value, picture, button and group are the stage-2 blocks; count, badge, channel, radar and
-// spectrum are Scan's parts, allowed only on a screen with "engine": "scan" (stage 3; docs/v2/format.md). Stage 4: list draws a list source's visible rows through a row
+// spectrum are Scan's parts, allowed only on a screen with "engine": "scan" (stage 3; docs/v2/format.md).
+// Stage 4: list draws a list source's visible rows through a row
 // template (cells in Theme::cells), on the codex or echoes engine screen. Shared chrome sets are copied into screens at load.
 // Stage 4b: "omens" and "files" engine screens; para draws a para source's firmware multi-line text, paged; any block
 // may name a screen mode ("when"), shown only while the mode is on (or off, "!"). Stage 5: "mesh" and "domain" engine
@@ -29,7 +30,8 @@ bool kindFrom(const char* name, ScreenKind& out);
 // The engines a screen's "engine" key accepts, as the loader's bad-engine refusal lists them (one text: tests read it too).
 inline constexpr char kEngineList[] = "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune,aspect)";
 
-enum BlockType : uint8_t { B_NONE,                                            // 0: never loaded (the retired classic slot); keeps block type numbers as before 6c
+// B_NONE (0) is never loaded: the retired classic slot, kept so block type numbers stay as before 6c.
+enum BlockType : uint8_t { B_NONE,
                            B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP,
                            B_COUNT, B_BADGE, B_CHANNEL, B_RADAR, B_SPECTRUM,     // stage 3: Scan's parts (engine screen only)
                            B_LIST,                                              // stage 4: a list source's rows
@@ -127,7 +129,7 @@ struct Theme {
     char fonts[v2lim::MAX_FONT_FILES][v2lim::MAX_FILE + 1];
     Cell cells[v2lim::MAX_CELLS];                   // list row templates (stage 4)
     uint16_t nCells;
-    int screenFor(ScreenKind c) const;                 // the screen that wraps c (wraps(i) == c), or -1
+    int screenFor(ScreenKind c) const;              // the screen that wraps c (wraps(i) == c), or -1
     int wraps(int s) const {                        // the ScreenKind a screen stands for (its engine), or -1
         return s >= 0 && s < nScreens && screens[s].engine < C_N ? screens[s].engine : -1;
     }

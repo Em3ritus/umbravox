@@ -40,7 +40,7 @@ The folder name follows the v1 rule: 1-31 letters, digits, `-` or `_`.
 ```
 
 `bg` (optional, default `void`) fills whatever no block covers. `engine` (optional: `"scan"`, `"codex"`,
-`"echoes"`, `"omens"`, `"files"`, `"mesh"`, `"domain"`, `"menu"` or `"detail"`; any other value is refused and the message lists these names): an engine screen
+`"echoes"`, `"omens"`, `"files"`, `"mesh"`, `"domain"`, `"menu"`, `"detail"`, `"attune"` or `"aspect"`; any other value is refused and the message lists these names): an engine screen
 stands for that screen of today (see Scan blocks, Lists, Engine screens and modes). Blocks draw in file order (later blocks on top) and
 may overlap. A set file is `{"blocks": [...]}`; `{"include": "<id>"}` copies its blocks into the screen at that
 position (they count against the screen's limits). A set cannot hold an include.
@@ -94,7 +94,7 @@ refused. A band `edge`, or an `edge` on a value, is still refused.
 ### Engine screens, one each (stage 6c)
 
 Every theme has exactly one engine screen for each of the 11 engine ids (`scan domain codex menu mesh omens echoes attune aspect detail files`);
-a theme without one is refused (`engine screen "x" missing`), and so is a second (`engine screen "x" twice`). An engine screen holds at
+a theme without one is refused (`engine screen "x" missing`), and so is a second (`engine screen "x" twice`). Every screen holds at
 least one block (otherwise `no blocks`). The old `classic` block, which drew one of today's screens inside a rect, is retired: it is
 refused, in any key order and inside a group or a set, with `screen "x": block N: the classic block is retired; use "engine"` (a set says
 `set "x"`). Detail is reached only through a list's `open` rows; `go:detail` is refused. While a Scan alert is shown, or a v1 layout pack is
