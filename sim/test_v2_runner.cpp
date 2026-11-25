@@ -310,6 +310,44 @@ static void hits_fallback_untouched() {
            "hits_fallback_untouched: v1 chrome on an engine screen leaves the 5 v1 hits unchanged");
 }
 
+// Stage 6c pin (plan decision 5): no screen keeps v1 hits; hits() leaves only the shown tap blocks, topmost first.
+static void hits_block_taps_only() {
+    v2run::Runner r; r.begin(&builtin, &builtin);
+    const int scan = builtin.screenFor(v2theme::C_SCAN);
+    r.go(scan);
+    uieng::HitList h;
+    for (int i = 0; i < 5; ++i) h.add("v1", uieng::Rect{i * 50, 50, 44, 44}, uieng::Action::Nav, i, nullptr, "");
+    r.hits(h, false);
+    const v2theme::Screen& sc = builtin.screens[scan];
+    int taps = 0;
+    for (int i = 0; i < sc.n; ++i) {
+        const v2theme::Block& b = builtin.blocks[sc.first + i];
+        taps += (b.tap.kind || b.hold.kind) && b.type != v2theme::B_LIST && v2draw::shownUnder(builtin, sc.first + i, 1);
+    }
+    bool allV2 = true;
+    for (int i = 0; i < h.count; ++i) allV2 &= !strcmp(h.items[i].slot, "v2") && h.items[i].action == uieng::Action::OrientToggle;
+    expect(taps > 0 && h.count == taps && allV2,
+           ("hits_block_taps_only: built-in Scan, 5 v1 hits in -> only its " + std::to_string(taps) + " v2 tap blocks (" + std::to_string(h.count) + ")").c_str());
+}
+
+// Stage 6c pin (review focus 5): a plain block screen leaves the router on the v1 screen it came from.
+static void v1_screen_stays_on_plain_screen() {
+    {   v2run::Runner r; r.begin(&builtin, &builtin);
+        r.follow(Screen::Codex);
+        const bool onCodex = r.v1Screen() == Screen::Codex;
+        r.go(idx(builtin, "themes"));
+        const bool stays = r.v1Screen() == Screen::Codex && r.screen() == idx(builtin, "themes");
+        r.go(builtin.screenFor(v2theme::C_SCAN));
+        expect(onCodex && stays && r.v1Screen() == Screen::Scan, "v1_screen_stays_on_plain_screen: built-in codex -> themes stays Codex, scan -> Scan"); }
+    {   v2run::Runner r; r.begin(&blocks, &builtin);
+        r.follow(Screen::Codex);
+        const bool onCodex = r.v1Screen() == Screen::Codex;
+        r.go(idx(blocks, "about"));
+        const bool stays = r.v1Screen() == Screen::Codex && r.screen() == idx(blocks, "about");
+        r.go(blocks.screenFor(v2theme::C_SCAN));
+        expect(onCodex && stays && r.v1Screen() == Screen::Scan, "v1_screen_stays_on_plain_screen: blocks codex -> about stays Codex, scan -> Scan"); }
+}
+
 static void hits_never_overflow() {
     v2run::Runner r; r.begin(&blocks, &builtin);
     uieng::HitList full;
@@ -2579,7 +2617,7 @@ int main() {
     runner_tests(); escape_tests(); boot_choice_tests();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
     present_marks_changed_rows(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_fallback_untouched();
-    hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
+    hits_block_taps_only(); v1_screen_stays_on_plain_screen(); hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
     if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }
     incremental_equals_full_builtin(); incremental_equals_full_moved(); sweep_only_marks_wedge(); counts_mark_tile(); regions_cap();
     pending_then_marks_rows(); fallback_flip_repaints(); tap_translation_scan(); back_skips_detail(); device_loop_completes_frames(); scene_clock_signs();

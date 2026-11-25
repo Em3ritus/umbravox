@@ -859,6 +859,58 @@ static void other_theme_hides_v1_chrome() {
 }
 
 // ---- stage 3: the built-in Scan made of blocks ----
+// Stage 6c pin (review focus 4): the v1-pending path goes through over(), and with no classic block over(..., false) is
+// compose(): every built-in screen (themes with Scan's fixture), palettes 0 and 1, the whole panel.
+static void over_equals_compose() {
+    int n = 0, same = 0;
+    for (int th = 0; th < 2; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (int screen = 0; screen < builtin.nScreens; ++screen) {
+            const int w = builtin.wraps(screen);
+            int k = 0;
+            for (int i = 0; i < 11; ++i) if (kOrder[i] == w) k = i;
+            withScene(k, (uint8_t)th, [&](const auto& sc, auto, ScreenKind) {
+                using Scene = std::decay_t<decltype(sc)>;
+                const scanr::ChromeState c = v2draw::chromeOf(sc);
+                v2data::Ctx d{&c, {nullptr}, nullptr};
+                if constexpr (std::is_same_v<Scene, scanr::ScanScene>) d.sc.scan = &sc;
+                if constexpr (std::is_same_v<Scene, codr::CodexScene>) d.sc.codex = &sc;
+                if constexpr (std::is_same_v<Scene, echr::EchoScene>) d.sc.echoes = &sc;
+                if constexpr (std::is_same_v<Scene, omnr::OmenScene>) d.sc.omens = &sc;
+                if constexpr (std::is_same_v<Scene, flsr::FilesScene>) d.sc.files = &sc;
+                if constexpr (std::is_same_v<Scene, mshr::MeshScene>) d.sc.mesh = &sc;
+                if constexpr (std::is_same_v<Scene, domr::DomainScene>) d.sc.domain = &sc;
+                if constexpr (std::is_same_v<Scene, menr::MenuScene>) d.sc.menu = &sc;
+                if constexpr (std::is_same_v<Scene, detr::DetailScene>) d.sc.detail = &sc;
+                if constexpr (std::is_same_v<Scene, atnr::AttuneScene>) d.sc.attune = &sc;
+                if constexpr (std::is_same_v<Scene, aspr::AspectScene>) d.sc.aspect = &sc;
+                const Screen& scr = builtin.screens[screen];
+                for (int i = 0; i < scr.n; ++i) {
+                    const Block& b = builtin.blocks[scr.first + i];
+                    if (b.type == B_LIST) d.listRows = b.r.h / b.rowH;
+                    if (b.type == B_PARA) { d.paraLines = b.para.lines; d.paraCols = v2draw::paraCols(b); }
+                }
+                v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
+                for (int i = 0; i < scr.n; ++i) v2draw::stateOf(builtin, screen, scr.first + i, d, st[i]);
+                Fb a((size_t)W * H, 0), b((size_t)W * H, 0);
+                std::vector<uint16_t> buf((size_t)W * STRIP);
+                for (int y = 0; y < H; y += STRIP) {
+                    scanr::S s(buf.data(), W, y, STRIP);
+                    std::fill(buf.begin(), buf.end(), 0x1234);
+                    v2draw::over(s, builtin, screen, st, d, kNoAssets, kNoRing, false);
+                    memcpy(a.data() + (size_t)y * W, buf.data(), buf.size() * 2);
+                    std::fill(buf.begin(), buf.end(), 0x4321);
+                    v2draw::compose(s, builtin, screen, st, d, kNoAssets, kNoRing);
+                    memcpy(b.data() + (size_t)y * W, buf.data(), buf.size() * 2);
+                }
+                ++n;
+                if (a == b) ++same; else firstDiff(b, a, builtin.screens[screen].id);
+            });
+        }
+    }
+    expect(n == 2 * builtin.nScreens && same == n, "over_equals_compose: over(false) == compose on " + std::to_string(same) + "/" + std::to_string(n) + " built-in screens x palettes 0,1");
+}
+
 static void builtin_no_classic_scan() {
     const int s = builtin.screenFor(C_SCAN);
     expect(s >= 0 && builtin.classicBlock(s) == -1 && builtin.wraps(s) == C_SCAN && builtin.screens[s].engine == C_SCAN,
@@ -1037,7 +1089,7 @@ int main() {
     for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].type != B_CLASSIC && moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
     bare = builtin;
     for (int i = 0; i < bare.nScreens; ++i) bare.screens[i].n = 1;
-    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); aspect_matches_v1(); aspect_alert_live_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
+    builtin_no_classic_scan(); over_equals_compose(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); aspect_matches_v1(); aspect_alert_live_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

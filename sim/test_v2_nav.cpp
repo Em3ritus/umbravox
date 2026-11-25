@@ -206,10 +206,50 @@ static void reach_engine_menu() {
                 std::string("reach_engine_menu: without the ") + kTiles[i] + " tile");
 }
 
+// ---- stage 6c pins (plan decision 5): green before and after the classic code goes ----
+// Every edge is a block's action: the v2min theme reaches every screen through scan's go: buttons, and Detail only
+// through the codex and domain lists' open rows.
+static void reach_go_and_open_only() {
+    if (!loads(shape(), "reach_go_and_open_only: v2min loads")) return;
+    const int detail = T.screenFor(C_DETAIL), scan = indexOf("scan");
+    bool goOnly = true, openOnly = true; int toDetail = 0, fromScan = 0;
+    for (int s = 0; s < T.nScreens; ++s) {
+        const Screen& sc = T.screens[s];
+        for (int i = 0; i < sc.n; ++i) {
+            const Block& b = T.blocks[sc.first + i];
+            for (const Action* a : {&b.tap, &b.hold}) {
+                const int to = target(T, s, *a);
+                if (to < 0) continue;
+                if (to == detail) { ++toDetail; openOnly &= a->kind == ACT_OPEN_ROW && b.type == B_LIST && (T.wraps(s) == C_CODEX || T.wraps(s) == C_DOMAIN); }
+                else { goOnly &= a->kind == ACT_GO; fromScan += s == scan; }
+            }
+        }
+    }
+    expect(unreachable(T) == -1 && fromScan == 9, "reach_go_and_open_only: every screen reached, scan's nine go: buttons");
+    expect(goOnly && openOnly && toDetail == 2, "reach_go_and_open_only: the other edges are go:, Detail's are the two list opens");
+}
+static void unreachable_names_omens() {
+    std::string noOmens;   // scan's go: buttons without the one to omens (the same rects as v2min::scanGo)
+    static const char* const to[9] = {"domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "files"};
+    for (int k = 0; k < 9; ++k)
+        if (strcmp(to[k], "omens")) noOmens += (noOmens.empty() ? "" : ",") + button(8 + 52 * k, 52, 44, 44, std::string("go:") + to[k]);
+    refuses(shape({{"scan", noOmens}}), "screen \"omens\" cannot be reached from \"scan\"", "unreachable_names_omens: scan without go:omens");
+}
+// Review focus 3: a theme that loses Detail's only edges (no list open anywhere) is refused naming detail.
+static void unreachable_names_detail() {
+    const std::string codexNoOpen = "{\"type\":\"list\",\"rect\":[8,104,380,176],\"source\":\"codex.filtered\",\"row_h\":44,"
+                                    "\"rows\":[{\"kind\":\"text\",\"rect\":[10,6,300,30],\"field\":\"name\"}]}";
+    const std::string domainNoOpen = "{\"type\":\"list\",\"rect\":[8,104,312,132],\"source\":\"domain.rows\",\"row_h\":44,"
+                                     "\"rows\":[{\"kind\":\"text\",\"rect\":[10,6,200,30],\"field\":\"label\"}]}";
+    refuses(shape({{"codex", codexNoOpen}, {"domain", domainNoOpen}}), "screen \"detail\" cannot be reached from \"scan\"",
+            "unreachable_names_detail: codex and domain lists without on_tap");
+}
+
 int main() {
     parse_actions(); reachable_min_shape(); unreachable_reported(); tap_size();
     taps_limit_plain(); one_hold(); button_needs_tap();
     reach_engine(); reach_open(); reach_engine_menu();
+    reach_go_and_open_only(); unreachable_names_omens(); unreachable_names_detail();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
