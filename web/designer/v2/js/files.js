@@ -35,11 +35,24 @@ const u16 = (d, o) => d[o] | (d[o + 1] << 8);
 const u32 = (d, o) => (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0;
 const unsafe = (p) => p === '' || p.startsWith('/') || p.includes('\\') || p.split('/').includes('..');
 
-// Inflate raw deflate data but read no more than CAP + 1 bytes of output (a bomb must not hang the tab).
-async function inflateCapped(data) {
-  const rd = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+// Inflate raw deflate data, reading no more than CAP + 1 bytes of output. A browser inflates a whole written chunk before
+// the reader sees anything, so the compressed bytes go in SLICE at a time and the writing stops once the cap is passed.
+// `stats.slices` (optional) counts the slices written, for the test.
+export const SLICE = 16384;
+export async function inflateCapped(data, stats) {
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter(), rd = ds.readable.getReader();
   const out = new Uint8Array(CAP + 1);
-  let n = 0;
+  let n = 0, stop = false;
+  const feed = (async () => {
+    try {
+      for (let i = 0; i < data.length && !stop; i += SLICE) {
+        if (stats) stats.slices++;
+        await writer.write(data.subarray(i, i + SLICE));
+      }
+      if (!stop) await writer.close();
+    } catch { /* aborted, or bad data: the reader side reports it */ }
+  })();
   try {
     while (n <= CAP) {
       const { done, value } = await rd.read();
@@ -47,7 +60,12 @@ async function inflateCapped(data) {
       const take = Math.min(value.length, out.length - n);
       out.set(value.subarray(0, take), n); n += take;
     }
-  } finally { rd.cancel().catch(() => {}); }
+  } finally {
+    stop = true;
+    rd.cancel().catch(() => {});
+    writer.abort().catch(() => {});
+    await feed;
+  }
   return { bytes: out.slice(0, Math.min(n, CAP)), more: n > CAP };
 }
 

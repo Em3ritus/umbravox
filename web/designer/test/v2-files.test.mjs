@@ -147,3 +147,26 @@ test('encrypted and zip64 entries are ignored with a reason', async () => {
   assert.match(r.ignored.join('|'), /theme\.json \(encrypted\)/);
   assert.match(r.ignored.join('|'), /screens\/a\.json \(zip64/);
 });
+
+// ---- fix round 2: feed the inflater in slices and stop at the cap (a browser inflates a whole written chunk first)
+import { inflateCapped, SLICE } from '../v2/js/files.js';
+
+test('inflateCapped writes only a few slices (stream backpressure) past the cap, not the whole entry', async () => {
+  const comp = zlib.deflateRawSync(Buffer.alloc(256 * 1024 * 1024));      // about 250 KB compressed, 16+ slices
+  const total = Math.ceil(comp.length / SLICE);
+  assert.ok(total > 8);
+  const stats = { slices: 0 };
+  const r = await inflateCapped(new Uint8Array(comp), stats);
+  assert.equal(r.bytes.length, CAP);
+  assert.equal(r.more, true);
+  assert.ok(stats.slices <= 4, `wrote ${stats.slices} of ${total} slices`);
+});
+
+test('inflated and stored bytes are fresh buffers, not views of the source', async () => {
+  const r = await inflateCapped(new Uint8Array(zlib.deflateRawSync(Buffer.from('hello'))));
+  assert.equal(r.bytes.buffer.byteLength, 5);
+  const z = new Uint8Array(makeZip([{ path: 'theme.json', data: Buffer.from('{"k":1}') }]));
+  const { entries } = await readZip(z);
+  z.fill(0);
+  assert.equal(Buffer.from(entries.get('theme.json').bytes).toString(), '{"k":1}');
+});
