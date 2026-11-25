@@ -187,7 +187,7 @@ deletion.
   fallback half of `hits_filter` into its own test). `v1Screen()` stays put across a `themes`/`about` visit.
 - Pixels: every `*_matches_v1`, `alert_frame_is_v1` and `v1_layout_falls_back` unchanged. Delete
   `other_theme_hides_v1_chrome` (vacuous without classic).
-- `make -C sim regress` unchanged; `make -C sim bench` PASS; `npm test`; pio builds of all five envs.
+- `make -C sim regress` unchanged; `make -C sim bench` PASS; `npm test`; pio builds of the seven envs in Constraints.
 - Hardware (agent): bootprobe 12/12 on ws-c5-35-v2; the boot log shows `v2: built-in` (or the refusal line if
   blocks-demo is still on the SD).
 - **Owner hand checks:** (1) the Scan alert takeover still shows the escape ring, and its taps work; (2) the
