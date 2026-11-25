@@ -323,9 +323,8 @@ Aspect screen. One pixel differs from v1: the block clips the trail dots to its 
 (x=472, y=220 at the default pad). The clip is needed because the engine repaints only the block's rect.
 
 **Taps.** Tap limits (22) are counted per view (cards, editor, pad), so a screen can hold 22 taps in each view. A tap block counts
-in a view when the first `when` up its group chain that has a view says so (`attune.cards` and the card modes: the cards view; `!aspect.editor`:
-every other view); with no such `when` it counts in every view. Every `when` up the group chain is applied, and the count errs
-toward refusing a theme that would fit.
+in a view only when every `when` on its block and on its group allows that view (`attune.cards` and the card modes: the cards view;
+`!aspect.editor`: every other view); with no such `when` it counts in every view. The count errs toward refusing a theme that would fit.
 
 ### The map block (stage 5)
 
