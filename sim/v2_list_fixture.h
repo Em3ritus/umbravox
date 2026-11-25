@@ -2,6 +2,7 @@
 // ui/v2/builtin/screens/codex.json and echoes.json) on a minimal theme, and a theme loader over in-memory files.
 #pragma once
 #include "../ui/v2/theme.h"
+#include "v2_min_fixture.h"
 #include <cstring>
 #include <map>
 #include <string>
@@ -47,17 +48,9 @@ inline std::string echoList(const std::string& rect = "[8,84,464,140]", int rowH
            ",\"bg\":\"mix:void,panel,1/3\",\"ink\":\"dim\",\"empty_y\":10,\"rows\":" + echoCells() + "}";
 }
 
-// Eleven full-panel classics, with each named screen replaced by an engine screen of that name holding its blocks.
+// The v2min theme (eleven engine screens, scan's go: buttons), with each named screen's blocks replaced by these.
 inline bool loadEngines(v2theme::Theme& t, const std::map<std::string, std::string>& engines, char* why = nullptr) {
-    static const char* const ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files"};
-    Files f;
-    std::string list;
-    for (const char* id : ids) {
-        list += std::string(list.empty() ? "" : ",") + "\"" + id + "\"";
-        f[std::string("screens/") + id + ".json"] = std::string("{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"") + id + "\"}]}";
-    }
-    f["theme.json"] = "{\"format\":2,\"board\":\"waveshare35\",\"name\":\"LISTS\",\"start\":\"scan\",\"screens\":[" + list + "]}";
-    for (const auto& e : engines) f["screens/" + e.first + ".json"] = "{\"engine\":\"" + e.first + "\",\"blocks\":[" + e.second + "]}";
+    Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"LISTS\",\"start\":\"scan\",\"screens\":[" + v2min::ids() + "]}", engines);
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     char w[96] = "";
     const bool ok = v2theme::load(v2theme::Source{&readMem, &f}, t, scratch.data(), scratch.size(), w, sizeof w);
@@ -65,23 +58,9 @@ inline bool loadEngines(v2theme::Theme& t, const std::map<std::string, std::stri
     return ok;
 }
 
-// Eleven full-panel classics, with codex and echoes replaced by engine screens holding these blocks.
+// The v2min theme with codex and echoes replaced by engine screens holding these blocks.
 inline bool load(v2theme::Theme& t, const std::string& codexBlocks, const std::string& echoBlocks, char* why = nullptr) {
-    static const char* const ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files"};
-    Files f;
-    std::string list;
-    for (const char* id : ids) {
-        list += std::string(list.empty() ? "" : ",") + "\"" + id + "\"";
-        f[std::string("screens/") + id + ".json"] = std::string("{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"") + id + "\"}]}";
-    }
-    f["theme.json"] = "{\"format\":2,\"board\":\"waveshare35\",\"name\":\"LISTS\",\"start\":\"scan\",\"screens\":[" + list + "]}";
-    f["screens/codex.json"] = "{\"engine\":\"codex\",\"blocks\":[" + codexBlocks + "]}";
-    f["screens/echoes.json"] = "{\"engine\":\"echoes\",\"blocks\":[" + echoBlocks + "]}";
-    std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
-    char w[96] = "";
-    const bool ok = v2theme::load(v2theme::Source{&readMem, &f}, t, scratch.data(), scratch.size(), w, sizeof w);
-    if (why) strcpy(why, w);
-    return ok;
+    return loadEngines(t, {{"codex", codexBlocks}, {"echoes", echoBlocks}}, why);
 }
 
 }  // namespace v2lfix

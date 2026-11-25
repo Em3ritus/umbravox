@@ -153,7 +153,7 @@ static long readMem(void* ctx, const char* path, char* buf, size_t cap) {
 static std::string btn(int x, int y, const char* label, const char* tap) {
     return std::string("{\"type\":\"button\",\"rect\":[") + std::to_string(x) + "," + std::to_string(y) + ",96,44],\"label\":\"" + label + "\",\"on_tap\":\"" + tap + "\"}";
 }
-// The built-in files plus block-only "about" (reached from MENU) and "many" (22 taps, reached from about).
+// The built-in files, the menu with an ABOUT button added, and block-only "about" and "many" (22 taps, reached from about).
 static v2theme::Theme blocks;
 static bool makeBlocks() {
     Files f;
@@ -166,9 +166,11 @@ static bool makeBlocks() {
     for (const char* id : ids) f[std::string("screens/") + id + ".json"] = get(std::string("screens/") + id + ".json");
     std::string& m = f["theme.json"];
     m.replace(m.find("\"themes\"]"), 9, "\"themes\", \"about\", \"many\"]");
-    f["screens/menu.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,44,480,230],\"screen\":\"menu\"},"
-        "{\"type\":\"button\",\"rect\":[0,0,45,44],\"icon\":\"menu\",\"on_tap\":\"menu\"}," + btn(0, 276, "SCAN", "go:scan") + "," +
-        btn(96, 276, "DOMAIN", "go:domain") + "," + btn(288, 276, "ABOUT", "go:about") + "," + btn(192, 276, "THEMES", "go:themes") + "]}";
+    {   // the built-in engine menu (tiles, the bars, THEMES) plus an ABOUT button
+        std::string& menu = f["screens/menu.json"];
+        const size_t end = menu.rfind(']');
+        menu.insert(end, "," + btn(288, 276, "ABOUT", "go:about") + "\n  ");
+    }
     f["screens/about.json"] = "{\"bg\":\"panel\",\"blocks\":[{\"type\":\"text\",\"rect\":[0,0,480,44],\"text\":\"ABOUT\"}," +
         btn(0, 276, "SCAN", "go:scan") + "," + btn(96, 276, "BACK", "back") + "," + btn(192, 276, "MANY", "go:many") + "," + btn(288, 276, "MENU", "menu") + "]}";
     std::string many;

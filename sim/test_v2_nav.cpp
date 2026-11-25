@@ -3,6 +3,7 @@
 // reachability, and the tap rules (44 px, one hold, the hit-list budget). Built with ASan/UBSan.
 #include "../ui/v2/nav.h"
 #include "../ui/layout_engine.h"
+#include "v2_min_fixture.h"
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -36,17 +37,22 @@ static std::string button(int x, int y, int w, int h, const std::string& tap) {
     return "{\"type\":\"button\",\"rect\":[" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(w) + "," + std::to_string(h) +
            "],\"label\":\"B\",\"on_tap\":\"" + tap + "\"}";
 }
-// The built-in shape: 11 classic bodies, each with a header MENU button and the DOMAIN tab.
-static Files shape() {
+// The shared classic-free shape (v2min: 11 engine screens, scan's nine go: buttons reach the rest), and "about", a plain
+// screen nothing links to until a test wires it.
+static Files shape(const std::map<std::string, std::string>& blocks = {}) { return v2min::files(manifest(allIds()), blocks); }
+static Files withAbout(const std::string& aboutBlocks) { return v2min::files(manifest(allIds() + ",\"about\""), {{"about", aboutBlocks}}); }
+// ... and the menu holding the MENU button then a go:about button, so about is reachable.
+static Files aboutReachable(const std::string& aboutBlocks) {
+    Files f = withAbout(aboutBlocks);
+    f["screens/menu.json"] = v2min::engineFile("menu", kMenuBtn + "," + button(0, 276, 96, 44, "go:about"));
+    return f;
+}
+// The classic shape (11 classic bodies, each with a header MENU button and the DOMAIN tab): only for the tests whose subject
+// is the classic block itself (deleted with it in Task 3).
+static Files classicShape() {
     Files f;
     f["theme.json"] = manifest(allIds());
     for (const char* id : kIds) f[std::string("screens/") + id + ".json"] = "{\"blocks\":[" + body(id) + "," + kMenuBtn + "," + kDomainTab + "]}";
-    return f;
-}
-static Files withAbout(const std::string& aboutBlocks) {
-    Files f = shape();
-    f["theme.json"] = manifest(allIds() + ",\"about\"");
-    f["screens/about.json"] = "{\"blocks\":[" + aboutBlocks + "]}";
     return f;
 }
 
@@ -134,22 +140,23 @@ static void classic_edges_match_v1_hits() {
     expect(all, "classic_edges_match_v1_hits: kClassicEdges == today's body hits, every screen");
 }
 
-static void reachable_builtin_shape() {
-    if (loads(shape(), "reachable_builtin_shape: loads")) expect(unreachable(T) == -1, "reachable_builtin_shape: every screen reachable");
-    Files f = shape();
-    for (const char* id : kIds) f[std::string("screens/") + id + ".json"] = "{\"blocks\":[" + body(id) + "," + kDomainTab + "]}";
-    refuses(f, "screen \"menu\" cannot be reached from \"scan\"", "reachable_builtin_shape: no MENU button anywhere");
+static void reachable_min_shape() {
+    if (loads(shape(), "reachable_min_shape: loads")) expect(unreachable(T) == -1, "reachable_min_shape: every screen reachable");
+    std::string noMenu;   // scan's go: buttons without the one to menu (the same rects as v2min::scanGo)
+    static const char* const to[9] = {"domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "files"};
+    for (int k = 0; k < 9; ++k)
+        if (strcmp(to[k], "menu")) noMenu += (noMenu.empty() ? "" : ",") + button(8 + 52 * k, 52, 44, 44, std::string("go:") + to[k]);
+    refuses(shape({{"scan", noMenu}}), "screen \"menu\" cannot be reached from \"scan\"", "reachable_min_shape: no MENU button anywhere");
 }
 
 static void unreachable_reported() {
     refuses(withAbout(button(0, 0, 100, 44, "back")), "screen \"about\" cannot be reached from \"scan\"", "unreachable_reported: about");
-    Files f = withAbout(button(0, 0, 100, 44, "back"));
-    f["screens/menu.json"] = "{\"blocks\":[" + body("menu") + "," + kMenuBtn + "," + kDomainTab + "," + button(0, 276, 96, 44, "go:about") + "]}";
+    Files f = aboutReachable(button(0, 0, 100, 44, "back"));
     if (loads(f, "unreachable_reported: go:about on menu loads")) {
         const int m = indexOf("menu"), a = indexOf("about");
-        const Block& b = T.blocks[T.screens[m].first + 3];
+        const Block& b = T.blocks[T.screens[m].first + 1];
         expect(b.tap.kind == ACT_GO && b.tap.arg == a && target(T, m, b.tap) == a, "unreachable_reported: the button's target is about");
-        expect(target(T, m, T.blocks[T.screens[m].first + 1].tap) == T.menu && target(T, a, T.blocks[T.screens[a].first].tap) == -1,
+        expect(target(T, m, T.blocks[T.screens[m].first].tap) == T.menu && target(T, a, T.blocks[T.screens[a].first].tap) == -1,
                "unreachable_reported: menu -> T.menu, back -> -1");
     }
     refuses(withAbout(button(0, 0, 100, 44, "go:detail")), "screen \"about\": block 0: go:detail needs a row (stage 4)", "unreachable_reported: go:detail");
@@ -160,7 +167,7 @@ static void unreachable_reported() {
 static void tap_size() {
     refuses(withAbout(button(0, 0, 43, 44, "back")), "screen \"about\": block 0: taps need 44x44", "tap_size: 43 wide");
     Files f = withAbout("{\"type\":\"value\",\"rect\":[0,0,44,44],\"source\":\"gps.fix\",\"on_tap\":\"back\"}");
-    f["screens/menu.json"] = "{\"blocks\":[" + body("menu") + "," + kMenuBtn + "," + kDomainTab + "," + button(0, 276, 96, 44, "go:about") + "]}";
+    f["screens/menu.json"] = v2min::engineFile("menu", kMenuBtn + "," + button(0, 276, 96, 44, "go:about"));
     loads(f, "tap_size: a 44x44 value with on_tap loads");
     refuses(withAbout("{\"type\":\"group\",\"rect\":[0,0,200,100],\"on_tap\":\"back\",\"blocks\":[" + button(0, 0, 50, 50, "back") + "]}"),
             "screen \"about\": a group with on_tap cannot hold taps", "tap_size: tap inside a tap group");
@@ -169,7 +176,7 @@ static void tap_size() {
 
 static void taps_limit_classic() {
     auto scanWith = [](int taps) {
-        Files f = shape();
+        Files f = classicShape();
         std::string b = body("scan") + "," + kMenuBtn + "," + kDomainTab;
         for (int i = 2; i < taps; ++i) b += "," + button(44 + (i - 1) * 4, 0, 44, 44, "back");
         f["screens/scan.json"] = "{\"blocks\":[" + b + "]}";
@@ -177,15 +184,16 @@ static void taps_limit_classic() {
     };
     loads(scanWith(22 - kBodyHits[C_SCAN]), "taps_limit_classic: 22 - kBodyHits[scan] taps beside the scan classic load");
     refuses(scanWith(23 - kBodyHits[C_SCAN]), "screen \"scan\": too many taps", "taps_limit_classic: one more refused");
+}
+
+static void taps_limit_plain() {
     auto aboutWith = [](int taps) {
         std::string b;
         for (int i = 0; i < taps; ++i) b += std::string(i ? "," : "") + button(i * 4, 0, 44, 44, "back");
-        Files f = withAbout(b);
-        f["screens/menu.json"] = "{\"blocks\":[" + body("menu") + "," + kMenuBtn + "," + kDomainTab + "," + button(0, 276, 96, 44, "go:about") + "]}";
-        return f;
+        return aboutReachable(b);
     };
-    loads(aboutWith(22), "taps_limit_classic: 22 on a block-only screen load");
-    refuses(aboutWith(23), "screen \"about\": too many taps", "taps_limit_classic: 23");
+    loads(aboutWith(22), "taps_limit_plain: 22 on a block-only screen load");
+    refuses(aboutWith(23), "screen \"about\": too many taps", "taps_limit_plain: 23");
 }
 
 static void one_hold() {
@@ -244,7 +252,7 @@ static void body_hits_match_v1() {
 
 static void taps_limit_per_classic() {
     auto menuWith = [](int taps) {
-        Files f = shape();
+        Files f = classicShape();
         std::string b = body("menu") + "," + kMenuBtn + "," + kDomainTab;
         for (int i = 2; i < taps; ++i) b += "," + button(44 + (i - 1) * 4, 0, 44, 44, "back");
         f["screens/menu.json"] = "{\"blocks\":[" + b + "]}";
@@ -252,22 +260,27 @@ static void taps_limit_per_classic() {
     };
     loads(menuWith(16), "taps_limit_per_classic: menu with 16 taps loads");
     refuses(menuWith(17), "screen \"menu\": too many taps", "taps_limit_per_classic: menu 17");
-    Files f = shape();
+    Files f = classicShape();
     std::string b = body("codex") + "," + kMenuBtn + "," + kDomainTab;
     for (int i = 2; i < 22 - kBodyHits[C_CODEX] + 1; ++i) b += "," + button(44 + (i - 1) * 4, 0, 44, 44, "back");
     f["screens/codex.json"] = "{\"blocks\":[" + b + "]}";
     refuses(f, "screen \"codex\": too many taps", "taps_limit_per_classic: codex one over 22 - kBodyHits");
 }
 
-// Scan is an engine screen (no classic, so no body edges); Codex can be reached only from Scan, and Domain only from Codex.
+// Scan is an engine screen; Codex can be reached only from Scan, and Domain only from Codex. The menu holds the six tile
+// buttons, so the rest is reachable (Detail by the domain list's open).
+static const char* const kTiles[] = {"echoes", "mesh", "omens", "files", "attune", "aspect"};
+static std::string tileButtons(int drop) {
+    const uieng::MenuLayout m = uieng::menu(480, 320);
+    std::string blocks;
+    for (int i = 0; i < 6; ++i)
+        if (i != drop) blocks += (blocks.empty() ? "" : ",") + button(m.cells[i].x, m.cells[i].y, m.cells[i].w, m.cells[i].h, std::string("go:") + kTiles[i]);
+    return blocks;
+}
 static Files engineReach(const std::string& scanTap) {
-    Files f;
-    f["theme.json"] = manifest(allIds());
-    for (const char* id : kIds) f[std::string("screens/") + id + ".json"] = "{\"blocks\":[" + body(id) + "]}";
-    f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[" + button(0, 276, 96, 44, "go:menu") +
-                             (scanTap.empty() ? "" : "," + button(96, 276, 96, 44, scanTap)) + "]}";
-    f["screens/codex.json"] = "{\"blocks\":[" + body("codex") + "," + button(0, 276, 96, 44, "go:domain") + "]}";
-    return f;
+    return shape({{"scan", button(0, 276, 96, 44, "go:menu") + (scanTap.empty() ? "" : "," + button(96, 276, 96, 44, scanTap))},
+                  {"menu", tileButtons(-1)},
+                  {"codex", button(0, 276, 96, 44, "go:domain")}});
 }
 static void reach_engine() {
     refuses(engineReach(""), "screen \"domain\" cannot be reached from \"scan\"", "reach_engine: no filter or go:codex -> codex (and domain) unreachable");
@@ -281,11 +294,11 @@ static void reach_engine() {
 // Stage 4: an engine Codex has no classic edges; Detail is reached through a list's open.
 static Files openReach(bool open) {
     Files f = engineReach("go:codex");
-    f["screens/codex.json"] = "{\"engine\":\"codex\",\"blocks\":[{\"type\":\"list\",\"rect\":[0,88,396,132],\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":[]" +
-                              std::string(open ? ",\"on_tap\":\"open\"" : "") + "}," + button(0, 276, 96, 44, "go:domain") + "]}";
+    f["screens/codex.json"] = v2min::engineFile("codex", "{\"type\":\"list\",\"rect\":[0,88,396,132],\"source\":\"codex.filtered\",\"row_h\":44,\"rows\":[]" +
+                              std::string(open ? ",\"on_tap\":\"open\"" : "") + "}," + button(0, 276, 96, 44, "go:domain"));
     return f;
 }
-// Any valid theme also reaches Detail through Domain's classic edge, so the check is on the codex screen's own edges.
+// Any valid theme also reaches Detail through the domain list's open, so the check is on the codex screen's own edges.
 static bool codexReachesDetail() {
     const int cs = indexOf("codex");
     const Screen& sc = T.screens[cs];
@@ -304,13 +317,15 @@ static void reach_open() {
 
 // Stage 6a (T6 carry): an engine Menu has no classic block, so its six tile buttons (go:) are the only edges to Echoes, Mesh,
 // Omens, Files, Attune and Aspect (v1's menuHits Navs). Each tile's edge counts: drop one and that screen is unreachable.
-static const char* const kTiles[] = {"echoes", "mesh", "omens", "files", "attune", "aspect"};
+// (Here scan reaches only menu, codex and domain, so dropping a tile loses its screen; attune also lost, as mesh holds no classic body.)
 static Files engineMenu(int drop) {
-    Files f = shape();
-    const uieng::MenuLayout m = uieng::menu(480, 320);
-    std::string blocks = kMenuBtn + "," + kDomainTab;
-    for (int i = 0; i < 6; ++i)
-        if (i != drop) blocks += "," + button(m.cells[i].x, m.cells[i].y, m.cells[i].w, m.cells[i].h, std::string("go:") + kTiles[i]);
+    return shape({{"scan", button(0, 276, 96, 44, "go:menu") + "," + button(96, 276, 96, 44, "go:codex") + "," + button(192, 276, 96, 44, "go:domain")},
+                  {"menu", tileButtons(drop)}});
+}
+// The same with mesh a classic body (v1 node-tune reached attune from it): the classic-subject check, deleted with the block.
+static Files classicEngineMenu(int drop) {
+    Files f = classicShape();
+    std::string blocks = kMenuBtn + "," + kDomainTab + (drop < 0 ? "" : "," + tileButtons(drop));
     f["screens/menu.json"] = "{\"engine\":\"menu\",\"blocks\":[" + blocks + "]}";
     return f;
 }
@@ -326,17 +341,18 @@ static void reach_engine_menu() {
         }
         expect(n == 6, "reach_engine_menu: the six tiles are the menu's edges to their screens");
     }
-    for (int i = 0; i < 6; ++i)   // attune is also reached by mesh's classic body (v1 node-tune): its tile alone is not its only edge
-        if (strcmp(kTiles[i], "attune"))
-            refuses(engineMenu(i), (std::string("screen \"") + kTiles[i] + "\" cannot be reached from \"scan\"").c_str(),
-                    std::string("reach_engine_menu: without the ") + kTiles[i] + " tile");
-    if (loads(engineMenu(4), "reach_engine_menu: without the attune tile, mesh's body still reaches attune"))
-        expect(unreachable(T) == -1, "reach_engine_menu: (mesh's classic edge)");
+    for (int i = 0; i < 6; ++i)
+        refuses(engineMenu(i), (std::string("screen \"") + kTiles[i] + "\" cannot be reached from \"scan\"").c_str(),
+                std::string("reach_engine_menu: without the ") + kTiles[i] + " tile");
+    // classic subject: mesh's classic body still reaches attune with its tile gone (the shape also gives every screen a MENU button)
+    {   Files f = classicEngineMenu(4);
+        if (loads(f, "reach_engine_menu: without the attune tile, mesh's classic body still reaches attune"))
+            expect(unreachable(T) == -1, "reach_engine_menu: (mesh's classic edge)"); }
 }
 
 int main() {
-    parse_actions(); classic_edges_match_v1_hits(); reachable_builtin_shape(); unreachable_reported(); tap_size();
-    taps_limit_classic(); one_hold(); button_needs_tap(); stage1_full_classics_reachable();
+    parse_actions(); classic_edges_match_v1_hits(); reachable_min_shape(); unreachable_reported(); tap_size();
+    taps_limit_classic(); taps_limit_plain(); one_hold(); button_needs_tap(); stage1_full_classics_reachable();
     body_hits_match_v1(); taps_limit_per_classic(); reach_engine(); reach_open(); reach_engine_menu();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

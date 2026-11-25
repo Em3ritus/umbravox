@@ -4,6 +4,7 @@
 #include "../ui/v2/assets.h"
 #include "artfix.h"
 #include "fontfix.h"
+#include "v2_min_fixture.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -37,21 +38,13 @@ static int live = 0, allocs = 0, failAt = 0;
 static void* countAlloc(size_t n) { ++allocs; if (failAt && allocs == failAt) return nullptr; ++live; return malloc(n); }
 static void countFree(void* p) { if (p) { --live; free(p); } }
 
-static const char* const kIds[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files"};
 static std::string bytes(const std::vector<uint8_t>& v) { return std::string(v.begin(), v.end()); }
 
-// A theme: the 11 full-panel classics, menu as a body with a go:x button, block-only "x" with the given blocks.
+// A theme: the v2min set (11 engine screens), menu holding a go:x button, block-only "x" with the given blocks.
 static Fake theme(const std::string& xBlocks, const std::string& assets) {
     Fake k;
-    std::string ids;
-    for (const char* id : kIds) {
-        ids += std::string("\"") + id + "\",";
-        k.f[std::string("screens/") + id + ".json"] = std::string("{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"") + id + "\"}]}";
-    }
-    k.f["theme.json"] = "{\"format\":2,\"board\":\"waveshare35\",\"name\":\"ART\",\"start\":\"scan\",\"screens\":[" + ids + "\"x\"]" + assets + "}";
-    k.f["screens/menu.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,44,480,230],\"screen\":\"menu\"},"
-                               "{\"type\":\"button\",\"rect\":[0,276,96,44],\"label\":\"X\",\"on_tap\":\"go:x\"}]}";
-    k.f["screens/x.json"] = "{\"blocks\":[" + xBlocks + "]}";
+    k.f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"ART\",\"start\":\"scan\",\"screens\":[" + v2min::ids() + ",\"x\"]" + assets + "}",
+                       {{"menu", "{\"type\":\"button\",\"rect\":[0,276,96,44],\"label\":\"X\",\"on_tap\":\"go:x\"}"}, {"x", xBlocks}});
     return k;
 }
 static std::string picture(int x, int y, int w, int h, const char* art) {
