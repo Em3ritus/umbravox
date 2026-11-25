@@ -96,8 +96,8 @@ static void valid_theme_loads() {
     bool eng = true;
     for (int i = 0; i < T.nScreens; ++i) eng &= T.screens[i].engine == i && T.wraps(i) == i;   // kIds is in C_* order
     expect(eng, "valid_theme_loads: every screen is the engine screen of its own id");
-    expect(T.screens[indexOf("scan")].n == 9 && T.screens[indexOf("codex")].n == 1 && T.screens[indexOf("domain")].n == 1 && T.nBlocks == 11,
-           "valid_theme_loads: scan holds 9 blocks, codex 1, domain 1, the rest none");
+    expect(T.screens[indexOf("scan")].n == 9 && T.screens[indexOf("codex")].n == 1 && T.screens[indexOf("domain")].n == 1 && T.nBlocks == 19,
+           "valid_theme_loads: scan holds 9 blocks, codex 1, domain 1, the other eight one filler each (19)");
 }
 
 // The shared fixture itself (sim/v2_min_fixture.h): it loads, every screen is reachable, and its two edges to Detail are
@@ -105,9 +105,9 @@ static void valid_theme_loads() {
 static void min_fixture_loads() {
     Files f = v2min::files(manifest(allIds())); char why[96];
     expect(run(f, why), std::string("min_fixture_loads: loads (") + why + ")");
-    bool eng = T.nScreens == 11 && T.nBlocks == 11;
+    bool eng = T.nScreens == 11 && T.nBlocks == 19;
     for (int i = 0; i < T.nScreens && i < 11; ++i) eng &= T.screens[i].engine == i;
-    expect(eng, "min_fixture_loads: 11 screens, each engine == i in kIds order; 11 blocks");
+    expect(eng, "min_fixture_loads: 11 screens, each engine == i in kIds order; 19 blocks");
     expect(v2nav::unreachable(T) == -1, "min_fixture_loads: every screen reachable");
     {   Files g = v2min::files(manifest(allIds()));
         std::string noOmens = v2min::scanGo();
@@ -116,8 +116,8 @@ static void min_fixture_loads() {
         g = v2min::files(manifest(allIds()), {{"scan", noOmens}});
         expect(run(g, why) == false && !strcmp(why, "screen \"omens\" cannot be reached from \"scan\""),
                std::string("min_fixture_loads: without scan's go:omens button omens is unreachable (") + why + ")"); }
-    {   Files g = v2min::files(manifest(allIds()), {{"codex", ""}});
-        expect(run(g, why), std::string("min_fixture_loads: codex with no blocks still loads, Domain's edge reaches Detail (") + why + ")"); }
+    {   Files g = v2min::files(manifest(allIds()), {{"codex", v2min::filler()}});
+        expect(run(g, why), std::string("min_fixture_loads: codex without its list still loads, Domain's edge reaches Detail (") + why + ")"); }
 }
 
 static void start_not_first() {
@@ -172,7 +172,6 @@ static void refusals() {
     { Files f = valid(); f["theme.json"] = manifest(allIds() + ",\"menu\""); refuses(f, "screen \"menu\" listed twice", "duplicate id"); }
     { Files f = valid(); f["theme.json"] = manifest(allIds(), "", "nowhere"); refuses(f, "start screen \"nowhere\" not listed", "start not listed"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[]}"; refuses(f, "screen \"scan\": no blocks", "no blocks"); }
-    { Files f = valid(); f["theme.json"] = manifest(allIds() + ",\"x\""); f["screens/x.json"] = "{\"blocks\":[]}"; refuses(f, "screen \"x\": no blocks", "no blocks on a plain screen"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"table\",\"rect\":[0,0,480,320]}]}"; refuses(f, "screen \"scan\": unknown block type \"table\"", "unknown type"); }
     { Files f = classicValid(); f["screens/scan.json"] = screenFile("grimoire"); refuses(f, "screen \"scan\": unknown classic screen \"grimoire\"", "unknown classic"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[{\"type\":\"text\",\"rect\":[0,0,480],\"text\":\"A\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect 3 ints"); }

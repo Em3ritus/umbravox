@@ -44,6 +44,8 @@ inline std::string domainOpen() {
     return "{\"type\":\"list\",\"rect\":[8,104,312,132],\"source\":\"domain.rows\",\"row_h\":44,\"on_tap\":\"open\","
            "\"rows\":[{\"kind\":\"text\",\"rect\":[10,6,200,30],\"field\":\"label\"}]}";
 }
+// Every otherwise-empty engine screen holds this one inert block (an engine screen needs at least one block).
+inline std::string filler() { return "{\"type\":\"text\",\"rect\":[8,8,40,12],\"text\":\"-\"}"; }
 inline std::string engineFile(const std::string& id, const std::string& blocks) {
     return "{\"engine\":\"" + id + "\",\"blocks\":[" + blocks + "]}";
 }
@@ -60,6 +62,7 @@ inline Files files(const std::string& manifestJson, const std::map<std::string, 
         else if (!strcmp(id, "domain")) b = domainOpen();
         auto it = blocks.find(id);
         if (it != blocks.end()) b = it->second;
+        if (b.empty()) b = filler();
         f[std::string("screens/") + id + ".json"] = engineFile(id, b);
     }
     for (const auto& e : blocks) {

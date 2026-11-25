@@ -811,7 +811,7 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
         if (!r.ok()) return jsonFail(c.why, c.whyCap, c.path, r);
     }
     if (!r.ok() || !r.end()) return jsonFail(c.why, c.whyCap, c.path, r);
-    if (!sawBlocks || (n == 0 && !sawEngine)) return say(c.why, c.whyCap, "%s: no blocks", c.label);   // an engine screen may hold none
+    if (!sawBlocks || n == 0) return say(c.why, c.whyCap, "%s: no blocks", c.label);
     return true;
 }
 
@@ -908,7 +908,7 @@ bool classicRules(Ctx& c, const Screen& sc, bool (&used)[C_N]) {
         if (used[w] && (sc.engine < C_N || (c.engines & (1u << w)))) return say(c.why, c.whyCap, "%s is wrapped twice", kKinds[w]);
         if (sc.engine < C_N) { used[w] = true; c.engines = (uint16_t)(c.engines | 1u << w); }
     }
-    if (!sc.n || b[0].type != B_CLASSIC) return true;   // (an engine screen may hold no blocks: b[0] is then the next file's)
+    if (b[0].type != B_CLASSIC) return true;
     for (int i = 1; i < sc.n; ++i)
         if (overlaps(b[i].r, b[0].r)) return say(c.why, c.whyCap, "%s: block %d overlaps the classic block", c.label, i);
     if (used[b[0].classic]) return say(c.why, c.whyCap, "classic screen \"%s\" used twice", kKinds[b[0].classic]);
