@@ -6,7 +6,7 @@
 // (sim/v2_loop.h, one 4-strip slice per pass) composes v2.
 //   v1: composeStrip over 16-row strips of the whole panel
 //   v2: Runner::present + v2frame::slice
-// Exit 1 when v2 composes more pixels in total than v1, or its median time per frame is over 1.08x v1's (min of 9 interleaved runs of medians).
+// Exit 1 when v2 composes more pixels in total than v1, or the median over 7 interleaved repeats of its per-repeat time ratio (10-frame samples) is over 1.08x v1.
 #include "../ui/v2/runner.h"
 #include "../ui/v2/frame.h"
 #include "../ui/v2/builtin.h"
@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-constexpr int W = 480, H = 320, FRAMES = 100, REPEATS = 9;
+constexpr int W = 480, H = 320, FRAMES = 200, REPEATS = 7, GROUP = 10;
 using Clock = std::chrono::steady_clock;
 static uint32_t usSince(Clock::time_point t) { return (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t).count(); }
 
@@ -92,11 +92,15 @@ static Run runV2(const Case& c, const v2theme::Theme& builtin) {
     return out;
 }
 
+// A sample is GROUP consecutive drawn frames summed (about 2 ms of work for the card cases, not one 200 us frame): the median
+// of those samples, in us per GROUP frames.
 static uint32_t median(const Run& r) {
     std::vector<uint32_t> v;
     for (size_t i = 0; i < r.us.size(); ++i) if (r.drawn[i]) v.push_back(r.us[i]);
-    std::sort(v.begin(), v.end());
-    return v.empty() ? 0 : v[v.size() / 2];
+    std::vector<uint32_t> g;
+    for (size_t i = 0; i + GROUP <= v.size(); i += GROUP) { uint32_t t = 0; for (int k = 0; k < GROUP; ++k) t += v[i + (size_t)k]; g.push_back(t); }
+    std::sort(g.begin(), g.end());
+    return g.empty() ? 0 : g[g.size() / 2];
 }
 static uint64_t total(const std::vector<uint32_t>& v) { uint64_t s = 0; for (uint32_t x : v) s += x; return s; }
 
@@ -104,14 +108,24 @@ static uint64_t total(const std::vector<uint32_t>& v) { uint64_t s = 0; for (uin
 static int limitPct() { const char* e = getenv("BENCH_PCT"); return e ? atoi(e) : 108; }
 
 static bool gate(const Case& c, uint8_t theme, const v2theme::Theme& builtin) {
-    Run a = runV1(c), b = runV2(c, builtin);
-    uint32_t ma = median(a), mb = median(b);
-    // v1 and v2 interleaved, REPEATS times, the minimum of each side's per-run median: the least disturbed run of each.
-    for (int k = 1; k < REPEATS; ++k) { ma = std::min(ma, median(runV1(c))); mb = std::min(mb, median(runV2(c, builtin))); }
+    // v1 and v2 interleaved, REPEATS times. Each repeat gives one ratio (v2 median sample over v1's, both timed back to back
+    // under the same conditions); the gate is the median of those ratios, so one lucky or unlucky run of either side cannot
+    // decide it. The times printed are the minimum of each side's samples.
+    Run a, b;
+    uint32_t ma = 0, mb = 0;
+    std::vector<uint32_t> ratio;   // per-mille
+    for (int k = 0; k < REPEATS; ++k) {
+        Run ra = runV1(c), rb = runV2(c, builtin);
+        const uint32_t x = median(ra), y = median(rb);
+        ratio.push_back(x ? (uint32_t)((uint64_t)y * 1000 / x) : 0);
+        if (k == 0) { a = ra; b = rb; ma = x; mb = y; } else { ma = std::min(ma, x); mb = std::min(mb, y); }
+    }
+    std::sort(ratio.begin(), ratio.end());
+    const uint32_t mr = ratio[ratio.size() / 2];
     const uint64_t ta = total(a.drawn), tb = total(b.drawn);
-    const bool pass = !b.drawn.empty() && tb <= ta && (uint64_t)mb * 100 <= (uint64_t)ma * (uint64_t)limitPct();
-    printf("  %-20s %-14s v1 %9llu px med %5u us | v2 %9llu px med %5u us  frames %zu/%zu  %s (time %u%%)\n", c.name.c_str(), pal::header(theme),
-           (unsigned long long)ta, ma, (unsigned long long)tb, mb, a.drawn.size(), b.drawn.size(), pass ? "ok" : "FAIL", ma ? mb * 100 / ma : 0);
+    const bool pass = !b.drawn.empty() && tb <= ta && mr <= (uint32_t)limitPct() * 10;
+    printf("  %-20s %-14s v1 %9llu px min %6u us | v2 %9llu px min %6u us  frames %zu/%zu  %s (time %u%%)\n", c.name.c_str(), pal::header(theme),
+           (unsigned long long)ta, ma, (unsigned long long)tb, mb, a.drawn.size(), b.drawn.size(), pass ? "ok" : "FAIL", mr / 10);
     return pass;
 }
 
@@ -171,7 +185,7 @@ int main() {
     static v2theme::Theme builtin;
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("bench_v2_settings: built-in theme did not load\n"); return 1; }
-    printf("bench_v2_settings: %d frames per case (controls on, the board's loop shape); drawn px and median us per frame (min of 9 interleaved runs of medians)\n", FRAMES);
+    printf("bench_v2_settings: %d frames per case (controls on, the board's loop shape); drawn px and us per 10 frames (gate: median of 7 interleaved per-run ratios; shown: minimums)\n", FRAMES);
     bool ok = true;
     for (uint8_t theme : {(uint8_t)pal::TH_UMBRAVOX, (uint8_t)pal::TH_BAPH0MAU5, (uint8_t)pal::TH_COSMICMUFFIN}) {
         pal::setTheme(theme);
