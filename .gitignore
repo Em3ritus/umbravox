@@ -134,6 +134,7 @@ sim/bench_art
 sim/bench_v2_scan
 sim/bench_v2_lists
 sim/bench_v2_menu_detail
+sim/bench_v2_settings
 sim/test_art_draw
 
 sim/test_sight_order
