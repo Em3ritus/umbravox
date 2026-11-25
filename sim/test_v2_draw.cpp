@@ -803,6 +803,102 @@ static void attune_longest_strings() {
            "attune_longest_strings: tab 7 reads NODES' cards (v1 clamps)");
 }
 
+
+// ---- stage 6b Task 9: Aspect's sources and modes ----
+static const uint64_t ASPECT_MODES = [] { uint64_t m = 0; for (int i = v2data::M_ASPECT_CARDS; i <= v2data::M_ASPECT_C3_TAP; ++i) m |= 1ull << i; return m; }();
+
+static void aspect_sources_per_state() {
+    using namespace v2data;
+    for (const v2sf::ANamed& st : v2sf::aspectStates()) {
+        aspr::ControlText want; aspr::controlText(st.sc, want);
+        Ctx withText{}; withText.sc.aspect = &st.sc; withText.atext = &want;
+        Ctx local{}; local.sc.aspect = &st.sc;
+        bool text = true, tone = true;
+        std::string bad;
+        for (const Ctx* d : {&withText, &local}) {
+            for (int k = 0; k < 4; ++k) {
+                Tone t0, t1;
+                const std::string a = readS((Src)(S_ASPECT_C0_TITLE + 2 * k), *d, t0), b = readS((Src)(S_ASPECT_C0_VALUE + 2 * k), *d, t1);
+                if (a != want.title[k] || b != want.value[k]) { text = false; bad += " card" + std::to_string(k); }
+                if (t0 != T_NEUTRAL || t1 != (want.enabled[k] ? T_NEUTRAL : T_OFF)) { tone = false; bad += " tone:card" + std::to_string(k); }
+            }
+            Tone t0, t1, t2, t3, t4;
+            const std::string a = readS(S_ASPECT_ED_TITLE, *d, t0), b = readS(S_ASPECT_ED_VALUE, *d, t1), c = readS(S_ASPECT_ED_NOTE, *d, t2),
+                              e = readS(S_ASPECT_ED_DEFAULT, *d, t3), f = readS(S_ASPECT_PAD_STATUS, *d, t4);
+            if (a != want.edTitle || b != want.edValue || c != want.edNote || e != want.dflt || f != want.status) { text = false; bad += " editor"; }
+            if (t0 != T_NEUTRAL || t1 != T_NEUTRAL || t3 != T_NEUTRAL || t4 != T_NEUTRAL || t2 != (want.edNote[0] && want.error ? T_WARN : T_NEUTRAL)) { tone = false; bad += " tone:editor"; }
+        }
+        const std::string n = "aspect_sources_per_state " + st.name;
+        expect(text, n + ": every source equals aspr::controlText" + bad);
+        expect(tone, n + ": tones per Names (value off when not enabled, note warn on error)");
+    }
+    auto rd = [](const char* name, Src s) {
+        for (const v2sf::ANamed& st : v2sf::aspectStates()) if (st.name == name) {
+            Ctx d{}; d.sc.aspect = &st.sc; Tone t; return readS(s, d, t);
+        }
+        return std::string("<no such state>");
+    };
+    expect(rd("tab0", S_ASPECT_C0_TITLE) == "BRIGHTNESS" && rd("tab0", S_ASPECT_C0_VALUE) == "80%", "aspect_sources_per_state: spot: BRIGHTNESS / 80%");
+    expect(rd("tab_neg", S_ASPECT_C0_TITLE) == "BRIGHTNESS" && rd("tab5", S_ASPECT_C3_TITLE) == "LABELS", "aspect_sources_per_state: spot: the tab clamps");
+    expect(rd("editor6_error", S_ASPECT_ED_NOTE) == "WRITE FAILED - RETRY DONE" && rd("editor6", S_ASPECT_ED_DEFAULT) == "DEFAULT", "aspect_sources_per_state: spot: error note, DEFAULT");
+    expect(rd("pad_pressed", S_ASPECT_PAD_STATUS) == "X 120  Y 150  PRESSED" && rd("pad_pressed", S_ASPECT_ED_DEFAULT) == "CLEAR", "aspect_sources_per_state: spot: pad status, CLEAR");
+    Ctx none{}; bool empty = true; Tone t;
+    for (int s = S_ASPECT_C0_TITLE; s <= S_ASPECT_PAD_STATUS; ++s) empty = empty && readS((Src)s, none, t).empty() && t == T_NEUTRAL;
+    expect(empty && (v2draw::modeBits(none) & ASPECT_MODES) == 0, "aspect_sources_per_state: no scene: empty, neutral, no mode");
+    char got[160]; Tone t5;
+    Ctx d0{}; d0.sc.aspect = &v2sf::aspectStates()[0].sc;
+    v2data::read(S_ASPECT_C0_TITLE, d0, got, 5, t5);
+    expect(!strcmp(got, "BRIG"), "aspect_sources_per_state: a 5-byte cap holds 4 chars");
+}
+
+static void aspect_modes_per_state() {
+    using namespace v2data;
+    for (const v2sf::ANamed& st : v2sf::aspectStates()) {
+        aspr::ControlText want; aspr::controlText(st.sc, want);
+        Ctx withText{}; withText.sc.aspect = &st.sc; withText.atext = &want;
+        Ctx local{}; local.sc.aspect = &st.sc;
+        const uint64_t bits = v2draw::modeBits(withText) & ASPECT_MODES, lbits = v2draw::modeBits(local) & ASPECT_MODES;
+        const auto& v = st.sc.control;
+        const bool pad = v.editor == 4, editor = v.editor >= 0 && v.editor != 4;
+        const bool bc = bits & (1ull << M_ASPECT_CARDS), be = bits & (1ull << M_ASPECT_EDITOR), bp = bits & (1ull << M_ASPECT_PAD);
+        const std::string n = "aspect_modes_per_state " + st.name;
+        expect(bc + be + bp == 1 && bp == pad && be == editor && bc == (!pad && !editor) && bits == lbits,
+               n + ": exactly one of cards / editor / pad (pad iff editor 4, editor iff editor >= 0 and != 4)");
+        const int tab = std::max(0, std::min(2, v.tab));
+        bool slots = true;
+        for (int k = 0; k < 4; ++k) {
+            const bool en = bits & (1ull << (M_ASPECT_C0_ENABLED + k)), tap = bits & (1ull << (M_ASPECT_C0_TAP + k));
+            if (!bc) { if (en || tap) slots = false; }
+            else if (en != displayctl::cardEnabled(tab * 4 + k, v.sensitivity, st.sc.alertLive) || tap != displayctl::cardTaps(tab, k, v.sensitivity, st.sc.alertLive)) slots = false;
+            if (bc && en != want.enabled[k]) slots = false;
+        }
+        expect(slots, n + ": .enabled = cardEnabled, .tap = cardTaps, both off outside the cards view");
+        bool views = true;
+        for (int m = M_ASPECT_CARDS; m <= M_ASPECT_C3_TAP; ++m) {
+            const Mode w = viewOf((Mode)m);
+            if (!(bits & (1ull << m))) continue;
+            if (w == M_NONE || !(bits & (1ull << w))) views = false;
+        }
+        expect(views, n + ": viewOf holds (every mode that is on lives in the view that is on)");
+    }
+}
+
+// Review Focus 5 (Aspect half): the longest real strings reach the sources whole.
+static void aspect_longest_strings() {
+    using namespace v2data;
+    auto rd = [](const char* name, Src s) {
+        for (const v2sf::ANamed& st : v2sf::aspectStates()) if (st.name == name) {
+            Ctx d{}; d.sc.aspect = &st.sc; Tone t; return readS(s, d, t);
+        }
+        return std::string("<no such state>");
+    };
+    expect(strlen(v2sf::longTheme()) == 20, "aspect_longest_strings: the fixture theme name is 20 chars");
+    expect(rd("longest_theme", S_ASPECT_ED_VALUE) == v2sf::longTheme(), "aspect_longest_strings: a 20-char pack theme name in the THEME editor");
+    expect(rd("longest_cards", S_ASPECT_C0_VALUE) == v2sf::longTheme() && rd("longest_cards", S_ASPECT_C1_VALUE) == v2sf::longTheme() &&
+           rd("longest_cards", S_ASPECT_C2_VALUE) == v2sf::longTheme(), "aspect_longest_strings: 20-char THEME / SWEEP / ALERT STYLE on their cards");
+    expect(rd("editor6_factory", S_ASPECT_ED_VALUE) == "FACTORY" && rd("tab1", S_ASPECT_C2_VALUE) == "12", "aspect_longest_strings: FACTORY and a number");
+}
+
 // v2proj::menu / detail equal uiproj::menu / detail (as stage 5's mesh): the same scene, field for field.
 static bool sameMenu(const menr::MenuScene& a, const menr::MenuScene& b) {
     bool status = true, body = true;
@@ -1046,7 +1142,7 @@ int main() {
     sources_text_and_tone(); text_align(); text_clipped_to_rect(); underline_when(); button_looks(); picture_frames(); ring_steps();
     hidden_block_draws_nothing(); para_page(); para_align();
     map_block_equals_v1(); map_block_inks(); map_block_moved(); para_fit(); mode16(); mode64();
-    detail_sources_per_state(); menu_modes(); detail_longest_strings(); attune_sources_per_state(); attune_modes_per_state(); attune_longest_strings(); projection_matches_v1();
+    detail_sources_per_state(); menu_modes(); detail_longest_strings(); attune_sources_per_state(); attune_modes_per_state(); attune_longest_strings(); aspect_sources_per_state(); aspect_modes_per_state(); aspect_longest_strings(); projection_matches_v1();
     chart_block_equals_v1(); chart_block_moved(); band_ink(); value_clip();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

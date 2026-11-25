@@ -22,6 +22,7 @@ namespace domr { struct DomainScene; }
 namespace menr { struct MenuScene; }
 namespace detr { struct DetailScene; struct DetailText; }
 namespace atnr { struct AttuneScene; }
+namespace aspr { struct AspectScene; struct ControlText; }
 namespace settingsctl { struct Text; }
 namespace v2pick { class Picker; }
 namespace v2ctx { struct Context; }
@@ -244,6 +245,7 @@ struct Scenes {
     const mshr::MeshScene* mesh = nullptr; const domr::DomainScene* domain = nullptr;   // stage 5
     const menr::MenuScene* menu = nullptr; const detr::DetailScene* detail = nullptr;   // stage 6a
     const atnr::AttuneScene* attune = nullptr;   // stage 6b: its `control` (settingsctl::Data) is what Attune reads
+    const aspr::AspectScene* aspect = nullptr;   // stage 6b: its `control` (displayctl::State) and names are what Aspect reads
 };
 
 // What the sources read: the current screen's chrome state, its engine scenes (sc; each null off that engine screen),
@@ -258,6 +260,7 @@ struct Ctx {
     const detr::DetailText* dtext = nullptr;  // stage 6a (plan decision 2): the Detail text, formatted once per present by the
                                               // runner (null: the sources format it from sc.detail themselves, slower but equal)
     const settingsctl::Text* stext = nullptr; // stage 6b: Attune's text likewise (null: the sources format it from sc.attune)
+    const aspr::ControlText* atext = nullptr; // stage 6b: Aspect's text likewise (null: the sources format it from sc.aspect)
     int paraCols = 38;   // its columns, for omens.detail_page's page count (v1 Omens: 38; the runner sets it from the block)
 };
 

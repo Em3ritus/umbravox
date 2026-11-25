@@ -36,6 +36,7 @@
 #include "../omens_render.h"   // omnr::detailLines (alertDetailPage)
 #include "../mesh_render.h"    // mshr::PageText: one per present on the Mesh screen
 #include "../attune_render.h"  // settingsctl::Text: one per present on the Attune screen
+#include "../aspect_render.h"  // aspr::ControlText: one per present on the Aspect screen
 #include "../detail_render.h"  // detr::DetailText: one per present on the Detail screen
 
 namespace v2run {
@@ -176,6 +177,10 @@ public:
         if (d0.sc.attune && !d0.stext) { settingsctl::text(d0.sc.attune->control, settingsText_); settingsOk_ = true; }
         else settingsOk_ = false;
         if (settingsOk_ && d0.sc.attune && !d0.stext) d0.stext = &settingsText_;
+        // Aspect's likewise, read through Ctx::atext.
+        if (d0.sc.aspect && !d0.atext) { aspr::controlText(*d0.sc.aspect, aspectText_); aspectOk_ = true; }
+        else aspectOk_ = false;
+        if (aspectOk_ && d0.sc.aspect && !d0.atext) d0.atext = &aspectText_;
         const uint64_t bits = v2draw::modeBits(d0);          // first: which list and para are shown follows the modes
         const bool flip = bits != modeBits_;
         const uint64_t wasBits = modeBits_;
@@ -660,6 +665,8 @@ private:
     bool detailOk_ = false;          // detailText_ was formatted from a Detail scene
     settingsctl::Text settingsText_{};  // stage 6b: the Attune text of the last present (PSRAM, as detailText_)
     bool settingsOk_ = false;           // settingsText_ was formatted from an Attune scene
+    aspr::ControlText aspectText_{};    // stage 6b: the Aspect text of the last present (PSRAM, as settingsText_)
+    bool aspectOk_ = false;             // aspectText_ was formatted from an Aspect scene
     uint64_t modeBits_ = 1;      // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
     uint8_t modeGen_ = 0;        // stage 4b: mode flips so far (in "v2" hit payloads: a hit from before a flip is refused)
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";

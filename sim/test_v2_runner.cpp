@@ -1355,6 +1355,39 @@ static void attune_text_once() {
     expect(!strcmp(r.state(value).text, ""), "attune_text_once: no Attune scene: the value reads empty");
 }
 
+// ---- stage 6b Task 9: one aspr::ControlText per present ----
+static v2theme::Theme AS;
+static void aspect_text_once() {
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    aspr::AspectScene sc = v2sf::aspectStates()[0].sc;   // tab 0, BRIGHTNESS 80%
+    v2run::Runner r;
+    r.begin(&AS, &builtin);
+    r.go(AS.screenFor(v2theme::C_ASPECT));
+    v2data::Ctx d{&chrome, {}, nullptr};
+    d.sc.aspect = &sc;
+    r.present(d, 10020, false, -1, -1, false, esc, 0);
+    auto blockOf = [&](v2data::Src src) { const v2theme::Screen& s = AS.screens[r.screen()]; for (int i = 0; i < s.n; ++i) if (AS.blocks[s.first + i].source == src) return i; return -1; };
+    const int title = blockOf(v2data::S_ASPECT_C0_TITLE), value = blockOf(v2data::S_ASPECT_C0_VALUE);
+    expect(title >= 0 && value >= 0 && !strcmp(r.state(title).text, "BRIGHTNESS") && !strcmp(r.state(value).text, "80%"),
+           "aspect_text_once: the values read the cards");
+    const std::vector<uint16_t> before = meshFrame(r, d);
+    sc.brightness = 90;   // in place, NO present: compose still reads the text formatted at the present
+    expect(meshFrame(r, d) == before, "aspect_text_once: compose after an in-place scene change draws the present's text");
+    r.present(d, 10040, false, -1, -1, false, esc, 0);
+    expect(!strcmp(r.state(value).text, "90%"), "aspect_text_once: the next present formats the new text");
+    expect(meshFrame(r, d) != before, "aspect_text_once: and the frame follows it");
+    aspr::ControlText own; aspr::controlText(v2sf::aspectStates()[1].sc, own);
+    snprintf(own.value[0], sizeof own.value[0], "MINE");
+    v2data::Ctx d2{&chrome, {}, nullptr};
+    d2.sc.aspect = &sc; d2.atext = &own;
+    r.present(d2, 10060, false, -1, -1, false, esc, 0);
+    expect(!strcmp(r.state(value).text, "MINE"), "aspect_text_once: a ControlText the caller hands wins");
+    v2data::Ctx d3{&chrome, {}, nullptr};
+    r.present(d3, 10080, false, -1, -1, false, esc, 0);
+    expect(!strcmp(r.state(value).text, ""), "aspect_text_once: no Aspect scene: the value reads empty");
+}
+
 static void mesh_one_page_text_per_present() {
     scanr::ChromeState chrome;
     v2esc::Detector esc;
@@ -2205,6 +2238,11 @@ int main() {
                                       "{\"type\":\"value\",\"rect\":[8,76,200,10],\"source\":\"attune.card0.value\"}";
         if (!v2lfix::loadEngines(AT, {{"attune", atBlocks}}, why)) { printf("  FAIL attune theme: %s\n", why); return 1; } }
     attune_text_once();
+    {   char why[96] = "";
+        const std::string asBlocks = "{\"type\":\"value\",\"rect\":[8,60,200,10],\"source\":\"aspect.card0.title\"},"
+                                      "{\"type\":\"value\",\"rect\":[8,76,200,10],\"source\":\"aspect.card0.value\"}";
+        if (!v2lfix::loadEngines(AS, {{"aspect", asBlocks}}, why)) { printf("  FAIL aspect theme: %s\n", why); return 1; } }
+    aspect_text_once();
     mesh_one_page_text_per_present(); idle_present_throttled();
     hidden_blocks_have_no_taps(); alert_test_moves_to_scan(); detail_survives_evict(); page_in_detail(); detail_page_step(); window_rows_in_mode();
     if (!makeEngineMenu()) { printf("  FAIL engine menu theme load\n"); return 1; }

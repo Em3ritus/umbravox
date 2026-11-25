@@ -14,6 +14,7 @@
 #include "../menu_render.h"
 #include "../detail_render.h"
 #include "../attune_render.h"
+#include "../aspect_render.h"
 #include <algorithm>
 #include <stdio.h>
 #include <string.h>
@@ -230,6 +231,62 @@ bool attuneMode(Mode m, const Ctx& d) {
     return id >= 0 && (!live || settingsctl::live(id));
 }
 
+// Aspect's text (stage 6b): the runner's, formatted once per present (d.atext), else formatted here from the scene (equal,
+// slower). As attuneLocal, the fallback's ControlText lives in a function that is never inlined. f gets null with no scene.
+template <class F>
+__attribute__((noinline)) auto aspectLocal(const Ctx& d, F f) -> decltype(f(nullptr)) {
+    aspr::ControlText local;
+    aspr::controlText(*d.sc.aspect, local);
+    return f(&local);
+}
+template <class F>
+auto withAspectText(const Ctx& d, F f) -> decltype(f(nullptr)) {
+    if (!d.sc.aspect) return f(nullptr);
+    if (d.atext) return f(d.atext);
+    return aspectLocal(d, f);
+}
+
+// aspect.* (values): each reads its one ControlText field. A card's value is off when the card is not enabled (v1 draws it
+// dim); the editor note is warn on a write error; every other string is neutral (their block's ink).
+void aspectValue(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
+    withAspectText(d, [&](const aspr::ControlText* t) {
+        if (!t) return;
+        const char* v = "";
+        uint8_t tn = v2theme::T_NEUTRAL;
+        if (s == S_ASPECT_ED_TITLE) v = t->edTitle;
+        else if (s == S_ASPECT_ED_VALUE) v = t->edValue;
+        else if (s == S_ASPECT_ED_NOTE) { v = t->edNote; if (t->edNote[0] && t->error) tn = v2theme::T_WARN; }
+        else if (s == S_ASPECT_ED_DEFAULT) v = t->dflt;
+        else if (s == S_ASPECT_PAD_STATUS) v = t->status;
+        else {
+            const int k = (s - S_ASPECT_C0_TITLE) / 2, f = (s - S_ASPECT_C0_TITLE) % 2;
+            if (k >= 0 && k < 4) {
+                v = f == 0 ? t->title[k] : t->value[k];
+                if (f == 1 && !t->enabled[k]) tn = v2theme::T_OFF;
+            }
+        }
+        snprintf(text, cap, "%s", v);
+        tone = tn < v2theme::T_N ? (Tone)tn : v2theme::T_NEUTRAL;
+    });
+}
+
+// Aspect's modes (stage 6b, plan decisions 4 and Names): exactly one of cards / editor / pad (pad iff editor 4, editor iff an
+// editor id >= 0 other than 4); in the cards view each card of the clamped tab is enabled by v1's draw rule and tap by its hit
+// rule (displayctl::cardEnabled / cardTaps); in the other views no card mode is on. Read from the scene alone, no text.
+bool aspectMode(Mode m, const Ctx& d) {
+    if (!d.sc.aspect) return false;
+    const aspr::AspectScene& a = *d.sc.aspect;
+    const displayctl::State& x = a.control;
+    const bool pad = x.editor == 4, ed = x.editor >= 0 && !pad;   // v1 draws the editor for any editor >= 0 (an id past 11 has no text)
+    if (m == M_ASPECT_PAD) return pad;
+    if (m == M_ASPECT_EDITOR) return ed;
+    if (m == M_ASPECT_CARDS) return !pad && !ed;
+    if (pad || ed) return false;
+    const bool tap = m >= M_ASPECT_C0_TAP;
+    const int k = tap ? m - M_ASPECT_C0_TAP : m - M_ASPECT_C0_ENABLED, tab = std::max(0, std::min(2, x.tab));
+    return tap ? displayctl::cardTaps(tab, k, x.sensitivity, a.alertLive) : displayctl::cardEnabled(tab * 4 + k, x.sensitivity, a.alertLive);
+}
+
 // Detail's modes (stage 6a, plan Names). gone: the device is gone (v1's GONE), and then no other Detail mode is on. The page
 // modes follow v1's composeStrip: page2 is the clients page (page 2 of a Wi-Fi device), page1 every other non-zero page (the
 // facts), page0 the first; exactly one is on. The client modes are on page 2 only: unavailable (v1's CLIENT CAPTURE
@@ -306,6 +363,8 @@ bool modeOn(Mode m, const Ctx& d) {
     case M_DETAIL_CLIENT0: case M_DETAIL_CLIENT1: return detailMode(m, d);
     case M_ATTUNE_CARDS: case M_ATTUNE_EDITOR: case M_ATTUNE_C0_ON: case M_ATTUNE_C1_ON: case M_ATTUNE_C2_ON: case M_ATTUNE_C3_ON:
     case M_ATTUNE_C0_LIVE: case M_ATTUNE_C1_LIVE: case M_ATTUNE_C2_LIVE: case M_ATTUNE_C3_LIVE: return attuneMode(m, d);
+    case M_ASPECT_CARDS: case M_ASPECT_EDITOR: case M_ASPECT_PAD: case M_ASPECT_C0_ENABLED: case M_ASPECT_C1_ENABLED: case M_ASPECT_C2_ENABLED:
+    case M_ASPECT_C3_ENABLED: case M_ASPECT_C0_TAP: case M_ASPECT_C1_TAP: case M_ASPECT_C2_TAP: case M_ASPECT_C3_TAP: return aspectMode(m, d);
     default: return false;
     }
 }
@@ -420,6 +479,7 @@ void read(Src s, const Ctx& d, char* text, size_t cap, Tone& tone) {
     if (s == S_DOMAIN_HEADER) { if (d.sc.domain) snprintf(text, cap, "%d APs  /  BROWSE ALL >", d.sc.domain->listTotal); return; }   // v1's contacts header count
     if (s >= S_DETAIL_NAME && s <= S_DETAIL_C1L2) { detailValue(s, d, text, cap, tone); return; }   // stage 6a
     if (s >= S_ATTUNE_C0_TITLE && s <= S_ATTUNE_ED_NOTE) { attuneValue(s, d, text, cap, tone); return; }   // stage 6b
+    if (s >= S_ASPECT_C0_TITLE && s <= S_ASPECT_PAD_STATUS) { aspectValue(s, d, text, cap, tone); return; }
     if (s == S_DOMAIN_RANGE) { if (d.sc.domain) snprintf(text, cap, "%dM", d.sc.domain->rangeM); return; }   // v1's range label
     if (!d.chrome) return;
     const scanr::ChromeState& c = *d.chrome;
