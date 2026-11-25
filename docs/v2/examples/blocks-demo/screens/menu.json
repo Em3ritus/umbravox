@@ -28,7 +28,7 @@
     {"type": "text", "rect": [321, 163, 151, 105], "text": "THEMES + LABELS", "text_y": 61, "ink": "witch"},
     {"include": "bars"},
     {"type": "button", "rect": [228, 0, 96, 44], "label": "ABOUT", "ink": "text", "bg": "edge", "pressed": {"bg": "witch"}, "on_tap": "go:about"},
-    {"type": "button", "rect": [44, 0, 164, 44], "label": "THEMES", "fit": 2, "bg": "panel", "ink": "text", "selected": {"ink": "bright"},
+    {"type": "button", "rect": [132, 0, 92, 44], "label": "THEMES", "fit": 2, "bg": "panel", "ink": "text", "selected": {"ink": "bright"},
      "underline": {"y": 36, "ink": "witchHi", "when": "selected"}, "on_tap": "go:themes"}
   ]
 }
