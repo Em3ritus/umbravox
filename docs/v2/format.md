@@ -244,6 +244,8 @@ modes are not touched. A press in progress when the mode flips is cancelled unti
 | `domain` | Domain | `domain.rows`, `domain.header`, `domain.range`; mode `domain.empty`; the `map` block | `range:-`, `range:+` |
 | `menu` | Menu | modes `labels.brand` `labels.plain`; no sources (the tiles are buttons with `go:` actions) | |
 | `detail` | Detail | the `detail.*` sources; modes `detail.gone` `detail.page0` `detail.page1` `detail.page2` `detail.ble` `detail.located` `detail.clients.unavailable` `detail.clients.none` `detail.clients.drops` `detail.clients.prev` `detail.clients.next` `detail.client0` `detail.client1`; the `chart` block | `detail:more`, `client:prev`, `client:next` |
+| `attune` | Attune | the `attune.card<k>.title\|value\|hint` and `attune.editor.title\|value\|hint\|note` sources; modes `attune.cards` `attune.editor` `attune.card<k>.on` `attune.card<k>.live` | `settings:tab=0..4` `settings:card=0..3` `settings:minus` `settings:plus` `settings:default` `settings:done` |
+| `aspect` | Aspect | the `aspect.card<k>.title\|value`, `aspect.editor.title\|value\|note\|default` and `aspect.pad.status` sources; modes `aspect.cards` `aspect.editor` `aspect.pad` `aspect.card<k>.enabled` `aspect.card<k>.tap`; the `touchpad` block | `display:tab=0..2` `display:card=0..3` `display:minus` `display:plus` `display:default` `display:done` |
 
 Mesh modes: the page kind is `mesh.handheld`, `mesh.node` or `mesh.network`. On a node page `mesh.scanning` or
 `mesh.connection` says which tab is up, and `mesh.node_ok` or `mesh.node_stale` says whether the node's data is fresh
@@ -257,7 +259,7 @@ left the list (v1's GONE) and then no other Detail mode is on. While the device 
 (the facts) and `detail.page2` (the Wi-Fi clients) is on. While it is gone, all three are off. `detail.ble` is on for a BLE device and `detail.located` when it has a
 position. On the clients page: `detail.clients.unavailable` (client capture is off), `detail.clients.none` (capture on, none seen),
 `detail.clients.drops` (something was dropped or evicted), `detail.clients.prev` and `detail.clients.next` (the paging arrows are
-on while the page shows), and `detail.client0` and `detail.client1` (a client card exists: frame a card only then). FLEET SETTINGS is `open:fleet` (Attune on its NODES tab), allowed on any screen. A screen can use up to 26 modes besides `none` (the mask is 64 bits).
+on while the page shows), and `detail.client0` and `detail.client1` (a client card exists: frame a card only then). FLEET SETTINGS is `open:fleet` (Attune on its NODES tab), allowed on any screen. A screen can use any of the 47 named modes (the mask is 64 bits), but a mode works only on its own engine screen.
 
 ### The chart block (stage 6a)
 
@@ -278,6 +280,52 @@ theme lists a `themes` screen for it to open). Detail has BACK (`back`), MORE (`
 it does nothing while the device is gone), and on the clients page the arrows `client:prev` and `client:next`. These three
 actions are refused on any other screen. Detail is reached from a list row (`open`); `go:detail` is refused. Menu draws no
 icons from the v1 theme pack in format 2. A blank `text` block with an `edge` makes a card frame (see the built-in Detail).
+
+### Attune and Aspect (stage 6b)
+
+The built-in Attune and Aspect are blocks (`ui/v2/builtin/screens/attune.json`, `aspect.json`); a theme sets `"engine": "attune"` or
+`"aspect"` and can restyle them. `k` is a card slot, 0 to 3. Both screens have a tab row, four cards and an editor.
+
+**Views.** Each screen shows one view at a time. Attune: `attune.cards` or `attune.editor`. Aspect: `aspect.cards`, `aspect.editor` or
+`aspect.pad` (the touch test, on the TOUCH tab). Draw the tabs and cards under `attune.cards` / `aspect.cards` and the editor under
+`attune.editor` / `aspect.editor`. While an editor is open, tab and card taps do nothing.
+
+**Tabs.** Attune: SCANNING, RECORDING, ALERTS, BRIDGE, NODES (`settings:tab=0` to `4`). Aspect: DISPLAY, TOUCH, APPEARANCE
+(`display:tab=0` to `2`). A tab is a `button` with a `selected` look; the selected tab is the one the screen is on.
+
+**Card modes.** The card modes are on only in the cards view. Attune: `attune.card<k>.on` (the slot has a card: draw its frame and
+text under it; every slot has a panel under `attune.cards`) and `attune.card<k>.live` (the card can be tapped; v1's underline). Aspect:
+`aspect.card<k>.enabled` (the card is drawn lit) and `aspect.card<k>.tap` (the card takes a tap). A card's tap is a block with
+`on_tap` `settings:card=<k>` or `display:card=<k>`, placed under the card's `live` / `tap` mode.
+
+**Sources.** Text only, formatted as v1 does. The Attune card sources are `attune.card<k>.title`, `.value`, `.hint`; the editor's are
+`attune.editor.title`, `.value`, `.hint`, `.note`. The Aspect card sources are `aspect.card<k>.title`, `.value`; the editor's are
+`aspect.editor.title`, `.value`, `.note`, `.default` (the DEFAULT / CLEAR label), and the pad's status line is `aspect.pad.status`.
+`tones`: an Attune value can be `warn` (amber), `good` (green) or `off` (dim); an Aspect value is `off` when its card is not
+enabled, and the editor note is `warn` on an error. The prefixes `attune.raw.` and `aspect.raw.` are reserved: they are refused
+as source names.
+
+**Editor.** The actions are `settings:minus`, `settings:plus`, `settings:default`, `settings:done` and the `display:` four. They apply to the editor that is open. On Attune DEFAULT and DONE
+are buttons. On Aspect, DEFAULT / CLEAR is a `text` block with an `edge` and `on_tap` `display:default`, with a centred
+`aspect.editor.default` value over it (a button's label is fixed); DONE is a button.
+
+**The touchpad block.** `{"type": "touchpad", "rect": [8, 80, 464, 140], "when": "aspect.pad"}` is the touch-test pad, on the
+`aspect` screen only, one per screen. It takes `rect`, `when` and `inks` only. The rect must be at least 64 x 64 px and inside the
+body (`[8, 52, 464, 216]`). `inks` (each optional, given once): `edge` (default `edge`), `cross` (`witchHi`), `dot` (`green`).
+
+```json
+{"type": "touchpad", "rect": [88, 84, 304, 128], "when": "aspect.pad", "inks": {"cross": "amber"}}
+```
+
+While v2 owns the Aspect screen, the pad samples touches at the touchpad block's rect. An engine Aspect screen with no touchpad
+block samples nothing. On a fall back to v1 chrome the pad samples at the default pad. The rect counts only while the current screen is an
+Aspect screen. One pixel differs from v1: the block clips the trail dots to its rect, where v1 drew 1 px past the pad's far edge
+(x=472, y=220 at the default pad). The clip is needed because the engine repaints only the block's rect.
+
+**Taps.** Tap limits (22) are counted per view (cards, editor, pad), so a screen can hold 22 taps in each view. A tap block counts
+in a view when the first `when` up its group chain that has a view says so (`attune.cards` and the card modes: the cards view; `!aspect.editor`:
+every other view); with no such `when` it counts in every view. Every `when` up the group chain is applied, and the count errs
+toward refusing a theme that would fit.
 
 ### The map block (stage 5)
 
@@ -334,9 +382,9 @@ count as 50 ms.
 | `theme.json` | 8192 bytes |
 | a screen file / a set file | 16384 bytes |
 | screens / sets | 32 / 4 |
-| taps | 22 per screen (less beside a classic block, see Actions) |
-| modes | 26 named modes besides none (a 64-bit mask) |
-| blocks | 64 per screen (after includes), 512 per theme (set definitions count while loading) |
+| taps | 22 per screen, or per view on Attune and Aspect (less beside a classic block, see Actions) |
+| modes | 47 named modes besides none (a 64-bit mask) |
+| blocks | 96 per screen (after includes), 1024 per theme (set definitions count while loading) |
 | strings (texts, templates, labels) | 8192 bytes per theme |
 | pictures / fonts | 16 / 4 |
 | list cells | 12 per list, 256 per theme; one list per screen |
