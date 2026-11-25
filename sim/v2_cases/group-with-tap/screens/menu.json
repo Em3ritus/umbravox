@@ -1,0 +1,1 @@
+{"engine":"menu","blocks":[{"type":"group","rect":[8,8,100,60],"on_tap":"go:scan","blocks":[{"type":"button","rect":[0,0,44,44],"label":"B","on_tap":"go:scan"}]}]}

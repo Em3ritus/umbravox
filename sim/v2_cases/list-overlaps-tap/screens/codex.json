@@ -1,0 +1,1 @@
+{"engine":"codex","blocks":[{"type":"list","rect":[8,104,380,176],"source":"codex.filtered","row_h":44,"on_tap":"open","rows":[{"kind":"text","rect":[10,6,300,30],"field":"name"}]},{"type":"button","rect":[300,200,96,44],"label":"B","on_tap":"go:menu"}]}
