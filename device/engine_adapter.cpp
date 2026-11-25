@@ -443,7 +443,7 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
         }
         case uinav::Screen::Aspect:
             if(display_.editor!=6)display_.sensitivity=touch::sensitivity();
-            if(display_.editor==4){const auto p=touch::observed();displayctl::sample(display_,W_,H_,p.any,p.panelX,p.panelY);}
+            if(display_.editor==4){const auto p=touch::observed();displayctl::sample(display_,displayctl::layout(W_,H_).pad,p.any,p.panelX,p.panelY);}
             uiproj::aspect(eAspect_.back(), s, c);eAspect_.back().controls(display_,s.set);eAspect_.commit();break;
         case uinav::Screen::Detail:
 #if defined(UMBRAVOX_V2)
