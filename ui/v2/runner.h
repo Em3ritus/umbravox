@@ -87,7 +87,6 @@ public:
     const v2theme::Theme& theme() const { return *theme_; }
     bool onBuiltin() const { return theme_ == builtin_; }
     int screen() const { return screen_; }
-    bool blockOnly() const { return true; }   // every screen is block-only (stage 6c); removed with its device hook, Task 5
     int menuScreen() const { return theme_->menu; }
     void setAssets(const v2draw::Assets* a) { assets_ = a; invalidateAll(); }
 

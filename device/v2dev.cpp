@@ -104,7 +104,6 @@ void hookOver(scanr::S& s, bool v1Chrome) { live_->runner.over(s, live_->ctx(), 
 bool hookEngine() { return live_->runner.engine(); }
 int hookRegions(uieng::Rect* out, int cap) { return live_->runner.regions(out, cap); }
 void hookCompose(scanr::S& s) { live_->runner.compose(s, live_->ctx()); }
-bool hookBlockOnly() { return live_->runner.blockOnly(); }
 bool hookPending() { return live_->runner.pending(); }
 scanpres::StripScheduler::Slice hookNextSlice(int budget) { return live_->runner.nextSlice(budget); }
 void hookHits(uieng::HitList& h, bool v1Chrome) { live_->runner.hits(h, v1Chrome); }
@@ -118,9 +117,9 @@ bool hookTap(int payload, uieng::Hit& out, bool& moved) {
 bool hookHold(bool v1Chrome, uieng::Hit& out) { return live_->runner.hold(live_->ctx(), v1Chrome, out); }
 void hookInvalidate() { live_->runner.invalidateAll(); }
 // Aspect's touch-test rect (plan decision 8): the touchpad block's when the runner owns the screen (by the last snapshot's
-// v1Chrome), a zero rect when it has none; false (a classic Aspect, the fallback) leaves the adapter's l.pad.
+// v1Chrome), a zero rect when it has none; false (the v1 Aspect, the fallback) leaves the adapter's l.pad.
 bool hookPadRect(uieng::Rect& out) { return v2run::padRectFor(&live_->runner, live_->v1Chrome, out); }
-const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookBlockOnly, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold,
+const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold,
                                        &hookEngine, &hookRegions, &hookCompose, &hookListPress, &hookTakeScroll, &hookTakeListTap,
                                        &hookListRows, &hookEntryShown, &hookParaLines, &hookParaCols, &hookMapRadius, &hookInvalidate, &hookPadRect};
 

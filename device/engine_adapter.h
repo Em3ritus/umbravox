@@ -74,10 +74,10 @@ bool frameLogOn();
 bool takeFrame(FrameRec& out);     // true once per finished frame while on
 
 #if defined(UMBRAVOX_V2)
-// The 2.0 runner's hooks (device/v2dev.cpp). Blocks draw over each classic strip before it is staged; the runner's
+// The 2.0 runner's hooks (device/v2dev.cpp). Blocks draw over each v1 strip (the fallback) before it is staged; the runner's
 // own dirty rows are composed in service(); its hits join the screen's list, and a committed "v2" hit is translated
 // before the router sees it. v1Chrome: today's chrome must show (the Scan alert takeover, or a v1 layout pack).
-// A screen with no classic block (block-only, or an engine screen such as the stage-3 Scan) is drawn whole by the
+// Every screen is drawn whole by the
 // runner outside the fallback: the v1 engine keeps committing (scene, fx history, touch gate) but its schedule is
 // drained without drawing, and service() composes the runner's regions (compose, regions).
 // Stage 4: an engine Codex/Echoes is projected with the runner's listRows(); a queued press on its list is the runner's
@@ -92,8 +92,7 @@ struct V2Hooks {
     // after every snapshot(); scenes: each engine screen's served scene, on that screen only (null elsewhere)
     // omenOffset: State::omenScroll (omens.rows' page offset)
     void (*snapshot)(const scanr::ChromeState& c, const v2data::Scenes& scenes, int omenOffset, bool v1Chrome);
-    void (*over)(scanr::S& s, bool v1Chrome);                        // after the classic's composeStrip, before staging
-    bool (*blockOnly)();                                             // the current screen has no classic: skip its compose
+    void (*over)(scanr::S& s, bool v1Chrome);                        // after the v1 composeStrip (the fallback), before staging
     bool (*pending)();
     scanpres::StripScheduler::Slice (*nextSlice)(int budget);        // the runner's dirty rows
     void (*hits)(uieng::HitList& h, bool v1Chrome);                  // after scanpres::recordingHits
@@ -101,7 +100,7 @@ struct V2Hooks {
     bool (*hold)(bool v1Chrome, uieng::Hit& out);                    // replaces the fixed bridge-hold hit
     bool (*engine)();                                                // the current screen stands for a v1 screen it draws itself
     int (*regions)(uieng::Rect* out, int cap);                       // the runner's column regions (0: whole rows)
-    void (*compose)(scanr::S& s);                                    // one strip (or region) of a screen with no classic
+    void (*compose)(scanr::S& s);                                    // one strip (or region) of a screen the runner draws
     bool (*listPress)(int x, int y);                                 // a queued press landed on the screen's list: the runner's
     int (*takeScroll)();                                             // list rows to scroll (signed, clamped)
     bool (*takeListTap)(uieng::Hit& out);                            // a row tapped on lift: OpenDeviceDetail with its key

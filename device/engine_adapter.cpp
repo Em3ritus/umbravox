@@ -80,8 +80,7 @@ bool holdToBridge_ = false;   // a long press on the header bridge chip is waiti
 #if defined(UMBRAVOX_V2)
 const V2Hooks* v2_ = nullptr; // the 2.0 runner (device/v2dev.cpp); null: today's behaviour
 bool v1Chrome_ = false;       // today's chrome shows instead of the blocks (Scan alert takeover, a v1 layout pack)
-bool v2BlockOnly() { return v2_ && v2_->blockOnly(); }
-bool v2Owned() { return v2BlockOnly() && !v1Chrome_; }   // the runner draws the whole screen (no classic, not the fallback)
+bool v2Owned() { return v2_ && !v1Chrome_; }   // the runner draws the whole screen (not the fallback)
 }  // namespace
 void drainV1();
 namespace {
@@ -184,7 +183,7 @@ void renderSliceT(const Scene& sc, int y0, int y1, CS cs, int wlo = 0, int whi =
         // to PSRAM. Never expose the partially composed frame to the panel.
         scanr::S s = win ? scanr::S{ buf_, W_, sy, sh, wlo, whi } : scanr::S{ buf_, W_, sy, sh };
 #if defined(UMBRAVOX_V2)
-        if (!v2BlockOnly() || v1Chrome_) cs(s, W_, H_, sc);   // the fallback shows today's screen (the one left behind)
+        if (!v2Owned()) cs(s, W_, H_, sc);   // the fallback shows today's screen (the one left behind)
         v2Over(s);
 #else
         cs(s, W_, H_, sc);
@@ -543,7 +542,7 @@ void v2Compose(int y0, int y1) {
     if (FrameLogState* fl = flogState(); fl && fl->on && cur_ == uinav::Screen::Scan) fl->drawn += n.drawn;
 }
 
-// The runner's dirty rows: the current classic's strips (skipped on a block-only screen), with the blocks over them.
+// The runner's dirty rows: the current screen's v1 strips (the fallback only), with the blocks over them.
 void v2Rows(int y0, int y1) {
     switch (cur_) {
         case uinav::Screen::Scan:   renderSliceT<scanr::ScanScene>(eScan_.scene(), y0, y1, &scanr::composeStrip); break;
@@ -708,7 +707,7 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
 
     scanpres::recordingHits(h, sceneRec_);
 #if defined(UMBRAVOX_V2)
-    if (v2_) v2_->hits(h, v1Chrome_);   // blocks' taps; today's outside a body classic are dropped
+    if (v2_) v2_->hits(h, v1Chrome_);   // blocks' taps; today's taps outside the runner's blocks are dropped
 #endif
     if (!pendingHit_.pending()) {
         inputevents::Press p;
