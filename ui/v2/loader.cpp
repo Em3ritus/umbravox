@@ -2,7 +2,7 @@
 //
 // Order: the manifest is read and fully validated before any screen file is
 // read; screen files are read in manifest order into the one scratch buffer;
-// the whole-set rule (every classic screen wrapped) is checked last.
+// the whole-set rule (every engine screen exactly once) is checked last.
 #include "theme.h"
 #include "json.h"
 #include "data.h"
@@ -19,7 +19,6 @@ namespace {
 static_assert(v2lim::MAX_ID == 15 && v2lim::MAX_NAME == 20 && v2lim::MAX_AUTHOR == 24 && v2lim::MAX_FILE == 23,
               "the %.Ns precisions below");
 constexpr int Font5x7H = 7;                // the built-in font's line (ui/font5x7.h); text_y is checked against it
-constexpr int BODY_Y = 44, BODY_H = 230;   // the body band: rows 44..273 (drawChrome's header 0..43, footer 274..319)
 
 const char* const kKinds[C_N] = {"scan", "domain", "codex", "menu", "mesh", "omens",
                                    "echoes", "attune", "aspect", "detail", "files"};
@@ -172,7 +171,6 @@ struct Ctx {
     int setFirst[v2lim::MAX_SETS], setN[v2lim::MAX_SETS];
     char* why; size_t whyCap;
     const char* ids[v2lim::MAX_SCREENS];   // screen ids, for go:<screen>
-    uint16_t engines = 0;                  // classics an engine screen was loaded for (for "<x> is wrapped twice")
     char cellField[v2lim::MAX_ROW_CELLS][3][16];   // the list being parsed: its cells' field, when and before names
     uint8_t cellRowColour[v2lim::MAX_ROW_CELLS];   // ... and the row-colour words each names (bit 0 "band", bit 1 "conf")
     uint8_t inks = 0;                              // the block being parsed: the "inks" names it gave (bit i: panel, edge, grid, ring, text, dim,
@@ -652,7 +650,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
 
     if (seen & K_INCLUDE) {
         if (seen != K_INCLUDE) return say(c.why, c.whyCap, "%s: unknown key \"include\"", c.path);
-        if (c.isSet) return say(c.why, c.whyCap, "%s: a set cannot hold a classic block or an include", c.path);
+        if (c.isSet) return say(c.why, c.whyCap, "%s: a set cannot hold an include", c.path);
         if (inGroup) return say(c.why, c.whyCap, "%s: unknown key \"include\"", c.path);
         int s = -1;
         for (int i = 0; i < c.out.nSets; ++i) if (!strcmp(c.out.sets[i], include)) s = i;
@@ -668,6 +666,9 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         return true;
     }
     if (!(seen & K_TYPE)) return say(c.why, c.whyCap, "%s: missing \"type\"", c.label);
+    // Stage 6c: retired. Refused before pick() (its kTypes row goes with B_CLASSIC) and before the key and rect checks,
+    // so the one line names it wherever it sits (a group, a set) and whatever its keys.
+    if (!strcmp(type, "classic")) return say(c.why, c.whyCap, "%s: block %d: the classic block is retired; use \"engine\"", c.label, bi);
     const int t = pick(type, kTypes, kNTypes);
     if (t < 0) return say(c.why, c.whyCap, "%s: unknown block type \"%s\"", c.label, type);
     b.type = (BlockType)t;
@@ -676,19 +677,6 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         for (int i = 0; i < kNKeys; ++i) if (bad & (1ull << i)) return say(c.why, c.whyCap, "%s: unknown key \"%s\"", c.path, kKeys[i]);
     }
     if (!(seen & K_RECT)) return say(c.why, c.whyCap, "%s: block %d: bad rect", c.label, bi);
-    if (b.type == B_CLASSIC) {
-        if (c.isSet) return say(c.why, c.whyCap, "%s: a set cannot hold a classic block or an include", c.path);
-        if (!(seen & K_SCREEN)) return say(c.why, c.whyCap, "%s: missing \"screen\"", c.label);
-        ScreenKind cl;
-        if (!kindFrom(cls, cl)) return say(c.why, c.whyCap, "%s: unknown classic screen \"%s\"", c.label, cls);
-        b.classic = cl;
-        b.ink = Color{0, 0};
-        const Rect16 rc = b.r;
-        const bool full = rc.x == 0 && rc.y == 0 && rc.w == v2lim::PANEL_W && rc.h == v2lim::PANEL_H;
-        const bool body = rc.x == 0 && rc.y == BODY_Y && rc.w == v2lim::PANEL_W && rc.h == BODY_H;
-        if (!full && !body) return say(c.why, c.whyCap, "%s: a classic block must fill the screen or the body", c.label);
-        return true;
-    }
     if (b.type == B_TEXT && !(seen & K_TEXT)) return say(c.why, c.whyCap, "%s: block %d: missing \"text\"", c.label, bi);
     if (b.type == B_VALUE && !(seen & K_SOURCE)) return say(c.why, c.whyCap, "%s: block %d: missing \"source\"", c.label, bi);
     if (b.type == B_PICTURE && !(seen & K_ART)) return say(c.why, c.whyCap, "%s: block %d: missing \"art\"", c.label, bi);
@@ -890,29 +878,15 @@ bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
         taps = 0;
         for (int v = 0; v < nViews; ++v) taps = perView[v] > taps ? perView[v] : taps;
     }
-    const int cb = t.classicBlock(s);
-    if (taps > v2lim::MAX_TAPS - (cb >= 0 ? v2nav::kBodyHits[t.blocks[cb].classic] : 0)) return say(why, whyCap, "screen \"%s\": too many taps", sc.id);
+    if (taps > v2lim::MAX_TAPS) return say(why, whyCap, "screen \"%s\": too many taps", sc.id);
     return true;
 }
 
-// The classic rules of one loaded screen: first, alone in its rect, each classic screen once (an engine
-// screen counts as its classic's wrapper and holds no classic block).
-bool classicRules(Ctx& c, const Screen& sc, bool (&used)[C_N]) {
-    const Block* b = c.out.blocks + sc.first;
-    for (int i = 0; i < sc.n; ++i) {
-        if (b[i].type == B_CLASSIC && sc.engine < C_N) return say(c.why, c.whyCap, "%s: an engine screen cannot hold a classic block", c.label);
-        if (b[i].type == B_CLASSIC && i) return say(c.why, c.whyCap, "%s: a classic block must be first", c.label);
-    }
-    if (sc.engine < C_N || b[0].type == B_CLASSIC) {
-        const ScreenKind w = sc.engine < C_N ? (ScreenKind)sc.engine : b[0].classic;
-        if (used[w] && (sc.engine < C_N || (c.engines & (1u << w)))) return say(c.why, c.whyCap, "%s is wrapped twice", kKinds[w]);
-        if (sc.engine < C_N) { used[w] = true; c.engines = (uint16_t)(c.engines | 1u << w); }
-    }
-    if (b[0].type != B_CLASSIC) return true;
-    for (int i = 1; i < sc.n; ++i)
-        if (overlaps(b[i].r, b[0].r)) return say(c.why, c.whyCap, "%s: block %d overlaps the classic block", c.label, i);
-    if (used[b[0].classic]) return say(c.why, c.whyCap, "classic screen \"%s\" used twice", kKinds[b[0].classic]);
-    used[b[0].classic] = true;
+// The whole-set rule, per loaded screen: each engine screen once (a plain screen wraps none).
+bool engineOnce(Ctx& c, const Screen& sc, bool (&used)[C_N]) {
+    if (sc.engine >= C_N) return true;
+    if (used[sc.engine]) return say(c.why, c.whyCap, "engine screen \"%s\" twice", kKinds[sc.engine]);
+    used[sc.engine] = true;
     return true;
 }
 
@@ -1074,7 +1048,7 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
     out.start = (uint8_t)st;
 
     // --- set files, in manifest order: parsed to blocks[0..), then moved to the top of blocks[] ---
-    Ctx c{out, "", "", true, 0, v2lim::MAX_BLOCKS, {}, {}, why, whyCap, {}, 0, {}, {}};
+    Ctx c{out, "", "", true, 0, v2lim::MAX_BLOCKS, {}, {}, why, whyCap, {}, {}, {}};
     for (int i = 0; i < out.nScreens; ++i) c.ids[i] = out.screens[i].id;
     int setTotal = 0;
     for (int i = 0; i < out.nSets; ++i) {
@@ -1122,11 +1096,11 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
         sc.first = out.nBlocks;
         sc.n = (uint8_t)k;
         out.nBlocks = (uint16_t)(out.nBlocks + k);
-        if (!classicRules(c, sc, used) || !engineRules(c, sc)) return false;
+        if (!engineOnce(c, sc, used) || !engineRules(c, sc)) return false;
     }
     if (setTotal) memset(out.blocks + c.cap, 0, (size_t)setTotal * sizeof out.blocks[0]);
     for (int k = 0; k < C_N; ++k)
-        if (!used[k]) return say(why, whyCap, "classic screen \"%s\" missing", kKinds[k]);
+        if (!used[k]) return say(why, whyCap, "engine screen \"%s\" missing", kKinds[k]);
     out.menu = (uint8_t)(sawMenu ? mn : out.screenFor(C_MENU));
     // --- navigation: tap rules per screen in manifest order, then reachability ---
     for (int i = 0; i < out.nScreens; ++i) if (!tapRules(out, i, why, whyCap)) return false;

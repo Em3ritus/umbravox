@@ -141,6 +141,11 @@ int main(int, char** argv) {
         const int r = map ? domr::radarGeom(uieng::Rect{map->r.x, map->r.y, map->r.w, map->r.h}).r : 0;
         expect(map && r != 65 && r == 51, "example_domain_map: the demo's map radius is " + std::to_string(r) + " (not v1's 65)");
     }
+    // Stage 6c: the classic block is retired, so the demo's last classic (Echoes) is an engine screen.
+    {   int ex = -1;
+        for (int i = 0; i < T.nScreens; ++i) if (!strcmp(T.screens[i].id, "echoes")) ex = i;
+        expect(ex >= 0 && T.screens[ex].engine == C_ECHOES, "example_echoes_engine: the demo's echoes is an engine screen");
+    }
     bool every = true;
     for (int s = 0; s < T.nScreens; ++s) {
         const int w = T.wraps(s);

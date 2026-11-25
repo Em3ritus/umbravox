@@ -298,44 +298,16 @@ static void pressed_flash() {
     expect(!h.r.state(codex).pressed, "pressed_flash: lift -> not");
 }
 
-static bool inside(const uieng::Rect& r, const uieng::Rect& b) { return r.x >= b.x && r.y >= b.y && r.x + r.w <= b.x + b.w && r.y + r.h <= b.y + b.h; }
-// Every built-in screen is an engine screen since stage 6b Task 12 (Aspect the last), so the classic-block checks use CA: the
-// built-in files with today's classic Aspect (the body band over v1's hits, then the bars), as the built-in had it before.
-static v2theme::Theme CA;
-static bool makeClassicAspect() {
-    Files f;
-    const v2theme::Source b = v2builtin::source();
-    std::vector<char> buf(v2lim::MAX_SCREEN_FILE);
-    const char* ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files", "themes"};
-    auto get = [&](const std::string& path) { const long n = b.read(b.ctx, path.c_str(), buf.data(), buf.size()); return std::string(buf.data(), n > 0 ? (size_t)n : 0); };
-    f["theme.json"] = get("theme.json");
-    f["sets/bars.json"] = get("sets/bars.json");
-    for (const char* id : ids) f[std::string("screens/") + id + ".json"] = get(std::string("screens/") + id + ".json");
-    f["screens/aspect.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,44,480,230],\"screen\":\"aspect\"},{\"include\":\"bars\"}]}";
-    char why[96] = "";
-    const bool ok = v2theme::load(v2theme::Source{&readMem, &f}, CA, buf.data(), buf.size(), why, sizeof why);
-    if (!ok) printf("    classic aspect theme: %s\n", why);
-    return ok;
-}
-
-static void hits_filter() {
-    const int ca = CA.screenFor(v2theme::C_ASPECT);
-    expect(ca >= 0 && CA.classicBlock(ca) >= 0, "hits_filter: the test theme's Aspect is a classic block");
-    v2run::Runner r; r.begin(&CA, &builtin);
-    r.go(ca);
-    const uieng::HitList v1 = uieng::aspectHits(480, 320, false);
+// The v1-chrome fallback (an alert takeover, a v1 layout pack): hits() leaves v1's own list as it is, on an engine screen too.
+static void hits_fallback_untouched() {
+    v2run::Runner r; r.begin(&builtin, &builtin);
+    r.go(builtin.screenFor(v2theme::C_SCAN));
+    uieng::HitList v1;
+    for (int i = 0; i < 5; ++i) v1.add("v1", uieng::Rect{i * 50, 50, 44, 44}, uieng::Action::Nav, i, nullptr, "");
     uieng::HitList h = v1;
-    r.hits(h, false);
-    int kept = 0; for (int i = 0; i < v1.count; ++i) kept += inside(v1.items[i].rect, uieng::Rect{0, 44, 480, 230});
-    bool order = h.count == kept + 10;
-    for (int i = 0; i < kept && order; ++i) order &= inside(h.items[i].rect, uieng::Rect{0, 44, 480, 230});
-    const v2theme::Screen& sc = CA.screens[r.screen()];
-    int prev = 1 << 20;
-    for (int i = kept; i < h.count && order; ++i) { const int p = h.items[i].payload; order &= !strcmp(h.items[i].slot, "v2") && h.items[i].action == uieng::Action::OrientToggle && (p >> 8) == r.screen() && (p & 0xFF) < prev && (p & 0xFF) < sc.n; prev = p & 0xFF; }
-    expect(order, ("hits_filter: body hits kept, then the 10 bar taps topmost first (" + std::to_string(h.count) + ")").c_str());
-    uieng::HitList f = v1;
-    r.hits(f, true);
-    expect(f.count == v1.count && !memcmp(&f.items[0], &v1.items[0], sizeof(uieng::Hit) * v1.count), "hits_filter: fallback leaves the list unchanged");
+    r.hits(h, true);
+    expect(r.engine() && h.count == 5 && !memcmp(&h.items[0], &v1.items[0], sizeof(uieng::Hit) * 5),
+           "hits_fallback_untouched: v1 chrome on an engine screen leaves the 5 v1 hits unchanged");
 }
 
 static void hits_never_overflow() {
@@ -345,9 +317,6 @@ static void hits_never_overflow() {
     r.go(idx(blocks, "many"));
     uieng::HitList h = full; r.hits(h, false);
     expect(h.count == 22, ("hits_never_overflow: block-only screen with 22 taps -> 22 (" + std::to_string(h.count) + ")").c_str());
-    r.go(blocks.screenFor(v2theme::C_MENU));
-    h = full; r.hits(h, false);
-    expect(h.count <= 22, ("hits_never_overflow: 22 body hits + taps never past 22 (" + std::to_string(h.count) + ")").c_str());
 }
 
 static void tap_translation() {
@@ -2446,7 +2415,7 @@ static void touchpad_marks_pad_only() {
     expect(padOnly, "touchpad_marks_pad_only: a moved dot (same count) marks the pad");
 }
 // The hook's rule (plan Decision 8) as v2run::padRectFor: v2 owns Aspect -> the block rect; an engine Aspect with no
-// touchpad -> a zero rect (samples nothing); the fallback, a classic Aspect or no runner -> false, out keeps l.pad.
+// touchpad -> a zero rect (samples nothing); the fallback, a plain screen or no runner -> false, out keeps l.pad.
 static void touchpad_rect_cases() {
     const uieng::Rect l = displayctl::layout(W, H).pad;
     {   AsH h(PM, v2sf::aspectBase(1, 4)); h.present();
@@ -2461,10 +2430,10 @@ static void touchpad_rect_cases() {
     {   AsH h(PM, v2sf::aspectBase(1, 4)); h.present();
         uieng::Rect out = l;
         expect(!v2run::padRectFor(&h.r, true, out) && out == l, "touchpad_rect_cases: the fallback (v1 chrome): false, out keeps l.pad"); }
-    {   v2run::Runner r; r.begin(&CA, &builtin); r.go(CA.screenFor(v2theme::C_ASPECT));
+    {   v2run::Runner r; r.begin(&builtin, &builtin); r.go(idx(builtin, "themes"));
         uieng::Rect out = l;
-        const bool classic = !r.engine();
-        expect(classic && !v2run::padRectFor(&r, false, out) && out == l, "touchpad_rect_cases: a classic Aspect: false, out keeps l.pad"); }
+        const bool plain = !r.engine();
+        expect(plain && !v2run::padRectFor(&r, false, out) && out == l, "touchpad_rect_cases: the plain themes screen: false, out keeps l.pad"); }
     {   AsH h(PM, v2sf::aspectBase(1, 4)); h.r.go(PM.screenFor(v2theme::C_SCAN)); h.present();
         uieng::Rect out = l;
         expect(!v2run::padRectFor(&h.r, false, out) && out == l, "touchpad_rect_cases: the runner on another screen: false, out keeps l.pad"); }
@@ -2609,8 +2578,7 @@ int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     runner_tests(); escape_tests(); boot_choice_tests();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
-    if (!makeClassicAspect()) { printf("  FAIL classic aspect theme load\n"); return 1; }
-    present_marks_changed_rows(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_filter();
+    present_marks_changed_rows(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_fallback_untouched();
     hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
     if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }
     incremental_equals_full_builtin(); incremental_equals_full_moved(); sweep_only_marks_wedge(); counts_mark_tile(); regions_cap();

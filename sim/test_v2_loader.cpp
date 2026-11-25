@@ -30,9 +30,6 @@ static long readMem(void* ctx, const char* path, char* buf, size_t cap) {
 
 static const char* const kIds[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files"};
 
-static std::string screenFile(const std::string& classic) {
-    return "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"" + classic + "\"}]}";
-}
 static std::string manifest(const std::string& screens, const std::string& extra = "", const std::string& start = "scan") {
     return "{\"format\":2,\"board\":\"waveshare35\",\"name\":\"UMBRAVOX\",\"author\":\"Em3ritus\",\"start\":\"" + start +
            "\",\"screens\":[" + screens + "]" + extra + "}";
@@ -40,15 +37,6 @@ static std::string manifest(const std::string& screens, const std::string& extra
 static std::string allIds() { std::string s; for (const char* id : kIds) { if (!s.empty()) s += ","; s += std::string("\"") + id + "\""; } return s; }
 // The shared classic-free theme: 11 engine screens, scan's nine go: buttons, one list each in codex and domain (v2min).
 static Files valid() { return v2min::files(manifest(allIds())); }
-// Today's classic theme: eleven full-panel classic blocks. Only for the tests whose subject is the classic block (Task 3
-// deletes them).
-static Files classicValid() {
-    Files f;
-    f["theme.json"] = manifest(allIds());
-    for (const char* id : kIds) f[std::string("screens/") + id + ".json"] = screenFile(id);
-    return f;
-}
-
 static Theme T;                           // big: static, not on the stack
 static std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
 
@@ -109,11 +97,10 @@ static void min_fixture_loads() {
     for (int i = 0; i < T.nScreens && i < 11; ++i) eng &= T.screens[i].engine == i;
     expect(eng, "min_fixture_loads: 11 screens, each engine == i in kIds order; 19 blocks");
     expect(v2nav::unreachable(T) == -1, "min_fixture_loads: every screen reachable");
-    {   Files g = v2min::files(manifest(allIds()));
-        std::string noOmens = v2min::scanGo();
+    {   std::string noOmens = v2min::scanGo();
         const size_t at = noOmens.find("go:omens"), from = noOmens.rfind("{\"type\"", at);
         noOmens.erase(from, noOmens.find('}', at) + 2 - from);   // the button and its comma
-        g = v2min::files(manifest(allIds()), {{"scan", noOmens}});
+        Files g = v2min::files(manifest(allIds()), {{"scan", noOmens}});
         expect(run(g, why) == false && !strcmp(why, "screen \"omens\" cannot be reached from \"scan\""),
                std::string("min_fixture_loads: without scan's go:omens button omens is unreachable (") + why + ")"); }
     {   Files g = v2min::files(manifest(allIds()), {{"codex", v2min::filler()}});
@@ -173,7 +160,6 @@ static void refusals() {
     { Files f = valid(); f["theme.json"] = manifest(allIds(), "", "nowhere"); refuses(f, "start screen \"nowhere\" not listed", "start not listed"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[]}"; refuses(f, "screen \"scan\": no blocks", "no blocks"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"table\",\"rect\":[0,0,480,320]}]}"; refuses(f, "screen \"scan\": unknown block type \"table\"", "unknown type"); }
-    { Files f = classicValid(); f["screens/scan.json"] = screenFile("grimoire"); refuses(f, "screen \"scan\": unknown classic screen \"grimoire\"", "unknown classic"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[{\"type\":\"text\",\"rect\":[0,0,480],\"text\":\"A\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect 3 ints"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[{\"type\":\"text\",\"rect\":[0,0,480,320,1],\"text\":\"A\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect 5 ints"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[{\"type\":\"text\",\"rect\":[0,0,0,320],\"text\":\"A\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect zero width"); }
@@ -181,19 +167,14 @@ static void refusals() {
     { Files f = valid(); f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[{\"type\":\"text\",\"rect\":[-1,0,10,10],\"text\":\"A\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect negative x"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[{\"type\":\"text\",\"rect\":[0,0,2147483647,320],\"text\":\"A\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect huge w (no overflow)"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[{\"type\":\"text\",\"rect\":[0,0,480,\"320\"],\"text\":\"A\"}]}"; refuses(f, "screen \"scan\": block 0: bad rect", "rect string"); }
-    { Files f = classicValid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,240,320],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": a classic block must fill the screen or the body", "classic not full"); }
-    { Files f = classicValid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320]}]}"; refuses(f, "screen \"scan\": missing \"screen\"", "classic without screen"); }
     { Files f = valid(); f["screens/scan.json"] = "{\"blocks\":[{\"rect\":[0,0,480,320],\"screen\":\"scan\"}]}"; refuses(f, "screen \"scan\": missing \"type\"", "block without type"); }
-    { Files f = classicValid(); std::string b = "{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"scan\"}";
-      f["screens/scan.json"] = "{\"blocks\":[" + b + "," + b + "]}"; refuses(f, "screen \"scan\": a classic block must be first", "two blocks"); }
-    { Files f = classicValid(); f["screens/scan.json"] = screenFile("menu"); refuses(f, "classic screen \"menu\" used twice", "classic twice"); }
     { Files f = valid(); std::string ids; for (const char* id : kIds) if (strcmp(id, "echoes")) { if (!ids.empty()) ids += ","; ids += std::string("\"") + id + "\""; }
       std::string scanNoEchoes;   // scan's go: buttons but the one to echoes (the same rects as v2min::scanGo)
       static const char* const to[9] = {"domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "files"};
       for (int k = 0; k < 9; ++k)
           if (strcmp(to[k], "echoes")) scanNoEchoes += std::string(scanNoEchoes.empty() ? "" : ",") + "{\"type\":\"button\",\"rect\":[" + std::to_string(8 + 52 * k) + ",52,44,44],\"label\":\"B\",\"on_tap\":\"go:" + to[k] + "\"}";
       f["screens/scan.json"] = v2min::engineFile("scan", scanNoEchoes);
-      f["theme.json"] = manifest(ids); refuses(f, "classic screen \"echoes\" missing", "classic missing"); }
+      f["theme.json"] = manifest(ids); refuses(f, "engine screen \"echoes\" missing", "engine echoes missing"); }
 }
 
 static void limits() {
@@ -244,7 +225,6 @@ static void format_of() {
 }
 
 // ---- stage 2: blocks, groups, sets, strings, assets, menu ----
-static std::string body(const char* c) { return std::string("{\"type\":\"classic\",\"rect\":[0,44,480,230],\"screen\":\"") + c + "\"}"; }
 // valid() plus a block-only screen "x" (its blocks given), reached from a button on the menu.
 static Files withX(const std::string& xBlocks, const std::string& extra = "", const std::string& xKeys = "") {
     Files f = v2min::files(manifest(allIds() + ",\"x\"", extra),
@@ -293,20 +273,6 @@ static void group_relative() {
     loads(withX("{\"type\":\"group\",\"rect\":[0,0,1,1]}"), "group_relative: a 1x1 group with no children loads");
 }
 
-static void classic_body_rect() {
-    { Files f = classicValid(); f["screens/scan.json"] = "{\"blocks\":[" + body("scan") + "]}"; loads(f, "classic_body_rect: body band loads"); }
-    { Files f = classicValid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,40,480,230],\"screen\":\"scan\"}]}";
-      refuses(f, "screen \"scan\": a classic block must fill the screen or the body", "classic_body_rect: y 40"); }
-    { Files f = classicValid(); f["screens/scan.json"] = "{\"blocks\":[" + text(0, 0, 100, 20, "A") + "," + body("scan") + "]}";
-      refuses(f, "screen \"scan\": a classic block must be first", "classic_body_rect: classic second"); }
-    { Files f = classicValid(); f["screens/scan.json"] = "{\"blocks\":[" + body("scan") + "," + text(0, 200, 100, 60, "A") + "]}";
-      refuses(f, "screen \"scan\": block 1 overlaps the classic block", "classic_body_rect: overlap"); }
-    { Files f = classicValid(); f["screens/scan.json"] = "{\"blocks\":[" + body("scan") + "," + text(0, 274, 96, 46, "A") + "]}";
-      loads(f, "classic_body_rect: footer block beside the body loads"); }
-    { Files f = classicValid(); f["screens/scan.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"scan\"}," + text(0, 0, 100, 20, "A") + "]}";
-      refuses(f, "screen \"scan\": block 1 overlaps the classic block", "classic_body_rect: nothing beside a full-panel classic"); }
-}
-
 // scanBlocks come first on the (engine) scan screen, then its go: buttons.
 static Files withSet(const std::string& setBlocks, const std::string& scanBlocks) {
     Files f = v2min::files(manifest(allIds(), ",\"sets\":[\"bars\"]"), {{"scan", scanBlocks + "," + v2min::scanGo()}});
@@ -323,8 +289,7 @@ static void sets_include() {
                !strcmp(T.str(T.blocks[sc.first + 2].str), "B"), "sets_include: its block, the set's two, then the nine go: buttons");
     }
     refuses(withSet(two, first + ",{\"include\":\"nope\"}"), "unknown set \"nope\"", "sets_include: unknown set");
-    refuses(withSet(two + "," + body("scan"), first), "sets/bars.json: a set cannot hold a classic block or an include", "sets_include: classic in a set");
-    refuses(withSet(two + ",{\"include\":\"bars\"}", first), "sets/bars.json: a set cannot hold a classic block or an include", "sets_include: include in a set");
+    refuses(withSet(two + ",{\"include\":\"bars\"}", first), "sets/bars.json: a set cannot hold an include", "sets_include: include in a set");
     { Files f = withSet(two, first); f.erase("sets/bars.json"); refuses(f, "sets/bars.json missing", "sets_include: set file missing"); }
     { Files f = withSet(two, first); f["theme.json"] = manifest(allIds(), ",\"sets\":[\"a\",\"b\",\"c\",\"d\",\"e\"]"); refuses(f, "too many sets", "sets_include: 5 sets"); }
     {   const std::string grp = "{\"type\":\"group\",\"rect\":[0,0,480,44],\"blocks\":[" + text(0, 0, 100, 20, "G") + "]}";
@@ -430,11 +395,6 @@ static void menu_key() {
     if (loads(withX(text(0, 0, 100, 20, "A"), ",\"menu\":\"x\""), "menu_key: x loads")) expect(T.menu == indexOf("x"), "menu_key: menu = x");
 }
 
-static void stage1_themes_still_load() {   // classic subject: deleted with the block (Task 3)
-    if (!loads(classicValid(), "stage1_themes_still_load")) return;
-    expect(T.nBlocks == 11 && T.blocks[0].type == B_CLASSIC && T.blocks[0].str == 0xFFFF && T.blocks[0].group == -1, "stage1_themes_still_load: 11 classics, no strings");
-}
-
 static void blocks_96_per_screen() {
     std::string b = text(0, 0, 100, 20, "T"), bl = b;
     for (int i = 1; i < 96; ++i) bl += "," + b;
@@ -493,14 +453,12 @@ static void engine_screen_loads() {
 
 static void engine_rules() {
     refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "engine_rules: engine themes");
-    refuses(withEngine(body("scan") + "," + blk("badge", 124, 0, 62, 40)), "screen \"scan\": an engine screen cannot hold a classic block",
-            "engine_rules: a classic block on an engine screen");
     {   Files f = withX(scanBlocks());
         f["screens/x.json"] = "{\"engine\":\"scan\",\"blocks\":[" + scanBlocks() + "]}";
-        refuses(f, "scan is wrapped twice", "engine_rules: classic scan plus an engine scan screen"); }
+        refuses(f, "engine screen \"scan\" twice", "engine_rules: a second engine scan screen"); }
     {   Files f = valid();
         f["screens/scan.json"] = "{\"blocks\":[" + blk("button", 0, 0, 96, 44, ",\"label\":\"M\",\"on_tap\":\"menu\"") + "]}";
-        refuses(f, "classic screen \"scan\" missing", "engine_rules: no scan wrapper at all"); }
+        refuses(f, "engine screen \"scan\" missing", "engine_rules: no scan engine screen at all"); }
 }
 
 static void scan_only_on_engine() {
@@ -634,11 +592,6 @@ static void engine_codex_echoes() {
     expect(T.wraps(indexOf("codex")) == C_CODEX && T.screenFor(C_CODEX) == indexOf("codex") && T.screens[indexOf("codex")].engine == C_CODEX,
            "engine_codex_echoes: codex wraps C_CODEX");
     expect(T.wraps(indexOf("echoes")) == C_ECHOES && T.screenFor(C_ECHOES) == indexOf("echoes"), "engine_codex_echoes: echoes wraps C_ECHOES");
-    Files g = classicValid();   // classic subject
-    g["screens/codex.json"] = "{\"engine\":\"codex\",\"blocks\":[" + codexList() + "]}";
-    g["theme.json"] = manifest(allIds() + ",\"x\"");
-    g["screens/x.json"] = screenFile("codex");
-    refuses(g, "codex is wrapped twice", "engine_codex_echoes: an engine codex plus a classic codex");
 }
 
 static void list_rules() {
@@ -736,7 +689,7 @@ static void stage3_messages() {
     refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "stage3_messages: engine themes");
     Files f = withX(scanBlocks());
     f["screens/x.json"] = "{\"engine\":\"scan\",\"blocks\":[" + scanBlocks() + "]}";
-    refuses(f, "scan is wrapped twice", "stage3_messages: scan wrapped twice");
+    refuses(f, "engine screen \"scan\" twice", "stage3_messages: scan twice");
 }
 
 // ---- stage 4b: omens/files engine screens, modes, para blocks, list extensions, row actions ----
@@ -1135,7 +1088,7 @@ static void engine_menu_detail() {
         refuses(f, "screen \"omens\" cannot be reached from \"scan\"", "engine_menu_detail: an engine menu has no edges but its own buttons"); }
     {   Files f = withX(scanBlocks());   // a second menu wrapper
         f["screens/x.json"] = "{\"engine\":\"menu\",\"blocks\":[" + text(8, 52, 100, 20, "M") + "]}";
-        refuses(f, "menu is wrapped twice", "engine_menu_detail: an engine menu plus a second engine menu screen"); }
+        refuses(f, "engine screen \"menu\" twice", "engine_menu_detail: an engine menu plus a second engine menu screen"); }
     {   Files f = withDetail(text(8, 52, 100, 20, "DETAIL"));   // the engine Detail still needs a row (as the classic one)
         f = withX(button("go:detail"));
         f["screens/detail.json"] = "{\"engine\":\"detail\",\"blocks\":[" + text(8, 52, 100, 20, "DETAIL") + "]}";
@@ -1593,11 +1546,81 @@ static void aspect_taps_per_view() {
             "screen \"aspect\": too many taps", "aspect_taps_per_view: cards 10 + 3 + 4 + 6 = 23 refused");
 }
 
+// ---- stage 6c: the classic block is retired (one clear line); every engine screen exactly once; MAX_TAPS everywhere ----
+static const std::string kClassicBlk = "{\"type\":\"classic\",\"rect\":[0,0,480,320],\"screen\":\"scan\"}";
+// valid() plus a block-only screen `id` (its blocks given), reached from a button on the menu (withX for any id).
+static Files withPlain(const std::string& id, const std::string& blocks) {
+    Files f = v2min::files(manifest(allIds() + ",\"" + id + "\""),
+                           {{"menu", "{\"type\":\"button\",\"rect\":[0,276,96,44],\"label\":\"X\",\"on_tap\":\"go:" + id + "\"}"}});
+    f["screens/" + id + ".json"] = "{\"blocks\":[" + blocks + "]}";
+    return f;
+}
+// scan's go: buttons but the one to `drop` (the same rects as v2min::scanGo).
+static std::string scanGoWithout(const char* drop) {
+    static const char* const to[9] = {"domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "files"};
+    std::string s;
+    for (int k = 0; k < 9; ++k)
+        if (strcmp(to[k], drop)) s += std::string(s.empty() ? "" : ",") + "{\"type\":\"button\",\"rect\":[" + std::to_string(8 + 52 * k) + ",52,44,44],\"label\":\"B\",\"on_tap\":\"go:" + to[k] + "\"}";
+    return s;
+}
+static std::string taps(int n) {
+    std::string s;
+    for (int i = 0; i < n; ++i) s += std::string(i ? "," : "") + "{\"type\":\"button\",\"rect\":[" + std::to_string(i * 4) + ",0,44,44],\"label\":\"B\",\"on_tap\":\"back\"}";
+    return s;
+}
+
+static void classic_refused() {
+    const char* want = "screen \"x\": block 0: the classic block is retired; use \"engine\"";
+    refuses(withX(kClassicBlk), want, "classic_refused: type, rect, screen");
+    refuses(withX("{\"screen\":\"scan\",\"rect\":[0,0,480,320],\"type\":\"classic\"}"), want, "classic_refused: screen, rect, type");
+    refuses(withX("{\"type\":\"classic\",\"screen\":\"scan\"}"), want, "classic_refused: rect missing");
+    refuses(withX(text(0, 0, 100, 20, "A") + "," + text(0, 30, 100, 20, "B") + "," + kClassicBlk),
+            "screen \"x\": block 2: the classic block is retired; use \"engine\"", "classic_refused: block 2 after two text blocks");
+}
+static void classic_refused_in_set() {
+    refuses(withSet(kClassicBlk, text(0, 100, 100, 20, "S") + ",{\"include\":\"bars\"}"),
+            "set \"bars\": block 0: the classic block is retired; use \"engine\"", "classic_refused_in_set");
+}
+static void classic_refused_in_group() {   // the shape of group_relative's bad child: the child is block 1
+    refuses(withX("{\"type\":\"group\",\"rect\":[0,0,480,320],\"blocks\":[" + kClassicBlk + "]}"),
+            "screen \"x\": block 1: the classic block is retired; use \"engine\"", "classic_refused_in_group");
+}
+// Review focus 2: a 15-character screen id and a classic as block 12: the whole line fits the device's 96-byte why.
+static void classic_why_fits() {
+    std::string bl;
+    for (int i = 0; i < 12; ++i) bl += text(0, i * 20, 100, 20, "T") + ",";
+    Files f = withPlain("abcdefghijklmno", bl + kClassicBlk);
+    const char* want = "screen \"abcdefghijklmno\": block 12: the classic block is retired; use \"engine\"";
+    char wide[160], why[96];
+    const bool okWide = run(f, wide, sizeof wide), ok = run(f, why, sizeof why);
+    expect(!okWide && !ok && !strcmp(wide, want) && !strcmp(why, wide) && strlen(why) < sizeof why,
+           std::string("classic_why_fits: the whole line in 96 bytes (got \"") + why + "\", " + std::to_string(strlen(why)) + ")");
+}
+static void engine_twice() {
+    Files f = v2min::files(manifest(allIds() + ",\"dup\""));
+    f["screens/dup.json"] = v2min::engineFile("codex", v2min::filler());
+    refuses(f, "engine screen \"codex\" twice", "engine_twice: two codex engine screens");
+}
+static void engine_missing() {
+    std::string ids;
+    for (const char* id : kIds) if (strcmp(id, "files")) ids += std::string(ids.empty() ? "" : ",") + "\"" + id + "\"";
+    Files f = v2min::files(manifest(ids), {{"scan", scanGoWithout("files")}});
+    f.erase("screens/files.json");
+    refuses(f, "engine screen \"files\" missing", "engine_missing: no files screen");
+}
+// A pin (already so for every screen with no classic block): MAX_TAPS (22) on an engine screen and on a plain one.
+static void taps_22_everywhere() {
+    loads(v2min::files(manifest(allIds()), {{"menu", taps(22)}}), "taps_22_everywhere: an engine menu with 22 taps loads");
+    refuses(v2min::files(manifest(allIds()), {{"menu", taps(23)}}), "screen \"menu\": too many taps", "taps_22_everywhere: engine menu 23");
+    loads(withPlain("about", taps(22)), "taps_22_everywhere: a plain about screen with 22 taps loads");
+    refuses(withPlain("about", taps(23)), "screen \"about\": too many taps", "taps_22_everywhere: plain about 23");
+}
+
 int main() {
     valid_theme_loads(); min_fixture_loads(); start_not_first(); kind_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
-    blocks_parse(); group_relative(); classic_body_rect(); sets_include(); strings_limit(); sizes(); fields();
-    assets_listed(); menu_key(); stage1_themes_still_load(); theme_size(); blocks_96_per_screen(); text_y_and_underline_box();
+    blocks_parse(); group_relative(); sets_include(); strings_limit(); sizes(); fields();
+    assets_listed(); menu_key(); theme_size(); blocks_96_per_screen(); text_y_and_underline_box();
     engine_screen_loads(); engine_rules(); scan_only_on_engine(); scan_block_sizes(); count_defaults(); parse_new_actions();
     text_y_bounds(); underline_bounds(); names_19();
     list_loads(); engine_codex_echoes(); list_rules(); list_needs_engine(); colour_forms(); button_edge_disabled(); parse_list_actions(); stage3_messages();
@@ -1606,6 +1629,8 @@ int main() {
     engine_menu_detail(); menu_detail_modes(); detail_sources(); detail_actions(); chart_keys(); band_ink(); value_clip();
     engine_attune(); attune_names(); taps_per_view(); view_of();
     engine_aspect(); aspect_names(); touchpad_keys(); aspect_taps_per_view();
+    classic_refused(); classic_refused_in_set(); classic_refused_in_group(); classic_why_fits(); engine_twice(); engine_missing();
+    taps_22_everywhere();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
