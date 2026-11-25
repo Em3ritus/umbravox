@@ -1,0 +1,110 @@
+// ui/v2/meter.h -- HOST AND WASM ONLY: never include this from device/ or compile it into the firmware (as ui/meter.h).
+// The v2 meter (Designer 2.0): what a screen of a 2.0 theme costs through the runner's loop (ui/v2/loop.h, the one copy the
+// benches share), relative to the built-in theme's own cost. The gate is relative: both budgets are the built-in theme's cost
+// +15%, so it needs no board calibration. The cost unit is composed pixels weighted per block type (meter_weights.inc, from
+// `make -C sim bench`: host ns per pixel, a text pixel = 1000), not milliseconds. Integer only.
+#pragma once
+#include "loop.h"
+#include "../../sim/v2_samples.h"
+#include <memory>
+#include <stdint.h>
+
+namespace v2meter {
+
+constexpr int PASSES = 120, STEP_MS = 100, BUDGET_PCT = 115, AMBER_PCT = 90;
+
+using v2theme::B_TOUCHPAD;
+#include "meter_weights.inc"
+
+struct Cost { uint32_t entry, slow; };      // frame 0's cost; the largest cost of frames 1..end
+struct Budget { uint32_t entry, slow; };
+enum Status { GREEN, AMBER, RED };
+
+namespace detail {
+
+inline uint64_t overlap(const uieng::Rect& g, const v2theme::Rect16& b) {
+    const int x0 = g.x > b.x ? g.x : b.x, x1 = g.x + g.w < b.x + b.w ? g.x + g.w : b.x + b.w;
+    const int y0 = g.y > b.y ? g.y : b.y, y1 = g.y + g.h < b.y + b.h ? g.y + g.h : b.y + b.h;
+    return x1 > x0 && y1 > y0 ? (uint64_t)(x1 - x0) * (uint64_t)(y1 - y0) : 0;
+}
+
+// One frame's cost: per composed region its area at the background weight plus, for every block of the screen, the block's
+// area inside the region at the block type's weight; /1000. Rows (n = 0) are the full-width span the slices covered.
+inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen) {
+    uieng::Rect rows{0, sh.y0, v2loop::W, sh.y1 - sh.y0};
+    const uieng::Rect* rg = sh.n ? sh.r : &rows;
+    const int n = sh.n ? sh.n : (sh.y1 > sh.y0 ? 1 : 0);
+    const v2theme::Screen& sc = t.screens[screen];
+    uint64_t sum = 0;
+    for (int i = 0; i < n; ++i) {
+        const uieng::Rect g = rg[i];
+        if (g.w <= 0 || g.h <= 0) continue;
+        sum += (uint64_t)g.w * (uint64_t)g.h * kWeightBg;
+        for (int k = 0; k < sc.n; ++k) {
+            const v2theme::Block& b = t.blocks[sc.first + k];
+            sum += overlap(g, b.r) * kWeight[b.type];
+        }
+    }
+    sum /= 1000;
+    return sum > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)sum;
+}
+
+}  // namespace detail
+
+// Screen `screen` of `t` (`builtin`: the fallback the runner escapes to) through PASSES presents of the sample scene at
+// pass k = v2sample::demo(palette, 5000 + k * STEP_MS) (Scan moves, clocks tick). A screen that does not exist costs 0.
+inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette) {
+    Cost c{0, 0};
+    if (screen < 0 || screen >= t.nScreens) return c;
+    std::unique_ptr<v2run::Runner> r(new v2run::Runner());
+    std::unique_ptr<v2sample::Set> set(new v2sample::Set(v2sample::demo(palette)));
+    r->begin(&t, &builtin);
+    r->go(screen);
+    const int engine = t.wraps(screen);
+    struct Feed {
+        v2run::Runner* r; v2sample::Set* set; uint8_t pal; int engine; int k = 0; v2esc::Detector esc;
+        bool present(v2run::Runner&) {
+            if (k >= PASSES) return false;
+            const uint32_t now = 5000 + (uint32_t)k * STEP_MS;
+            *set = v2sample::demo(pal, now);
+            set->scan.animateSweep = true;   // the live board's Scan sweeps; the sample set is static (its goldens stay as they are)
+            ++k;
+            r->present(v2sample::ctx(*set, engine), now, false, 0, 0, false, esc, 0);
+            return true;
+        }
+        v2data::Ctx ctx() { return v2sample::ctx(*set, engine); }
+    } feed{r.get(), set.get(), palette, engine};
+    // Budget 20 strips: a frame finishes in the pass it is presented in (the cost does not depend on the slice size).
+    const v2loop::Stats st = v2loop::run(*r, feed, PASSES, v2loop::H / 16);
+    for (size_t i = 0; i < st.shapes.size(); ++i) {
+        const uint32_t f = detail::frameCost(st.shapes[i], t, screen);
+        if (i == 0) c.entry = f; else if (f > c.slow) c.slow = f;
+    }
+    return c;
+}
+
+// The budget for a screen standing for `engine` (a v2theme::ScreenKind), or -1 for a plain block screen. An engine screen's
+// entry is the built-in's same engine screen's entry +15%; a plain screen's is the dearest built-in entry +15%. Slow, for
+// every screen, is the built-in's dearest slow frame +15% (most built-in screens are static: their own slow would be ~0 and
+// forbid any animation the format allows).
+inline Budget budget(const v2theme::Theme& builtin, int engine, uint8_t palette) {
+    uint32_t maxEntry = 0, maxSlow = 0, own = 0;
+    const int ownScreen = engine >= 0 ? builtin.screenFor((v2theme::ScreenKind)engine) : -1;
+    for (int s = 0; s < builtin.nScreens; ++s) {
+        const Cost c = run(builtin, builtin, s, palette);
+        if (c.entry > maxEntry) maxEntry = c.entry;
+        if (c.slow > maxSlow) maxSlow = c.slow;
+        if (s == ownScreen) own = c.entry;
+    }
+    const uint32_t e = ownScreen >= 0 ? own : maxEntry;
+    return Budget{(uint32_t)((uint64_t)e * BUDGET_PCT / 100), (uint32_t)((uint64_t)maxSlow * BUDGET_PCT / 100)};
+}
+
+inline Status judge(const Cost& c, const Budget& b) {
+    if (c.entry > b.entry || c.slow > b.slow) return RED;
+    const uint64_t ae = (uint64_t)b.entry * AMBER_PCT / 100, as = (uint64_t)b.slow * AMBER_PCT / 100;
+    if (c.entry > ae || c.slow > as) return AMBER;
+    return GREEN;
+}
+
+}  // namespace v2meter

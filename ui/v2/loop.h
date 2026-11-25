@@ -21,8 +21,12 @@ constexpr int W = 480, H = 320;
 // One present's frame: composed pixels, the most regions a slice used (0: rows), the passes' time (present + slices).
 // A present that marked nothing is a frame of 0 px (frames stay one per present).
 struct Frame { uint32_t px; int regions; uint32_t us; };
+// What a finished frame composed (read-only, for the meter): the regions its first slice used, or n = 0 for rows: then
+// `rows` is the span (y0, y1) of every slice's strips at full width. A frame that marked nothing has n = 0 and an empty span.
+struct Shape { int n = 0; uieng::Rect r[v2run::Runner::MAX_REGIONS]; int y0 = 0, y1 = 0; };
 struct Stats {
     std::vector<Frame> frames;                 // finished frames, in order
+    std::vector<Shape> shapes;                 // shapes[i] is frames[i]'s
     uint64_t px = 0;                           // composed pixels in all passes (an unfinished frame too)
     int presents = 0;
 };
@@ -43,6 +47,8 @@ Stats run(v2run::Runner& r, Feed& feed, int passes, int budget, Mirror* m = null
     } stage{mr};
     uint32_t framePx = 0, frameUs = 0;
     int frameRegions = 0;
+    Shape shape;
+    bool shaped = false;
     using Clock = std::chrono::steady_clock;
     for (int pass = 0; pass < passes; ++pass) {
         const auto t0 = Clock::now();
@@ -50,7 +56,7 @@ Stats run(v2run::Runner& r, Feed& feed, int passes, int budget, Mirror* m = null
         if (!v2frame::framePending(true, false, r.pending())) {
             if (!feed.present(r)) continue;          // the feed has nothing more to show
             ++st.presents;
-            if (!r.pending()) { st.frames.push_back(Frame{0, 0, took()}); continue; }
+            if (!r.pending()) { st.frames.push_back(Frame{0, 0, took()}); st.shapes.emplace_back(); continue; }
         }
         if (!r.pending()) continue;
         uieng::Rect rg[v2run::Runner::MAX_REGIONS];
@@ -63,9 +69,13 @@ Stats run(v2run::Runner& r, Feed& feed, int passes, int budget, Mirror* m = null
         framePx += n.drawn;
         st.px += n.drawn;
         if (nr > frameRegions) frameRegions = nr;
+        if (!shaped) { shape.n = nr; for (int i = 0; i < nr; ++i) shape.r[i] = rg[i]; shape.y0 = sl.y0; shaped = true; }
+        if (sl.y1 > shape.y1) shape.y1 = sl.y1;
         frameUs += took();
         if (sl.done) {
             st.frames.push_back(Frame{framePx, frameRegions, frameUs});
+            st.shapes.push_back(shape);
+            shape = Shape(); shaped = false;
             framePx = 0; frameRegions = 0; frameUs = 0;
             mr.valid = true;
         }

@@ -1,0 +1,101 @@
+// Host test for ui/v2/meter.h: the v2 meter's cost, budgets and judgement (Designer 2.0 stage (a), task 3).
+#include "../ui/v2/meter.h"
+#include "../ui/v2/builtin.h"
+#include "../ui/themelayout.h"
+#include <cstdio>
+#include <memory>
+#include <string>
+using namespace v2theme;
+
+static int fails = 0, checks = 0;
+static void expect(bool c, const std::string& m) { ++checks; if (!c) { ++fails; printf("  FAIL %s\n", m.c_str()); } else printf("  ok   %s\n", m.c_str()); }
+
+static Theme builtin;
+static void dump() { for (int s = 0; s < builtin.nScreens; ++s) { const v2meter::Cost c = v2meter::run(builtin, builtin, s, 0); printf("  screen %2d %-10s engine %2d entry %7u slow %7u\n", s, builtin.screens[s].id, builtin.wraps(s), c.entry, c.slow); } }
+
+int main() {
+    static char scratch[v2lim::MAX_SCREEN_FILE];
+    if (!v2builtin::load(builtin, scratch, sizeof scratch)) { printf("builtin did not load\n"); return 1; }
+
+    dump();
+    // meter_deterministic: two runs of the same screen cost the same, and every screen costs something on entry.
+    bool det = true, nonzero = true;
+    for (int s = 0; s < builtin.nScreens; ++s) {
+        const v2meter::Cost a = v2meter::run(builtin, builtin, s, 0), b = v2meter::run(builtin, builtin, s, 0);
+        if (a.entry != b.entry || a.slow != b.slow) { det = false; printf("  screen %d: %u/%u vs %u/%u\n", s, a.entry, a.slow, b.entry, b.slow); }
+        if (a.entry == 0) nonzero = false;
+    }
+    expect(det, "meter_deterministic: two runs equal on every built-in screen");
+    expect(nonzero, "meter_entry_nonzero: every built-in screen's entry frame costs something");
+
+    // builtin_is_green: each built-in screen against its own budget. Entry is exactly the reference (budget = entry x 115 / 100).
+    bool green = true, exact = true;
+    for (int s = 0; s < builtin.nScreens; ++s) {
+        const v2meter::Cost c = v2meter::run(builtin, builtin, s, 0);
+        const v2meter::Budget b = v2meter::budget(builtin, builtin.wraps(s), 0);
+        if (builtin.wraps(s) >= 0 && b.entry != (uint32_t)((uint64_t)c.entry * v2meter::BUDGET_PCT / 100)) { exact = false; printf("  screen %d budget %u cost %u\n", s, b.entry, c.entry); }
+        if (v2meter::judge(c, b) != v2meter::GREEN) { green = false; printf("  screen %d not green: %u/%u vs %u/%u\n", s, c.entry, c.slow, b.entry, b.slow); }
+    }
+    expect(exact, "builtin_is_green: an engine screen's entry budget is its built-in entry x 115 / 100");
+    expect(green, "builtin_is_green: every built-in screen judges GREEN");
+
+    // heavier_is_red: the built-in Scan with its radar block duplicated three times over a large area.
+    {
+        std::unique_ptr<Theme> h(new Theme(builtin));
+        const int sc = builtin.screenFor(C_SCAN);
+        bool made = sc >= 0;
+        if (made) {
+            Screen& S = h->screens[sc];
+            const int oldFirst = S.first, n = S.n;
+            int radar = -1;
+            for (int i = 0; i < n; ++i) if (h->blocks[oldFirst + i].type == B_RADAR) { radar = oldFirst + i; break; }
+            made = radar >= 0 && n + 3 <= v2lim::MAX_BLOCKS_PER_SCREEN && h->nBlocks + n + 3 <= v2lim::MAX_BLOCKS;
+            if (made) {
+                const int nf = h->nBlocks;           // the screen's blocks move to the end of the array (groups follow)
+                for (int i = 0; i < n; ++i) {
+                    h->blocks[nf + i] = h->blocks[oldFirst + i];
+                    if (h->blocks[nf + i].group >= 0) h->blocks[nf + i].group += nf - oldFirst;
+                }
+                for (int k = 0; k < 3; ++k) {
+                    Block b = h->blocks[radar];
+                    b.group = -1; b.r = Rect16{0, 40, 480, 240};
+                    h->blocks[nf + n + k] = b;
+                }
+                S.first = (uint16_t)nf; S.n = (uint8_t)(n + 3);
+                h->nBlocks = (uint16_t)(nf + n + 3);
+            }
+        }
+        expect(made, "heavier_is_red: the heavier Scan was built");
+        const v2meter::Cost c = v2meter::run(*h, builtin, sc, 0);
+        const v2meter::Budget b = v2meter::budget(builtin, C_SCAN, 0);
+        const v2meter::Cost ref = v2meter::run(builtin, builtin, sc, 0);
+        printf("  heavy %u/%u vs budget %u/%u (builtin %u/%u)\n", c.entry, c.slow, b.entry, b.slow, ref.entry, ref.slow);
+        expect(made && c.entry > ref.entry && v2meter::judge(c, b) == v2meter::RED, "heavier_is_red: judges RED");
+    }
+
+    // plain_screen_uses_ceiling: a plain screen's budget is the dearest built-in entry and slow, each x 115 / 100.
+    {
+        uint32_t me = 0, ms = 0;
+        for (int s = 0; s < builtin.nScreens; ++s) {
+            const v2meter::Cost c = v2meter::run(builtin, builtin, s, 0);
+            if (c.entry > me) me = c.entry;
+            if (c.slow > ms) ms = c.slow;
+        }
+        const v2meter::Budget b = v2meter::budget(builtin, -1, 0);
+        expect(b.entry == (uint32_t)((uint64_t)me * 115 / 100), "plain_screen_uses_ceiling: entry = max built-in entry x 115 / 100");
+        expect(b.slow == (uint32_t)((uint64_t)ms * 115 / 100), "plain_screen_uses_ceiling: slow = max built-in slow x 115 / 100");
+    }
+
+    // judge: the three bands.
+    {
+        const v2meter::Budget b{1000, 1000};
+        expect(v2meter::judge({900, 0}, b) == v2meter::GREEN, "judge: 900/1000 is green");
+        expect(v2meter::judge({901, 0}, b) == v2meter::AMBER, "judge: over 90% is amber");
+        expect(v2meter::judge({1000, 0}, b) == v2meter::AMBER, "judge: at the budget is amber");
+        expect(v2meter::judge({1001, 0}, b) == v2meter::RED, "judge: over the budget is red");
+        expect(v2meter::judge({0, 1001}, b) == v2meter::RED, "judge: a slow frame over its budget is red");
+    }
+
+    printf("%d checks, %d failed\n", checks, fails);
+    return fails ? 1 : 0;
+}
