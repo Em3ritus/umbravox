@@ -91,39 +91,39 @@ test_themepack: test_themepack.cpp ../ui/themepack.cpp ../ui/themepack.h ../ui/m
 test_fontpack: test_fontpack.cpp fontfix.h ../ui/fontpack.cpp ../ui/fontpack.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_fontpack.cpp ../ui/fontpack.cpp -lm
 
-test_v2_json: test_v2_json.cpp ../ui/v2/json.cpp ../ui/v2/json.h
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_json.cpp ../ui/v2/json.cpp -lm
+test_v2_json: test_v2_json.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/json.h
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_json.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-test_v2_loader: test_v2_loader.cpp v2_min_fixture.h ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/json.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/themepack.cpp ../ui/themepack.h
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_loader.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themepack.cpp -lm
+test_v2_loader: test_v2_loader.cpp v2_min_fixture.h $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/json.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/themepack.cpp ../ui/themepack.h
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_loader.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-test_v2_builtin: test_v2_builtin.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/data.h ../ui/v2/nav.h
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_builtin.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp -lm
+test_v2_builtin: test_v2_builtin.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/data.h ../ui/v2/nav.h
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_builtin.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-test_v2_nav: test_v2_nav.cpp v2_min_fixture.h ../ui/v2/nav.h ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/json.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/data.h ../ui/layout_engine.h
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_nav.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp -lm
+test_v2_nav: test_v2_nav.cpp v2_min_fixture.h ../ui/v2/nav.h $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/json.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/data.h ../ui/layout_engine.h
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_nav.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-test_v2_draw: test_v2_draw.cpp v2_settings_fixture.h artfix.h fontfix.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h v2_menu_detail_fixture.h menu_fixture.h detail_fixture.h ../ui/v2/project.h ../ui/project.h ../ui/oui_data.inc ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/compose.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h $(ENGINE_HDR) $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_draw.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
+test_v2_draw: test_v2_draw.cpp v2_settings_fixture.h artfix.h fontfix.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h v2_menu_detail_fixture.h menu_fixture.h detail_fixture.h ../ui/v2/project.h ../ui/project.h ../ui/oui_data.inc ../ui/v2/draw.h $(V2_SRC) ../ui/v2/compose.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h $(ENGINE_HDR) $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_draw.cpp $(V2_SRC) $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
 
-test_v2_scan_draw: test_v2_scan_draw.cpp scan_fixture.h ../ui/v2/scan_blocks.h ../ui/v2/scan_blocks.cpp ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h $(ENGINE_HDR) $(PAL_DEPS)
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_scan_draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/draw.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp $(PAL_DEPS) -lm
+test_v2_scan_draw: test_v2_scan_draw.cpp scan_fixture.h ../ui/v2/scan_blocks.h $(V2_SRC) ../ui/v2/draw.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h $(ENGINE_HDR) $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_scan_draw.cpp $(V2_SRC) $(PAL_DEPS) -lm
 
-test_v2_picker: test_v2_picker.cpp scan_fixture.h ../ui/v2/picker.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp $(ENGINE_HDR) $(PAL_DEPS) ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_picker.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
+test_v2_picker: test_v2_picker.cpp scan_fixture.h ../ui/v2/picker.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/builtin_theme.inc $(ENGINE_HDR) $(PAL_DEPS) ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_picker.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
 # ui/v2 is integer-only: the ESP32-C5 has no FPU.
 v2-nofloat-check:
 	@! grep -nE '\b(float|double)\b|<cmath>|math\.h' ../ui/v2/*.h ../ui/v2/*.cpp
 
-test_v2_pixels: test_v2_pixels.cpp ../ui/v2/loop.h ../ui/v2/frame.h engine_pixels.inc ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.cpp ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp
-	$(CXX) $(CXXFLAGS) -o $@ test_v2_pixels.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
+test_v2_pixels: test_v2_pixels.cpp ../ui/v2/loop.h ../ui/v2/frame.h engine_pixels.inc ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc
+	$(CXX) $(CXXFLAGS) -o $@ test_v2_pixels.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-test_v2_assets: test_v2_assets.cpp v2_min_fixture.h artfix.h fontfix.h ../ui/v2/assets.h ../ui/v2/assets.cpp ../ui/v2/draw.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/artpack.cpp ../ui/artpack.h ../ui/fontpack.cpp ../ui/fontpack.h ../ui/v2/data.h ../ui/v2/nav.h $(ENGINE_HDR)
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_assets.cpp ../ui/v2/assets.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp $(PAL_DEPS) ../ui/themelayout.cpp -lm
+test_v2_assets: test_v2_assets.cpp v2_min_fixture.h artfix.h fontfix.h ../ui/v2/assets.h $(V2_SRC) ../ui/v2/draw.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/artpack.cpp ../ui/artpack.h ../ui/fontpack.cpp ../ui/fontpack.h ../ui/v2/data.h ../ui/v2/nav.h $(ENGINE_HDR)
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_assets.cpp $(V2_SRC) $(PAL_DEPS) ../ui/themelayout.cpp -lm
 
-V2_FRAME_DEPS = v2_frames.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/assets.h ../ui/v2/assets.cpp ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS)
-V2_FRAME_SRC = ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/assets.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS)
+V2_FRAME_DEPS = v2_frames.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/v2/compose.h ../ui/v2/draw.h $(V2_SRC) ../ui/v2/assets.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/themelayout.cpp $(PAL_DEPS)
+V2_FRAME_SRC = $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS)
 test_v2_example: test_v2_example.cpp $(V2_FRAME_DEPS) $(wildcard ../docs/v2/examples/blocks-demo/*.json ../docs/v2/examples/blocks-demo/*/*.json)
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_example.cpp $(V2_FRAME_SRC) -lm
 
@@ -131,20 +131,20 @@ test_v2_example: test_v2_example.cpp $(V2_FRAME_DEPS) $(wildcard ../docs/v2/exam
 v2_png: v2_png.cpp png_writer.h $(V2_FRAME_DEPS)
 	$(CXX) $(CXXFLAGS) -o $@ v2_png.cpp $(V2_FRAME_SRC) -lm
 
-test_v2_lists: test_v2_lists.cpp v2_mesh_domain_fixture.h mesh_fixture.h domain_fixture.h codex_fixture.h echoes_fixture.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h ../ui/v2/lists.h ../ui/v2/lists.cpp ../ui/v2/context.h ../ui/v2/project.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/data.h ../ui/v2/theme.h ../ui/project.h ../ui/oui_data.inc $(ENGINE_HDR) $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_lists.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
+test_v2_lists: test_v2_lists.cpp v2_mesh_domain_fixture.h mesh_fixture.h domain_fixture.h codex_fixture.h echoes_fixture.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h ../ui/v2/lists.h $(V2_SRC) ../ui/v2/context.h ../ui/v2/project.h ../ui/v2/draw.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/project.h ../ui/oui_data.inc $(ENGINE_HDR) $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_lists.cpp $(V2_SRC) $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
 
-test_v2_list_draw: test_v2_list_draw.cpp v2_min_fixture.h ../ui/v2/loop.h ../ui/v2/frame.h v2_list_fixture.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h codex_fixture.h echoes_fixture.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/compose.h ../ui/v2/gesture.h ../ui/v2/list_blocks.h ../ui/v2/list_blocks.cpp ../ui/v2/lists.h ../ui/v2/lists.cpp ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/context.h $(ENGINE_HDR) $(PAL_DEPS) ../ui/v2/nav.h ../ui/v2/limits.h
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_list_draw.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
+test_v2_list_draw: test_v2_list_draw.cpp v2_min_fixture.h ../ui/v2/loop.h ../ui/v2/frame.h v2_list_fixture.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h codex_fixture.h echoes_fixture.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/compose.h ../ui/v2/gesture.h ../ui/v2/list_blocks.h ../ui/v2/lists.h ../ui/v2/draw.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/context.h $(ENGINE_HDR) $(PAL_DEPS) ../ui/v2/nav.h ../ui/v2/limits.h
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_list_draw.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-test_v2_gesture: test_v2_gesture.cpp v2_min_fixture.h v2_list_fixture.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h codex_fixture.h v2_mesh_domain_fixture.h mesh_fixture.h domain_fixture.h ../ui/v2/gesture.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/escape.h $(ENGINE_HDR) $(PAL_DEPS) ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_gesture.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
+test_v2_gesture: test_v2_gesture.cpp v2_min_fixture.h v2_list_fixture.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h codex_fixture.h v2_mesh_domain_fixture.h mesh_fixture.h domain_fixture.h ../ui/v2/gesture.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/builtin_theme.inc ../ui/v2/escape.h $(ENGINE_HDR) $(PAL_DEPS) ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_gesture.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
 v2-builtin-check:
 	@python3 -I ../tools/embed_v2_builtin.py --check
 
-test_v2_runner: test_v2_runner.cpp v2_min_fixture.h v2_settings_fixture.h ../ui/v2/loop.h v2_list_fixture.h v2_menu_detail_fixture.h ../device/clients.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h ../ui/v2/frame.h ../ui/v2/scan_blocks.h ../ui/v2/picker.h scan_fixture.h menu_fixture.h detail_fixture.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/escape.h ../ui/v2/boot_choice.h ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/router.h ../ui/input_events.h ../ui/v2/limits.h $(ENGINE_HDR) ../ui/themelayout.cpp $(PAL_DEPS)
-	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_runner.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
+test_v2_runner: test_v2_runner.cpp v2_min_fixture.h v2_settings_fixture.h ../ui/v2/loop.h v2_list_fixture.h v2_menu_detail_fixture.h ../device/clients.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h ../ui/v2/frame.h ../ui/v2/scan_blocks.h ../ui/v2/picker.h scan_fixture.h menu_fixture.h detail_fixture.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/escape.h ../ui/v2/boot_choice.h ../ui/v2/builtin_theme.inc ../ui/router.h ../ui/input_events.h ../ui/v2/limits.h $(ENGINE_HDR) ../ui/themelayout.cpp $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_runner.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
 test_themelayout: test_themelayout.cpp ../ui/themelayout.cpp ../ui/themelayout.h ../ui/layout_engine.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_themelayout.cpp ../ui/themelayout.cpp ../ui/themepack.cpp -lm
@@ -521,17 +521,17 @@ bench_draw: bench.cpp packload.h $(SRC_NOMAIN) $(HDR)
 	$(CXX) $(CXXFLAGS) -o $@ bench.cpp $(SRC_NOMAIN) -lm
 
 # The 2.0 speed gate (plan decision 14): the built-in block Scan against v1's Scan engine; exits 1 on a regression.
-bench_v2_scan: bench_v2_scan.cpp ../ui/v2/loop.h scan_fixture.h ../ui/v2/frame.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.h ../ui/v2/scan_blocks.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/frame_present.h ../ui/scan_frame.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp $(ENGINE_HDR) $(PAL_DEPS)
-	$(CXX) $(CXXFLAGS) -o $@ bench_v2_scan.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) -lm
+bench_v2_scan: bench_v2_scan.cpp ../ui/v2/loop.h scan_fixture.h ../ui/v2/frame.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/scan_blocks.h ../ui/v2/builtin_theme.inc ../ui/frame_present.h ../ui/scan_frame.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h $(ENGINE_HDR) $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ bench_v2_scan.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-bench_v2_lists: bench_v2_lists.cpp ../ui/v2/loop.h ../ui/v2/frame.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/codex_present.h ../ui/echoes_present.h ../ui/omens_present.h ../ui/files_present.h ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h $(ENGINE_HDR) $(PAL_DEPS)
-	$(CXX) $(CXXFLAGS) -o $@ bench_v2_lists.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
+bench_v2_lists: bench_v2_lists.cpp ../ui/v2/loop.h ../ui/v2/frame.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/builtin_theme.inc ../ui/codex_present.h ../ui/echoes_present.h ../ui/omens_present.h ../ui/files_present.h ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h $(ENGINE_HDR) $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ bench_v2_lists.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
 
-bench_v2_menu_detail: bench_v2_menu_detail.cpp ../ui/v2/loop.h v2_menu_detail_fixture.h menu_fixture.h detail_fixture.h ../ui/v2/frame.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/compose.h ../ui/v2/context.h ../ui/v2/gesture.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp $(ENGINE_HDR) $(PAL_DEPS)
-	$(CXX) $(CXXFLAGS) -o $@ bench_v2_menu_detail.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
+bench_v2_menu_detail: bench_v2_menu_detail.cpp ../ui/v2/loop.h v2_menu_detail_fixture.h menu_fixture.h detail_fixture.h ../ui/v2/frame.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/draw.h ../ui/v2/builtin_theme.inc ../ui/v2/compose.h ../ui/v2/context.h ../ui/v2/gesture.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp $(ENGINE_HDR) $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ bench_v2_menu_detail.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
 
-bench_v2_settings: bench_v2_settings.cpp ../ui/v2/loop.h v2_settings_fixture.h ../ui/attune_render.h ../ui/aspect_render.h ../ui/v2/frame.h ../ui/v2/runner.h ../ui/v2/runner.cpp ../ui/v2/draw.h ../ui/v2/draw.cpp ../ui/v2/builtin.cpp ../ui/v2/builtin_theme.inc ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/v2/compose.h ../ui/v2/context.h ../ui/v2/gesture.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp $(ENGINE_HDR) $(PAL_DEPS)
-	$(CXX) $(CXXFLAGS) -o $@ bench_v2_settings.cpp ../ui/v2/runner.cpp ../ui/v2/draw.cpp ../ui/v2/scan_blocks.cpp ../ui/v2/list_blocks.cpp ../ui/v2/lists.cpp ../ui/v2/builtin.cpp ../ui/v2/loader.cpp ../ui/v2/json.cpp ../ui/themelayout.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
+bench_v2_settings: bench_v2_settings.cpp ../ui/v2/loop.h v2_settings_fixture.h ../ui/attune_render.h ../ui/aspect_render.h ../ui/v2/frame.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/draw.h ../ui/v2/builtin_theme.inc ../ui/v2/compose.h ../ui/v2/context.h ../ui/v2/gesture.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp $(ENGINE_HDR) $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ bench_v2_settings.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) ../ui/oui.cpp ../ui/signatures.cpp ../ui/wifi_auth.cpp -lm
 
 bench: bench_draw bench_v2_scan bench_v2_lists bench_v2_menu_detail bench_v2_settings
 	@./bench_draw 2000
