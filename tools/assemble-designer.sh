@@ -27,4 +27,8 @@ cp "$SRC/wasm/uv_preview.js" "$SRC/wasm/uv_preview.wasm" "$OUT/wasm/"
 node tools/bdf2fnt.mjs "$SRC/fonts" "$OUT/fonts"
 cp "$SRC/fonts/LICENSES.md" "$OUT/fonts/"
 cp -r "$SRC/fonts/licenses" "$OUT/fonts/"
+# Designer 2.0: the v2 page folder (if present) and the built-in v2 theme's JSON sources (the viewer fetches v2/builtin/).
+mkdir -p "$OUT/v2"
+[ -d "$SRC/v2" ] && cp -r "$SRC/v2/." "$OUT/v2/"
+cp -r ui/v2/builtin "$OUT/v2/builtin"
 echo ">> designer assembled in $OUT/"

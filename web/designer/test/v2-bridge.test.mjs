@@ -4,27 +4,12 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
 import { ROOT } from './_util.mjs';
+import { loadModule, walk, W, addFile, loadFiles, str, fb, fnv, ids } from './_v2wasm.mjs';
 
 let M;
-before(async () => {
-  const b = spawnSync('bash', [path.join(ROOT, 'tools/build-designer-wasm.sh')], { encoding: 'utf8' });
-  assert.equal(b.status, 0, b.stdout + b.stderr);
-  M = await (await import(pathToFileURL(path.join(ROOT, 'web/designer/wasm/uv_preview.js')).href)).default();
-});
+before(async () => { M = await loadModule(); });
 
-const W = 480, H = 320;
-const walk = (dir, rel = '') => {
-  const out = {};
-  for (const n of fs.readdirSync(path.join(dir, rel)).sort()) {
-    const r = rel ? `${rel}/${n}` : n;
-    if (fs.statSync(path.join(dir, r)).isDirectory()) Object.assign(out, walk(dir, r));
-    else out[r] = fs.readFileSync(path.join(dir, r));
-  }
-  return out;
-};
 const NOT_THEME = new Set(['expect', 'io', 'remove']);
 const CASES = path.join(ROOT, 'sim/v2_cases');
 
@@ -43,35 +28,6 @@ function buildCase(name) {
   }
   return { files, io, expect: text('expect').trim() };
 }
-
-function addFile(p, data, size = data.length, n = data.length) {
-  const ptr = M._malloc(Math.max(1, data.length));
-  M.HEAPU8.set(data, ptr);
-  const s = M._malloc(Buffer.byteLength(p) + 1);
-  M.HEAPU8.set(Buffer.concat([Buffer.from(p), Buffer.from([0])]), s);
-  M._uv2_add_file(s, ptr, n, size);
-  M._free(s); M._free(ptr);
-}
-function loadFiles(files, io = { size: {}, fail: new Set() }) {
-  M._uv2_clear();
-  for (const [p, d] of Object.entries(files)) {
-    if (io.fail.has(p)) addFile(p, d, d.length, -1);          // n < 0: a read of this file fails with an I/O error
-    else addFile(p, d, p in io.size ? io.size[p] : d.length);
-  }
-  const ok = M._uv2_load();
-  return { ok, why: M.UTF8ToString(M._uv2_why()) };
-}
-const str = (p) => M.UTF8ToString(p);
-const fb = (screen, pal) => {
-  const p = M._uv2_render(screen, pal);
-  return p ? Buffer.from(M.HEAPU8.slice(p, p + W * H * 2)) : null;
-};
-function fnv(buf) {
-  let h = 2166136261;
-  for (const b of buf) h = Math.imul(h ^ b, 16777619) >>> 0;
-  return h.toString(16).padStart(8, '0');
-}
-const ids = () => Array.from({ length: M._uv2_screen_count() }, (_, i) => str(M._uv2_screen_id(i)));
 
 test('corpus_parity: every sim/v2_cases case gives the device loader\'s verdict', () => {
   const names = fs.readdirSync(CASES).filter((n) => n !== 'base' && fs.statSync(path.join(CASES, n)).isDirectory());
