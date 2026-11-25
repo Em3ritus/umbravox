@@ -1264,7 +1264,7 @@ static void engine_attune() {
     if (loads(withAttune(text(8, 52, 100, 20, "ATTUNE")), "engine_attune: an attune engine screen loads"))
         expect(T.screens[indexOf("attune")].engine == C_ATTUNE && T.screenFor(C_ATTUNE) == indexOf("attune") && T.classicBlock(indexOf("attune")) == -1,
                "engine_attune: attune wraps C_ATTUNE, no classic block");
-    expect(!strcmp(kEngineList, "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune)"), "engine_attune: the bad-engine list ends ...,detail,attune");
+    expect(!strcmp(kEngineList, "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune,aspect)"), "engine_attune: the bad-engine list holds ...,detail,attune");
     refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "engine_attune: engine themes refused, the accepted names listed");
 }
 
@@ -1278,7 +1278,7 @@ static void attune_names() {
         expect(v2data::srcFrom(srcs[i], s) && s == v2data::S_ATTUNE_C0_TITLE + i && v2data::engineOf(s) == C_ATTUNE && !v2data::paraSrc(s) &&
                !v2data::listSrc(s) && !strcmp(v2data::srcName(s), srcs[i]), std::string("attune_names: ") + srcs[i] + " is a value on attune");
     }
-    expect(v2data::S_ATTUNE_ED_NOTE + 1 == v2data::S_N, "attune_names: the attune sources end the list");
+    expect(v2data::S_ATTUNE_ED_NOTE + 1 == v2data::S_ASPECT_C0_TITLE, "attune_names: the attune sources end before aspect's");
     const char* modes[] = {"attune.cards", "attune.editor", "attune.card0.on", "attune.card1.on", "attune.card2.on", "attune.card3.on",
                            "attune.card0.live", "attune.card1.live", "attune.card2.live", "attune.card3.live"};
     for (int i = 0; i < 10; ++i) {
@@ -1286,7 +1286,7 @@ static void attune_names() {
         expect(v2data::modeFrom(modes[i], m) && m == v2data::M_ATTUNE_CARDS + i && v2data::engineOf(m) == C_ATTUNE && !strcmp(v2data::modeName(m), modes[i]),
                std::string("attune_names: ") + modes[i] + " names its mode, on attune");
     }
-    expect(v2data::M_ATTUNE_C3_LIVE + 1 == v2data::M_N && v2data::M_N == 37, "attune_names: the attune modes end the list, M_N is 37");
+    expect(v2data::M_ATTUNE_C3_LIVE + 1 == v2data::M_ASPECT_CARDS, "attune_names: the attune modes end before aspect's");
     const char* ids[] = {"scan"};
     const char* acts[] = {"settings:tab=0", "settings:tab=1", "settings:tab=2", "settings:tab=3", "settings:tab=4", "settings:card=0", "settings:card=1",
                           "settings:card=2", "settings:card=3", "settings:minus", "settings:plus", "settings:default", "settings:done"};
@@ -1380,11 +1380,185 @@ static void view_of() {
     for (int m = v2data::M_NONE; m < v2data::M_N; ++m) {
         const v2data::Mode v = v2data::viewOf((v2data::Mode)m);
         const bool attune = m >= v2data::M_ATTUNE_CARDS && m <= v2data::M_ATTUNE_C3_LIVE;
-        const v2data::Mode want = !attune ? v2data::M_NONE : m == v2data::M_ATTUNE_EDITOR ? v2data::M_ATTUNE_EDITOR : v2data::M_ATTUNE_CARDS;
+        const bool aspect = m >= v2data::M_ASPECT_CARDS && m <= v2data::M_ASPECT_C3_TAP;
+        const v2data::Mode want = attune ? (m == v2data::M_ATTUNE_EDITOR ? v2data::M_ATTUNE_EDITOR : v2data::M_ATTUNE_CARDS)
+                                : aspect ? (m == v2data::M_ASPECT_EDITOR ? v2data::M_ASPECT_EDITOR : m == v2data::M_ASPECT_PAD ? v2data::M_ASPECT_PAD
+                                                                                                                                 : v2data::M_ASPECT_CARDS)
+                                         : v2data::M_NONE;
         if (v != want) { ok = false; printf("    mode %d (%s): view %d, want %d\n", m, v2data::modeName((v2data::Mode)m), v, want); }
     }
-    expect(ok, "view_of: attune.cards / attune.editor for the attune modes (cards, card<k>.on, card<k>.live in cards), M_NONE otherwise");
+    expect(ok, "view_of: attune.cards / attune.editor for the attune modes (cards, card<k>.on, card<k>.live in cards), aspect.cards / "
+               "aspect.editor / aspect.pad for the aspect modes (card<k>.enabled, card<k>.tap in cards), M_NONE otherwise");
     expect(v2data::viewOf(v2data::M_N) == v2data::M_NONE, "view_of: M_N has no view");
+}
+
+// Stage 6b Task 8: the aspect engine screen, its sources, modes and actions; the touchpad block; taps per view on Aspect.
+static Files withAspect(const std::string& blocks) {
+    Files f = valid();
+    f["screens/aspect.json"] = "{\"engine\":\"aspect\",\"blocks\":[" + blocks + "]}";
+    return f;
+}
+
+static void engine_aspect() {
+    if (loads(withAspect(text(8, 52, 100, 20, "ASPECT")), "engine_aspect: an aspect engine screen loads"))
+        expect(T.screens[indexOf("aspect")].engine == C_ASPECT && T.screenFor(C_ASPECT) == indexOf("aspect") && T.classicBlock(indexOf("aspect")) == -1,
+               "engine_aspect: aspect wraps C_ASPECT, no classic block");
+    expect(!strcmp(kEngineList, "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune,aspect)"), "engine_aspect: the bad-engine list ends ...,attune,aspect");
+    refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "engine_aspect: engine themes refused, the accepted names listed");
+}
+
+static void aspect_names() {
+    const char* srcs[] = {"aspect.card0.title", "aspect.card0.value", "aspect.card1.title", "aspect.card1.value",
+                          "aspect.card2.title", "aspect.card2.value", "aspect.card3.title", "aspect.card3.value",
+                          "aspect.editor.title", "aspect.editor.value", "aspect.editor.note", "aspect.editor.default", "aspect.pad.status"};
+    static_assert(sizeof srcs / sizeof srcs[0] == 13, "13 aspect sources");
+    for (int i = 0; i < 13; ++i) {
+        v2data::Src s;
+        expect(v2data::srcFrom(srcs[i], s) && s == v2data::S_ASPECT_C0_TITLE + i && v2data::engineOf(s) == C_ASPECT && !v2data::paraSrc(s) &&
+               !v2data::listSrc(s) && !strcmp(v2data::srcName(s), srcs[i]), std::string("aspect_names: ") + srcs[i] + " is a value on aspect");
+    }
+    expect(v2data::S_ASPECT_PAD_STATUS + 1 == v2data::S_N, "aspect_names: the aspect sources end the list");
+    const char* modes[] = {"aspect.cards", "aspect.editor", "aspect.pad", "aspect.card0.enabled", "aspect.card1.enabled", "aspect.card2.enabled",
+                           "aspect.card3.enabled", "aspect.card0.tap", "aspect.card1.tap", "aspect.card2.tap", "aspect.card3.tap"};
+    static_assert(sizeof modes / sizeof modes[0] == 11, "11 aspect modes");
+    for (int i = 0; i < 11; ++i) {
+        v2data::Mode m;
+        expect(v2data::modeFrom(modes[i], m) && m == v2data::M_ASPECT_CARDS + i && v2data::engineOf(m) == C_ASPECT && !strcmp(v2data::modeName(m), modes[i]),
+               std::string("aspect_names: ") + modes[i] + " names its mode, on aspect");
+    }
+    expect(v2data::M_ASPECT_C3_TAP + 1 == v2data::M_N && v2data::M_N == 48, "aspect_names: the aspect modes end the list, M_N is 48");
+    const char* ids[] = {"scan"};
+    const char* acts[] = {"display:tab=0", "display:tab=1", "display:tab=2", "display:card=0", "display:card=1", "display:card=2", "display:card=3",
+                          "display:minus", "display:plus", "display:default", "display:done"};
+    static_assert(sizeof acts / sizeof acts[0] == 11 && v2nav::kNDisplayActs == 11, "11 display actions");
+    for (int i = 0; i < 11; ++i) {
+        Action a{0, 0}; char why[64] = "";
+        expect(v2nav::parseAction(acts[i], ids, 1, a, why, sizeof why) && a.kind == v2nav::ACT_DISPLAY && a.arg == i &&
+               v2nav::actionEngine(a.kind) == C_ASPECT && !strcmp(v2nav::actionName(a.kind, a.arg), acts[i]) && !strcmp(v2nav::kDisplayActs[i], acts[i]),
+               std::string("aspect_names: ") + acts[i] + " parses (arg " + std::to_string(i) + "), needs aspect");
+    }
+    {   Action a{0, 0}; char why[64] = "";
+        for (const char* bad : {"display:tab=3", "display:card=4", "display:", "display:done ", "displays:done", "display:tab=-1"})
+            expect(!v2nav::parseAction(bad, ids, 1, a, why, sizeof why), std::string("aspect_names: \"") + bad + "\" refused");
+        expect(!strcmp(v2nav::actionName(v2nav::ACT_DISPLAY, 11), ""), "aspect_names: an out-of-range arg has no name"); }
+    if (loads(withAspect(blk("value", 8, 52, 100, 20, ",\"source\":\"aspect.pad.status\"")), "aspect_names: aspect.pad.status on a value loads on aspect"))
+        expect(first("aspect").source == v2data::S_ASPECT_PAD_STATUS, "aspect_names: stored");
+    refuses(withAttune(blk("value", 8, 52, 100, 20, ",\"source\":\"aspect.pad.status\"")),
+            "screen \"attune\": block 0: aspect.pad.status needs the aspect screen", "aspect_names: aspect.pad.status on attune");
+    refuses(withAspect(blk("value", 8, 52, 100, 20, ",\"source\":\"attune.card0.value\"")),
+            "screen \"aspect\": block 0: attune.card0.value needs the attune screen", "aspect_names: attune.card0.value on aspect");
+    for (const char* v : {"aspect.raw.x", "aspect.raw.", "aspect.card0.hint", "aspect.card4.title", "aspect.editor.hint", "aspect.pad", "aspect.pad.status "})
+        refuses(withAspect(blk("value", 8, 52, 100, 20, std::string(",\"source\":\"") + v + "\"")),
+                (std::string("screen \"aspect\": block 0: unknown source \"") + v + "\"").c_str(), std::string("aspect_names: ") + v + " unknown");
+    refuses(withDetail(text(8, 52, 100, 20, "A", ",\"when\":\"aspect.pad\"")), "screen \"detail\": block 0: aspect.pad needs the aspect screen",
+            "aspect_names: when aspect.pad on detail");
+    refuses(withAttune(text(8, 52, 100, 20, "A", ",\"when\":\"aspect.card1.tap\"")), "screen \"attune\": block 0: aspect.card1.tap needs the aspect screen",
+            "aspect_names: when aspect.card1.tap on attune");
+    refuses(withAspect(text(8, 52, 100, 20, "A", ",\"when\":\"aspect.card4.enabled\"")), "screen \"aspect\": block 0: bad when", "aspect_names: no aspect.card4.enabled");
+    if (loads(withAspect(text(8, 52, 100, 20, "A", ",\"when\":\"!aspect.cards\"")), "aspect_names: !aspect.cards loads on aspect"))
+        expect(first("aspect").mode == v2data::M_ASPECT_CARDS && first("aspect").modeNot, "aspect_names: negated, stored");
+    refuses(withAttune(button("display:card=1")), "screen \"attune\": block 0: display:card=1 needs the aspect screen", "aspect_names: display:card=1 on attune");
+    refuses(withAspect(button("settings:card=1")), "screen \"aspect\": block 0: settings:card=1 needs the attune screen", "aspect_names: settings:card=1 on aspect");
+    refuses(withAspect(button("display:tab=3")), "screen \"aspect\": block 0: unknown action \"display:tab=3\"", "aspect_names: display:tab=3 unknown");
+    for (const char* a : acts) loads(withAspect(button(a)), std::string("aspect_names: ") + a + " on aspect");
+}
+
+static void touchpad_keys() {
+    static const char kSize[] = "screen \"aspect\": block 0: touchpad must be at least 64 x 64 px";
+    static const char kBody[] = "screen \"aspect\": block 0: touchpad must sit inside the body (8, 52, 464 x 216)";
+    expect(v2lim::MIN_PAD_W == 64 && v2lim::MIN_PAD_H == 64 && B_TOUCHPAD == B_CHART + 1, "touchpad_keys: MIN_PAD 64 x 64, B_TOUCHPAD after B_CHART");
+    if (loads(withAspect(blk("touchpad", 8, 80, 464, 140)), "touchpad_keys: v1's pad rect loads")) {
+        const Block& b = first("aspect");
+        expect(b.type == B_TOUCHPAD && rectIs(b.r, 8, 80, 464, 140), "touchpad_keys: a touchpad block at its rect");
+        expect(b.pad.edge.kind == 1 && b.pad.edge.v == themepack::R_EDGE && b.pad.cross.kind == 1 && b.pad.cross.v == themepack::R_WITCHHI &&
+               b.pad.dot.kind == 1 && b.pad.dot.v == themepack::R_GREEN, "touchpad_keys: inks default to v1's (edge, witchHi, green)");
+    }
+    if (loads(withAspect(blk("touchpad", 8, 80, 464, 140, ",\"inks\":{\"cross\":\"red\"}")), "touchpad_keys: \"cross\": \"red\" loads")) {
+        const Block& b = first("aspect");
+        expect(b.pad.cross.kind == 1 && b.pad.cross.v == themepack::R_RED && b.pad.edge.v == themepack::R_EDGE && b.pad.dot.v == themepack::R_GREEN,
+               "touchpad_keys: cross stored, the rest default");
+    }
+    if (loads(withAspect(blk("touchpad", 8, 80, 464, 140, ",\"inks\":{\"dot\":\"#102030\",\"edge\":\"dim\"}")), "touchpad_keys: dot and edge load")) {
+        const Block& b = first("aspect");
+        expect(b.pad.dot.kind == 2 && b.pad.edge.kind == 1 && b.pad.edge.v == themepack::R_DIM && b.pad.cross.v == themepack::R_WITCHHI,
+               "touchpad_keys: dot and edge stored");
+    }
+    loads(withAspect(blk("touchpad", 8, 52, 64, 64)), "touchpad_keys: 64 x 64 loads");
+    refuses(withAspect(blk("touchpad", 8, 80, 63, 140)), kSize, "touchpad_keys: 63 wide refused");
+    refuses(withAspect(blk("touchpad", 8, 80, 464, 63)), kSize, "touchpad_keys: 63 tall refused");
+    loads(withAspect(blk("touchpad", 8, 52, 464, 216)), "touchpad_keys: the whole body loads");
+    refuses(withAspect(blk("touchpad", 0, 80, 464, 140)), kBody, "touchpad_keys: left of the body refused");
+    refuses(withAspect(blk("touchpad", 8, 140, 464, 140)), kBody, "touchpad_keys: past the body's foot refused");
+    refuses(withAspect(blk("touchpad", 8, 20, 464, 140)), kBody, "touchpad_keys: over the header refused");
+    refuses(withAspect(blk("touchpad", 8, 80, 464, 64) + "," + blk("touchpad", 8, 150, 464, 64)), "screen \"aspect\": more than one touchpad",
+            "touchpad_keys: two refused");
+    refuses(withAttune(blk("touchpad", 8, 80, 464, 140)), "screen \"attune\": block 0: touchpad needs the aspect screen", "touchpad_keys: on attune refused");
+    refuses(withX(blk("touchpad", 8, 80, 464, 140)), "screen \"x\": block 0: touchpad needs the aspect screen", "touchpad_keys: on a plain screen refused");
+    for (const char* ink : {"panel", "grid", "ring", "text", "dim", "glow"})
+        refuses(withAspect(blk("touchpad", 8, 80, 464, 140, std::string(",\"inks\":{\"") + ink + "\":\"edge\"}")), "screen \"aspect\": block 0: bad inks",
+                std::string("touchpad_keys: ink ") + ink + " refused on a touchpad");
+    refuses(withAspect(blk("touchpad", 8, 80, 464, 140, ",\"inks\":{\"dot\":\"edge\",\"dot\":\"dim\"}")), "screen \"aspect\": block 0: bad inks",
+            "touchpad_keys: an ink twice");
+    for (const char* k : {"\"bg\":\"void\"", "\"on_tap\":\"back\"", "\"ink\":\"dim\"", "\"label\":\"P\""})
+        refuses(withAspect(blk("touchpad", 8, 80, 464, 140, std::string(",") + k)),
+                (std::string("screens/aspect.json: unknown key \"") + std::string(k).substr(1, std::string(k).find('"', 1) - 1) + "\"").c_str(),
+                std::string("touchpad_keys: ") + k + " refused on a touchpad");
+    if (loads(withAspect(blk("touchpad", 8, 80, 464, 140, ",\"when\":\"aspect.pad\"")), "touchpad_keys: a touchpad takes a mode"))
+        expect(first("aspect").mode == v2data::M_ASPECT_PAD, "touchpad_keys: its mode stored");
+    for (const char* ink : {"cross", "dot"}) {
+        refuses(withDomain(blk("map", 328, 52, 144, 168, std::string(",\"inks\":{\"") + ink + "\":\"edge\"}")), "screen \"domain\": block 0: bad inks",
+                std::string("touchpad_keys: ink ") + ink + " refused on a map");
+        refuses(withDetail(blk("chart", 8, 224, 464, 44, std::string(",\"inks\":{\"") + ink + "\":\"edge\"}")), "screen \"detail\": block 0: bad inks",
+                std::string("touchpad_keys: ink ") + ink + " refused on a chart");
+    }
+}
+
+// Aspect's three views (plan decision 4): the bars in every view; 3 tabs and 4 cards in the cards view; minus/plus in the editor;
+// DEFAULT/DONE under !aspect.cards (the editor and the pad).
+static std::string aspectTaps(const std::string& tabWhen, const std::string& cardWhen, const std::string& stepWhen, const std::string& endWhen) {
+    std::string s;
+    for (int i = 0; i < 3; ++i)
+        s += ",{\"type\":\"button\",\"rect\":[" + std::to_string(i * 160) + ",0,150,44],\"label\":\"T\",\"on_tap\":\"display:tab=" + std::to_string(i) + "\"" +
+             whenKey(tabWhen) + "}";
+    for (int k = 0; k < 4; ++k) {
+        std::string w = cardWhen;
+        const size_t at = w.find('#');
+        if (at != std::string::npos) w[at] = (char)('0' + k);
+        s += ",{\"type\":\"button\",\"rect\":[" + std::to_string(k * 120) + ",60,110,44],\"label\":\"C\",\"on_tap\":\"display:card=" + std::to_string(k) + "\"" +
+             whenKey(w) + "}";
+    }
+    const char* step[] = {"display:minus", "display:plus"};
+    for (int i = 0; i < 2; ++i)
+        s += ",{\"type\":\"button\",\"rect\":[" + std::to_string(i * 120) + ",160,110,44],\"label\":\"E\",\"on_tap\":\"" + step[i] + "\"" + whenKey(stepWhen) + "}";
+    const char* end[] = {"display:default", "display:done"};
+    for (int i = 0; i < 2; ++i)
+        s += ",{\"type\":\"button\",\"rect\":[" + std::to_string(240 + i * 120) + ",160,110,44],\"label\":\"E\",\"on_tap\":\"" + end[i] + "\"" + whenKey(endWhen) + "}";
+    return s;
+}
+static std::string padTaps(int n, const std::string& when) {
+    std::string s;
+    for (int i = 0; i < n; ++i)
+        s += ",{\"type\":\"button\",\"rect\":[" + std::to_string((i % 4) * 120) + ",210,110,44],\"label\":\"P\",\"on_tap\":\"display:done\"" + whenKey(when) + "}";
+    return s;
+}
+
+static void aspect_taps_per_view() {
+    // 21 tap blocks: cards 10 + 3 + 4 = 17, editor 10 + 2 + 2 = 14, pad 10 + 2 = 12.
+    loads(withAspect(bars() + aspectTaps("aspect.cards", "aspect.card#.tap", "aspect.editor", "!aspect.cards")),
+          "aspect_taps_per_view: 17 / 14 / 12 load");
+    // the editor's two more: 23 tap blocks, the most in a view 17 (editor 16)
+    loads(withAspect(bars() + aspectTaps("aspect.cards", "aspect.card#.tap", "aspect.editor", "!aspect.cards") + padTaps(2, "aspect.editor")),
+          "aspect_taps_per_view: 23 tap blocks, 17 / 16 / 12, load");
+    refuses(withAspect(bars() + aspectTaps("", "", "", "") + padTaps(2, "")), "screen \"aspect\": too many taps",
+            "aspect_taps_per_view: the same 23 with no when");
+    // !aspect.cards counts in the pad view too: pad 10 + 2 + 11 = 23
+    refuses(withAspect(bars() + aspectTaps("aspect.cards", "aspect.card#.tap", "aspect.editor", "!aspect.cards") + padTaps(11, "aspect.pad")),
+            "screen \"aspect\": too many taps", "aspect_taps_per_view: pad 10 + 2 + 11 = 23 refused");
+    loads(withAspect(bars() + aspectTaps("aspect.cards", "aspect.card#.tap", "aspect.editor", "!aspect.cards") + padTaps(10, "aspect.pad")),
+          "aspect_taps_per_view: pad 10 + 2 + 10 = 22 loads");
+    // !aspect.card<k>.enabled says nothing of the view: cards 10 + 3 + 4 + 6 = 23
+    refuses(withAspect(bars() + aspectTaps("aspect.cards", "!aspect.card#.enabled", "aspect.editor", "!aspect.cards") + padTaps(6, "aspect.cards")),
+            "screen \"aspect\": too many taps", "aspect_taps_per_view: cards 10 + 3 + 4 + 6 = 23 refused");
 }
 
 int main() {
@@ -1399,6 +1573,7 @@ int main() {
     engine_mesh_domain(); mesh_modes(); mesh_sources(); screen_actions(); map_keys(); para_fit();
     engine_menu_detail(); menu_detail_modes(); detail_sources(); detail_actions(); chart_keys(); band_ink(); value_clip();
     engine_attune(); attune_names(); taps_per_view(); view_of();
+    engine_aspect(); aspect_names(); touchpad_keys(); aspect_taps_per_view();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

@@ -37,7 +37,8 @@ namespace v2data {
 // are reserved for later per-number sources (the B door): no name here uses them, so the loader refuses them as unknown.
 // Stage 6a (plan Names): Detail's text (detr::DetailText; values only, on the detail engine screen). The prefix "detail.raw."
 // is reserved likewise. Stage 6b (plan Names): Attune's card and editor text (settingsctl::Text; values only, on the attune
-// engine screen). The prefix "attune.raw." is reserved likewise.
+// engine screen). The prefix "attune.raw." is reserved likewise. Stage 6b (plan Names): Aspect's card, editor and pad text
+// (aspr::ControlText; values only, on the aspect engine screen). The prefix "aspect.raw." is reserved likewise.
 enum Src : uint8_t { S_GPS_FIX, S_MESH_NODES, S_BRIDGE, S_BATTERY, S_SD, S_REC, S_POI, S_TITLE,
                      S_WIFI, S_WIFI5, S_BLE, S_CHANNEL, S_PICK, S_ACTIVE, S_PSTATUS,
                      S_CODEX_ROWS, S_ECHO_ROWS, S_CODEX_RANGE, S_CODEX_TOTAL, S_CODEX_FILTER,
@@ -53,7 +54,10 @@ enum Src : uint8_t { S_GPS_FIX, S_MESH_NODES, S_BRIDGE, S_BATTERY, S_SD, S_REC, 
                      S_DETAIL_C0L0, S_DETAIL_C0L1, S_DETAIL_C0L2, S_DETAIL_C1L0, S_DETAIL_C1L1, S_DETAIL_C1L2,
                      S_ATTUNE_C0_TITLE, S_ATTUNE_C0_VALUE, S_ATTUNE_C0_HINT, S_ATTUNE_C1_TITLE, S_ATTUNE_C1_VALUE, S_ATTUNE_C1_HINT,
                      S_ATTUNE_C2_TITLE, S_ATTUNE_C2_VALUE, S_ATTUNE_C2_HINT, S_ATTUNE_C3_TITLE, S_ATTUNE_C3_VALUE, S_ATTUNE_C3_HINT,
-                     S_ATTUNE_ED_TITLE, S_ATTUNE_ED_VALUE, S_ATTUNE_ED_HINT, S_ATTUNE_ED_NOTE, S_N };
+                     S_ATTUNE_ED_TITLE, S_ATTUNE_ED_VALUE, S_ATTUNE_ED_HINT, S_ATTUNE_ED_NOTE,
+                     S_ASPECT_C0_TITLE, S_ASPECT_C0_VALUE, S_ASPECT_C1_TITLE, S_ASPECT_C1_VALUE,
+                     S_ASPECT_C2_TITLE, S_ASPECT_C2_VALUE, S_ASPECT_C3_TITLE, S_ASPECT_C3_VALUE,
+                     S_ASPECT_ED_TITLE, S_ASPECT_ED_VALUE, S_ASPECT_ED_NOTE, S_ASPECT_ED_DEFAULT, S_ASPECT_PAD_STATUS, S_N };
 
 inline const char* srcName(Src s) {
     static const char* const k[S_N] = {"gps.fix", "mesh.nodes", "bridge.state", "power.battery",
@@ -76,7 +80,11 @@ inline const char* srcName(Src s) {
                                        "attune.card1.title", "attune.card1.value", "attune.card1.hint",
                                        "attune.card2.title", "attune.card2.value", "attune.card2.hint",
                                        "attune.card3.title", "attune.card3.value", "attune.card3.hint",
-                                       "attune.editor.title", "attune.editor.value", "attune.editor.hint", "attune.editor.note"};
+                                       "attune.editor.title", "attune.editor.value", "attune.editor.hint", "attune.editor.note",
+                                       "aspect.card0.title", "aspect.card0.value", "aspect.card1.title", "aspect.card1.value",
+                                       "aspect.card2.title", "aspect.card2.value", "aspect.card3.title", "aspect.card3.value",
+                                       "aspect.editor.title", "aspect.editor.value", "aspect.editor.note", "aspect.editor.default",
+                                       "aspect.pad.status"};
     return s < S_N ? k[s] : "";
 }
 inline bool srcFrom(const char* name, Src& out) {
@@ -95,7 +103,8 @@ enum DomainField : uint8_t { DOF_LABEL, DOF_BAND, DOF_RSSI, DOF_CHAN, DOF_MAC, D
 // M_NONE (0, so a zeroed Block has no mode): always shown. M_N: the count. Stage 5 (plan decision 3): Mesh's page kinds;
 // node_ok / node_stale split node by v1's amber rule (!known || ageS >= 10), since a block has one "when". Stage 6a (plan
 // Names): Menu's label set (engine menu) and Detail's states (engine detail). Stage 6b (plan Names, decisions 4-6): Attune's
-// two exclusive views (attune.cards, attune.editor) and each card slot's on / live state (on only in the cards view).
+// two exclusive views (attune.cards, attune.editor) and each card slot's on / live state (on only in the cards view);
+// Aspect's three (aspect.cards, aspect.editor, aspect.pad: the touch test) and each card's enabled / tap state (cards view only).
 enum Mode : uint8_t { M_NONE, M_OMENS_DETAIL, M_FILES_CONFIRM,
                       M_MESH_HANDHELD, M_MESH_NODE, M_MESH_NODE_OK, M_MESH_NODE_STALE, M_MESH_NETWORK,
                       M_MESH_SCANNING, M_MESH_CONNECTION, M_MESH_PAIRING, M_DOMAIN_EMPTY,
@@ -104,7 +113,10 @@ enum Mode : uint8_t { M_NONE, M_OMENS_DETAIL, M_FILES_CONFIRM,
                       M_DETAIL_C_UNAVAIL, M_DETAIL_C_NONE, M_DETAIL_C_DROPS, M_DETAIL_C_PREV, M_DETAIL_C_NEXT,
                       M_DETAIL_CLIENT0, M_DETAIL_CLIENT1,
                       M_ATTUNE_CARDS, M_ATTUNE_EDITOR, M_ATTUNE_C0_ON, M_ATTUNE_C1_ON, M_ATTUNE_C2_ON, M_ATTUNE_C3_ON,
-                      M_ATTUNE_C0_LIVE, M_ATTUNE_C1_LIVE, M_ATTUNE_C2_LIVE, M_ATTUNE_C3_LIVE, M_N };
+                      M_ATTUNE_C0_LIVE, M_ATTUNE_C1_LIVE, M_ATTUNE_C2_LIVE, M_ATTUNE_C3_LIVE,
+                      M_ASPECT_CARDS, M_ASPECT_EDITOR, M_ASPECT_PAD,
+                      M_ASPECT_C0_ENABLED, M_ASPECT_C1_ENABLED, M_ASPECT_C2_ENABLED, M_ASPECT_C3_ENABLED,
+                      M_ASPECT_C0_TAP, M_ASPECT_C1_TAP, M_ASPECT_C2_TAP, M_ASPECT_C3_TAP, M_N };
 static_assert(M_N <= 64, "the runner's mode mask (modeBits) is 64 bits");
 inline const char* modeName(Mode m) {
     static const char* const k[M_N] = {"", "omens.detail", "files.confirm",
@@ -116,7 +128,10 @@ inline const char* modeName(Mode m) {
                                        "detail.clients.prev", "detail.clients.next",
                                        "detail.client0", "detail.client1",
                                        "attune.cards", "attune.editor", "attune.card0.on", "attune.card1.on", "attune.card2.on", "attune.card3.on",
-                                       "attune.card0.live", "attune.card1.live", "attune.card2.live", "attune.card3.live"};
+                                       "attune.card0.live", "attune.card1.live", "attune.card2.live", "attune.card3.live",
+                                       "aspect.cards", "aspect.editor", "aspect.pad",
+                                       "aspect.card0.enabled", "aspect.card1.enabled", "aspect.card2.enabled", "aspect.card3.enabled",
+                                       "aspect.card0.tap", "aspect.card1.tap", "aspect.card2.tap", "aspect.card3.tap"};
     return m < M_N ? k[m] : "";
 }
 inline bool modeFrom(const char* name, Mode& out) {
@@ -132,14 +147,17 @@ inline v2theme::Classic engineOf(Mode m) {
     if (m == M_MENU_BRAND || m == M_MENU_PLAIN) return v2theme::C_MENU;
     if (m >= M_DETAIL_GONE && m <= M_DETAIL_CLIENT1) return v2theme::C_DETAIL;
     if (m >= M_ATTUNE_CARDS && m <= M_ATTUNE_C3_LIVE) return v2theme::C_ATTUNE;
+    if (m >= M_ASPECT_CARDS && m <= M_ASPECT_C3_TAP) return v2theme::C_ASPECT;
     return v2theme::C_N;
 }
 // The exclusive view a mode lives in (plan decision 4): a view mode is its own view; a mode that can be on only inside a
-// view (Attune's card modes: the cards view) has that view. M_NONE: no view (a "when" on it says nothing of the view).
+// view (Attune's and Aspect's card modes: the cards view) has that view. M_NONE: no view (a "when" on it says nothing of the view).
 // At most one view of an engine is on at a time; the loader counts a screen's taps per view by this.
 inline Mode viewOf(Mode m) {
     if (m == M_ATTUNE_EDITOR) return M_ATTUNE_EDITOR;
     if (m >= M_ATTUNE_CARDS && m <= M_ATTUNE_C3_LIVE) return M_ATTUNE_CARDS;
+    if (m == M_ASPECT_EDITOR || m == M_ASPECT_PAD) return m;
+    if (m >= M_ASPECT_CARDS && m <= M_ASPECT_C3_TAP) return M_ASPECT_CARDS;
     return M_NONE;
 }
 
@@ -199,6 +217,7 @@ inline v2theme::Classic engineOf(Src s) {
     if (s == S_DOMAIN_ROWS || s == S_DOMAIN_RANGE || s == S_DOMAIN_HEADER) return v2theme::C_DOMAIN;
     if (s >= S_DETAIL_NAME && s <= S_DETAIL_C1L2) return v2theme::C_DETAIL;
     if (s >= S_ATTUNE_C0_TITLE && s <= S_ATTUNE_ED_NOTE) return v2theme::C_ATTUNE;
+    if (s >= S_ASPECT_C0_TITLE && s <= S_ASPECT_PAD_STATUS) return v2theme::C_ASPECT;
     return v2theme::C_N;
 }
 // A para source: only a para block reads it (firmware multi-line text, plan decision 2), never a value block.

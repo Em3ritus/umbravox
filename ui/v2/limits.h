@@ -59,4 +59,7 @@ constexpr int MAX_MAP_H = 216;
 constexpr int MIN_CHART_H = 16;
 constexpr int MIN_CLIP = 4;
 constexpr int MAX_CLIP = 95;
+// Stage 6b (plan Names): the touchpad block's least size.
+constexpr int MIN_PAD_W = 64;
+constexpr int MIN_PAD_H = 64;
 }  // namespace v2lim

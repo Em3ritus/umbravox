@@ -120,7 +120,7 @@ static_assert(kNKeys <= 64, "one bit per key");
 constexpr uint64_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD | K_WHEN;
 constexpr uint64_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE | K_TEXT_Y | K_TEXT_X;
 const char* const kTypes[] = {"classic", "text", "value", "picture", "button", "group",   // BlockType order
-                               "count", "badge", "channel", "radar", "spectrum", "list", "para", "map", "chart"};
+                               "count", "badge", "channel", "radar", "spectrum", "list", "para", "map", "chart", "touchpad"};
 constexpr int kNTypes = sizeof kTypes / sizeof kTypes[0];
 const uint64_t kAllowed[] = {K_TYPE | K_RECT | K_SCREEN, COMMON | TEXTF | K_TEXT | K_EDGE,
                              COMMON | TEXTF | K_SOURCE | K_TEMPLATE | K_TONES | K_SHOW | K_CLIP, COMMON | K_ART,
@@ -129,8 +129,9 @@ const uint64_t kAllowed[] = {K_TYPE | K_RECT | K_SCREEN, COMMON | TEXTF | K_TEXT
                              COMMON | K_SOURCE | K_INK | K_ROW_H | K_ROWS | K_EMPTY_Y | K_EMPTY_Y2 | K_INK2 | K_SCROLLBAR,
                              K_TYPE | K_RECT | K_BG | K_FRAME | K_WHEN | K_SOURCE | K_INK | K_FONT | K_SCALE | K_FIT | K_TEXT_X | K_LINE_H | K_LINES | K_ALIGN,
                              K_TYPE | K_RECT | K_INKS,    // map (plan decision 9): its rect and its inks only
-                             K_TYPE | K_RECT | K_WHEN | K_INKS};   // chart (stage 6a, plan decision 4): likewise, and a mode (Detail hides it on the clients page)
-static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_CHART + 1, "one key set per block type");
+                             K_TYPE | K_RECT | K_WHEN | K_INKS,    // chart (stage 6a, plan decision 4): likewise, and a mode (Detail hides it on the clients page)
+                             K_TYPE | K_RECT | K_WHEN | K_INKS};   // touchpad (stage 6b, plan Names): as the chart
+static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_TOUCHPAD + 1, "one key set per block type");
 // Scan's parts (stage 3, plan decision 5): the smallest w x h each draws in (the radar: square, MIN..MAX_RADAR_BOX).
 struct MinSize { uint8_t w, h; };
 constexpr MinSize kScanMin[5] = {{48, 44}, {24, 24}, {100, 24}, {v2lim::MIN_RADAR_BOX, v2lim::MIN_RADAR_BOX}, {42, 22}};
@@ -174,15 +175,18 @@ struct Ctx {
     uint16_t engines = 0;                  // classics an engine screen was loaded for (for "<x> is wrapped twice")
     char cellField[v2lim::MAX_ROW_CELLS][3][16];   // the list being parsed: its cells' field, when and before names
     uint8_t cellRowColour[v2lim::MAX_ROW_CELLS];   // ... and the row-colour words each names (bit 0 "band", bit 1 "conf")
-    uint8_t inks = 0;                              // the block being parsed: the "inks" names it gave (bit i: panel, edge, grid, ring, text, dim)
+    uint8_t inks = 0;                              // the block being parsed: the "inks" names it gave (bit i: panel, edge, grid, ring, text, dim,
+                                                   // cross, dot)
+    Color padInk[2] = {};                          // ... and its cross and dot (a touchpad's only; the map's inks hold the other six)
 };
 const char* const kRowColour[2] = {"band", "conf"};
 
 // Scan's parts and the engine sources only on their engine screen; one radar and one list per screen (stage 3, plan
 // decisions 5, 11; stage 4, plan decisions 8, 16). Stage 5 (plan decision 9): one map, on the domain screen only. Stage 6a
-// (plan decisions 3, 4): one chart, on the detail screen only; the "band" ink on the detail screen only.
+// (plan decisions 3, 4): one chart, on the detail screen only; the "band" ink on the detail screen only. Stage 6b (plan
+// Names): one touchpad, on the aspect screen only.
 bool engineRules(Ctx& c, const Screen& sc) {
-    int radars = 0, lists = 0, maps = 0, charts = 0;
+    int radars = 0, lists = 0, maps = 0, charts = 0, pads = 0;
     for (int i = 0; i < sc.n; ++i) {
         const Block& b = c.out.blocks[sc.first + i];
         const v2data::Src src = (v2data::Src)b.source;
@@ -190,7 +194,8 @@ bool engineRules(Ctx& c, const Screen& sc) {
         if (part && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
         if (b.type == B_MAP && sc.engine != C_DOMAIN) return say(c.why, c.whyCap, "%s: block %d: map needs the domain screen", c.label, i);
         if (b.type == B_CHART && sc.engine != C_DETAIL) return say(c.why, c.whyCap, "%s: block %d: chart needs the detail screen", c.label, i);
-        if (b.type == B_MAP || b.type == B_CHART) {   // final review item 5: inside the body (absolute: group children are placed by now), not only its size
+        if (b.type == B_TOUCHPAD && sc.engine != C_ASPECT) return say(c.why, c.whyCap, "%s: block %d: touchpad needs the aspect screen", c.label, i);
+        if (b.type == B_MAP || b.type == B_CHART || b.type == B_TOUCHPAD) {   // final review item 5: inside the body (absolute: group children are placed by now), not only its size
             const uieng::Rect bd = uieng::builtinChrome(v2lim::PANEL_W, v2lim::PANEL_H).body;
             if (b.r.x < bd.x || b.r.y < bd.y || b.r.x + b.r.w > bd.x + bd.w || b.r.y + b.r.h > bd.y + bd.h)
                 return say(c.why, c.whyCap, "%s: block %d: %s must sit inside the body (%d, %d, %d x %d)", c.label, i, kTypes[b.type], bd.x, bd.y, bd.w, bd.h);
@@ -214,11 +219,13 @@ bool engineRules(Ctx& c, const Screen& sc) {
         lists += b.type == B_LIST;
         maps += b.type == B_MAP;
         charts += b.type == B_CHART;
+        pads += b.type == B_TOUCHPAD;
     }
     if (radars > 1) return say(c.why, c.whyCap, "%s: more than one radar", c.label);
     if (lists > 1) return say(c.why, c.whyCap, "%s: more than one list", c.label);
     if (maps > 1) return say(c.why, c.whyCap, "%s: more than one map", c.label);
     if (charts > 1) return say(c.why, c.whyCap, "%s: more than one chart", c.label);
+    if (pads > 1) return say(c.why, c.whyCap, "%s: more than one touchpad", c.label);
     return true;
 }
 
@@ -473,15 +480,17 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
         b.list.bar.on = true;
         return true;
     }
-    case K_INKS: {   // {"panel"?, "edge"?, "grid"?, "ring"?, "text"?, "dim"?: colour}, each at most once (a map, plan decision 9;
-                     // a chart takes panel, edge and text: parseBlock checks c.inks and moves them once the type is known)
-        static const char* const v[] = {"panel", "edge", "grid", "ring", "text", "dim"};
-        Color* const dst[6] = {&b.map.panel, &b.map.edge, &b.map.grid, &b.map.ring, &b.map.text, &b.map.dim};
+    case K_INKS: {   // {"panel"?, "edge"?, "grid"?, "ring"?, "text"?, "dim"?, "cross"?, "dot"?: colour}, each at most once (a map
+                     // takes the first six, plan decision 9; a chart panel, edge and text; a touchpad edge, cross and dot: parseBlock
+                     // checks c.inks and moves them once the type is known)
+        static const char* const v[] = {"panel", "edge", "grid", "ring", "text", "dim", "cross", "dot"};
+        Color* const dst[8] = {&b.map.panel, &b.map.edge, &b.map.grid, &b.map.ring, &b.map.text, &b.map.dim, &c.padInk[0], &c.padInk[1]};
         char key[32];
         unsigned got = 0;
+        c.padInk[0] = c.padInk[1] = Color{0, 0};
         if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: bad inks", c.label, bi);
         while (r.nextKey(key, sizeof key)) {
-            const int i = pick(key, v, 6);
+            const int i = pick(key, v, 8);
             if (i < 0 || (got >> i & 1u)) return say(c.why, c.whyCap, "%s: block %d: bad inks", c.label, bi);
             got |= 1u << i;
             if (!readColour(c, r, bi, *dst[i])) return false;
@@ -716,6 +725,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
                        v2lim::MIN_MAP_H, v2lim::MAX_MAP_H);
         static const uint16_t kInk[6] = {R_PANEL, R_EDGE, R_GRID, R_EDGELIT, R_TEXT, R_DIM};
         Color* const ink[6] = {&b.map.panel, &b.map.edge, &b.map.grid, &b.map.ring, &b.map.text, &b.map.dim};
+        if ((seen & K_INKS) && (c.inks & ~0x3Fu)) return say(c.why, c.whyCap, "%s: block %d: bad inks", c.label, bi);   // cross, dot: a touchpad's
         for (int i = 0; i < 6; ++i) if (!ink[i]->kind) *ink[i] = Color{1, kInk[i]};
         return true;
     }
@@ -726,6 +736,16 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         b.chart.panel = panel.kind ? panel : Color{3, (uint16_t)(0 /* void */ | R_PANEL << 5 | 1 << 10 | (2 - 1) << 13)};   // mix:void,panel,1/2
         b.chart.edge = edge.kind ? edge : Color{1, R_EDGE};
         b.chart.text = ink.kind ? ink : Color{1, R_DIM};
+    }
+    if (b.type == B_TOUCHPAD) {   // stage 6b (plan Names): at least MIN_PAD_W x MIN_PAD_H; inks edge, cross, dot, defaulting to v1's
+        if (b.r.w < v2lim::MIN_PAD_W || b.r.h < v2lim::MIN_PAD_H)
+            return say(c.why, c.whyCap, "%s: block %d: touchpad must be at least %d x %d px", c.label, bi, v2lim::MIN_PAD_W, v2lim::MIN_PAD_H);
+        if ((seen & K_INKS) && (c.inks & ~(1u << 1 | 1u << 6 | 1u << 7))) return say(c.why, c.whyCap, "%s: block %d: bad inks", c.label, bi);
+        const Color edge = b.map.edge;   // parsed into the map's inks (they share the bytes)
+        const Color cross = (seen & K_INKS) ? c.padInk[0] : Color{0, 0}, dot = (seen & K_INKS) ? c.padInk[1] : Color{0, 0};
+        b.pad.edge = edge.kind ? edge : Color{1, R_EDGE};
+        b.pad.cross = cross.kind ? cross : Color{1, R_WITCHHI};
+        b.pad.dot = dot.kind ? dot : Color{1, R_GREEN};
     }
     const int minSide = b.type == B_GROUP ? 1 : b.type == B_PICTURE ? 1 : v2lim::MIN_BLOCK;   // picture: its art's size (assets)
     if (b.r.w < minSide || b.r.h < minSide) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);
@@ -773,7 +793,7 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
             char v[16];
             if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
             static const Classic kEngines[] = {C_SCAN, C_CODEX, C_ECHOES, C_OMENS, C_FILES, C_MESH, C_DOMAIN,   // 4b: omens, files; 5: mesh, domain
-                                               C_MENU, C_DETAIL, C_ATTUNE};                                       // 6a: menu, detail; 6b: attune
+                                               C_MENU, C_DETAIL, C_ATTUNE, C_ASPECT};                             // 6a: menu, detail; 6b: attune, aspect
             Classic e = C_N;
             for (Classic k : kEngines) if (!strcmp(v, kClassic[k])) e = k;
             if (e == C_N) return say(c.why, c.whyCap, "%s: bad engine \"%s\" %s", c.label, v, kEngineList);

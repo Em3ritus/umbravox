@@ -28,14 +28,15 @@ enum Classic : uint8_t { C_SCAN, C_DOMAIN, C_CODEX, C_MENU, C_MESH, C_OMENS, C_E
 const char* classicName(Classic c);                 // "scan" ... "files"; "" for C_N
 bool classicFrom(const char* name, Classic& out);
 // The engines a screen's "engine" key accepts, as the loader's bad-engine refusal lists them (one text: tests read it too).
-inline constexpr char kEngineList[] = "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune)";
+inline constexpr char kEngineList[] = "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune,aspect)";
 
 enum BlockType : uint8_t { B_CLASSIC, B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP,
                            B_COUNT, B_BADGE, B_CHANNEL, B_RADAR, B_SPECTRUM,     // stage 3: Scan's parts (engine screen only)
                            B_LIST,                                              // stage 4: a list source's rows
                            B_PARA,                                              // stage 4b: a para source's lines, paged
                            B_MAP,                                               // stage 5: Domain's map (domain screen only)
-                           B_CHART };                                           // stage 6a: Detail's chart (detail screen only)
+                           B_CHART,                                             // stage 6a: Detail's chart (detail screen only)
+                           B_TOUCHPAD };                                        // stage 6b: Aspect's touch-test pad (aspect screen only)
 
 struct Rect16 { int16_t x, y, w, h; };
 // kind 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef), 3 mix (stage 4: "mix:a,b,n/d" = Canvas::mix of two
@@ -90,6 +91,9 @@ struct Block {
         // chart (stage 6a, plan decision 4): its inks ("inks": {...}), each defaulting to v1's: the panel, its frame and
         // reference lines (edge), and NO HISTORY (text). The bars are the scene's band colour.
         struct { Color panel, edge, text; } chart;
+        // touchpad (stage 6b, plan Names): its inks ("inks": {...}), each defaulting to v1's (aspr::drawPad): the frame (edge),
+        // the crosshair (witchHi) and the touch dots (green).
+        struct { Color edge, cross, dot; } pad;
     };
     uint8_t rowH, nCells;
     uint16_t firstCell;
