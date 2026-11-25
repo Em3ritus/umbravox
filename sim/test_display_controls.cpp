@@ -15,7 +15,7 @@ int main(){
     if(hs.items[i].action==uieng::Action::DisplayControl){int p=hs.items[i].payload;assert(p!=13&&p!=15&&p!=17);if(!live)assert(p!=20);}
    }
    if(editor==4){auto pad=layout(w,h).pad;for(int i=0;i<hs.count;i++)assert(!overlap(pad,hs.items[i].rect));}
-   asppres::AspectStore store;store.begin(0,0);store.appearance("UMBRAVOX","RADAR","WARD",live,0);store.controls(v,settings);auto a=store.scene();auto b=a;
+   asppres::AspectStore store;store.begin(0,0);store.appearance("UMBRAVOX","RADAR","WARD",live);store.controls(v,settings);auto a=store.scene();auto b=a;
    b.control.error=true;b.control.sensitivity=22;b.brightness=30;b.control.tab=(tab+1)%3;
    auto full=draw(w,h,b),partial=draw(w,h,a);bool status,body;asppres::sceneDirty(a,b,status,body);assert(!status&&body);
    for(int y=32;y<h-32;y+=16){scanr::S strip{partial.data()+y*w,w,y,16};aspr::composeStrip(strip,w,h,b);}assert(full==partial);

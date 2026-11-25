@@ -16,7 +16,7 @@ static void expect(bool c,const char* m){ ++checks; if(!c){++fails;printf("  FAI
 static void fill(AspectStore& st, const aspr::AspectScene& s){
     st.begin(s.theme, s.now); st.gps(s.gps); st.status(s.nodes,s.hasCell,s.battPct,s.rec);
     st.labels(s.plain);
-    st.appearance(s.themeName, s.sweepName, s.alertName, s.alertLive, s.packsSkipped);
+    st.appearance(s.themeName, s.sweepName, s.alertName, s.alertLive);
 }
 struct FbSink : aspr::Sink {
     int W,H; std::vector<int> cnt; bool oob=false;
@@ -38,8 +38,8 @@ int main(){
     sceneDirty(a, g, s, b); expect(s && !b, "diff: GPS -> status only");
     aspr::AspectScene sw = aspfix::demo(2); sw.sweepName = "PULSE";
     sceneDirty(a, sw, s, b); expect(!s && b, "diff: a sweep-name change -> body only");
-    aspr::AspectScene sk = aspfix::demo(2); sk.packsSkipped = 3;
-    sceneDirty(a, sk, s, b); expect(!s && b, "diff: skipped-pack count -> body only");
+    aspr::AspectScene tb = aspfix::demo(2); tb.control.tab = 2;
+    sceneDirty(a, tb, s, b); expect(!s && b, "diff: a tab change -> body only");
 
     auto labels=a;labels.plain=!a.plain;
     sceneDirty(a,labels,s,b);expect(!s&&b,"Labels mode change schedules body repaint");
@@ -55,7 +55,7 @@ int main(){
     for(int i=0;i<W*H;i++) if(cover[i]!=1){once=false;break;}
     expect(bounded && done && once && !fb.oob, "engine: entry paints every pixel once in bounded slices");
     expect(e.acceptsTouch(), "engine: touch accepted after entry");
-    // a theme switch forces a full repaint (palette + preview both move)
+    // a theme switch forces a full repaint (the palette moves)
     e.themeChanged(); fill(e.back(), aspfix::demo(5)); e.commit();
     int rows=0; while(e.pending()){ StripScheduler::Slice sl=e.nextSlice(100); rows+=sl.y1-sl.y0; }
     expect(rows==H, "engine: themeChanged() forces a full repaint");

@@ -38,7 +38,10 @@ int main(int argc,char** argv) {
   for(int y=0;y<h;y+=16){scanr::S strip{pixels.data()+y*w,w,y,std::min(16,h-y)};detr::composeStrip(strip,w,h,a.scene());}
   png::write((std::string(argv[1])+"/detail-more-"+std::to_string(w)+".png").c_str(),pixels.data(),w,h,1);
   atnpres::AttuneStore settings;s.set.pcapEnabled=1;snprintf(s.pcapStatus,sizeof s.pcapStatus,"ON");s.pcapDrops=12;
-  const int per=uieng::attuneRowsPerPage(h);uiproj::attune(settings,s,c,12/per,per);
+  uiproj::attune(settings,s,c);
+  {settingsctl::Data d;d.settings=s.set;snprintf(d.pcap,sizeof d.pcap,"%s",s.pcapStatus);   // as the adapter fills it
+   for(int t=0;t<settingsctl::TABS;t++)for(int i=0;i<4;i++)if(settingsctl::cardId(t,i)==5)d.view.tab=t;   // the tab that holds RAW PCAP (id 5)
+   settings.controls(d);}
   for(int y=0;y<h;y+=16){scanr::S strip{pixels.data()+y*w,w,y,std::min(16,h-y)};atnr::composeStrip(strip,w,h,settings.scene());}
   png::write((std::string(argv[1])+"/pcap-"+std::to_string(w)+".png").c_str(),pixels.data(),w,h,1);
   s.detailPage=2;s.clients.available=true;s.clients.total=7;s.clients.count=uieng::detailClients(w,h).nRows;

@@ -163,50 +163,12 @@ inline void echoes(echpres::EchoStore& st, const ui::State& s, const Chrome& c) 
     }
 }
 
-// --- ATTUNE (compact knob formatters; 9 knobs in engine order) ---------------
-inline int attuneActiveChannels(const ui::Settings& st) { return st.bands == 1 ? ui::CH24 : st.bands == 2 ? ui::CH5 : (ui::CH24 + ui::CH5); }
-inline void attuneKnob(const ui::Settings& st, int knob, char* lbl, int ln, char* val, int vn) {
-    switch (knob) {
-        case 0: snprintf(lbl,ln,"ALERT");  snprintf(val,vn,"%s", ui::confName(st.alertMin)); break;
-        case 1: { const int cyc = ((int)st.dwellMs * attuneActiveChannels(st) + 500) / 1000;
-                  snprintf(lbl,ln,"DWELL"); snprintf(val,vn,"%uMS (%dS)",(unsigned)st.dwellMs, cyc < 1 ? 1 : cyc); break; }
-        case 2: snprintf(lbl,ln,"BLE");    snprintf(val,vn,"%u%%",(unsigned)st.bleDuty); break;
-        case 3: snprintf(lbl,ln,"BANDS");  snprintf(val,vn,"%s", st.bands==1?"2.4":st.bands==2?"5 GHZ":"BOTH"); break;
-        case 4: snprintf(lbl,ln,"BRIGHT"); snprintf(val,vn,"%u%%",(unsigned)st.bright); break;
-        case 5: { const uint16_t v = ui::IDLE_S[st.idleIdx % ui::IDLE_N];
-                  snprintf(lbl,ln,"IDLE");
-                  if (!v) snprintf(val,vn,"NEVER");
-                  else { char u[16]; if (v < 60) snprintf(u,sizeof u,"%uS",(unsigned)v); else snprintf(u,sizeof u,"%uM",(unsigned)(v/60));
-                         snprintf(val,vn,"%s %s", u, st.idleMode==ui::IDLE_OFF?"OFF":st.idleMode==ui::IDLE_ANIM?"ANIM":"DIM"); }
-                  break; }
-        case 12: snprintf(lbl,ln,"RAW PCAP");snprintf(val,vn,"%s",st.pcapEnabled?"ON":"OFF");break;
-        case 11: snprintf(lbl,ln,"DISCOVERY TX"); snprintf(val,vn,"%s",st.activeDiscovery?"ACTIVE":"PASSIVE"); break;
-        case 9: snprintf(lbl,ln,"NODE PROFILE"); snprintf(val,vn,"%s",st.meshProfile?"DISCOVERY":"TRACKING"); break;
-        case 10: snprintf(lbl,ln,"NODE DWELL"); snprintf(val,vn,"%u MS",(unsigned)st.nodeDwellMs); break;
-        case 8: snprintf(lbl,ln,"BRIDGE APP"); snprintf(val,vn,"%s",st.bridgeApp==2?"BISCUIT":"WARDRIVEGO"); break;
-        case 6: snprintf(lbl,ln,"AUTOLOG"); snprintf(val,vn,"%s", st.autoLog?"ON":"OFF"); break;
-        default: snprintf(lbl,ln,"ORIENT"); snprintf(val,vn,"%s", st.orient==ui::ORIENT_PORTRAIT?"PORTRAIT":"LANDSCAPE"); break;
-    }
-}
-// The adapter knows the panel H, so it passes the engine's per-page row count:
-// fill the knobs for `page` at `rowsPerPage` and set the page count.
-inline void attune(atnpres::AttuneStore& st, const ui::State& s, const Chrome& c, int page, int rowsPerPage) {
+// --- ATTUNE -------------------------------------------------------------------
+// The chrome only: the adapter adds the settings cards' data with controls(d).
+inline void attune(atnpres::AttuneStore& st, const ui::State& s, const Chrome& c) {
     st.begin(s.set.theme, c.now);
     st.gps(c.gps);
     st.status(ui::nodesLive(s), c.hasCell, c.batt, c.rec); st.header(s.set.bleBridge!=0,c.pmuOk,c.charging); st.poi(c.poi);st.storage(ui::storageState(s.sdOk,s.sdWriteError));
-    if (rowsPerPage < 1) rowsPerPage = 1;
-    const int pages = (uieng::kAttuneKnobs + rowsPerPage - 1) / rowsPerPage;
-    if (page < 0) page = 0; else if (page >= pages) page = pages - 1;
-    for (int i = 0; i < rowsPerPage; i++) {
-        const int knob = page * rowsPerPage + i;
-        if (knob >= uieng::kAttuneKnobs) break;
-        const int id=uieng::attuneKnobIds[knob];
-        char lbl[16], val[32]; attuneKnob(s.set, id, lbl, sizeof lbl, val, sizeof val);
-        if(id==11&&s.set.activeDiscovery&&s.discoveryPaused)snprintf(val,sizeof val,"PAUSED REC");
-        if(id==12)snprintf(val,sizeof val,"%s D%lu",s.pcapStatus,(unsigned long)s.pcapDrops);
-        st.addRow(lbl, val);
-    }
-    st.paging(page, pages);
 }
 
 // --- ASPECT (compact name formatters) ----------------------------------------
@@ -230,7 +192,7 @@ inline void aspect(asppres::AspectStore& st, const ui::State& s, const Chrome& c
     st.status(ui::nodesLive(s), c.hasCell, c.batt, c.rec); st.header(s.set.bleBridge!=0,c.pmuOk,c.charging); st.poi(c.poi);st.storage(ui::storageState(s.sdOk,s.sdWriteError));
     const bool live = (s.set.theme == pal::TH_COSMICMUFFIN);
     st.appearance(pal::themeName(s.set.theme), sweepName(s.set.sweep),
-                  alertStyleName(s.set.theme, s.set.alertStyle), live, s.packsSkipped);
+                  alertStyleName(s.set.theme, s.set.alertStyle), live);
 }
 
 // --- DETAIL ------------------------------------------------------------------

@@ -199,9 +199,6 @@ int main(){
     ui::applyKnobStep(settings,9,1);assert(settings.bridgeApp==BISCUIT && !settings.bleBridge);
     ui::applyKnobStep(settings,8,1);assert(settings.bleBridge==BISCUIT);
     settings.bleBridge=255;ui::clampSettings(settings);assert(!settings.bleBridge);
-    char label[16],value[32];settings.bleBridge=1;settings.bridgeApp=1;
-    uiproj::attuneKnob(settings,8,label,sizeof label,value,sizeof value);
-    assert(!strcmp(label,"BRIDGE APP") && !strcmp(value,"WARDRIVEGO"));
     for(int h:{240,320}){
         const int w=h==240?320:480;
         const auto layout=uieng::scan(w,h);assert(layout.bridge.w>=44 && layout.bridge.h>=44);

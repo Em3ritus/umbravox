@@ -129,7 +129,7 @@ template <class F> static void withScene(int screen, uint8_t theme, F f) {
     case 4: f(mshfix::demo(theme), [](scanr::S& s, int w, int h, const mshr::MeshScene& x) { mshr::composeStrip(s, w, h, x); }, C_MESH); break;
     case 5: f(omnfix::demo(theme), [](scanr::S& s, int w, int h, const omnr::OmenScene& x) { omnr::composeStrip(s, w, h, x); }, C_OMENS); break;
     case 6: f(echfix::demo(theme), [](scanr::S& s, int w, int h, const echr::EchoScene& x) { echr::composeStrip(s, w, h, x); }, C_ECHOES); break;
-    case 7: f(atnfix::demo(theme, W, H), [](scanr::S& s, int w, int h, const atnr::AttuneScene& x) { atnr::composeStrip(s, w, h, x); }, C_ATTUNE); break;
+    case 7: f(atnfix::demo(theme), [](scanr::S& s, int w, int h, const atnr::AttuneScene& x) { atnr::composeStrip(s, w, h, x); }, C_ATTUNE); break;
     case 8: f(aspfix::demo(theme), [](scanr::S& s, int w, int h, const aspr::AspectScene& x) { aspr::composeStrip(s, w, h, x); }, C_ASPECT); break;
     case 9: f(detfix::demo(theme), [](scanr::S& s, int w, int h, const detr::DetailScene& x) { detr::composeStrip(s, w, h, x); }, C_DETAIL); break;
     default: f(flsfix::demo(theme), [](scanr::S& s, int w, int h, const flsr::FilesScene& x) { flsr::composeStrip(s, w, h, x); }, C_FILES); break;

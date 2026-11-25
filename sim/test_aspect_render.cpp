@@ -1,6 +1,6 @@
-// Host test for ui/aspect_render.h: strip tiling + no OOB both profiles; a
-// sweep-name change repainted over its row matches a full repaint; GPS cell
-// region==full; a not-live ALERT still tiles cleanly.
+// Host test for ui/aspect_render.h (the tabs/cards view): strip tiling + no OOB
+// both profiles, ALERT live and not; GPS cell region==full; the 128-hash gold
+// table of the live half; controlText wording; drawPad.
 // Build:
 //   g++ -std=c++17 -I. -Isim sim/test_aspect_render.cpp ui/palette.cpp \
 //       ui/themepack.cpp ui/muffinseal.cpp ui/motif.cpp ui/canvas.cpp ui/font5x7.cpp -o /tmp/tasr1 -lm
@@ -25,7 +25,7 @@ static void expect(bool c,const char* m){ ++checks; if(!c){++fails;printf("  FAI
 // The live (controls) half: the CYD goldens and regress do not draw it, so these states are pinned by pixel hashes
 // captured from v1 drawControls before the Task 7 extraction (62bca44). Never refreshed to make a change pass.
 static void ctlStates(std::vector<AspectScene>& out,uint8_t theme,int W,int H){
-    auto base=[&](){AspectScene s=aspfix::demo(theme);s.controls=true;s.brightness=30;s.idleIdx=3;s.idleMode=ui::IDLE_ANIM;return s;};
+    auto base=[&](){AspectScene s=aspfix::demo(theme);s.brightness=30;s.idleIdx=3;s.idleMode=ui::IDLE_ANIM;return s;};
     for(int tab=0;tab<3;tab++)for(bool live:{false,true})for(int sens:{-1,12}){AspectScene s=base();s.alertLive=live;s.control.tab=tab;s.control.sensitivity=sens;out.push_back(s);}
     {AspectScene s=base();s.idleIdx=0;s.idleMode=ui::IDLE_OFF;out.push_back(s);}
     {AspectScene s=base();s.idleMode=ui::IDLE_DIM;s.plain=true;s.control.tab=2;out.push_back(s);}
@@ -58,23 +58,12 @@ int main(){
         bool once=true; for(int i=0;i<W*H;i++) if(fb.cnt[i]!=1){ once=false; break; }
         snprintf(m,sizeof m,"%dx%d strips tile exactly once",W,H); expect(once,m);
 
-        AspectScene nl = aspfix::demo(pal::TH_UMBRAVOX, false);   // ALERT not live
+        AspectScene nl = aspfix::demo(pal::TH_UMBRAVOX, false); nl.control.tab = 2;   // APPEARANCE tab, ALERT not live
         FbSink nf(W,H); comp.renderFull(W,H,nl,nf);
         bool nonce=true; for(int i=0;i<W*H;i++) if(nf.cnt[i]!=1){ nonce=false; break; }
-        snprintf(m,sizeof m,"%dx%d not-live ALERT tiles cleanly",W,H); expect(nonce && !nf.oob,m);
+        snprintf(m,sizeof m,"%dx%d not-live ALERT card tiles cleanly",W,H); expect(nonce && !nf.oob,m);
 
         const uieng::AspectLayout L = uieng::aspect(W,H);
-        AspectScene chg = sc; chg.sweepName = "PULSE";
-        FbSink full(W,H); comp.renderFull(W,H,chg,full);
-        FbSink reg(W,H);  comp.renderFull(W,H,sc,reg);
-        comp.renderRegion(W,H,chg,L.rows[1],reg);
-        bool match=true; for(int i=0;i<W*H;i++) if(reg.fb[i]!=full.fb[i]){ match=false; break; }
-        snprintf(m,sizeof m,"%dx%d sweep change: row region == full",W,H); expect(match,m);
-
-        AspectScene labels=sc;labels.plain=!sc.plain;
-        FbSink lf(W,H),lp(W,H);comp.renderFull(W,H,labels,lf);comp.renderFull(W,H,sc,lp);
-        comp.renderRegion(W,H,labels,L.labels,lp);
-        expect(lp.fb==lf.fb && lf.fb!=fb.fb,"Labels toggle erases previous value; region equals full repaint");
         const uieng::Rect gcell = L.statusCells[0];
         AspectScene stl = sc; stl.gps = {true,3,12,30000};
         FbSink gf(W,H); comp.renderFull(W,H,stl,gf);
@@ -98,7 +87,7 @@ int main(){
         pal::setTheme(pal::TH_UMBRAVOX);
     }
     { // control_text_matches_draw: controlText gives v1's wording and enabled set, as literals (pixels: the hashes above).
-        AspectScene sc=aspfix::demo(pal::TH_UMBRAVOX);sc.controls=true;sc.brightness=30;sc.idleIdx=3;sc.idleMode=ui::IDLE_ANIM;
+        AspectScene sc=aspfix::demo(pal::TH_UMBRAVOX);sc.brightness=30;sc.idleIdx=3;sc.idleMode=ui::IDLE_ANIM;
         struct Card{const char *title,*value;bool on;};
         auto cards=[&](const AspectScene& x,const Card (&w)[4],const char* m){ControlText t;memset(&t,0x5a,sizeof t);controlText(x,t);bool ok=true;
             for(int i=0;i<4;i++)ok=ok&&!strcmp(t.title[i],w[i].title)&&!strcmp(t.value[i],w[i].value)&&t.enabled[i]==w[i].on;

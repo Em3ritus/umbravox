@@ -48,7 +48,6 @@ static ui::State makeState() {
     // settings
     s.set.theme=pal::TH_COSMICMUFFIN; s.set.sweep=ui::SW_PULSE; s.set.alertStyle=ui::AL_COMET;
     s.set.alertMin=ui::CONF_MED; s.set.dwellMs=220; s.set.bleDuty=30; s.set.bands=0; s.set.bright=80; s.set.labels=1;
-    s.packsSkipped=2;
     // detail
     s.detail.valid=true; snprintf(s.detail.ssid,ui::SSID_MAX,"FLOCK-CAM"); for(int k=0;k<6;k++) s.detail.mac[k]=(uint8_t)(0xAA+k);
     s.detail.rssi=-58; s.detail.band=ui::BAND_24; s.detail.chan=6; s.detail.threat=ui::TH_FLOCK; s.detail.conf=ui::CONF_HIGH;
@@ -150,27 +149,17 @@ int main(){
       expect(o.nRows==2 && o.clients==4 && !strcmp(o.rows[0].seeking,"HOTEL-WIFI") && o.rows[1].randomised,
              "echoes: seeking + clients + randomised"); }
 
-    { atnpres::AttuneStore st; attune(st, s, c, /*page*/0, /*rowsPerPage*/3); const auto& o=st.scene();
-      expect(o.nRows==3 && !strcmp(o.rows[0].label,"ALERT") && !strcmp(o.rows[0].value,"MED"), "attune: ALERT=MED");
-      expect(o.nPages==4, "attune: 10 radio/recording knobs / 3 per page -> 4 pages"); }
-    { atnpres::AttuneStore st; attune(st, s, c, /*page*/2, /*rowsPerPage*/3); const auto& o=st.scene();
-      expect(o.nRows==3 && !strcmp(o.rows[0].label,"NODE PROFILE") && !strcmp(o.rows[1].label,"NODE DWELL") && !strcmp(o.rows[2].label,"DISCOVERY TX"), "attune: page 2 maps original setting IDs after display controls move"); }
-
-    { auto rec=s;rec.set.activeDiscovery=1;rec.discoveryPaused=false;
-      { atnpres::AttuneStore st; attune(st, rec, c, 2, 3); expect(!strcmp(st.scene().rows[2].value,"ACTIVE"), "attune: DISCOVERY TX shows ACTIVE when idle"); }
-      rec.discoveryPaused=true;
-      { atnpres::AttuneStore st; attune(st, rec, c, 2, 3); expect(!strcmp(st.scene().rows[2].value,"PAUSED REC"), "attune: DISCOVERY TX shows PAUSED REC while recording"); } }
+    { atnpres::AttuneStore st; attune(st, s, c); const auto& o=st.scene();
+      expect(o.theme==s.set.theme && o.gps.valid && o.bridgeOn==(s.set.bleBridge!=0), "attune: chrome only (theme, GPS, header)"); }
 
     { auto value=s;value.detailPage=1;value.detail.info.valid=true;value.detail.info.width=80;value.detail.info.phy=3;value.detail.observations=123;
       detpres::DetailStore one,two;detail(one,value,c);value.detail.observations=124;detail(two,value,c);
       expect(one.scene().page==1 && !strcmp(one.scene().facts[1],"OBSERVATIONS 123") && strstr(one.scene().facts[3],"80 MHz"),"AP info page projects observed metadata");
       bool status,body;detpres::sceneDirty(one.scene(),two.scene(),status,body);expect(body&&!status,"AP metadata changes invalidate detail body");
-      for(int height:{240,320}){const int per=uieng::attuneRowsPerPage(height);atnpres::AttuneStore settings;snprintf(value.pcapStatus,sizeof value.pcapStatus,"WRITE ERROR");value.pcapDrops=12;attune(settings,value,c,9/per,per);
-        expect(!strcmp(settings.scene().rows[9%per].label,"RAW PCAP") && strstr(settings.scene().rows[9%per].value,"D12"),"PCAP error/drop status on final settings page at both sizes");}
     }
 
     { asppres::AspectStore st; aspect(st, s, c); const auto& o=st.scene();
-      expect(o.plain==bool(s.set.labels) && !strcmp(o.sweepName,"PULSE") && o.alertLive && o.packsSkipped==2, "aspect: sweep name + COSMIC alertLive + skipped"); }
+      expect(o.plain==bool(s.set.labels) && !strcmp(o.sweepName,"PULSE") && o.alertLive, "aspect: sweep name + COSMIC alertLive"); }
 
     {
       auto value=s; value.detail.auth=0;

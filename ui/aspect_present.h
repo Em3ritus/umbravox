@@ -1,7 +1,7 @@
 // aspect_present.h -- the ASPECT device adapter's pure core. Shared machinery
 // from scanpres::; ASPECT adds the AspectStore (owned name strings), the
 // status/body scene diff, and the AspectEngine sequencer. A theme switch is a
-// themeChanged()/enter() (full repaint), as the palette and preview both move.
+// themeChanged()/enter() (full repaint), as the palette moves.
 #pragma once
 #include "aspect_render.h"
 #include "scan_present.h"
@@ -22,16 +22,16 @@ public:
     void gps(const aspr::GnssFix& f) { sc_.gps = f; }
     void storage(ui::StorageState sd){sc_.sd=sd;}
     void header(bool bridge, bool pmu, bool charging) { sc_.bridgeOn=bridge; sc_.pmuOk=pmu; sc_.charging=charging; }
-    void controls(const displayctl::State& v,const ui::Settings& set){sc_.controls=true;sc_.control=v;sc_.brightness=set.bright;sc_.idleIdx=set.idleIdx;sc_.idleMode=set.idleMode;}
+    void controls(const displayctl::State& v,const ui::Settings& set){sc_.control=v;sc_.brightness=set.bright;sc_.idleIdx=set.idleIdx;sc_.idleMode=set.idleMode;}
     void labels(bool plain){sc_.plain=plain;}
     void poi(ui::PoiStatus value) { sc_.poi=value; }
     void status(int nodes, bool hasCell, int batt, aspr::Rec rec) {
         sc_.nodes = nodes; sc_.hasCell = hasCell; sc_.battPct = batt; sc_.rec = rec;
     }
     void appearance(const char* themeName, const char* sweepName, const char* alertName,
-                    bool alertLive, int packsSkipped) {
+                    bool alertLive) {
         copy_(tBuf_, STRMAX, themeName); copy_(sBuf_, STRMAX, sweepName); copy_(aBuf_, STRMAX, alertName);
-        sc_.alertLive = alertLive; sc_.packsSkipped = packsSkipped; wire_();
+        sc_.alertLive = alertLive; wire_();
     }
     const AspectScene& scene() const { return sc_; }
 
@@ -50,11 +50,11 @@ inline void sceneDirty(const AspectScene& a, const AspectScene& b, bool& status,
     const bool recSame = scanr::recLabel(sa, ra, 16) == scanr::recLabel(sb, rb, 16) && !__builtin_strcmp(ra, rb);
     status = !gpsSame || !recSame || a.nodes != b.nodes || a.hasCell != b.hasCell || a.battPct != b.battPct || a.bridgeOn != b.bridgeOn || a.pmuOk != b.pmuOk || a.charging != b.charging || a.sd != b.sd;
 
-    const bool same = a.plain == b.plain && a.theme == b.theme && a.alertLive == b.alertLive && a.packsSkipped == b.packsSkipped
+    const bool same = a.plain == b.plain && a.theme == b.theme && a.alertLive == b.alertLive
         && !__builtin_strcmp(a.themeName?a.themeName:"", b.themeName?b.themeName:"")
         && !__builtin_strcmp(a.sweepName?a.sweepName:"", b.sweepName?b.sweepName:"")
         && !__builtin_strcmp(a.alertName?a.alertName:"", b.alertName?b.alertName:"");
-    body = !same || a.controls!=b.controls || a.brightness!=b.brightness || a.idleIdx!=b.idleIdx || a.idleMode!=b.idleMode || !displayctl::same(a.control,b.control);
+    body = !same || a.brightness!=b.brightness || a.idleIdx!=b.idleIdx || a.idleMode!=b.idleMode || !displayctl::same(a.control,b.control);
 }
 
 class AspectEngine {
@@ -74,7 +74,6 @@ public:
         const AspectScene& nw = store_[cur_ ^ 1].scene();
         if (forceFull_ || !haveFront_) sched_.invalidateAll();
         else { bool st=false,bd=false; sceneDirty(store_[cur_].scene(), nw, st, bd);
-            const uieng::AspectLayout L = uieng::aspect(W_, H_);
             const uieng::Bands B = uieng::bands(W_, H_);
             if (st) sched_.invalidate(B.statusTop, B.statusBottom);
             if (bd) sched_.invalidate(B.bodyTop, B.bodyBottom);

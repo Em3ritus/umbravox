@@ -1,6 +1,6 @@
-// Host test for ui/attune_render.h: strip tiling + no OOB both profiles; a knob
-// value change repainted over its row matches a full repaint; a page change
-// repainted over the body matches a full repaint; GPS cell region==full.
+// Host test for ui/attune_render.h (the cards view): strip tiling + no OOB both
+// profiles; a card value change repainted over the body matches a full repaint;
+// GPS cell region==full.
 // Build:
 //   g++ -std=c++17 -I. -Isim sim/test_attune_render.cpp ui/palette.cpp \
 //       ui/themepack.cpp ui/muffinseal.cpp ui/motif.cpp ui/canvas.cpp ui/font5x7.cpp -o /tmp/tar1 -lm
@@ -26,22 +26,13 @@ int main(){
     Compositor comp;
     for (int P=0;P<2;++P){
         const int W=P?320:480, H=P?240:320; char m[96];
-        const AttuneScene sc = atnfix::demo(pal::TH_UMBRAVOX, W, H, 0);
+        const AttuneScene sc = atnfix::demo(pal::TH_UMBRAVOX);
         FbSink fb(W,H); comp.renderFull(W,H,sc,fb);
-        snprintf(m,sizeof m,"%dx%d no OOB",W,H); expect(!fb.oob,m);
+        snprintf(m,sizeof m,"%dx%d attune_controls_no_oob",W,H); expect(!fb.oob,m);
         bool once=true; for(int i=0;i<W*H;i++) if(fb.cnt[i]!=1){ once=false; break; }
-        snprintf(m,sizeof m,"%dx%d strips tile exactly once",W,H); expect(once,m);
+        snprintf(m,sizeof m,"%dx%d attune_controls_tiling: strips tile exactly once",W,H); expect(once,m);
 
         const uieng::AttuneLayout L = uieng::attune(W,H);
-        // a knob value change on row 0: row region repaint == full
-        static AttuneRow R2[4]; for(int i=0;i<sc.nRows;i++) R2[i]=sc.rows[i]; R2[0].value="HIGH";
-        AttuneScene chg = sc; chg.rows=R2;
-        FbSink full(W,H); comp.renderFull(W,H,chg,full);
-        FbSink reg(W,H);  comp.renderFull(W,H,sc,reg);
-        comp.renderRegion(W,H,chg,L.rows[0],reg);
-        bool match=true; for(int i=0;i<W*H;i++) if(reg.fb[i]!=full.fb[i]){ match=false; break; }
-        snprintf(m,sizeof m,"%dx%d knob value change: row region == full",W,H); expect(match,m);
-
         // GPS cell region == full
         const uieng::Rect gcell = L.statusCells[0];
         AttuneScene stl = sc; stl.gps = {true,3,12,30000};
@@ -49,7 +40,7 @@ int main(){
         FbSink gr(W,H); comp.renderFull(W,H,sc,gr);
         comp.renderRegion(W,H,stl,gcell,gr);
         bool gmatch=true; for(int i=0;i<W*H;i++) if(gr.fb[i]!=gf.fb[i]){ gmatch=false; break; }
-        snprintf(m,sizeof m,"%dx%d GPS fresh->stale: GPS cell region == full",W,H); expect(gmatch,m);
+        snprintf(m,sizeof m,"%dx%d attune_gps_cell_region: GPS fresh->stale, region == full",W,H); expect(gmatch,m);
     }
     printf("\n%s  %d/%d checks passed\n", fails?"FAILED":"PASSED", checks-fails, checks);
     return fails?1:0;

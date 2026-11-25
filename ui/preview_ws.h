@@ -103,7 +103,10 @@ inline void render(int theme, int screen, int frame, int sweep, int alertStyle, 
     switch (screen) {
     case MESH: { static mshpres::MeshStore st; uiproj::mesh(st, s, c); strips([&](scanr::S& b) { mshr::composeStrip(b, w, h, st.scene()); }); break; }
     case MENU: { static menpres::MenuStore st; uiproj::menu(st, s, c); strips([&](scanr::S& b) { menr::composeStrip(b, w, h, st.scene()); }); break; }
-    case ASPECT: { static asppres::AspectStore st; uiproj::aspect(st, s, c); strips([&](scanr::S& b) { aspr::composeStrip(b, w, h, st.scene()); }); break; }
+    case ASPECT: {   // the live view the device draws: the DISPLAY tab's cards, no editor open
+        static asppres::AspectStore st; uiproj::aspect(st, s, c); st.controls(displayctl::State{}, s.set);
+        strips([&](scanr::S& b) { aspr::composeStrip(b, w, h, st.scene()); }); break;
+    }
     default: {
         static scanpres::SceneStore st; uiproj::scan(st, s, c, true); st.animate(true); st.sweep(s.set.sweep);
         st.fx(true); fxHistory(s, c.now, st.fxState());

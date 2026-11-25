@@ -1,5 +1,5 @@
 // The Attune states stage 6b draws and tests (plan Task 4; Review Focus 3 and 5): settingsctl::Data values, one named list.
-// An AttuneScene wraps each (controls = true: the live half the device draws). Header only, no OUI or signature objects, so
+// An AttuneScene wraps each (the cards view, the only one the device draws). Header only, no OUI or signature objects, so
 // any test can include it. The strings are the longest real ones: a 23-char BLE name, PIN 999999, 99 PHONES, a 23-char pcap
 // status.
 #pragma once
@@ -60,22 +60,22 @@ inline const std::vector<Named>& states() {
     return v;
 }
 
-// The scene around one state (controls on: the live half).
+// The scene around one state.
 inline atnr::AttuneScene scene(const settingsctl::Data& d, uint8_t theme = 0, uint32_t now = 5000) {
     atnr::AttuneScene s;
-    s.controls = true; s.control = d; s.theme = theme; s.now = now;
+    s.control = d; s.theme = theme; s.now = now;
     return s;
 }
 
 
-// ---- Aspect (stage 6b Task 9): displayctl::State values, one named list; an AspectScene wraps each (controls on) ----
+// ---- Aspect (stage 6b Task 9): displayctl::State values, one named list; an AspectScene wraps each ----
 struct ANamed { std::string name; aspr::AspectScene sc; };
 
 inline const char* longTheme() { return "ABCDEFGHIJKLMNOPQRST"; }   // 20: asppres::AspectStore::STRMAX
 
 inline aspr::AspectScene aspectBase(int tab, int editor = -1, bool alertLive = true) {
     aspr::AspectScene s;
-    s.controls = true; s.control.tab = tab; s.control.editor = editor; s.alertLive = alertLive;
+    s.control.tab = tab; s.control.editor = editor; s.alertLive = alertLive;
     s.themeName = "UMBRAVOX"; s.sweepName = "RADAR"; s.alertName = "WARD";
     s.brightness = 80; s.idleIdx = 2; s.idleMode = 0; s.theme = 0; s.now = 5000;
     return s;

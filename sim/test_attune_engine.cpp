@@ -1,5 +1,5 @@
-// Host test for ui/attune_present.h: AttuneStore snapshot (owned label/value
-// strings), status/body scene diff, and the entry->commit->service sequencer.
+// Host test for ui/attune_present.h: AttuneStore snapshot (the settings cards'
+// data), status/body scene diff, and the entry->commit->service sequencer.
 // Build:
 //   g++ -std=c++17 -I. -Isim sim/test_attune_engine.cpp ui/palette.cpp \
 //       ui/themepack.cpp ui/muffinseal.cpp ui/motif.cpp ui/canvas.cpp ui/font5x7.cpp -o /tmp/tae1 -lm
@@ -15,8 +15,7 @@ static void expect(bool c,const char* m){ ++checks; if(!c){++fails;printf("  FAI
 
 static void fill(AttuneStore& st, const atnr::AttuneScene& s){
     st.begin(s.theme, s.now); st.gps(s.gps); st.status(s.nodes,s.hasCell,s.battPct,s.rec);
-    st.paging(s.page, s.nPages);
-    for (int i=0;i<s.nRows;i++) st.addRow(s.rows[i].label, s.rows[i].value);
+    st.controls(s.control);
 }
 struct FbSink : atnr::Sink {
     int W,H; std::vector<int> cnt; bool oob=false;
@@ -28,26 +27,23 @@ struct FbSink : atnr::Sink {
 
 int main(){
     const int W=480,H=320;
-    AttuneStore st; fill(st, atnfix::demo(2, W, H, 0));
+    atnr::AttuneScene in = atnfix::demo(2); in.control.view.tab = 3; in.control.settings.bleDuty = 55; in.control.pin = 123456;
+    AttuneStore st; fill(st, in);
     const atnr::AttuneScene& o = st.scene();
-    expect(o.nRows==3 && !strcmp(o.rows[0].label,"ALERT") && !strcmp(o.rows[0].value,"MED"), "store: knob rows copied verbatim");
-    AttuneStore cap; cap.begin(0,0); int n=0;
-    for(int i=0;i<AttuneStore::MAXROWS+5;i++) if(cap.addRow("L","V")) n++;
-    expect(n==AttuneStore::MAXROWS, "store: row cap enforced");
+    expect(o.control.view.tab==3 && o.control.settings.bleDuty==55 && o.control.pin==123456 && o.theme==2, "store: control data carried");
 
-    const atnr::AttuneScene a = atnfix::demo(2, W, H, 0), base = atnfix::demo(2, W, H, 0);
+    const atnr::AttuneScene a = atnfix::demo(2), base = atnfix::demo(2);
     bool s,b;
     sceneDirty(a, base, s, b); expect(!s && !b, "diff: identical -> nothing dirty");
-    atnr::AttuneScene g = atnfix::demo(2, W, H, 0); g.gps={true,3,12,30000};
+    atnr::AttuneScene g = atnfix::demo(2); g.gps={true,3,12,30000};
     sceneDirty(a, g, s, b); expect(s && !b, "diff: GPS -> status only");
-    atnr::AttuneScene pg = atnfix::demo(2, W, H, 1);
-    sceneDirty(a, pg, s, b); expect(!s && b, "diff: a page turn -> body only");
-    static atnr::AttuneRow R2[4]; for(int i=0;i<a.nRows;i++) R2[i]=a.rows[i]; R2[0].value="HIGH";
-    atnr::AttuneScene vc = atnfix::demo(2, W, H, 0); vc.rows=R2;
-    sceneDirty(a, vc, s, b); expect(!s && b, "diff: a knob value change -> body only");
+    atnr::AttuneScene tb = atnfix::demo(2); tb.control.view.tab = 1;
+    sceneDirty(a, tb, s, b); expect(!s && b, "diff: a tab change -> body only");
+    atnr::AttuneScene vc = atnfix::demo(2); vc.control.settings.bleDuty = (uint8_t)(a.control.settings.bleDuty + 10);
+    sceneDirty(a, vc, s, b); expect(!s && b, "diff: a setting value change -> body only");
 
     AttuneEngine e; e.reset(W,H); atnr::Compositor comp; FbSink fb(W,H);
-    e.enter(); fill(e.back(), atnfix::demo(2, W, H, 0)); e.commit();
+    e.enter(); fill(e.back(), atnfix::demo(2)); e.commit();
     expect(e.pending() && !e.acceptsTouch(), "engine: entry queues full repaint, gates touch");
     bool bounded=true,once=true,done=false; std::vector<int> cover(W*H,0);
     while (e.pending()){ StripScheduler::Slice sl=e.nextSlice(4);
@@ -57,7 +53,7 @@ int main(){
     for(int i=0;i<W*H;i++) if(cover[i]!=1){once=false;break;}
     expect(bounded && done && once && !fb.oob, "engine: entry paints every pixel once in bounded slices");
     expect(e.acceptsTouch(), "engine: touch accepted after entry");
-    fill(e.back(), atnfix::demo(2, W, H, 0)); e.commit();
+    fill(e.back(), atnfix::demo(2)); e.commit();
     expect(!e.pending(), "engine: unchanged scene queues no repaint");
 
     printf("\n%s  %d/%d checks passed\n", fails?"FAILED":"PASSED", checks-fails, checks);
