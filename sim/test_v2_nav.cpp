@@ -175,7 +175,7 @@ static bool codexReachesDetail() {
 }
 static void reach_open() {
     if (loads(openReach(false), "reach_open: an engine codex without open loads"))
-        expect(T.classicBlock(indexOf("codex")) < 0 && !codexReachesDetail(), "reach_open: no classic edge, no block edge to detail");
+        expect(T.wraps(indexOf("codex")) == C_CODEX && !codexReachesDetail(), "reach_open: an engine codex, no block edge to detail");
     if (loads(openReach(true), "reach_open: a list with open loads"))
         expect(codexReachesDetail() && target(T, indexOf("codex"), Action{ACT_OPEN_ROW, 0}) == T.screenFor(C_DETAIL) && T.screenFor(C_DETAIL) >= 0,
                "reach_open: the list's open is the codex screen's edge to detail");
@@ -192,7 +192,7 @@ static Files engineMenu(int drop) {
 static void reach_engine_menu() {
     if (loads(engineMenu(-1), "reach_engine_menu: an engine menu with its six tiles loads")) {
         const int mn = indexOf("menu");
-        expect(T.classicBlock(mn) < 0 && T.wraps(mn) == C_MENU && unreachable(T) == -1, "reach_engine_menu: no classic edge, every screen reachable");
+        expect(T.wraps(mn) == C_MENU && unreachable(T) == -1, "reach_engine_menu: an engine menu, every screen reachable");
         const Screen& sc = T.screens[mn];
         int n = 0;
         for (int i = 0; i < sc.n; ++i) {

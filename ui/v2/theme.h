@@ -6,17 +6,16 @@
 // boot; nothing parses JSON per frame. Untrusted input: any problem refuses the
 // whole theme with a one-line reason, and the device uses the built-in theme.
 //
-// Block types: "classic" draws one of today's engine screens (Classic, in
-// uinav::Screen order; ui/v2/runner.h asserts the match) over the whole panel or
-// only the body band; text, value, picture, button and group are the stage-2
-// blocks; count, badge, channel, radar and spectrum are Scan's parts, allowed only on a screen with
+// Block types: text, value, picture, button and group are the stage-2 blocks; count, badge, channel, radar and spectrum are Scan's parts, allowed only on a screen with
 // "engine": "scan" (stage 3; docs/v2/format.md). Stage 4: list draws a list source's visible rows through a row
 // template (cells in Theme::cells), on the codex or echoes engine screen. Shared chrome sets are copied into screens at load.
 // Stage 4b: "omens" and "files" engine screens; para draws a para source's firmware multi-line text, paged; any block
 // may name a screen mode ("when"), shown only while the mode is on (or off, "!"). Stage 5: "mesh" and "domain" engine
 // screens; map draws Domain's map (v1's domr::drawMap) in its rect, on the domain engine screen only; para "fit": true.
-// Stage 6a: "menu" and "detail" engine screens (a classic menu / detail block still loads); chart draws Detail's RSSI
+// Stage 6a: "menu" and "detail" engine screens; chart draws Detail's RSSI
 // history (v1's detr::drawChart) in its rect, on the detail engine screen only; a value's "clip"; the "band" ink.
+// Stage 6c: the "classic" block is retired (the loader refuses it); every screen is an engine screen (ScreenKind, in
+// uinav::Screen order; ui/v2/runner.h asserts the match) or a plain block screen.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -30,7 +29,7 @@ bool kindFrom(const char* name, ScreenKind& out);
 // The engines a screen's "engine" key accepts, as the loader's bad-engine refusal lists them (one text: tests read it too).
 inline constexpr char kEngineList[] = "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune,aspect)";
 
-enum BlockType : uint8_t { B_CLASSIC, B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP,
+enum BlockType : uint8_t { B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP,
                            B_COUNT, B_BADGE, B_CHANNEL, B_RADAR, B_SPECTRUM,     // stage 3: Scan's parts (engine screen only)
                            B_LIST,                                              // stage 4: a list source's rows
                            B_PARA,                                              // stage 4b: a para source's lines, paged
@@ -59,7 +58,7 @@ struct Frame9 { uint8_t art; uint8_t slice[4]; };    // art 0xFF = none; slice l
 // font 0xFF = the built-in 5x7, else an index into Theme::fonts; art (picture) indexes Theme::art.
 // The underline is 2 px at r.y + ulY: label-wide under the label, or at r.x + ulX, ulW wide when ulW > 0.
 struct Block {
-    BlockType type; ScreenKind classic; Rect16 r; int16_t group; uint16_t str;
+    BlockType type; Rect16 r; int16_t group; uint16_t str;
     uint8_t source, show, icon, font, scale, fit;
     Align align; VAlign valign; uint8_t art;
     Color bg, ink;
@@ -108,8 +107,8 @@ struct Block {
 enum CellKind : uint8_t { CK_TEXT, CK_BOX, CK_FRAME, CK_METER };
 struct Cell { CellKind kind; uint8_t field, when; bool skipFirst; Rect16 r; uint8_t scale, fit, wrap; Align align; Color ink, off;
               bool whenNot; uint8_t before, gap; };
-// blocks[first .. first+n). engine: C_N, or the classic a block screen stands for ("engine": "scan" | "codex" | "echoes" |
-// "omens" | "files" | "mesh" | "domain").
+// blocks[first .. first+n). engine: C_N (a plain block screen), or the ScreenKind an engine screen stands for ("engine":
+// "scan" ... "files", kEngineList).
 struct Screen { char id[v2lim::MAX_ID + 1]; uint16_t first; uint8_t n; Color bg; uint8_t engine; };
 
 struct Theme {
@@ -128,17 +127,10 @@ struct Theme {
     Cell cells[v2lim::MAX_CELLS];                   // list row templates (stage 4)
     uint16_t nCells;
     int screenFor(ScreenKind c) const;                 // the screen that wraps c (wraps(i) == c), or -1
-    int wraps(int screen) const {                   // the ScreenKind a screen stands for (its classic block or its engine), or -1
-        const int cb = classicBlock(screen);
-        if (cb >= 0) return blocks[cb].classic;
-        return screen >= 0 && screen < nScreens && screens[screen].engine < C_N ? screens[screen].engine : -1;
+    int wraps(int s) const {                        // the ScreenKind a screen stands for (its engine), or -1
+        return s >= 0 && s < nScreens && screens[s].engine < C_N ? screens[s].engine : -1;
     }
     const char* str(uint16_t i) const { return i < nStrings ? strings + i : ""; }
-    int classicBlock(int screen) const {            // the block index of the screen's classic block, or -1
-        if (screen < 0 || screen >= nScreens) return -1;
-        const Screen& s = screens[screen];
-        return s.n && blocks[s.first].type == B_CLASSIC ? s.first : -1;
-    }
 };
 
 // A colour: a v1 role name ("void" ... "red", themepack::ROLE_KEYS), "#rrggbb" or "mix:<role>,<role>,<n>/<d>"

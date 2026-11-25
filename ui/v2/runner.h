@@ -2,10 +2,10 @@
 // step, the screen's hit list, the translation of v2 actions into today's taps, the back stack
 // and the escape ring.
 //
-// Classic bodies are still drawn by today's engine screens (device/engine_adapter.cpp) and
-// navigated by today's router (ui/router.h); the runner follows the router into classic screens
-// and moves itself for go/menu/back. Block-only screens exist only here: the v1 screen stays the
-// one the user left, and the device re-enters whenever takeChanged() says the screen changed.
+// Every screen is drawn whole from its blocks (stage 6c: the classic block is retired). Today's router (ui/router.h)
+// still tracks the v1 screen: the runner follows it into engine screens and moves itself for go/menu/back. Plain block
+// screens exist only here: the v1 screen stays the one the user left, and the device re-enters whenever takeChanged()
+// says the screen changed.
 // escape() is the firmware-owned way out: the built-in theme's menu, whatever the theme does.
 //
 // The present step formats every value once (never per strip), signs each block's look, and marks
@@ -87,11 +87,11 @@ public:
     const v2theme::Theme& theme() const { return *theme_; }
     bool onBuiltin() const { return theme_ == builtin_; }
     int screen() const { return screen_; }
-    bool blockOnly() const { return theme_->classicBlock(screen_) < 0; }
+    bool blockOnly() const { return true; }   // every screen is block-only (stage 6c); removed with its device hook, Task 5
     int menuScreen() const { return theme_->menu; }
     void setAssets(const v2draw::Assets* a) { assets_ = a; invalidateAll(); }
 
-    // What the current screen's classic block draws (a block-only screen: the v1 screen left behind).
+    // The v1 screen the current screen stands for (an engine screen's), or on a plain block screen the v1 screen left behind.
     uinav::Screen v1Screen() const { return (uinav::Screen)lastV1Screen_; }
 
     // To `screen`, remembering the current one for back.
@@ -104,7 +104,7 @@ public:
     // The router moved to engine screen s (the caller calls this only when it changed): true when the
     // current theme screen changed.
     bool follow(uinav::Screen s) {
-        if (theme_->wraps(screen_) == (int)s) return false;   // a classic block or an engine screen standing for s
+        if (theme_->wraps(screen_) == (int)s) return false;   // an engine screen standing for s
         const int i = theme_->screenFor((v2theme::ScreenKind)s);
         if (i < 0 || i == screen_) return false;
         go(i);
@@ -145,8 +145,8 @@ public:
     // change waits at most the period (the device: v2dev.cpp). The owner's stage 6a ruling: present() cost every loop pass.
     void setIdlePeriod(uint32_t ms) { idleMs_ = ms; }
 
-    // Once per loop pass, after the snapshot: formats values, signs blocks, marks changed rows (and, on a screen with
-    // no classic block, the changed blocks' rects as column regions; plan decision 4). A radar whose look is unchanged
+    // Once per loop pass, after the snapshot: formats values, signs blocks, marks changed rows (and the changed blocks'
+    // rects as column regions; plan decision 4). A radar whose look is unchanged
     // but whose sweep moved marks only the sweep's rects (scanr::sweepRects). In the v1-chrome fallback only the ring
     // is marked: today's screen is drawn and scheduled by v1 (plan decision 3).
     // touchDowns: the sampler's touch-down count (the list gesture's lift between samples). A drag on the list disarms
@@ -155,7 +155,7 @@ public:
         if (idleMs_ && !force_ && !in.sc.scan && !down && !lastDown_ && !gesture_.active() && touchDowns == lastDowns_ && v1Chrome == lastV1_ && (in.chrome ? in.chrome->theme : 0) == lastTheme_ &&
             now - lastFullAt_ < idleMs_) {
             presentPending_ = sched_.pending();
-            if (!presentPending_) { nreg_ = 0; regionsOk_ = theme_->classicBlock(screen_) < 0; }
+            if (!presentPending_) { nreg_ = 0; regionsOk_ = true; }
             return;
         }
         lastDown_ = down; lastDowns_ = touchDowns; lastFullAt_ = now;
@@ -197,7 +197,7 @@ public:
         static const scanr::ChromeState kNoChrome{};
         const scanr::ChromeState& c = d.chrome ? *d.chrome : kNoChrome;
         presentPending_ = sched_.pending();
-        if (!presentPending_) { nreg_ = 0; regionsOk_ = theme_->classicBlock(screen_) < 0; }
+        if (!presentPending_) { nreg_ = 0; regionsOk_ = true; }
         fresh_ = false;
         if (v1Chrome != lastV1_) { lastV1_ = v1Chrome; invalidateAll(); }
         // A palette change repaints the screen: block signatures do not include the palette (stage 6b, plan decision 1).
@@ -268,12 +268,12 @@ public:
     }
     const v2draw::BlockState& state(int i) const { return st_[i]; }
 
-    // After the classic's composeStrip (or, in the fallback, after today's whole screen: only the ring).
+    // In the fallback, after today's whole screen: only the ring; otherwise compose() (v2draw::over).
     void over(scanr::S& s, const v2data::Ctx& d, bool v1Chrome) const {
         static const v2draw::Assets none = {};
         v2draw::over(s, *theme_, screen_, st_, withPick(d), assets_ ? *assets_ : none, ring_, v1Chrome);
     }
-    // A screen with no classic block (block-only, or an engine screen), composed whole from its blocks.
+    // The current screen (an engine screen or a plain block screen), composed whole from its blocks.
     void compose(scanr::S& s, const v2data::Ctx& d) const {
         static const v2draw::Assets none = {};
         v2draw::compose(s, *theme_, screen_, st_, withPick(d), assets_ ? *assets_ : none, ring_);
@@ -295,10 +295,10 @@ public:
     // The current screen stands for a v1 engine screen it draws itself (stage 3: Scan).
     bool engine() const { return theme_->screens[screen_].engine < v2theme::C_N; }
     // The pending frame's column regions (at most MAX_REGIONS; past that the last grows over the rest), or 0: compose
-    // the scheduler's rows at full width (a classic screen, a full repaint, or new marks while a frame was pending).
+    // the scheduler's rows at full width (a full repaint, or new marks while a frame was pending).
     static constexpr int MAX_REGIONS = 12;
     int regions(uieng::Rect* out, int cap) const {
-        if (!regionsOk_ || theme_->classicBlock(screen_) >= 0) return 0;
+        if (!regionsOk_) return 0;
         const int n = nreg_ < cap ? nreg_ : cap;
         // Plan decision 17: regions that would compose at least as many pixels as the full-width rows they span (the
         // scheduler's one row range) are composed as rows. A region costs its width over the 16-row strips it meets.
@@ -316,22 +316,12 @@ public:
         return n;
     }
 
-    // The screen's hit list (plan decision 8): v1 hits outside the classic rect dropped (all of them on a
-    // block-only screen), then the shown tap blocks topmost first as {"v2", OrientToggle, mode generation << 16 |
-    // screen << 8 | block index}.
+    // The screen's hit list (plan decision 8): v1's hits dropped, then the shown tap blocks topmost first as {"v2",
+    // OrientToggle, mode generation << 16 | screen << 8 | block index}. In the v1-chrome fallback v1's list is left as it is.
     void hits(uieng::HitList& h, bool v1Chrome) const {
         if (v1Chrome) return;
         constexpr int CAP = (int)(sizeof h.items / sizeof h.items[0]);
-        const int cb = theme_->classicBlock(screen_);
-        int n = 0;
-        if (cb >= 0) {
-            const v2theme::Rect16& r = theme_->blocks[cb].r;
-            for (int i = 0; i < h.count && i < CAP; ++i) {
-                const uieng::Rect& q = h.items[i].rect;
-                if (q.x >= r.x && q.y >= r.y && q.x + q.w <= r.x + r.w && q.y + q.h <= r.y + r.h) h.items[n++] = h.items[i];
-            }
-        }
-        h.count = n;
+        h.count = 0;
         const v2theme::Screen& sc = theme_->screens[screen_];
         for (int i = sc.n - 1; i >= 0 && h.count < CAP; --i) {
             const v2theme::Block& b = theme_->blocks[sc.first + i];
@@ -415,7 +405,7 @@ private:
     void enter(int s) {
         screen_ = s;
         modeBits_ = 1;                                       // no mode known on the new screen until its first present
-        const int w = theme_->wraps(s);                      // an engine screen: the router is on its classic (Scan)
+        const int w = theme_->wraps(s);                      // an engine screen: the router is on its v1 screen
         if (w >= 0) lastV1Screen_ = w;
         memset(st_, 0, sizeof st_);
         ring_ = v2draw::Ring{false, 0, 0, 0};
@@ -454,8 +444,7 @@ private:
         for (int i = 0; i < n; ++i) markRect(rg[i]);
     }
 
-    // A v1 hit for a move to screen s: Nav to its classic, or none (a block-only screen, or the classic
-    // the router is still on).
+    // A v1 hit for a move to screen s: Nav to the v1 screen it stands for, or none (a plain block screen, or Detail).
     bool moveTo(int s, const uieng::Rect& r, uieng::Hit& out) {
         if (s < 0) return false;
         enter(s);   // (callers pop with popBack: Detail is never re-entered from history)
@@ -482,7 +471,7 @@ private:
             return moveTo(to, r, out);
         }
         case v2nav::ACT_BACK:
-            // On Detail (its classic block or the stage 6a engine screen): v1's Back, so the router returns to the origin with
+            // On Detail (the stage 6a engine screen): v1's Back, so the router returns to the origin with
             // its scope, scroll and range, and the runner follows it there; never the v2 history.
             if (theme_->wraps(screen_) == v2theme::C_DETAIL) { out = hit("v2-back", r, A::Back, 0); return true; }
             return moveTo(popBack(), r, out);
@@ -709,7 +698,7 @@ private:
 
 // Where the device samples Aspect's touch test (plan Decision 8): true when the runner owns the screen (an engine Aspect,
 // not the fallback, by the last snapshot's v1Chrome), with its touchpad block's rect or a zero rect when it has none (samples
-// nothing); false (a classic Aspect, the fallback, another screen, no runner) leaves out alone (the caller's l.pad).
+// nothing); false (the fallback, another screen, no runner) leaves out alone (the caller's l.pad).
 inline bool padRectFor(const Runner* r, bool v1Chrome, uieng::Rect& out) {
     if (!r || v1Chrome || !r->engine() || r->theme().wraps(r->screen()) != v2theme::C_ASPECT) return false;
     const v2theme::Rect16 p = r->touchpadRect();

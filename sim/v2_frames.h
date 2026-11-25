@@ -1,6 +1,6 @@
 // v2_frames.h -- host helpers for format-2 themes: a directory Source (fopen, size-checked) and a
-// full 480x320 frame of one theme screen with the sim fixtures (the classic's composeStrip, then
-// v2draw::over, in 16-row strips as on the device). Used by test_v2_example and v2_png.
+// full 480x320 frame of one theme screen with the sim fixtures (v2draw::compose in 16-row strips as on
+// the device), or the v1 frame of an engine screen. Used by test_v2_example and v2_png.
 #pragma once
 #include "../ui/v2/compose.h"
 #include "../ui/v2/assets.h"
@@ -58,7 +58,7 @@ inline long dirRead(void* ctx, const char* path, char* buf, size_t cap) {
 }
 inline v2theme::Source dirSource(Dir& d) { return v2theme::Source{&dirRead, &d, &dirSize}; }
 
-// f(scene, composeStrip, classic) with the fixture scene of classic c.
+// f(scene, composeStrip) with the fixture scene of engine screen c.
 template <class F> void withScene(v2theme::ScreenKind c, uint8_t theme, F f) {
     using namespace v2theme;
     switch (c) {
@@ -76,13 +76,11 @@ template <class F> void withScene(v2theme::ScreenKind c, uint8_t theme, F f) {
     }
 }
 
-// The frame of theme screen `screen` (t null: the v1 frame of classic c). A screen with no classic block is composed
-// whole from its blocks (v2draw::compose) with classic c's fixture: an engine Scan, Codex or Echoes screen reads that
-// fixture's scene; the themes.* sources read a picker with the built-in theme configured and no folders.
+// The frame of theme screen `screen` (t null: the v1 frame of engine screen c). A theme screen is composed whole from
+// its blocks (v2draw::compose) with c's fixture: an engine Scan, Codex or Echoes screen reads that fixture's scene; the themes.* sources read a picker with the built-in theme configured and no folders.
 // mode 1: the screen's mode on (Omens: the alert detail; Files: the delete confirm); no effect on other screens.
 inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme::ScreenKind c, uint8_t theme, const v2draw::Assets& a, int mode = 0) {
     std::vector<uint16_t> fb((size_t)W * H, 0);
-    const bool blockOnly = t && t->classicBlock(screen) < 0;
     withScene(c, theme, [&](const auto& sc0, auto compose) {
         auto sc = sc0;                                  // a copy: a mode edits it
         if constexpr (std::is_same_v<std::decay_t<decltype(sc)>, omnr::OmenScene>) { if (mode) sc.detail = v2omf::longDetail(); }
@@ -105,12 +103,8 @@ inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme:
         const v2draw::Ring ring{false, 0, 0, 0};
         for (int y = 0; y < H; y += STRIP) {
             scanr::S s(buf.data(), W, y, STRIP);
-            if (blockOnly) {
-                v2draw::compose(s, *t, screen, st, d, a, ring);
-            } else {
-                compose(s, W, H, sc);
-                if (t) v2draw::over(s, *t, screen, st, d, a, ring, false);
-            }
+            if (t) v2draw::compose(s, *t, screen, st, d, a, ring);
+            else compose(s, W, H, sc);
             memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
         }
     });

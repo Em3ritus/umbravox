@@ -91,7 +91,7 @@ static int valueOf(const v2theme::Theme& t, int screen, uint8_t src) {
 
 static void themes_reachable() {
     const int themes = idx("themes"), menu = builtin.screenFor(v2theme::C_MENU);
-    expect(themes >= 0 && builtin.classicBlock(themes) < 0 && v2nav::unreachable(builtin) == -1, "themes_reachable: a block-only themes screen, every screen reachable");
+    expect(themes >= 0 && builtin.screens[themes].engine == v2theme::C_N && v2nav::unreachable(builtin) == -1, "themes_reachable: a plain block themes screen, every screen reachable");
     int go = -1;
     for (int i = 0; i < builtin.screens[menu].n; ++i) {
         const v2theme::Block& b = builtin.blocks[builtin.screens[menu].first + i];

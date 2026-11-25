@@ -22,7 +22,7 @@ int main() {
     {   const int c = T.screenFor(C_CODEX), e = T.screenFor(C_ECHOES);
         int lists = 0;
         for (int s : {c, e}) for (int i = 0; s >= 0 && i < T.screens[s].n; ++i) lists += T.blocks[T.screens[s].first + i].type == B_LIST;
-        expect(c >= 0 && e >= 0 && T.classicBlock(c) < 0 && T.classicBlock(e) < 0 && T.screens[c].engine == C_CODEX && T.screens[e].engine == C_ECHOES && lists == 2,
+        expect(c >= 0 && e >= 0 && T.screens[c].engine == C_CODEX && T.screens[e].engine == C_ECHOES && lists == 2,
                "builtin_no_classic_codex_echoes: Codex and Echoes are engine screens, one list each"); }
     const Source src = v2builtin::source();
     char buf[64];

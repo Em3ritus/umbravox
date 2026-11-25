@@ -1,11 +1,8 @@
-// compose.h -- one strip of a 2.0 screen: the classic body (composed by today's screen code before
-// this runs) with every other block drawn over it, then the escape ring (plan decisions 2-3).
+// compose.h -- one strip of a 2.0 screen: the screen's bg, its blocks in file order, then the escape ring.
 //
-// A classic block covers the whole panel or only the body band. Over a body classic, the strip's
-// rows outside the band are refilled with the screen's bg, so today's chrome pixels there are
-// always overwritten and never shown; v1 code needs no "skip chrome" mode. A screen without a
-// classic is filled with its bg whole. In the v1-chrome fallback (the Scan alert takeover is
-// shown, or a v1 layout pack is active) only the ring is drawn, so an alert is never covered.
+// Every screen is drawn whole from its blocks (stage 6c: the classic block is retired). In the v1-chrome fallback (the
+// Scan alert takeover is shown, or a v1 layout pack is active) today's screen is drawn by v1 and over() adds only the
+// ring, so an alert is never covered.
 #pragma once
 #include <stdio.h>
 #include <string.h>
@@ -90,35 +87,8 @@ inline void stateOf(const v2theme::Theme& t, int screen, int block, const v2data
     }
 }
 
-inline void over(scanr::S& s, const v2theme::Theme& t, int screen, const BlockState* st, const v2data::Ctx& c,
-                 const Assets& a, const Ring& ring, bool v1Chrome) {
-    if (!v1Chrome) {
-        scanr::resetText();
-        const v2theme::Screen& sc = t.screens[screen];
-        const int cb = t.classicBlock(screen);
-        const uint16_t bg = colour(sc.bg, pal::VOID);
-        if (cb < 0) {
-            scanr::box(s, 0, s.y0, v2lim::PANEL_W, s.h, bg);
-        } else {
-            const v2theme::Rect16& r = t.blocks[cb].r;
-            scanr::box(s, 0, 0, v2lim::PANEL_W, r.y, bg);
-            scanr::box(s, 0, r.y + r.h, v2lim::PANEL_W, v2lim::PANEL_H - (r.y + r.h), bg);
-        }
-        const uint64_t modes = modeBits(c);   // once per strip, not per block
-        for (int i = 0; i < sc.n; ++i) {
-            const int bi = sc.first + i;
-            if (bi == cb) continue;
-            const v2theme::Rect16& r = t.blocks[bi].r;
-            if (r.y >= s.y0 + s.h || r.y + r.h <= s.y0) continue;
-            drawBlock(s, t, bi, st[i], c, a, modes);
-        }
-    }
-    drawRing(s, ring);
-}
-
-// A screen with no classic block (a block-only screen, or an engine screen such as the built-in Scan), composed
-// whole: the strip (its columns only) filled with the screen's bg, every block that meets the strip in file order,
-// then the ring. The caller does not compose any v1 screen under it.
+// A screen (an engine screen or a plain block screen), composed whole: the strip (its columns only) filled with the
+// screen's bg, every block that meets the strip in file order, then the ring. The caller does not compose any v1 screen under it.
 inline void compose(scanr::S& s, const v2theme::Theme& t, int screen, const BlockState* st, const v2data::Ctx& d,
                     const Assets& a, const Ring& ring) {
     scanr::resetText();
@@ -132,6 +102,13 @@ inline void compose(scanr::S& s, const v2theme::Theme& t, int screen, const Bloc
         drawBlock(s, t, bi, st[i], d, a, modes);
     }
     drawRing(s, ring);
+}
+
+// After today's whole screen in the v1-chrome fallback: only the ring. Otherwise compose() (the v1-pending path, a
+// palette change while the runner owns the screen, goes through here; sim/test_v2_pixels over_equals_compose).
+inline void over(scanr::S& s, const v2theme::Theme& t, int screen, const BlockState* st, const v2data::Ctx& c,
+                 const Assets& a, const Ring& ring, bool v1Chrome) {
+    if (v1Chrome) drawRing(s, ring); else compose(s, t, screen, st, c, a, ring);
 }
 
 }  // namespace v2draw

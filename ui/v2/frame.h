@@ -2,7 +2,7 @@
 // (sim/bench_v2_scan.cpp): which parts of the rows [y0,y1) are composed for the pending frame, and how many pixels.
 //
 // The shape of scanframe::slice (ui/scan_frame.h) without the radar window: for each 16-row strip, the runner's
-// column REGIONS that touch it (v2run::Runner::regions, a screen with no classic block), else the whole strip.
+// column REGIONS that touch it (v2run::Runner::regions), else the whole strip.
 // Regions are valid only against a panel mirror (`mirrorValid`): without one the whole strip is repainted.
 //
 // Stage receives what was composed:
@@ -15,7 +15,7 @@
 namespace v2frame {
 
 // The adapter's "a frame is pending" (device/main.cpp snapshots, and so presents, only when it is false). owned: the
-// runner draws the whole screen (no classic block, not the v1-chrome fallback), its v1 engine drained after each commit.
+// runner draws the whole screen (not the v1-chrome fallback), its v1 engine drained after each commit.
 inline bool framePending(bool owned, bool v1Pending, bool runnerPending) { return owned ? runnerPending : v1Pending; }
 
 template <class Stage, class Compose>

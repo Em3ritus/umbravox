@@ -443,8 +443,8 @@ static Files withEngine(const std::string& blocks, const std::string& engine = "
 static void engine_screen_loads() {
     if (!loads(withEngine(scanBlocks()), "engine_screen_loads: loads")) return;
     const int s = indexOf("scan");
-    expect(T.wraps(s) == C_SCAN && T.screenFor(C_SCAN) == s && T.classicBlock(s) == -1 && T.screens[s].engine == C_SCAN,
-           "engine_screen_loads: wraps scan, screenFor(C_SCAN), no classic block");
+    expect(T.wraps(s) == C_SCAN && T.screenFor(C_SCAN) == s && T.screens[s].engine == C_SCAN,
+           "engine_screen_loads: wraps scan, screenFor(C_SCAN), engine scan");
     const Block* b = &T.blocks[T.screens[s].first];
     expect(b[0].type == B_COUNT && b[1].type == B_BADGE && b[2].type == B_CHANNEL && b[3].type == B_RADAR && b[4].type == B_SPECTRUM,
            "engine_screen_loads: the five scan block types in file order");
@@ -1077,8 +1077,8 @@ static Files withDetail(const std::string& blocks) {
 
 static void engine_menu_detail() {
     if (loads(withMenu(text(8, 52, 100, 20, "MENU")), "engine_menu_detail: a menu engine screen loads"))
-        expect(T.screens[indexOf("menu")].engine == C_MENU && T.screenFor(C_MENU) == indexOf("menu") && T.menu == indexOf("menu") &&
-               T.classicBlock(indexOf("menu")) == -1, "engine_menu_detail: menu wraps C_MENU, is the theme's menu");
+        expect(T.screens[indexOf("menu")].engine == C_MENU && T.screenFor(C_MENU) == indexOf("menu") && T.menu == indexOf("menu"),
+               "engine_menu_detail: menu wraps C_MENU, is the theme's menu");
     if (loads(withDetail(text(8, 52, 100, 20, "DETAIL")), "engine_menu_detail: a detail engine screen loads"))
         expect(T.screens[indexOf("detail")].engine == C_DETAIL && T.screenFor(C_DETAIL) == indexOf("detail"), "engine_menu_detail: detail wraps C_DETAIL");
     refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "engine_menu_detail: engine themes, the accepted names listed");
@@ -1247,8 +1247,8 @@ static Files withAttune(const std::string& blocks) {
 
 static void engine_attune() {
     if (loads(withAttune(text(8, 52, 100, 20, "ATTUNE")), "engine_attune: an attune engine screen loads"))
-        expect(T.screens[indexOf("attune")].engine == C_ATTUNE && T.screenFor(C_ATTUNE) == indexOf("attune") && T.classicBlock(indexOf("attune")) == -1,
-               "engine_attune: attune wraps C_ATTUNE, no classic block");
+        expect(T.screens[indexOf("attune")].engine == C_ATTUNE && T.screenFor(C_ATTUNE) == indexOf("attune"),
+               "engine_attune: attune wraps C_ATTUNE");
     expect(!strcmp(kEngineList, "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune,aspect)"), "engine_attune: the bad-engine list holds ...,detail,attune");
     refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "engine_attune: engine themes refused, the accepted names listed");
 }
@@ -1386,8 +1386,8 @@ static Files withAspect(const std::string& blocks) {
 
 static void engine_aspect() {
     if (loads(withAspect(text(8, 52, 100, 20, "ASPECT")), "engine_aspect: an aspect engine screen loads"))
-        expect(T.screens[indexOf("aspect")].engine == C_ASPECT && T.screenFor(C_ASPECT) == indexOf("aspect") && T.classicBlock(indexOf("aspect")) == -1,
-               "engine_aspect: aspect wraps C_ASPECT, no classic block");
+        expect(T.screens[indexOf("aspect")].engine == C_ASPECT && T.screenFor(C_ASPECT) == indexOf("aspect"),
+               "engine_aspect: aspect wraps C_ASPECT");
     expect(!strcmp(kEngineList, "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune,aspect)"), "engine_aspect: the bad-engine list ends ...,attune,aspect");
     refusesBadEngine(withEngine(scanBlocks(), "themes"), "themes", "engine_aspect: engine themes refused, the accepted names listed");
 }

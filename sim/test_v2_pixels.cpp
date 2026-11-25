@@ -1,8 +1,7 @@
-// Host test: the built-in 2.0 theme (classic bodies + the header and footer rebuilt from blocks,
-// ui/v2/builtin/sets/bars.json) draws pixel-identical to v1.4 (the 480-wide entries of
-// sim/engine_pixels.inc), across chrome states, and falls back to v1 chrome under an alert or a
-// v1 layout pack (plan decisions 2-3). Frames are composed in 16-row strips as on the device:
-// the classic's composeStrip, then v2draw::over.
+// Host test: the built-in 2.0 theme (every screen an engine screen drawn whole from its blocks, the header and footer
+// from ui/v2/builtin/sets/bars.json) draws pixel-identical to v1.4 (the 480-wide entries of sim/engine_pixels.inc),
+// across chrome states, and falls back to v1 chrome under an alert or a v1 layout pack (plan decisions 2-3). Frames are
+// composed in 16-row strips as on the device: v2draw::compose, or in the fallback v1's composeStrip then v2draw::over.
 #include "../ui/v2/compose.h"
 #include "../ui/v2/builtin.h"
 #include "../ui/themelayout.h"
@@ -51,7 +50,7 @@ struct Golden { int theme, screen, W; uint32_t hash; };
 #include "engine_pixels.inc"
 
 constexpr int W = 480, H = 320, STRIP = 16;
-// engine_pixels.inc's screen order -> the classic each draws.
+// engine_pixels.inc's screen order -> the engine screen each draws.
 static const ScreenKind kOrder[11] = {C_SCAN, C_CODEX, C_DOMAIN, C_MENU, C_MESH, C_OMENS, C_ECHOES, C_ATTUNE, C_ASPECT, C_DETAIL, C_FILES};
 
 using Fb = std::vector<uint16_t>;
@@ -65,7 +64,8 @@ static Theme builtin;
 static const v2draw::Assets kNoAssets = {};
 static const v2draw::Ring kNoRing = {false, 0, 0, 0};
 
-// One frame: the scene's own composeStrip per strip, then (v2) over() with the theme screen for its classic.
+// One frame: v1 (t null), the theme screen for engine screen cl composed whole, or (v1Chrome) the scene's own composeStrip
+// per strip with over()'s ring.
 template <class Scene, class Compose>
 static Fb frame(const Scene& sc, Compose compose, ScreenKind cl, const Theme* t, bool v1Chrome) {
     Fb fb((size_t)W * H, 0);
@@ -103,9 +103,9 @@ static Fb frame(const Scene& sc, Compose compose, ScreenKind cl, const Theme* t,
     if constexpr (std::is_same_v<Scene, domr::DomainScene>) d.sc.domain = &sc;
     if constexpr (std::is_same_v<Scene, menr::MenuScene>) d.sc.menu = &sc;
     if constexpr (std::is_same_v<Scene, detr::DetailScene>) d.sc.detail = &sc;
-    // A screen with no classic block (the built-in Scan since stage 3) is composed whole from its blocks; in the
-    // v1-chrome fallback the device draws today's whole screen and only the ring over it (plan decision 3).
-    const bool whole = t && t->classicBlock(screen) < 0 && !v1Chrome;
+    // A theme screen is composed whole from its blocks; in the v1-chrome fallback the device draws today's whole screen
+    // and only the ring over it (plan decision 3).
+    const bool whole = t && !v1Chrome;
     for (int y = 0; y < H; y += STRIP) {
         scanr::S s(buf.data(), W, y, STRIP);
         if (whole) {
@@ -119,7 +119,7 @@ static Fb frame(const Scene& sc, Compose compose, ScreenKind cl, const Theme* t,
     return fb;
 }
 
-// Calls f(scene, composeStrip, classic) with the fixture scene of engine screen `screen` (kOrder index).
+// Calls f(scene, composeStrip, kind) with the fixture scene of engine screen `screen` (kOrder index).
 template <class F> static void withScene(int screen, uint8_t theme, F f) {
     switch (screen) {
     case 0: f(scanfix::demo(theme), [](scanr::S& s, int w, int h, const scanr::ScanScene& x) { scanr::composeStrip(s, w, h, x); }, C_SCAN); break;
@@ -274,7 +274,7 @@ static Fb meshBlocksFrame(const mshr::MeshScene& sc) {
 }
 static void mesh_matches_v1() {
     int n = 0, same = 0;
-    expect(builtin.classicBlock(builtin.screenFor(C_MESH)) < 0 && builtin.screens[builtin.screenFor(C_MESH)].engine == C_MESH, "mesh_matches_v1: Mesh is an engine screen with no classic block");
+    expect(builtin.screens[builtin.screenFor(C_MESH)].engine == C_MESH, "mesh_matches_v1: Mesh is an engine screen");
     for (int th = 0; th < pal::TH_COUNT; ++th) {
         pal::setTheme((uint8_t)th);
         for (int k = 0; k < v2md::MS_N; ++k) {
@@ -313,7 +313,7 @@ static Fb domainBlocksFrame(const domr::DomainScene& sc) {
 }
 static void domain_matches_v1() {
     int n = 0, same = 0;
-    expect(builtin.classicBlock(builtin.screenFor(C_DOMAIN)) < 0 && builtin.screens[builtin.screenFor(C_DOMAIN)].engine == C_DOMAIN, "domain_matches_v1: Domain is an engine screen with no classic block");
+    expect(builtin.screens[builtin.screenFor(C_DOMAIN)].engine == C_DOMAIN, "domain_matches_v1: Domain is an engine screen");
     for (int th = 0; th < pal::TH_COUNT; ++th) {
         pal::setTheme((uint8_t)th);
         for (int k = 0; k < v2md::DS_N; ++k) {
@@ -417,7 +417,7 @@ static Fb menuV1Frame(const menr::MenuScene& sc) {
 static void menu_matches_v1() {
     int n = 0, same = 0, inside = 0;
     const int scr = builtin.screenFor(C_MENU);
-    expect(builtin.classicBlock(scr) < 0 && builtin.screens[scr].engine == C_MENU, "menu_matches_v1: Menu is an engine screen with no classic block");
+    expect(builtin.screens[scr].engine == C_MENU, "menu_matches_v1: Menu is an engine screen");
     for (int th = 0; th < pal::TH_COUNT; ++th) {
         pal::setTheme((uint8_t)th);
         for (int plain = 0; plain < 2; ++plain) {
@@ -525,7 +525,7 @@ static Fb detailBlocksFrame(const detr::DetailScene& sc) {
 static void detail_matches_v1() {
     int n = 0, same = 0;
     const int scr = builtin.screenFor(C_DETAIL);
-    expect(builtin.classicBlock(scr) < 0 && builtin.screens[scr].engine == C_DETAIL, "detail_matches_v1: Detail is an engine screen with no classic block");
+    expect(builtin.screens[scr].engine == C_DETAIL, "detail_matches_v1: Detail is an engine screen");
     for (int th = 0; th < pal::TH_COUNT; ++th) {
         pal::setTheme((uint8_t)th);
         for (int k = 0; k < v2mdx::DT_N; ++k) {
@@ -593,7 +593,7 @@ static Fb attuneBlocksFrame(const atnr::AttuneScene& sc) {
 static void attune_matches_v1() {
     int n = 0, same = 0;
     const int scr = builtin.screenFor(C_ATTUNE);
-    expect(builtin.classicBlock(scr) < 0 && builtin.screens[scr].engine == C_ATTUNE, "attune_matches_v1: Attune is an engine screen with no classic block");
+    expect(builtin.screens[scr].engine == C_ATTUNE, "attune_matches_v1: Attune is an engine screen");
     for (int th = 0; th < pal::TH_COUNT; ++th) {
         pal::setTheme((uint8_t)th);
         for (const auto& stt : v2sf::states()) {
@@ -640,7 +640,7 @@ static Fb aspectV1Frame(const aspr::AspectScene& sc) {
 static void aspect_matches_v1() {
     int n = 0, same = 0;
     const int scr = builtin.screenFor(C_ASPECT);
-    expect(builtin.classicBlock(scr) < 0 && builtin.screens[scr].engine == C_ASPECT, "aspect_matches_v1: Aspect is an engine screen with no classic block");
+    expect(builtin.screens[scr].engine == C_ASPECT, "aspect_matches_v1: Aspect is an engine screen");
     for (int th = 0; th < pal::TH_COUNT; ++th) {
         pal::setTheme((uint8_t)th);
         for (const auto& stt : v2sf::aspectStates()) {
@@ -788,7 +788,6 @@ static scanr::AlertScene alert(uint8_t conf) {
 }
 
 static Theme moved;   // the built-in with its header blocks moved down to the footer rows
-static Theme bare;    // the built-in screens with their classic body only
 
 static void alert_frame_is_v1() {
     pal::setTheme(pal::TH_UMBRAVOX);
@@ -841,26 +840,7 @@ static void v1_layout_falls_back() {
     expect(all, "v1_layout_falls_back: with a v1 layout pack active the frame is v1's");
 }
 
-static void other_theme_hides_v1_chrome() {
-    bool all = true;
-    pal::setTheme(pal::TH_UMBRAVOX);
-    for (int screen = 0; screen < 11; ++screen)
-        withScene(screen, pal::TH_UMBRAVOX, [&](const auto& sc, auto compose, ScreenKind cl) {
-            const Fb b = frame(sc, compose, cl, &bare, false);
-            int bad = 0;
-            for (int y = 0; y < H; ++y) {
-                if (y >= 44 && y < 274) continue;
-                for (int x = 0; x < W; ++x) bad += b[(size_t)y * W + x] != pal::VOID;
-            }
-            if (bad) printf("    %s: %d non-void px outside the body\n", kindName(cl), bad);
-            all &= bad == 0;
-        });
-    expect(all, "other_theme_hides_v1_chrome: rows 0..43 and 274..319 are void on every screen");
-}
-
-// ---- stage 3: the built-in Scan made of blocks ----
-// Stage 6c pin (review focus 4): the v1-pending path goes through over(), and with no classic block over(..., false) is
-// compose(): every built-in screen (themes with Scan's fixture), palettes 0 and 1, the whole panel.
+// Stage 6c pin (review focus 4): the v1-pending path goes through over(), and over(..., false) is compose(): every built-in screen (themes with Scan's fixture), palettes 0 and 1, the whole panel.
 static void over_equals_compose() {
     int n = 0, same = 0;
     for (int th = 0; th < 2; ++th) {
@@ -911,10 +891,11 @@ static void over_equals_compose() {
     expect(n == 2 * builtin.nScreens && same == n, "over_equals_compose: over(false) == compose on " + std::to_string(same) + "/" + std::to_string(n) + " built-in screens x palettes 0,1");
 }
 
+// ---- stage 3: the built-in Scan made of blocks ----
 static void builtin_no_classic_scan() {
     const int s = builtin.screenFor(C_SCAN);
-    expect(s >= 0 && builtin.classicBlock(s) == -1 && builtin.wraps(s) == C_SCAN && builtin.screens[s].engine == C_SCAN,
-           "builtin_no_classic_scan: Scan is an engine screen with no classic block");
+    expect(s >= 0 && builtin.wraps(s) == C_SCAN && builtin.screens[s].engine == C_SCAN,
+           "builtin_no_classic_scan: Scan is an engine screen");
 }
 
 static void fillFx(scanr::ScanScene& sc) {
@@ -1086,10 +1067,8 @@ int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
     moved = builtin;
-    for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].type != B_CLASSIC && moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
-    bare = builtin;
-    for (int i = 0; i < bare.nScreens; ++i) bare.screens[i].n = 1;
-    builtin_no_classic_scan(); over_equals_compose(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); aspect_matches_v1(); aspect_alert_live_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
+    for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
+    builtin_no_classic_scan(); over_equals_compose(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); aspect_matches_v1(); aspect_alert_live_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

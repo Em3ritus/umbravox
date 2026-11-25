@@ -204,10 +204,10 @@ struct Harness {
         for (int y = y0; y < y1; y += 16) {
             const int h = y + 16 > y1 ? y1 - y : 16;
             scanr::S s(buf.data(), W, y, h);
-            if (r.blockOnly() && !v1Chrome) {
-                r.compose(s, c());              // a screen with no classic block, composed whole from its blocks
-            } else {
-                if (!r.blockOnly() || r.engine()) {
+            if (!v1Chrome) {
+                r.compose(s, c());              // every screen is composed whole from its blocks
+            } else {                            // the fallback: today's whole screen (an engine screen's), then the ring
+                if (r.engine()) {
                     if (r.v1Screen() == Screen::Menu) menr::composeStrip(s, W, H, menu); else scanr::composeStrip(s, W, H, scan);
                 }
                 r.over(s, c(), v1Chrome);
@@ -408,7 +408,7 @@ static void tap_translation() {
     q.go(t2.screenFor(v2theme::C_DETAIL));
     const v2theme::Screen& ds = t2.screens[q.screen()];
     t2.blocks[ds.first + 1].tap = v2theme::Action{v2nav::ACT_BACK, 0};
-    expect(q.tap(1, cx(c), o) && o.action == A::Back, "tap_translation: back on classic Detail -> v1 Back");
+    expect(q.tap(1, cx(c), o) && o.action == A::Back, "tap_translation: back on the engine Detail -> v1 Back");
 }
 
 static void history_back() {
@@ -434,7 +434,7 @@ static void go_block_only_and_back() {
     r.takeChanged();
     r.go(blocks.screenFor(v2theme::C_MENU)); r.takeChanged();
     const int about = blockAt(r, "ABOUT");
-    expect(!r.tap(about, cx(c), o) && r.takeChanged() && r.blockOnly(), "go_block_only_and_back: go:about -> no v1 hit, changed, block-only");
+    expect(!r.tap(about, cx(c), o) && r.takeChanged() && !r.engine(), "go_block_only_and_back: go:about -> no v1 hit, changed, a plain block screen");
     expect(!r.takeChanged(), "go_block_only_and_back: takeChanged is true once");
     expect(r.tap(blockAt(r, "SCAN"), cx(c), o) && o.action == uieng::Action::Nav && o.payload == 0 && r.takeChanged() && r.screen() == blocks.screenFor(v2theme::C_SCAN),
            "go_block_only_and_back: go:scan -> Nav 0 and changed again");
@@ -492,7 +492,7 @@ static void stale_tap_refused() {
     int about = -1;
     for (int i = 0; i < h.count; ++i) if (!strcmp(h.items[i].slot, "v2") && (h.items[i].payload & 0xFF) == blockAt(r, "ABOUT")) about = h.items[i].payload;
     scanr::ChromeState c; uieng::Hit o{};
-    expect(about >= 0 && !r.tapHit(about, cx(c), o) && r.blockOnly(), "stale_tap_refused: a menu hit taken on menu acts (go:about)");
+    expect(about >= 0 && !r.tapHit(about, cx(c), o) && !r.engine(), "stale_tap_refused: a menu hit taken on menu acts (go:about)");
     expect(!r.tapHit(about, cx(c), o) && r.screen() == idx(blocks, "about"), "stale_tap_refused: the same menu hit on about does nothing");
 }
 
@@ -1641,7 +1641,7 @@ static void menu_tiles_navigate() {
     const uieng::HitList v1 = uieng::menuHits(W, H);
     const int menu = EM.screenFor(v2theme::C_MENU);
     scanr::ChromeState c;
-    bool all = menu >= 0 && EM.classicBlock(menu) < 0 && EM.wraps(menu) == v2theme::C_MENU;
+    bool all = menu >= 0 && EM.screens[menu].engine == v2theme::C_MENU && EM.wraps(menu) == v2theme::C_MENU;
     for (int i = 0; i < 6; ++i) {
         v2run::Runner r; r.begin(&EM, &builtin);
         uinav::Router router;
@@ -1666,8 +1666,8 @@ static void menu_tiles_navigate() {
     r.go(menu);
     uieng::Hit o{};
     const bool hit = r.tap(blockAt(r, "THEMES"), cx(c), o);
-    expect(!hit && r.screen() == idx(EM, "themes") && r.blockOnly(), "menu_tiles_navigate: THEMES still lands on themes (no v1 hit)");
-    expect(all, "menu_tiles_navigate: an engine menu (no classic block)");
+    expect(!hit && r.screen() == idx(EM, "themes") && !r.engine(), "menu_tiles_navigate: THEMES still lands on themes (no v1 hit)");
+    expect(all, "menu_tiles_navigate: an engine menu");
 }
 
 // An engine Detail drawn as v1 lays it out (uieng::detail, detailClients at 480x320): BACK (no when), MORE and the header while
@@ -2209,7 +2209,7 @@ static void stale_card_tap_after_flip() {
 // action, payload, rect): every listed body tap is a v2 block and resolves; none on LINK STATUS, NETWORK or an empty slot.
 static void attune_taps_match_v1() {
     const int scr = builtin.screenFor(v2theme::C_ATTUNE);
-    const bool engine = builtin.classicBlock(scr) < 0 && builtin.screens[scr].engine == v2theme::C_ATTUNE;
+    const bool engine = builtin.screens[scr].engine == v2theme::C_ATTUNE;
     int bad = 0; std::string first;
     for (const auto& st : v2sf::states()) {
         AtH h(builtin, st.d);
@@ -2508,7 +2508,7 @@ static void pad_rect_fallback() {
 // view's list fits uieng::HitList (22).
 static void aspect_taps_match_v1() {
     const int scr = builtin.screenFor(v2theme::C_ASPECT);
-    const bool engine = builtin.classicBlock(scr) < 0 && builtin.screens[scr].engine == v2theme::C_ASPECT;
+    const bool engine = builtin.screens[scr].engine == v2theme::C_ASPECT;
     int bad = 0, n = 0, most = 0; std::string first;
     for (int tab : {-2, 0, 1, 2, 5})
         for (int ed = -1; ed <= 12; ++ed)
@@ -2565,7 +2565,7 @@ static void navigation() {
     using A = uieng::Action;
     scanr::ChromeState c;
     const int menu = builtin.screenFor(v2theme::C_MENU), attune = builtin.screenFor(v2theme::C_ATTUNE), aspect = builtin.screenFor(v2theme::C_ASPECT);
-    auto engineScreen = [&](int s) { return s >= 0 && builtin.classicBlock(s) < 0 && builtin.wraps(s) >= 0; };
+    auto engineScreen = [&](int s) { return s >= 0 && builtin.wraps(s) >= 0; };
     auto pressMenu = [&](v2run::Runner& r, uinav::Router& router) {
         const int b = blockByTap(builtin, r.screen(), v2nav::ACT_MENU, 0);
         uieng::Hit o{};

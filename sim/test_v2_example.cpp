@@ -1,6 +1,6 @@
 // Host test: the stage-2 example theme (docs/v2/examples/blocks-demo) loads from a folder through
-// the loader and the asset loader, its block-only "about" screen is reachable, and drawn with
-// over() it shows no v1 chrome: the header rows differ from the v1 frame on every classic screen.
+// the loader and the asset loader, its plain block "about" screen is reachable, and drawn whole
+// from its blocks it shows no v1 chrome: the header rows differ from the v1 frame on every engine screen.
 #include "v2_frames.h"
 #include <cstdlib>
 using namespace v2theme;
@@ -26,11 +26,11 @@ int main(int, char** argv) {
     expect(!strcmp(T.name, "BLOCKS DEMO") && T.screenFor(C_SCAN) >= 0, "example_loads: name, scan");
     int about = -1;
     for (int i = 0; i < T.nScreens; ++i) if (!strcmp(T.screens[i].id, "about")) about = i;
-    expect(about >= 0 && T.classicBlock(about) < 0 && v2nav::unreachable(T) == -1, "example_about: block-only and reachable");
+    expect(about >= 0 && T.screens[about].engine == C_N && v2nav::unreachable(T) == -1, "example_about: a plain block screen, reachable");
     bool menuLinks = false;
     const int menu = T.screenFor(C_MENU);
     for (int i = 0; i < T.screens[menu].n; ++i) menuLinks |= v2nav::target(T, menu, T.blocks[T.screens[menu].first + i].tap) == about;
-    expect(menuLinks && T.menu == menu, "example_about: MENU has a go:about button; menu is the classic menu");
+    expect(menuLinks && T.menu == menu, "example_about: MENU has a go:about button; menu is the engine menu");
     bool all = true;
     for (int c = 0; c < C_N; ++c) {
         const int s = T.screenFor((ScreenKind)c);
@@ -41,7 +41,7 @@ int main(int, char** argv) {
         if (!differs) printf("    %s: header rows equal v1's\n", kindName((ScreenKind)c));
         all &= differs;
     }
-    expect(all, "example_hides_v1_chrome: rows 0..43 differ from the v1 frame on every classic screen");
+    expect(all, "example_hides_v1_chrome: rows 0..43 differ from the v1 frame on every engine screen");
     bool inside = true;
     for (int i = 0; i < T.nBlocks; ++i) { const Rect16& r = T.blocks[i].r; inside &= r.x >= 0 && r.y >= 0 && r.x + r.w <= 480 && r.y + r.h <= 320; }
     const auto ab = v2frames::frame(&T, about, C_SCAN, pal::TH_UMBRAVOX, L.view);
@@ -51,7 +51,7 @@ int main(int, char** argv) {
     int radar = -1;
     for (int i = 0; i < T.screens[scan].n; ++i) if (T.blocks[T.screens[scan].first + i].type == B_RADAR) radar = T.screens[scan].first + i;
     const uieng::Rect br = uieng::builtinScan(480, 320).radar;
-    expect(T.screens[scan].engine == C_SCAN && T.classicBlock(scan) < 0 && radar >= 0 &&
+    expect(T.screens[scan].engine == C_SCAN && radar >= 0 &&
            !(T.blocks[radar].r.x == br.x && T.blocks[radar].r.y == br.y && T.blocks[radar].r.w == br.w),
            "example_scan_engine: an engine screen whose radar is not at the built-in rect");
     {   const auto f = v2frames::frame(&T, scan, C_SCAN, pal::TH_UMBRAVOX, L.view);
@@ -111,7 +111,7 @@ int main(int, char** argv) {
             hasPara |= b.type == B_PARA;
             hasModeBlock |= b.mode != v2data::M_NONE;
         }
-        expect(T.screens[sx].engine == cl && T.classicBlock(sx) < 0 && list && hasPara && hasModeBlock && (cl == C_OMENS ? before : bar4),
+        expect(T.screens[sx].engine == cl && list && hasPara && hasModeBlock && (cl == C_OMENS ? before : bar4),
                std::string("example_") + nm + "_engine: an engine screen with a list, a para and a mode; " + (cl == C_OMENS ? "age by before" : "4 px scrollbar"));
         std::vector<uint16_t> fr[2];
         bool clean = true;

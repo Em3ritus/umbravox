@@ -1,7 +1,7 @@
 // nav.h -- UMBRAVOX 2.0 navigation: the fixed action list a block's on_tap/on_hold names, the
-// screen an action opens, the edges today's (classic) screen bodies provide, and the
-// reachability check the loader runs (docs/v2/format.md, "Actions"). Data, not scripting:
-// an action is one of these strings, never an expression.
+// screen an action opens, and the reachability check the loader runs (docs/v2/format.md, "Actions").
+// Data, not scripting: an action is one of these strings, never an expression. Every edge is a block's
+// action (stage 6c: no screen body adds edges of its own).
 #pragma once
 #include <stdio.h>
 #include <string.h>
@@ -108,35 +108,6 @@ inline bool parseAction(const char* s, const char* const* ids, int nIds, v2theme
     return false;
 }
 
-constexpr uint16_t classicBit(v2theme::ScreenKind c) { return (uint16_t)(1u << c); }
-
-// Bit c set: today's BODY of that classic screen can open classic c (Nav, CodexFilter, OpenLocatedCodex,
-// OpenMesh, Open*Detail hits; the header/footer chrome is not counted). sim/test_v2_nav checks it against
-// the v1 hit functions.
-using namespace v2theme;
-inline constexpr uint16_t kClassicEdges[C_N] = {
-    /* scan   */ classicBit(C_CODEX) | classicBit(C_DETAIL),
-    /* domain */ classicBit(C_CODEX) | classicBit(C_DETAIL),
-    /* codex  */ classicBit(C_CODEX) | classicBit(C_DETAIL),
-    /* menu   */ classicBit(C_MESH) | classicBit(C_OMENS) | classicBit(C_ECHOES) | classicBit(C_ATTUNE) | classicBit(C_ASPECT) | classicBit(C_FILES),
-    /* mesh   */ classicBit(C_ATTUNE),
-    /* omens  */ 0,
-    /* echoes */ 0,
-    /* attune */ 0,
-    /* aspect */ 0,
-    /* detail */ 0,
-    /* files  */ 0,
-};
-// The most hits today's BODY adds to the hit list on that classic screen (items inside rows 44..273, the
-// fullest fixture context); a screen with classic c may hold MAX_TAPS - kBodyHits[c] tap blocks
-// (uieng::HitList holds 22). sim/test_v2_nav checks it against the v1 hit functions.
-inline constexpr uint8_t kBodyHits[C_N] = {
-    /* scan   */ 4, /* domain */ 6, /* codex  */ 9, /* menu   */ 6, /* mesh   */ 6, /* omens  */ 6,
-    /* echoes */ 2, /* attune */ 8, /* aspect */ 7, /* detail */ 4, /* files  */ 6,
-};
-// A full-panel classic also draws today's header and footer, with their taps: MENU, NODES and the tabs.
-inline constexpr uint16_t kChromeEdges = classicBit(C_SCAN) | classicBit(C_DOMAIN) | classicBit(C_CODEX) | classicBit(C_MENU) | classicBit(C_MESH);
-
 // The screen an action opens (go, menu, filter, a row's open, alert.test, open:fleet), else -1. Omens' open shows the alert's detail
 // on Omens itself (v1 AlertOpen); alert.test moves to Scan (v1 AlertTest).
 inline int target(const v2theme::Theme& t, int screen, const v2theme::Action& a) {
@@ -149,9 +120,9 @@ inline int target(const v2theme::Theme& t, int screen, const v2theme::Action& a)
     return -1;
 }
 
-// The first screen (manifest order) not reachable from start through go/menu/filter actions and the classic
-// edges, or -1. An engine screen has no classic block: only its blocks' actions lead anywhere (stage 6a: an engine Menu's
-// six tile buttons, go:echoes ... go:aspect, are its only edges to those screens; sim/test_v2_nav reach_engine_menu).
+// The first screen (manifest order) not reachable from start through its blocks' actions (go, menu, filter, a row's
+// open, ...), or -1. Only blocks' actions lead anywhere (an engine Menu's six tile buttons, go:echoes ... go:aspect, are
+// its only edges to those screens; Detail's are the lists' open rows; sim/test_v2_nav reach_engine_menu, reach_go_and_open_only).
 inline int unreachable(const v2theme::Theme& t) {
     bool seen[v2lim::MAX_SCREENS] = {};
     int queue[v2lim::MAX_SCREENS], head = 0, tail = 0;
@@ -165,13 +136,6 @@ inline int unreachable(const v2theme::Theme& t) {
             const v2theme::Block& b = t.blocks[sc.first + i];
             visit(target(t, s, b.tap));
             visit(target(t, s, b.hold));
-        }
-        const int cb = t.classicBlock(s);
-        if (cb >= 0) {
-            const v2theme::Block& b = t.blocks[cb];
-            uint16_t edges = kClassicEdges[b.classic];
-            if (b.r.h == v2lim::PANEL_H) edges |= kChromeEdges;
-            for (int c = 0; c < C_N; ++c) if (edges & (1u << c)) visit(t.screenFor((v2theme::ScreenKind)c));
         }
     }
     for (int i = 0; i < t.nScreens; ++i) if (!seen[i]) return i;

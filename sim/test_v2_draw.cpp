@@ -33,7 +33,7 @@ static uint16_t addStr(const char* s) {
 static int mk(BlockType type, Rect16 r, const char* s = nullptr) {
     Block& b = T.blocks[T.nBlocks];
     memset(&b, 0, sizeof b);
-    b.type = type; b.classic = C_N; b.r = r; b.group = -1; b.str = s ? addStr(s) : 0xFFFF; b.font = 0xFF; b.scale = 1;
+    b.type = type; b.r = r; b.group = -1; b.str = s ? addStr(s) : 0xFFFF; b.font = 0xFF; b.scale = 1;
     b.align = AL_CENTER; b.valign = VA_MIDDLE; b.art = 0xFF; b.frame.art = 0xFF; b.ink = Color{1, themepack::R_TEXT};
     b.textY = 0xFF; b.textX = 0xFF;
     return T.nBlocks++;
