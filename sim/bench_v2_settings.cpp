@@ -6,7 +6,7 @@
 // (sim/v2_loop.h, one 4-strip slice per pass) composes v2.
 //   v1: composeStrip over 16-row strips of the whole panel
 //   v2: Runner::present + v2frame::slice
-// Exit 1 when v2 composes more pixels in total than v1, or its median time per frame is over 1.08x v1's (best of 3).
+// Exit 1 when v2 composes more pixels in total than v1, or its median time per frame is over 1.08x v1's (min of 9 interleaved runs of medians).
 #include "../ui/v2/runner.h"
 #include "../ui/v2/frame.h"
 #include "../ui/v2/builtin.h"
@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-constexpr int W = 480, H = 320, FRAMES = 100;
+constexpr int W = 480, H = 320, FRAMES = 100, REPEATS = 9;
 using Clock = std::chrono::steady_clock;
 static uint32_t usSince(Clock::time_point t) { return (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t).count(); }
 
@@ -106,7 +106,8 @@ static int limitPct() { const char* e = getenv("BENCH_PCT"); return e ? atoi(e) 
 static bool gate(const Case& c, uint8_t theme, const v2theme::Theme& builtin) {
     Run a = runV1(c), b = runV2(c, builtin);
     uint32_t ma = median(a), mb = median(b);
-    for (int k = 1; k < 3; ++k) { ma = std::min(ma, median(runV1(c))); mb = std::min(mb, median(runV2(c, builtin))); }
+    // v1 and v2 interleaved, REPEATS times, the minimum of each side's per-run median: the least disturbed run of each.
+    for (int k = 1; k < REPEATS; ++k) { ma = std::min(ma, median(runV1(c))); mb = std::min(mb, median(runV2(c, builtin))); }
     const uint64_t ta = total(a.drawn), tb = total(b.drawn);
     const bool pass = !b.drawn.empty() && tb <= ta && (uint64_t)mb * 100 <= (uint64_t)ma * (uint64_t)limitPct();
     printf("  %-20s %-14s v1 %9llu px med %5u us | v2 %9llu px med %5u us  frames %zu/%zu  %s (time %u%%)\n", c.name.c_str(), pal::header(theme),
@@ -170,7 +171,7 @@ int main() {
     static v2theme::Theme builtin;
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("bench_v2_settings: built-in theme did not load\n"); return 1; }
-    printf("bench_v2_settings: %d frames per case (controls on, the board's loop shape); drawn px and median us per frame (best of 3)\n", FRAMES);
+    printf("bench_v2_settings: %d frames per case (controls on, the board's loop shape); drawn px and median us per frame (min of 9 interleaved runs of medians)\n", FRAMES);
     bool ok = true;
     for (uint8_t theme : {(uint8_t)pal::TH_UMBRAVOX, (uint8_t)pal::TH_BAPH0MAU5, (uint8_t)pal::TH_COSMICMUFFIN}) {
         pal::setTheme(theme);
