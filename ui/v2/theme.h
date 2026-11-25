@@ -29,7 +29,8 @@ bool kindFrom(const char* name, ScreenKind& out);
 // The engines a screen's "engine" key accepts, as the loader's bad-engine refusal lists them (one text: tests read it too).
 inline constexpr char kEngineList[] = "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune,aspect)";
 
-enum BlockType : uint8_t { B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP,
+enum BlockType : uint8_t { B_NONE,                                            // 0: never loaded (the retired classic slot); keeps block type numbers as before 6c
+                           B_TEXT, B_VALUE, B_PICTURE, B_BUTTON, B_GROUP,
                            B_COUNT, B_BADGE, B_CHANNEL, B_RADAR, B_SPECTRUM,     // stage 3: Scan's parts (engine screen only)
                            B_LIST,                                              // stage 4: a list source's rows
                            B_PARA,                                              // stage 4b: a para source's lines, paged

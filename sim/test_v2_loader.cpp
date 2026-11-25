@@ -1569,6 +1569,12 @@ static std::string taps(int n) {
     return s;
 }
 
+// B_NONE (BlockType 0, the retired classic slot) is never loaded: no type string picks it.
+static void none_never_picked() {
+    refuses(withX("{\"type\":\"\",\"rect\":[0,0,100,20]}"), "screen \"x\": unknown block type \"\"", "none_never_picked: an empty type");
+    refuses(withX("{\"type\":\"none\",\"rect\":[0,0,100,20]}"), "screen \"x\": unknown block type \"none\"", "none_never_picked: \"none\"");
+}
+
 static void classic_refused() {
     const char* want = "screen \"x\": block 0: the classic block is retired; use \"engine\"";
     refuses(withX(kClassicBlk), want, "classic_refused: type, rect, screen");
@@ -1629,7 +1635,7 @@ int main() {
     engine_menu_detail(); menu_detail_modes(); detail_sources(); detail_actions(); chart_keys(); band_ink(); value_clip();
     engine_attune(); attune_names(); taps_per_view(); view_of();
     engine_aspect(); aspect_names(); touchpad_keys(); aspect_taps_per_view();
-    classic_refused(); classic_refused_in_set(); classic_refused_in_group(); classic_why_fits(); engine_twice(); engine_missing();
+    classic_refused(); classic_refused_in_set(); classic_refused_in_group(); classic_why_fits(); engine_twice(); engine_missing(); none_never_picked();
     taps_22_everywhere();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

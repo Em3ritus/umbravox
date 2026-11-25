@@ -692,6 +692,7 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
 
 void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data::Ctx& d, const Assets& a, uint64_t modes) {
     const Block& b = t.blocks[bi];
+    if (b.type == B_NONE) return;   // never loaded (the retired classic slot): nothing to draw
     if (!shownUnder(t, bi, modes)) return;
     if (b.type == B_LIST) {
         v2listdraw::list(s0, t, b, d, b.frame.art < v2lim::MAX_ART_FILES ? a.art[b.frame.art] : nullptr);

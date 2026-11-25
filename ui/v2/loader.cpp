@@ -118,10 +118,10 @@ constexpr int kNKeys = sizeof kKeys / sizeof kKeys[0];
 static_assert(kNKeys <= 64, "one bit per key");
 constexpr uint64_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD | K_WHEN;
 constexpr uint64_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE | K_TEXT_Y | K_TEXT_X;
-const char* const kTypes[] = {"text", "value", "picture", "button", "group",   // BlockType order
+const char* const kTypes[] = {nullptr, "text", "value", "picture", "button", "group",   // BlockType order (B_NONE: no name, never picked)
                                "count", "badge", "channel", "radar", "spectrum", "list", "para", "map", "chart", "touchpad"};
 constexpr int kNTypes = sizeof kTypes / sizeof kTypes[0];
-const uint64_t kAllowed[] = {COMMON | TEXTF | K_TEXT | K_EDGE,
+const uint64_t kAllowed[] = {0, COMMON | TEXTF | K_TEXT | K_EDGE,   // B_NONE: nothing
                              COMMON | TEXTF | K_SOURCE | K_TEMPLATE | K_TONES | K_SHOW | K_CLIP, COMMON | K_ART,
                              COMMON | TEXTF | K_LABEL | K_ICON | K_PRESSED | K_SELECTED | K_EDGE | K_DISABLED, COMMON | K_BLOCKS,
                              COMMON | K_SOURCE | K_LABEL | K_ACCENT, COMMON, COMMON, COMMON, COMMON,
@@ -141,7 +141,7 @@ const char* const kRoles[20] = {"void", "panel", "grid", "edge", "edgeLit", "dim
 enum : uint16_t { R_PANEL = 1, R_GRID = 2, R_EDGE = 3, R_EDGELIT = 4, R_DIM = 5, R_TEXT = 6, R_BRIGHT = 7, R_WITCHHI = 9, R_MAGENTA = 15, R_ICE = 16, R_GREEN = 17, R_AMBER = 18, R_RED = 19 };
 
 int pick(const char* s, const char* const* names, int n) {
-    for (int i = 0; i < n; ++i) if (!strcmp(s, names[i])) return i;
+    for (int i = 0; i < n; ++i) if (names[i] && !strcmp(s, names[i])) return i;   // a null name (kTypes' B_NONE) never matches
     return -1;
 }
 
@@ -666,7 +666,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         return true;
     }
     if (!(seen & K_TYPE)) return say(c.why, c.whyCap, "%s: missing \"type\"", c.label);
-    // Stage 6c: retired, with no kTypes row. Refused before pick() and before the key and rect checks, so the one line
+    // Stage 6c: retired (its BlockType slot is B_NONE, which no name picks). Refused before pick() and before the key and rect checks, so the one line
     // names it wherever it sits (a group, a set) and whatever its keys ("screen" is still read, by blockKey, for this).
     if (!strcmp(type, "classic")) return say(c.why, c.whyCap, "%s: block %d: the classic block is retired; use \"engine\"", c.label, bi);
     const int t = pick(type, kTypes, kNTypes);
