@@ -28,7 +28,7 @@ The folder name follows the v1 rule: 1-31 letters, digits, `-` or `_`.
 - `format` must be `2`; `board` must be `"waveshare35"`. `name`: 1-20 characters from `A-Z 0-9 space - .`;
   `author` (optional): 1-24 printable ASCII characters.
 - `screens`: screen ids (1-15 characters from `a-z 0-9 _`, also the file name). `start`: the screen shown at boot.
-- `menu` (optional): the screen the `menu` action opens; default: the screen that wraps classic `menu`.
+- `menu` (optional): the screen the `menu` action opens; default: the `menu` engine screen.
 - `sets` (optional): up to 4 set ids (same rule as screen ids). `art` / `fonts` (optional): up to 16 / 4 file names
   matching `[a-z0-9_-]{1,19}.art` / `.fnt`. Every file a block names must be listed here.
 - Any other key is refused.
@@ -36,14 +36,14 @@ The folder name follows the v1 rule: 1-31 letters, digits, `-` or `_`.
 ## Screens and sets
 
 ```json
-{ "bg": "void", "blocks": [ {"type": "classic", "rect": [0, 44, 480, 230], "screen": "scan"}, {"include": "bars"} ] }
+{ "bg": "void", "blocks": [ {"type": "text", "rect": [0, 0, 480, 44], "text": "SCAN"}, {"include": "bars"} ] }
 ```
 
 `bg` (optional, default `void`) fills whatever no block covers. `engine` (optional: `"scan"`, `"codex"`,
 `"echoes"`, `"omens"`, `"files"`, `"mesh"`, `"domain"`, `"menu"` or `"detail"`; any other value is refused and the message lists these names): an engine screen
-stands for that screen of today without a classic block (see Scan blocks, Lists, Engine screens and modes). Blocks draw in file order (later blocks on top) and
+stands for that screen of today (see Scan blocks, Lists, Engine screens and modes). Blocks draw in file order (later blocks on top) and
 may overlap. A set file is `{"blocks": [...]}`; `{"include": "<id>"}` copies its blocks into the screen at that
-position (they count against the screen's limits). A set cannot hold a classic block or an include.
+position (they count against the screen's limits). A set cannot hold an include.
 
 ## Blocks
 
@@ -53,7 +53,6 @@ middle, nine-slice), `on_tap`, `on_hold` (actions), `when` (a screen mode, see E
 
 | type | keys | notes |
 |---|---|---|
-| `classic` | `screen` | one of today's screens: `scan domain codex menu mesh omens echoes attune aspect detail files` |
 | `text` | `text`, `edge` + text keys | fixed words; `edge` (colour) is a 1 px frame, and a blank text block with an edge is a frame (the built-in Detail frames its client cards so) |
 | `value` | `source`, `template`, `tones`, `show` + text keys | a live value (see Sources) |
 | `picture` | `art` | rect = the art's exact size; more than one frame animates |
@@ -92,19 +91,18 @@ In a list's cells only, `band`: the row's band colour (magenta 2.4 GHz, ice 5 GH
 any block of the `detail` engine screen: the Detail scene's band colour (the same colours, for the open device); anywhere else it is
 refused. A band `edge`, or an `edge` on a value, is still refused.
 
-### The classic block
+### Engine screens, one each (stage 6c)
 
-A classic block draws one of today's screens. Its rect is the whole panel `[0, 0, 480, 320]` (today's header and
-footer included, nothing else on that screen) or the body band `[0, 44, 480, 230]` (rows 44-273). It must be the
-first block of its screen and no other block may overlap it. Every theme wraps each of the 11 classic screens exactly
-once: their bodies still link to each other as today. Outside a body classic the screen's `bg` and blocks are drawn
-over today's chrome, so it never shows. While a Scan alert is shown, or a v1 layout pack is active, today's header
-and footer show instead of the blocks (an alert is never covered).
+Every theme has exactly one engine screen for each of the 11 engine ids (`scan domain codex menu mesh omens echoes attune aspect detail files`);
+a theme without one is refused (`engine screen "x" missing`), and so is a second (`engine screen "x" twice`). An engine screen holds at
+least one block (otherwise `no blocks`). The old `classic` block, which drew one of today's screens inside a rect, is retired: it is
+refused, in any key order and inside a group or a set, with `screen "x": block N: the classic block is retired; use "engine"` (a set says
+`set "x"`). Detail is reached only through a list's `open` rows; `go:detail` is refused. While a Scan alert is shown, or a v1 layout pack is
+active, today's header and footer show instead of the blocks (an alert is never covered).
 
 ### Scan blocks (stage 3)
 
-A screen with `"engine": "scan"` is today's Scan made of blocks: no classic block on it; it counts as Scan's wrapper
-(a theme has a classic `scan` block or one scan engine screen, not both: `scan is wrapped twice`). The device keeps
+A screen with `"engine": "scan"` is today's Scan made of blocks: it is Scan's one engine screen. The device keeps
 today's Scan running underneath (scene, contacts, fx history, touch gate) and draws the screen from its blocks, each
 repainting only its own rect (the radar only the sweep's wedge when nothing else moved). While a Scan alert shows, or
 a v1 layout pack is active, today's whole Scan shows instead (the alert is never covered).
@@ -340,8 +338,7 @@ value is a role, `#rrggbb` or `mix:`.
 {"type": "map", "rect": [248, 52, 224, 168], "inks": {"ring": "witchHi", "grid": "#202830"}}
 ```
 
-An engine screen counts as that classic screen's wrapper (a classic block for it as well is refused: `<x> is wrapped
-twice`). Omens and Files are drawn whole from their blocks; the device keeps v1's Omens and Files logic running
+Omens and Files are drawn whole from their blocks; the device keeps v1's Omens and Files logic running
 (alerts, the card, the delete) and the theme only places the pieces. A theme must supply both modes: with a list and
 tap buttons in one mode, the other mode needs its own way back (`alert.close`, `files.no`). The demo
 (`docs/v2/examples/blocks-demo/`) shows both, and a restyled Mesh and Domain with a moved map: its Omens has compact 44 px rows with the age placed by `before`, its
@@ -350,7 +347,7 @@ Files a 4 px scrollbar and a confirm built as a group with a `when`.
 ## Actions
 
 `mesh:*`, `range:-|+` and `open:fleet` are described under Engine screens and modes; `mesh:*` and `range:*` are refused on other screens.
-`go:<screen>`, `back` (the last screen; 8 deep; with none, the start screen; on classic `detail` it is today's Back),
+`go:<screen>`, `back` (the last screen; 8 deep; with none, the start screen),
 `menu`, `detail:more`, `client:prev`, `client:next` (Detail only), `mark_poi`, `record.start`, `record.stop`, `record.toggle`, `set:bridge=on|off|toggle`, `open:gps`,
 `open:power`, `open:bridge` (today's header taps and the bridge chip's hold), `filter:wifi|wifi5|ble|located` (Codex
 filtered to that band, or to located devices, as today's tiles and filter cells), `open` (a list's row: its detail;
@@ -363,10 +360,9 @@ opens that alert's detail on Omens itself (the `omens.detail` mode); on Codex it
 when the state already matches, `record.*` nothing while saving. `go:detail` is refused (Detail needs a tapped row).
 
 Taps: a block with `on_tap` or `on_hold` is at least 44x44 (refused otherwise: `taps need 44x44`) and its tap area is its rect. At most one `on_hold` per
-screen; beside a classic block at most 22 minus the taps today's body adds (scan 4, domain 6, codex 9, menu 6, mesh 6,
-omens 6, echoes 2, attune 8, aspect 7, detail 4, files 6; today's hit list holds 22), 22 on a screen without one. A group
+screen; at most 22 taps on every screen (per view on Attune and Aspect). A group
 with `on_tap` cannot hold blocks that have taps. Every screen must be reachable from `start` through `go`/`menu`/`filter`/`open`
-actions and the links today's classic bodies have (a full-panel classic also has today's header and footer taps).
+actions.
 
 ## Pictures and fonts
 
@@ -381,7 +377,7 @@ count as 50 ms.
 | `theme.json` | 8192 bytes |
 | a screen file / a set file | 16384 bytes |
 | screens / sets | 32 / 4 |
-| taps | 22 per screen, or per view on Attune and Aspect (less beside a classic block, see Actions) |
+| taps | 22 per screen, or per view on Attune and Aspect |
 | modes | 47 named modes besides none (a 64-bit mask) |
 | blocks | 96 per screen (after includes), 1024 per theme (set definitions count while loading) |
 | strings (texts, templates, labels) | 8192 bytes per theme |

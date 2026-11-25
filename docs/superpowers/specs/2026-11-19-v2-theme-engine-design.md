@@ -139,7 +139,7 @@ screen is any combination of blocks over these sources.
 - Each frame: the screen runner asks each block whether its data changed (the present step, per block), draws the
   changed blocks into strips, and pushes their rects. Blocks that animate declare their own rects.
 - The existing screens become blocks + data sources step by step; until a screen is converted it stays a
-  "classic" block that draws today's screen inside a rect (lets the device run during the whole migration).
+  "classic" block that draws today's screen inside a rect (lets the device run during the whole migration). Retired in stage 6c; refused since.
 
 ## Speed
 
@@ -217,4 +217,4 @@ A new mode of the existing designer (v1 mode stays for the CYD and v1 packs):
 - The built-in interface becomes the first format-2 theme.
 - v1 (format 1) packs keep working on 2.0.
 - Blocks, not generic primitives (approach 3 rejected for speed).
-- A "classic" block wraps unconverted screens so the device works throughout the migration.
+- A "classic" block wraps unconverted screens so the device works throughout the migration (retired in stage 6c; refused since).
