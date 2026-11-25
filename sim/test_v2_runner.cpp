@@ -2204,6 +2204,157 @@ static void attune_taps_match_v1() {
                                 std::to_string(bad) + " bad; " + first + ")").c_str());
 }
 
+// ---- stage 6b Task 10: Aspect's actions and the tab look ----
+// Engine Aspect themes with v1's tab, card and editor rects (displayctl::layout): SW with whens (tabs under aspect.cards,
+// card k under aspect.card<k>.tap, minus/plus under aspect.editor, DEFAULT/DONE under !aspect.cards: the editor and the pad),
+// SB bare (no when: the runner itself refuses what v1 would not list).
+static v2theme::Theme SW, SB;
+static bool makeEngineAspect() {
+    const displayctl::Layout l = displayctl::layout(W, H);
+    static const char* const kTabs[] = {"DISPLAY", "TOUCH", "APPEARANCE"};
+    std::string withWhen, bare;
+    auto add = [&](const uieng::Rect& r, const char* label, const std::string& tap, const std::string& when) {
+        if (!bare.empty()) { withWhen += ","; bare += ","; }
+        withWhen += tapBlock(r, label, tap.c_str(), when.c_str());
+        bare += tapBlock(r, label, tap.c_str());
+    };
+    for (int i = 0; i < 3; ++i) add(l.tabs[i], kTabs[i], "display:tab=" + std::to_string(i), "aspect.cards");
+    for (int k = 0; k < 4; ++k) add(l.cards[k], "CARD", "display:card=" + std::to_string(k), "aspect.card" + std::to_string(k) + ".tap");
+    add(l.minus, "-", "display:minus", "aspect.editor");
+    add(l.plus, "+", "display:plus", "aspect.editor");
+    add(l.reset, "DEFAULT", "display:default", "!aspect.cards");
+    add(l.done, "DONE", "display:done", "!aspect.cards");
+    char why[96] = "";
+    if (!v2lfix::loadEngines(SW, {{"aspect", withWhen}}, why)) { printf("    engine aspect theme: %s\n", why); return false; }
+    if (!v2lfix::loadEngines(SB, {{"aspect", bare}}, why)) { printf("    bare aspect theme: %s\n", why); return false; }
+    return true;
+}
+struct AsH {
+    const v2theme::Theme& t;
+    v2run::Runner r;
+    scanr::ChromeState chrome;
+    v2esc::Detector esc;
+    uint32_t now = 10000;
+    aspr::AspectScene sc;
+    bool scene = true;
+    AsH(const v2theme::Theme& th, const aspr::AspectScene& s) : t(th), sc(s) { r.begin(&t, &builtin); r.go(t.screenFor(v2theme::C_ASPECT)); }
+    v2data::Ctx ctx() { v2data::Ctx d{&chrome, {}, nullptr}; if (scene) d.sc.aspect = &sc; return d; }
+    void present() { now += 20; r.present(ctx(), now, false, -1, -1, false, esc, 0); }
+    int block(int arg) const { return blockByTap(t, r.screen(), v2nav::ACT_DISPLAY, (uint8_t)arg); }
+    int listedPayload(int b) {
+        uieng::HitList h; r.hits(h, false);
+        for (int i = 0; i < h.count; ++i) if (!strcmp(h.items[i].slot, "v2") && (h.items[i].payload & 0xFF) == b) return h.items[i].payload;
+        return -1;
+    }
+    bool press(int b, uieng::Hit& out) { const int p = listedPayload(b); return p >= 0 && r.tapHit(p, ctx(), out); }
+    std::vector<uieng::Hit> emitted() {
+        std::vector<uieng::Hit> v;
+        for (int a = 0; a < v2nav::kNDisplayActs; ++a) { uieng::Hit o{}; if (press(block(a), o)) v.push_back(o); }
+        return v;
+    }
+};
+// v1's Aspect hits for the scene, minus the chrome's.
+static std::vector<std::string> v1AspectKeys(const aspr::AspectScene& s) {
+    uieng::HitList chrome; uieng::addChromeHits(chrome, W, H);
+    const uieng::HitList all = displayctl::hits(W, H, s.control, s.alertLive);
+    std::vector<std::string> out;
+    for (int i = chrome.count; i < all.count; ++i) out.push_back(hitKey(all.items[i]));
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// Review focus (taps): every display:* block in every fixture state emits exactly v1's displayctl::hits on the bare screen (the
+// runner alone); on the themed screen each emitted hit is one v1 lists, and for an in-range tab the whole list; LABELS is 21;
+// disabled cards tap nothing; DONE on editor 6 is 33; no Aspect scene: nothing.
+static void aspect_actions() {
+    for (const v2theme::Theme* th : {&SW, &SB}) {
+        const char* tn = th == &SW ? "themed" : "bare";
+        int bad = 0; std::string first;
+        for (const auto& st : v2sf::aspectStates()) {
+            AsH h(*th, st.sc);
+            h.present();
+            const std::vector<std::string> got = keysOf(h.emitted()), want = v1AspectKeys(st.sc);
+            const bool inRange = st.sc.control.tab >= 0 && st.sc.control.tab <= 2;
+            const bool ok = th == &SB || inRange ? got == want : std::includes(want.begin(), want.end(), got.begin(), got.end());
+            if (!ok && !bad++) { first = st.name + ": got"; for (auto& k : got) first += " [" + k + "]"; first += " want"; for (auto& k : want) first += " [" + k + "]"; }
+        }
+        expect(bad == 0, (std::string("aspect_actions: ") + tn + ": every state emits v1's hits (" + std::to_string(bad) + " bad; " + first + ")").c_str());
+    }
+    {   AsH h(SW, v2sf::aspectBase(2));
+        h.present();
+        uieng::Hit o{};
+        expect(h.press(h.block(3 + 3), o) && o.action == uieng::Action::DisplayControl && o.payload == 21 && !strcmp(o.slot, "control-3"),
+               "aspect_actions: LABELS (tab 2, slot 3) is DisplayControl 21");
+    }
+    {   int bad = 0;   // ORIENTATION (0/3), CALIBRATION (1/1), WAKE TOUCH (1/3), SENSITIVITY at FACTORY (1/2), ALERT STYLE without a choice (2/2)
+        struct C { int tab, slot, sens; bool live; } cs[] = {{0, 3, 12, true}, {1, 1, 12, true}, {1, 3, 12, true}, {1, 2, -1, true}, {2, 2, 12, false}};
+        for (const C& c : cs)
+            for (const v2theme::Theme* th : {&SW, &SB}) {
+                aspr::AspectScene s = v2sf::aspectBase(c.tab, -1, c.live); s.control.sensitivity = c.sens;
+                AsH h(*th, s); h.present();
+                uieng::Hit o{};
+                if (h.press(h.block(3 + c.slot), o) || h.r.tap(h.block(3 + c.slot), h.ctx(), o)) ++bad;
+            }
+        expect(bad == 0, "aspect_actions: a disabled card taps nothing (listed or tapped directly), themed and bare");
+    }
+    {   AsH h(SW, v2sf::aspectBase(1, 6));
+        h.present();
+        uieng::Hit o{};
+        expect(h.press(h.block(10), o) && o.action == uieng::Action::DisplayControl && o.payload == 33 && !strcmp(o.slot, "display-done"),
+               "aspect_actions: DONE on editor 6 is DisplayControl 33 (the adapter's pending sensitivity path)");
+    }
+    {   AsH h(SB, v2sf::aspectBase(0));
+        h.scene = false;
+        h.present();
+        expect(h.emitted().empty(), "aspect_actions: no Aspect scene: no display:* block emits");
+        h.scene = true; h.sc = v2sf::aspectBase(0, 1); h.present(); h.scene = false;
+        expect(h.emitted().empty(), "aspect_actions: no Aspect scene (editor buttons too): nothing");
+    }
+}
+
+// Ruling F6: with any editor open (the pad, editor 4, included) no tab or card emits, pressed before the flip or tapped after;
+// on the pad minus/plus emit nothing, DEFAULT and DONE do. On the bare theme too: the runner refuses it itself.
+static void aspect_editor_open_taps() {
+    for (const v2theme::Theme* th : {&SW, &SB})
+        for (int e : {0, 4, 6}) {
+            const char* tn = th == &SW ? "themed" : "bare";
+            AsH h(*th, v2sf::aspectBase(1));
+            h.present();
+            int pressed[7];
+            for (int a = 0; a < 7; ++a) pressed[a] = h.listedPayload(h.block(a));   // all pressed in the cards view
+            h.sc.control.editor = e;   // the device opens an editor (displayctl apply)
+            h.present();
+            int leaks = 0;
+            for (int a = 0; a < 7; ++a) {
+                uieng::Hit s{}; s.payload = -7;
+                if ((pressed[a] >= 0 && h.r.tapHit(pressed[a], h.ctx(), s)) || h.r.tap(h.block(a), h.ctx(), s)) ++leaks;
+            }
+            uieng::Hit m{}, p{}, df{}, dn{};
+            const bool minus = h.r.tap(h.block(7), h.ctx(), m), plus = h.r.tap(h.block(8), h.ctx(), p);
+            const bool dflt = h.r.tap(h.block(9), h.ctx(), df), done = h.r.tap(h.block(10), h.ctx(), dn);
+            const bool edOk = e == 4 ? !minus && !plus : minus && plus && m.payload == 30 && p.payload == 31;
+            expect(leaks == 0 && edOk && dflt && df.payload == 32 && done && dn.payload == 33,
+                   (std::string("aspect_editor_open_taps: ") + tn + " editor " + std::to_string(e) +
+                    ": no tab or card emits; minus/plus only off the pad; DEFAULT 32 and DONE 33").c_str());
+        }
+}
+
+// Exactly the scene's tab button is selected (unclamped, as v1 lights i == tab: tab 5 and -2 light none); no card or editor button is.
+static void aspect_tab_selected() {
+    int bad = 0; std::string first;
+    for (const auto& st : v2sf::aspectStates()) {
+        AsH h(SB, st.sc);
+        h.present();
+        for (int a = 0; a < v2nav::kNDisplayActs; ++a) {
+            const bool want = a < 3 && a == st.sc.control.tab, got = h.r.state(h.block(a)).selected;
+            if (got != want && !bad++) first = st.name + " arg " + std::to_string(a);
+        }
+    }
+    {   AsH h(SB, v2sf::aspectBase(1)); h.scene = false; h.present();
+        for (int a = 0; a < 3; ++a) if (h.r.state(h.block(a)).selected && !bad++) first = "no scene arg " + std::to_string(a); }
+    expect(bad == 0, ("aspect_tab_selected: exactly the scene's tab is selected (" + std::to_string(bad) + " bad; " + first + ")").c_str());
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -2251,6 +2402,8 @@ int main() {
     palette_change_repaints_idle();
     if (!makeEngineAttune()) { printf("  FAIL engine attune theme load\n"); return 1; }
     attune_actions(); attune_tab_selected(); attune_tab_clamped(); stale_card_tap_after_flip(); attune_taps_match_v1();
+    if (!makeEngineAspect()) { printf("  FAIL engine aspect theme load\n"); return 1; }
+    aspect_actions(); aspect_editor_open_taps(); aspect_tab_selected();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

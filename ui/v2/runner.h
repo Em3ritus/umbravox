@@ -564,6 +564,28 @@ private:
             out = hit(kEdSlot[e], r, A::SettingsControl, 30 + e);
             return true;
         }
+        // Stage 6b (plan decision 9, ruling F6): Aspect's taps are v1's (displayctl::hits: slot, action, payload), applied by the
+        // device as today. The tabs and the scene tab's cards (displayctl::cardHit, the tab as v1 has it) only while no editor is
+        // open (editor >= 0, the touch pad 4 included: a card pressed before the flip emits nothing); minus/plus only in an editor
+        // other than the pad; DEFAULT and DONE in any editor (DONE on 6 is 33: the adapter's pending sensitivity path).
+        case v2nav::ACT_DISPLAY: {
+            const aspr::AspectScene* x = d.sc.aspect;
+            if (!x || a.arg >= v2nav::kNDisplayActs) return false;
+            const displayctl::State& v = x->control;
+            const bool editor = v.editor >= 0;
+            if (a.arg < 3) {
+                if (editor) return false;
+                out = hit(displayctl::kTabSlot[a.arg], r, A::DisplayControl, a.arg);
+                return true;
+            }
+            if (a.arg < 3 + 4) return !editor && displayctl::cardHit(v, x->alertLive, a.arg - 3, r, out);
+            static const char* const kEdSlot[] = {"display-minus", "display-plus", "display-reset", "display-done"};
+            static_assert(3 + 4 + sizeof kEdSlot / sizeof kEdSlot[0] == v2nav::kNDisplayActs, "one v1 hit per display:* action");
+            const int e = a.arg - 3 - 4;
+            if (!editor || (e < 2 && v.editor == 4)) return false;
+            out = hit(kEdSlot[e], r, A::DisplayControl, 30 + e);
+            return true;
+        }
         // FLEET SETTINGS: v1's node-tune hit (the adapter opens Attune on its NODES tab by this slot); the runner follows.
         case v2nav::ACT_OPEN_FLEET: out = hit("node-tune", r, A::Nav, (int)uieng::ScreenId::Attune); return true;
         case v2nav::ACT_THEME_PREV: pick_.step(-1); return false;
