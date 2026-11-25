@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -159,6 +160,44 @@ int main() {
         // The meter counts what the device draws: the same call with the assets is deterministic and accepts them.
         const v2meter::Cost c1 = v2meter::run(T, builtin, x, 0, &L.view), c2 = v2meter::run(T, builtin, x, 0, nullptr);
         expect(c1.entry > 0 && c2.entry > 0, "view_art: the meter runs with and without assets");
+        if (ok) v2assets::release(L, &afree);
+    }
+
+    // The viewer's Built-in button draws what the device draws for its built-in theme, every screen, every palette.
+    // Device (device/v2dev.cpp): v2builtin::load from the embedded .inc, Runner::begin(builtin, builtin), no setAssets.
+    // Viewer (web/designer/wasm/bridge_v2.cpp): the ui/v2/builtin/ JSON files fetched, v2theme::load then v2assets::load
+    // (always), and the draw gets &assets.view (non-null, empty). Run from sim/.
+    {
+        Files f;
+        auto slurp = [&](const std::string& rel) {
+            std::string s;
+            if (FILE* fp = fopen(("../ui/v2/builtin/" + rel).c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, fp)) > 0) s.append(b, n); fclose(fp); }
+            f[rel] = s;
+        };
+        slurp("theme.json");
+        slurp("sets/bars.json");
+        for (int i = 0; i < builtin.nScreens; ++i) slurp(std::string("screens/") + builtin.screens[i].id + ".json");
+        char why[96] = "";
+        const v2theme::Source src{&readMem, &f, &sizeMem};
+        const bool ok = v2theme::load(src, T, scratch, sizeof scratch, why, sizeof why) && v2assets::load(src, T, L, &aalloc, &afree, why, sizeof why);
+        expect(ok && T.nScreens == builtin.nScreens, std::string("view_builtin_as_device: the built-in JSON loads as the viewer loads it (") + why + ")");
+        std::vector<uint16_t> dev((size_t)W * H), view((size_t)W * H);
+        int bad = 0, drawn = 0;
+        std::string first;
+        for (int p = 0; ok && p < pal::TH_COUNT; ++p) {
+            pal::setTheme((uint8_t)p);
+            const std::unique_ptr<v2sample::Set> s(new v2sample::Set(v2sample::demo((uint8_t)p)));
+            for (int i = 0; i < T.nScreens; ++i) {
+                int d = -1;
+                for (int k = 0; k < builtin.nScreens; ++k) if (!strcmp(builtin.screens[k].id, T.screens[i].id)) d = k;
+                const bool a = d >= 0 && v2view::draw(builtin, builtin, d, *s, dev.data(), nullptr);
+                const bool b = v2view::draw(T, builtin, i, *s, view.data(), &L.view);
+                ++drawn;
+                if (!a || !b || dev != view) { if (!bad++) first = std::string(T.screens[i].id) + " palette " + std::to_string(p); }
+            }
+        }
+        pal::setTheme(0);
+        expect(ok && bad == 0, "view_builtin_as_device: " + std::to_string(drawn) + " frames equal the device path" + (bad ? " (first differs: " + first + ")" : ""));
         if (ok) v2assets::release(L, &afree);
     }
 
