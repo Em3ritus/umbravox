@@ -9,11 +9,13 @@
 namespace v2view {
 
 // Draws screen `screen` of `t` (`builtin`: the fallback theme the runner escapes to) from `s` into fb (480x320 RGB565).
-// false: no such screen, or no frame finished (fb untouched).
-inline bool draw(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, const v2sample::Set& s, uint16_t* fb) {
+// `assets`: the theme's loaded pictures and fonts (v2assets::Loaded::view), null for none. false: no such screen, or no frame finished (fb untouched).
+inline bool draw(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, const v2sample::Set& s, uint16_t* fb,
+                 const v2draw::Assets* assets = nullptr) {
     if (screen < 0 || screen >= t.nScreens || !fb) return false;
     std::unique_ptr<v2run::Runner> r(new v2run::Runner());
     r->begin(&t, &builtin);
+    if (assets) r->setAssets(assets);   // as the device does for an SD theme (device/v2dev.cpp); the built-in has none
     r->go(screen);
     const v2data::Ctx d = v2sample::ctx(s, t.wraps(screen));
     struct Feed {

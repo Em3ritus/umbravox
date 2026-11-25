@@ -160,3 +160,54 @@ test('summary: name, author and start', () => {
   assert.ok(M._uv2_start() >= 0 && M._uv2_start() < 12);
   assert.equal(M._uv2_screen_engine(ids().indexOf('scan')), 0);
 });
+
+// A .art of w x h, one frame, 4 colours, pixel (x,y) = index ((x+y)%3)+1 except x == 0 -> 0 (sim/artfix.h).
+function makeArt(w, h) {
+  const PAL = [0x0000, 0xF800, 0x07E0, 0x001F];
+  const d = [0x55, 0x56, 0x41, 0x52, 1, 0, w & 255, w >> 8, h & 255, h >> 8, 1, 0, 4, 0, 0, 0];
+  for (const c of PAL) d.push(c & 255, c >> 8);
+  d.push(100, 0);
+  const px = new Array(Math.ceil((w * h) / 2)).fill(0);
+  for (let i = 0; i < w * h; i++) {
+    const x = i % w, y = Math.floor(i / w), v = x === 0 ? 0 : ((x + y) % 3) + 1;
+    px[i >> 1] |= i & 1 ? v : v << 4;
+  }
+  return { bytes: Buffer.from([...d, ...px]), PAL };
+}
+
+test('art_is_drawn: a picture block shows its art; the same theme without the art block does not', () => {
+  const plain = buildCase('ok-plain-screen').files;
+  const { bytes, PAL } = makeArt(16, 12);
+  const withArt = { ...plain,
+    'theme.json': Buffer.from(plain['theme.json'].toString().replace(/\}$/, ',"art":["a.art"]}')),
+    'screens/x.json': Buffer.from('{"blocks":[{"type":"picture","rect":[100,100,16,12],"art":"a.art"}]}'),
+    'art/a.art': bytes };
+  const noArt = { ...plain, 'screens/x.json': Buffer.from('{"blocks":[{"type":"text","rect":[8,8,40,12],"text":"X"}]}') };
+  assert.equal(loadFiles(withArt).ok, 1, M.UTF8ToString(M._uv2_why()));
+  const x = ids().indexOf('x');
+  const a = fb(x, 0);
+  assert.ok(a);
+  for (let yy = 0; yy < 12; yy++) for (let xx = 1; xx < 16; xx++) {
+    const o = ((100 + yy) * W + 100 + xx) * 2;
+    assert.equal(a[o] | (a[o + 1] << 8), PAL[((xx + yy) % 3) + 1], `pixel ${xx},${yy}`);
+  }
+  assert.ok(M._uv2_meter(x, 0) >= 0);
+  assert.equal(loadFiles(noArt).ok, 1);
+  const b = fb(ids().indexOf('x'), 0);
+  assert.notEqual(fnv(a), fnv(b));
+});
+
+test('read_bounded: more bytes sent than the loader\'s cap is refused, never copied past it', () => {
+  const plain = buildCase('ok-plain-screen').files;
+  // size says 10 (under the cap) but 300000 bytes were sent: the read must not copy them into the loader's scratch.
+  const r = loadFiles({ ...plain, 'screens/x.json': Buffer.alloc(300000, 0x20) }, { size: { 'screens/x.json': 10 }, fail: new Set() });
+  assert.equal(r.ok, 0);
+  assert.match(r.why, /^screens\/x\.json over \d+ bytes$/);
+  // a file whose bytes stop short of its size (an offset past the stored bytes) is refused the same way
+  const s = loadFiles({ ...plain, 'screens/x.json': plain['screens/x.json'] }, { size: { 'screens/x.json': 100000 }, fail: new Set() });
+  assert.equal(s.ok, 0);
+  assert.equal(s.why, 'screens/x.json over 16384 bytes');
+  // size 0 with bytes present
+  const z = loadFiles({ ...plain, 'screens/x.json': Buffer.alloc(300000, 0x20) }, { size: { 'screens/x.json': 0 }, fail: new Set() });
+  assert.equal(z.ok, 0);
+});

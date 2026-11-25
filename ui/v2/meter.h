@@ -53,12 +53,14 @@ inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int 
 
 // Screen `screen` of `t` (`builtin`: the fallback the runner escapes to) through PASSES presents of the sample scene at
 // pass k = v2sample::demo(palette, 5000 + k * STEP_MS) (Scan moves, clocks tick). A screen that does not exist costs 0.
-inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette) {
+inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette,
+                const v2draw::Assets* assets = nullptr) {
     Cost c{0, 0};
     if (screen < 0 || screen >= t.nScreens) return c;
     std::unique_ptr<v2run::Runner> r(new v2run::Runner());
     std::unique_ptr<v2sample::Set> set(new v2sample::Set(v2sample::demo(palette)));
     r->begin(&t, &builtin);
+    if (assets) r->setAssets(assets);   // the device's runner draws the SD theme's pictures and fonts: the meter counts them
     r->go(screen);
     const int engine = t.wraps(screen);
     struct Feed {

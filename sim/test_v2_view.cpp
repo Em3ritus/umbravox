@@ -1,8 +1,15 @@
 // Host test for ui/v2/view.h and sim/v2_samples.h: one screen of the built-in 2.0 theme drawn through the runner from the
 // sample set (Designer 2.0 stage (a), task 2).
 #include "../ui/v2/view.h"
+#include "../ui/v2/meter.h"
 #include "../ui/v2/builtin.h"
 #include "../ui/themelayout.h"
+#include "../ui/v2/assets.h"
+#include "artfix.h"
+#include "v2_min_fixture.h"
+#include <cstdlib>
+#include <cstring>
+#include <map>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -12,6 +19,7 @@ static int fails = 0, checks = 0;
 static void expect(bool c, const std::string& m) { ++checks; if (!c) { ++fails; printf("  FAIL %s\n", m.c_str()); } else printf("  ok   %s\n", m.c_str()); }
 
 constexpr int W = 480, H = 320;
+static char scratch[v2lim::MAX_SCREEN_FILE];
 static Theme builtin;
 
 static uint32_t fnv(const uint16_t* p) {
@@ -20,8 +28,26 @@ static uint32_t fnv(const uint16_t* p) {
     return h;
 }
 
+using Files = std::map<std::string, std::string>;
+static long readMem(void* ctx, const char* path, char* buf, size_t cap) {
+    const Files& f = *static_cast<Files*>(ctx);
+    auto it = f.find(path);
+    if (it == f.end()) return -1;
+    if (it->second.size() > cap) return -2;
+    memcpy(buf, it->second.data(), it->second.size());
+    return (long)it->second.size();
+}
+static long sizeMem(void* ctx, const char* path) {
+    const Files& f = *static_cast<Files*>(ctx);
+    auto it = f.find(path);
+    return it == f.end() ? -1 : (long)it->second.size();
+}
+static void* aalloc(size_t n) { return malloc(n); }
+static void afree(void* p) { free(p); }
+static Theme T;
+static v2assets::Loaded L;
+
 int main() {
-    static char scratch[v2lim::MAX_SCREEN_FILE];
     if (!v2builtin::load(builtin, scratch, sizeof scratch)) { printf("builtin did not load\n"); return 1; }
     const v2sample::Set set = v2sample::demo(0);
     std::vector<uint16_t> a((size_t)W * H), b((size_t)W * H);
@@ -100,6 +126,41 @@ int main() {
     printf("  scan fnv %08x (compose %08x)\n", fnv(a.data()), fnv(ref.data()));
     expect(a == ref, "view_scan_matches_compose: the runner's Scan frame equals compose");
     expect(fnv(ref.data()) == 0x823f096fu, "view_scan_matches_compose: palette 0 hash 823f096f");
+
+    // Art: the viewer draws what the device draws. A 16x12 picture on a plain screen; with the loaded assets the frame shows
+    // the art's pixels in the block's rect, without them it does not.
+    {
+        const std::vector<uint8_t> art = artfix::make(16, 12, 1, false);
+        Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"ART\",\"start\":\"scan\",\"screens\":[" + v2min::ids() + ",\"x\"],\"art\":[\"a.art\"]}",
+                               {{"menu", "{\"type\":\"button\",\"rect\":[0,276,96,44],\"label\":\"X\",\"on_tap\":\"go:x\"}"},
+                                {"x", "{\"type\":\"picture\",\"rect\":[100,100,16,12],\"art\":\"a.art\"}"}});
+        f["art/a.art"] = std::string(art.begin(), art.end());
+        char why[96] = "";
+        const v2theme::Source src{&readMem, &f, &sizeMem};
+        const bool ok = v2theme::load(src, T, scratch, sizeof scratch, why, sizeof why) && v2assets::load(src, T, L, &aalloc, &afree, why, sizeof why);
+        expect(ok, std::string("view_art: the art theme loads (") + why + ")");
+        int x = -1;
+        for (int i = 0; i < T.nScreens; ++i) if (!strcmp(T.screens[i].id, "x")) x = i;
+        std::vector<uint16_t> with((size_t)W * H), without((size_t)W * H);
+        const bool d1 = ok && x >= 0 && v2view::draw(T, builtin, x, set, with.data(), &L.view);
+        const bool d2 = ok && x >= 0 && v2view::draw(T, builtin, x, set, without.data(), nullptr);
+        expect(d1 && d2 && with != without, "view_art: the frame drawn with assets differs from the one without");
+        bool inRect = d1;
+        for (int yy = 0; yy < 12 && inRect; ++yy)
+            for (int xx = 1; xx < 16; ++xx)   // x == 0 is the art's index 0 (black); the rest follow artfix::indexAt
+                if (with[(size_t)(100 + yy) * W + 100 + xx] != artfix::PAL[artfix::indexAt(xx, yy, 0)]) { inRect = false; break; }
+        expect(inRect, "view_art: the art's pixels are in the block's rect");
+        bool outside = d1;
+        for (size_t k = 0; k < with.size() && outside; ++k) {
+            const int px = (int)(k % W), py = (int)(k / W);
+            if (!(px >= 100 && px < 116 && py >= 100 && py < 112) && with[k] != without[k]) outside = false;
+        }
+        expect(outside, "view_art: nothing outside the block's rect changes");
+        // The meter counts what the device draws: the same call with the assets is deterministic and accepts them.
+        const v2meter::Cost c1 = v2meter::run(T, builtin, x, 0, &L.view), c2 = v2meter::run(T, builtin, x, 0, nullptr);
+        expect(c1.entry > 0 && c2.entry > 0, "view_art: the meter runs with and without assets");
+        if (ok) v2assets::release(L, &afree);
+    }
 
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

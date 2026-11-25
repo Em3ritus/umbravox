@@ -48,6 +48,7 @@ long vread(void*, const char* p, char* buf, size_t cap) {
     if (f->size > 0 && (size_t)f->size > cap) return -2;               // as the device: measured first, never read over the cap
     if (f->unreadable) return -3;                                       // an I/O error
     if ((long)f->bytes.size() < f->size) return -2;                     // JS sent only the first n bytes of a bigger file
+    if (f->bytes.size() > cap) return -2;                               // never copy more than the caller's buffer holds
     memcpy(buf, f->bytes.data(), f->bytes.size());
     return (long)f->bytes.size();
 }
@@ -127,7 +128,7 @@ EMSCRIPTEN_KEEPALIVE const char* uv2_palette_name(int p) { return palOk(p) ? pal
 EMSCRIPTEN_KEEPALIVE const uint16_t* uv2_render(int screen, int palette) {
     if (!screenOk(screen) || !palOk(palette) || !builtin()) return nullptr;
     pal::setTheme((uint8_t)palette);
-    if (!v2view::draw(g_theme, g_builtin, screen, sample(palette), g_fb)) return nullptr;
+    if (!v2view::draw(g_theme, g_builtin, screen, sample(palette), g_fb, &g_assets.view)) return nullptr;
     return g_fb;
 }
 
@@ -138,7 +139,7 @@ EMSCRIPTEN_KEEPALIVE int uv2_meter(int screen, int palette) {
     if (g_budgetPal != palette) { memset(g_haveBudget, 0, sizeof g_haveBudget); g_budgetPal = palette; }
     const int e = g_theme.wraps(screen), slot = e >= 0 ? e : v2theme::C_N;   // one budget per engine screen, one for a plain one
     if (!g_haveBudget[slot]) { g_budget[slot] = v2meter::budget(g_builtin, e, (uint8_t)palette); g_haveBudget[slot] = true; }
-    g_cost = v2meter::run(g_theme, g_builtin, screen, (uint8_t)palette);
+    g_cost = v2meter::run(g_theme, g_builtin, screen, (uint8_t)palette, &g_assets.view);
     g_lastBudget = g_budget[slot];
     return (int)v2meter::judge(g_cost, g_lastBudget);
 }
