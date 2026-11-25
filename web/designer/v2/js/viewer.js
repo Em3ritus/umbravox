@@ -8,6 +8,7 @@ let v2 = null, theme = null, sel = 0;
 
 const verdict = (text, cls) => { const e = $('verdict'); e.textContent = text; e.className = 'verdict ' + (cls || ''); };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const heading = (text) => { $('themehead').textContent = text || ''; };
 const palette = () => +$('palette').value || 0;
 
 function showIgnored(list) {
@@ -46,9 +47,11 @@ function show(entries, extraIgnored) {
   const { files, ignored } = themeFiles(entries);
   showIgnored([...extraIgnored, ...ignored]);
   const r = v2.load(files);                       // the loader decides; the page only reports
+  heading('');
   if (!r.ok) { theme = null; $('stage').hidden = true; verdict(`Refused: ${r.why}`, 'bad'); return; }
   theme = r; sel = Math.max(0, r.start);
   verdict(`Accepted: ${r.name} by ${r.author}, ${r.screens.length} screens.`, 'ok');
+  heading(`Theme: ${r.name}${r.author ? ' by ' + r.author : ''}`);
   $('stage').hidden = false;
   buildList(); drawSelected();
 }
@@ -56,10 +59,10 @@ function show(entries, extraIgnored) {
 let gen = 0;                                         // load counter: a slower earlier load never overwrites a newer one
 async function guard(fn) {
   const mine = ++gen;
-  showIgnored([]);
+  showIgnored([]); heading('');
   try { await fn(() => mine === gen); } catch (e) {
     if (mine !== gen) return;
-    theme = null; $('stage').hidden = true; verdict(`Could not read it: ${e.message}`, 'bad');
+    theme = null; $('stage').hidden = true; heading(''); verdict(`Could not read it: ${e.message}`, 'bad');
   }
 }
 
