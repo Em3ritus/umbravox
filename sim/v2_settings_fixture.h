@@ -103,7 +103,7 @@ inline const std::vector<ANamed>& aspectStates() {
     { auto s = aspectBase(1, 4); s.control.down = true; s.control.x = 120; s.control.y = 150; s.control.trail[0] = {120, 150, true}; s.control.count = 1; add("pad_pressed", s); }
     { auto s = aspectBase(1, 4); s.control.down = true; s.control.x = 300; s.control.y = 200;
       for (int i = 0; i < 32; ++i) s.control.trail[i] = {int16_t(20 + i * 8), int16_t(100 + i * 3), i == 0}; s.control.count = 32; add("pad_trail32", s); }
-    { auto s = aspectBase(1, 4); s.control.down = false; s.control.x = 33; s.control.y = 44; s.control.trail[0] = {33, 44, true}; s.control.count = 1; add("pad_released", s); }
+    { auto s = aspectBase(1, 4); s.control.down = false; s.control.x = 33; s.control.y = 144; s.control.trail[0] = {33, 144, true}; s.control.count = 1; add("pad_released", s); }
     { auto s = aspectBase(5); add("tab5", s); }
     { auto s = aspectBase(-2); add("tab_neg", s); }
     { auto s = aspectBase(2, 8); s.themeName = longTheme(); add("longest_theme", s); }

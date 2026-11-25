@@ -297,19 +297,37 @@ static void pressed_flash() {
 }
 
 static bool inside(const uieng::Rect& r, const uieng::Rect& b) { return r.x >= b.x && r.y >= b.y && r.x + r.w <= b.x + b.w && r.y + r.h <= b.y + b.h; }
-// Domain is an engine screen since stage 5 (its hits come from blocks), Attune since stage 6b Task 6; Aspect is still a
-// classic block over v1 hits.
+// Every built-in screen is an engine screen since stage 6b Task 12 (Aspect the last), so the classic-block checks use CA: the
+// built-in files with today's classic Aspect (the body band over v1's hits, then the bars), as the built-in had it before.
+static v2theme::Theme CA;
+static bool makeClassicAspect() {
+    Files f;
+    const v2theme::Source b = v2builtin::source();
+    std::vector<char> buf(v2lim::MAX_SCREEN_FILE);
+    const char* ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files", "themes"};
+    auto get = [&](const std::string& path) { const long n = b.read(b.ctx, path.c_str(), buf.data(), buf.size()); return std::string(buf.data(), n > 0 ? (size_t)n : 0); };
+    f["theme.json"] = get("theme.json");
+    f["sets/bars.json"] = get("sets/bars.json");
+    for (const char* id : ids) f[std::string("screens/") + id + ".json"] = get(std::string("screens/") + id + ".json");
+    f["screens/aspect.json"] = "{\"blocks\":[{\"type\":\"classic\",\"rect\":[0,44,480,230],\"screen\":\"aspect\"},{\"include\":\"bars\"}]}";
+    char why[96] = "";
+    const bool ok = v2theme::load(v2theme::Source{&readMem, &f}, CA, buf.data(), buf.size(), why, sizeof why);
+    if (!ok) printf("    classic aspect theme: %s\n", why);
+    return ok;
+}
 
 static void hits_filter() {
-    v2run::Runner r; r.begin(&builtin, &builtin);
-    r.go(builtin.screenFor(v2theme::C_ASPECT));
+    const int ca = CA.screenFor(v2theme::C_ASPECT);
+    expect(ca >= 0 && CA.classicBlock(ca) >= 0, "hits_filter: the test theme's Aspect is a classic block");
+    v2run::Runner r; r.begin(&CA, &builtin);
+    r.go(ca);
     const uieng::HitList v1 = uieng::aspectHits(480, 320, false);
     uieng::HitList h = v1;
     r.hits(h, false);
     int kept = 0; for (int i = 0; i < v1.count; ++i) kept += inside(v1.items[i].rect, uieng::Rect{0, 44, 480, 230});
     bool order = h.count == kept + 10;
     for (int i = 0; i < kept && order; ++i) order &= inside(h.items[i].rect, uieng::Rect{0, 44, 480, 230});
-    const v2theme::Screen& sc = builtin.screens[r.screen()];
+    const v2theme::Screen& sc = CA.screens[r.screen()];
     int prev = 1 << 20;
     for (int i = kept; i < h.count && order; ++i) { const int p = h.items[i].payload; order &= !strcmp(h.items[i].slot, "v2") && h.items[i].action == uieng::Action::OrientToggle && (p >> 8) == r.screen() && (p & 0xFF) < prev && (p & 0xFF) < sc.n; prev = p & 0xFF; }
     expect(order, ("hits_filter: body hits kept, then the 10 bar taps topmost first (" + std::to_string(h.count) + ")").c_str());
@@ -2441,7 +2459,7 @@ static void touchpad_rect_cases() {
     {   AsH h(PM, v2sf::aspectBase(1, 4)); h.present();
         uieng::Rect out = l;
         expect(!v2run::padRectFor(&h.r, true, out) && out == l, "touchpad_rect_cases: the fallback (v1 chrome): false, out keeps l.pad"); }
-    {   v2run::Runner r; r.begin(&builtin, &builtin); r.go(builtin.screenFor(v2theme::C_ASPECT));
+    {   v2run::Runner r; r.begin(&CA, &builtin); r.go(CA.screenFor(v2theme::C_ASPECT));
         uieng::Rect out = l;
         const bool classic = !r.engine();
         expect(classic && !v2run::padRectFor(&r, false, out) && out == l, "touchpad_rect_cases: a classic Aspect: false, out keeps l.pad"); }
@@ -2473,12 +2491,123 @@ static void pad_rect_fallback() {
     expect(owned && v1pad && all && back, "pad_rect_fallback: the fallback samples at l.pad; back on the blocks every block repaints and the pad is the block's again");
 }
 
+// ---- stage 6b Task 12: the built-in Aspect from blocks ----
+// On the built-in Aspect (an engine screen), for every tab (in range and not) x editor (-1..12) x sensitivity (FACTORY, 12) x
+// alertLive, the runner's listed body taps resolved through tapHit equal displayctl::hits' body entries one to one (slot,
+// action, payload, rect) for an in-range tab; for an out-of-range tab each one is a hit v1 lists (v1 checks the raw tab's
+// cells, the blocks the clamped tab's: ruling F6, as aspect_actions). Every listed body tap is a v2 block and resolves; each
+// view's list fits uieng::HitList (22).
+static void aspect_taps_match_v1() {
+    const int scr = builtin.screenFor(v2theme::C_ASPECT);
+    const bool engine = builtin.classicBlock(scr) < 0 && builtin.screens[scr].engine == v2theme::C_ASPECT;
+    int bad = 0, n = 0, most = 0; std::string first;
+    for (int tab : {-2, 0, 1, 2, 5})
+        for (int ed = -1; ed <= 12; ++ed)
+            for (int sens : {-1, 12})
+                for (bool live : {false, true}) {
+                    aspr::AspectScene sc = v2sf::aspectBase(tab, ed, live); sc.control.sensitivity = sens;
+                    AsH h(builtin, sc);
+                    h.present();
+                    uieng::HitList list; h.r.hits(list, false);
+                    if (list.count > most) most = list.count;
+                    std::vector<std::string> got;
+                    for (int i = 0; i < list.count; ++i) {
+                        const uieng::Hit& it = list.items[i];
+                        if (it.rect.y < 44 || it.rect.y >= 274) continue;   // the bars' taps (header, footer): checked by stage 2
+                        uieng::Hit o{};
+                        if (strcmp(it.slot, "v2")) { got.push_back(std::string("not-v2 ") + it.slot); continue; }
+                        got.push_back(h.r.tapHit(it.payload, h.ctx(), o) ? hitKey(o) : "unresolved " + rectJson(it.rect));
+                    }
+                    std::sort(got.begin(), got.end());
+                    const std::vector<std::string> want = v1AspectKeys(sc);
+                    const bool inRange = tab >= 0 && tab <= 2;
+                    const bool ok = inRange ? got == want : std::includes(want.begin(), want.end(), got.begin(), got.end());
+                    ++n;
+                    if (!ok && !bad++) { first = "tab " + std::to_string(tab) + " editor " + std::to_string(ed) + " sens " + std::to_string(sens) + " live " + std::to_string(live) + ": got";
+                                         for (auto& k : got) first += " [" + k + "]"; first += " want"; for (auto& k : want) first += " [" + k + "]"; }
+                }
+    for (const auto& st : v2sf::aspectStates()) {   // the fixture states too
+        AsH h(builtin, st.sc);
+        h.present();
+        uieng::HitList list; h.r.hits(list, false);
+        std::vector<std::string> got;
+        for (int i = 0; i < list.count; ++i) {
+            const uieng::Hit& it = list.items[i];
+            if (it.rect.y < 44 || it.rect.y >= 274) continue;
+            uieng::Hit o{};
+            got.push_back(!strcmp(it.slot, "v2") && h.r.tapHit(it.payload, h.ctx(), o) ? hitKey(o) : "bad " + rectJson(it.rect));
+        }
+        std::sort(got.begin(), got.end());
+        const std::vector<std::string> want = v1AspectKeys(st.sc);
+        const bool inRange = st.sc.control.tab >= 0 && st.sc.control.tab <= 2;
+        const bool ok = inRange ? got == want : std::includes(want.begin(), want.end(), got.begin(), got.end());
+        ++n;
+        if (!ok && !bad++) { first = st.name + ": got"; for (auto& k : got) first += " [" + k + "]"; first += " want"; for (auto& k : want) first += " [" + k + "]"; }
+    }
+    printf("    aspect taps: %d states, the most listed %d\n", n, most);
+    expect(engine && bad == 0 && most <= 22, ("aspect_taps_match_v1: built-in Aspect is an engine screen and every state's body taps equal v1's hits one to one (" +
+                                std::to_string(bad) + " bad; " + first + ")").c_str());
+}
+
+// The built-in theme's ways in and out of Attune and Aspect: the Menu tiles reach both (engine screens, the router with them);
+// open:fleet (Mesh) gives v1's node-tune hit and open:bridge (the bars' hold on Aspect) bridge-hold, both Nav Attune, and the
+// runner follows the router there; MENU from both returns to Menu. The bars carry only MENU (no BACK block on either screen).
+static void navigation() {
+    using A = uieng::Action;
+    scanr::ChromeState c;
+    const int menu = builtin.screenFor(v2theme::C_MENU), attune = builtin.screenFor(v2theme::C_ATTUNE), aspect = builtin.screenFor(v2theme::C_ASPECT);
+    auto engineScreen = [&](int s) { return s >= 0 && builtin.classicBlock(s) < 0 && builtin.wraps(s) >= 0; };
+    auto pressMenu = [&](v2run::Runner& r, uinav::Router& router) {
+        const int b = blockByTap(builtin, r.screen(), v2nav::ACT_MENU, 0);
+        uieng::Hit o{};
+        if (b < 0 || !r.tap(b, cx(c), o)) return false;
+        router.dispatch(o); r.follow(router.screen());
+        return r.screen() == menu && router.screen() == uinav::Screen::Menu;
+    };
+    for (int to : {attune, aspect}) {
+        v2run::Runner r; r.begin(&builtin, &builtin);
+        uinav::Router router;
+        router.dispatch(*slot(uieng::scanHits(W, H, uieng::HitCtx{}), "nav-menu"));
+        r.follow(router.screen());
+        const int b = blockByTap(builtin, menu, v2nav::ACT_GO, (uint8_t)to);
+        uieng::Hit o{};
+        const bool hit = r.screen() == menu && b >= 0 && r.tap(b, cx(c), o) && o.action == A::Nav;
+        if (hit) router.dispatch(o);
+        const bool there = r.screen() == to && (int)router.screen() == builtin.wraps(to) && !r.follow(router.screen()) && engineScreen(to);
+        const char* name = to == attune ? "Attune" : "Aspect";
+        expect(hit && there, (std::string("navigation: the Menu tile reaches the engine ") + name).c_str());
+        expect(pressMenu(r, router), (std::string("navigation: MENU from ") + name + " returns to Menu").c_str());
+        int backs = 0;
+        for (int i = 0; i < builtin.screens[to].n; ++i) backs += builtin.blocks[builtin.screens[to].first + i].tap.kind == v2nav::ACT_BACK;
+        expect(backs == 0, (std::string("navigation: no BACK block on ") + name + " (the bars carry only MENU)").c_str());
+    }
+    {   v2run::Runner r; r.begin(&builtin, &builtin);
+        uinav::Router router;
+        const int mesh = builtin.screenFor(v2theme::C_MESH);
+        r.go(mesh); router.dispatch(uieng::Hit{"nav", {}, A::Nav, (int)uieng::ScreenId::Mesh, nullptr, ""});
+        const int b = blockByTap(builtin, mesh, v2nav::ACT_OPEN_FLEET, 0);
+        uieng::Hit o{};
+        const bool hit = b >= 0 && r.tap(b, cx(c), o) && o.action == A::Nav && o.payload == (int)uieng::ScreenId::Attune && !strcmp(o.slot, "node-tune");
+        if (hit) { router.dispatch(o); r.follow(router.screen()); }
+        expect(hit && r.screen() == attune && router.screen() == uinav::Screen::Attune, "navigation: open:fleet on Mesh is v1's node-tune hit and lands on Attune");
+    }
+    {   v2run::Runner r; r.begin(&builtin, &builtin);
+        uinav::Router router;
+        r.go(aspect); router.dispatch(uieng::Hit{"nav", {}, A::Nav, (int)uieng::ScreenId::Aspect, nullptr, ""});
+        uieng::Hit o{};
+        const bool hit = r.hold(cx(c), false, o) && o.action == A::Nav && o.payload == (int)uieng::ScreenId::Attune && !strcmp(o.slot, "bridge-hold");
+        if (hit) { router.dispatch(o); r.follow(router.screen()); }
+        expect(hit && r.screen() == attune && router.screen() == uinav::Screen::Attune, "navigation: open:bridge (the bars' hold on Aspect) is bridge-hold and lands on Attune");
+    }
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
     pal::setTheme(pal::TH_UMBRAVOX);
     runner_tests(); escape_tests(); boot_choice_tests();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
+    if (!makeClassicAspect()) { printf("  FAIL classic aspect theme load\n"); return 1; }
     present_marks_changed_rows(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_filter();
     hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
     if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }
@@ -2524,6 +2653,7 @@ int main() {
     aspect_actions(); aspect_editor_open_taps(); aspect_tab_selected();
     if (!makeTouchpad()) { printf("  FAIL touchpad themes load\n"); return 1; }
     touchpad_moved(); touchpad_marks_pad_only(); touchpad_rect_cases(); pad_rect_fallback();
+    aspect_taps_match_v1(); navigation();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

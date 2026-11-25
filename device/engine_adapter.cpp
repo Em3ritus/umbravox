@@ -489,6 +489,7 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
         if (cur_ == uinav::Screen::Menu) scenes.menu = &eMenu_.scene();       // stage 6a: the gated menu/detail taps read them
         if (cur_ == uinav::Screen::Detail) scenes.detail = &eDetail_.scene();
         if (cur_ == uinav::Screen::Attune) scenes.attune = &eAttune_.scene();   // stage 6b: its control (settingsctl::Data) above
+        if (cur_ == uinav::Screen::Aspect) scenes.aspect = &eAspect_.scene();   // stage 6b: its control (displayctl::State) above
         v2_->snapshot(cs, scenes, s.omenScroll, v1Chrome_);
         if (v2Owned()) drainV1();   // the runner draws this screen: today's schedule is served without drawing
     }

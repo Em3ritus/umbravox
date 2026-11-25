@@ -151,7 +151,7 @@ static int diffOutsideListed(const Fb& a, const Fb& b) { int n = 0; for (int i =
 static void builtin_matches_v14() {
     int n = 0, same = 0;
     for (const Golden& g : GOLDEN) {
-        if (g.W != W || g.screen == 3 || g.screen == 7) continue;   // MENU: menu_listed_difference; ATTUNE: attune_matches_v1 (decision 2)
+        if (g.W != W || g.screen == 3 || g.screen == 7 || g.screen == 8) continue;   // MENU: menu_listed_difference; ATTUNE, ASPECT: *_matches_v1 (decision 2)
         pal::setTheme((uint8_t)g.theme);
         ++n;
         withScene(g.screen, (uint8_t)g.theme, [&](const auto& sc, auto compose, Classic cl) {
@@ -164,7 +164,7 @@ static void builtin_matches_v14() {
             firstDiff(v1, v2, what);
         });
     }
-    expect(n == pal::TH_COUNT * 9 && same == n, "builtin_matches_v14: " + std::to_string(same) + "/" + std::to_string(n) + " images hash to engine_pixels.inc");
+    expect(n == pal::TH_COUNT * 8 && same == n, "builtin_matches_v14: " + std::to_string(same) + "/" + std::to_string(n) + " images hash to engine_pixels.inc");
 }
 
 // Stage 4b Task 6: the built-in Omens, drawn whole from its blocks, equals v1's composeStrip over the whole panel in
@@ -612,6 +612,111 @@ static void attune_matches_v1() {
     printf("    attune screen: %d blocks; theme: %d blocks\n", builtin.screens[scr].n, builtin.nBlocks);
 }
 
+// Stage 6b Task 12: the built-in Aspect, drawn whole from its blocks, equals v1's composeStrip with controls set (the live half
+// the device draws) over the whole panel in every Aspect fixture state on every palette.
+static Fb aspectBlocksFrame(const aspr::AspectScene& sc) {
+    Fb fb((size_t)W * H, 0);
+    std::vector<uint16_t> buf((size_t)W * STRIP);
+    v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
+    const scanr::ChromeState c = v2draw::chromeOf(sc);
+    const int screen = builtin.screenFor(C_ASPECT);
+    aspr::ControlText tx; aspr::controlText(sc, tx);
+    v2data::Ctx d{&c, {nullptr}, nullptr};
+    d.sc.aspect = &sc; d.atext = &tx;
+    for (int i = 0; i < builtin.screens[screen].n; ++i) v2draw::stateOf(builtin, screen, builtin.screens[screen].first + i, d, st[i]);
+    for (int y = 0; y < H; y += STRIP) {
+        scanr::S s(buf.data(), W, y, STRIP);
+        v2draw::compose(s, builtin, screen, st, d, kNoAssets, kNoRing);
+        memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
+    }
+    return fb;
+}
+static Fb aspectV1Frame(const aspr::AspectScene& sc) {
+    Fb v1((size_t)W * H);
+    std::vector<uint16_t> buf((size_t)W * STRIP);
+    for (int y = 0; y < H; y += STRIP) { scanr::S s(buf.data(), W, y, STRIP); aspr::composeStrip(s, W, H, sc); memcpy(v1.data() + (size_t)y * W, buf.data(), buf.size() * 2); }
+    return v1;
+}
+static void aspect_matches_v1() {
+    int n = 0, same = 0;
+    const int scr = builtin.screenFor(C_ASPECT);
+    expect(builtin.classicBlock(scr) < 0 && builtin.screens[scr].engine == C_ASPECT, "aspect_matches_v1: Aspect is an engine screen with no classic block");
+    for (int th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (const auto& stt : v2sf::aspectStates()) {
+            aspr::AspectScene sc = stt.sc; sc.theme = (uint8_t)th;
+            const Fb v1 = aspectV1Frame(sc), v2 = aspectBlocksFrame(sc);
+            ++n;
+            if (v1 == v2) { ++same; continue; }
+            char what[96]; snprintf(what, sizeof what, "aspect theme %d %s", th, stt.name.c_str());
+            firstDiff(v1, v2, what);
+        }
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    expect(n == pal::TH_COUNT * (int)v2sf::aspectStates().size() && same == n, "aspect_matches_v1: " + std::to_string(same) + "/" + std::to_string(n) + " states x palettes equal composeStrip (controls)");
+    printf("    aspect screen: %d blocks; theme: %d blocks; sizeof(Theme) %zu\n", builtin.screens[scr].n, builtin.nBlocks, sizeof(Theme));
+}
+
+// Review Focus 1: a THEME step across COSMICMUFFIN in the Aspect THEME editor flips alertLive while the editor is open; after
+// DONE the ALERT STYLE card's ink, underline and tap follow on the first frame, in the new palette (and back again). Through
+// the board's loop: after every frame the mirror equals v1's whole-panel draw of that scene, and the card 2 tap is listed
+// exactly when alertLive is.
+struct AlertFlipFeed {
+    struct Step { aspr::AspectScene sc; uint8_t palette; };
+    std::vector<Step> steps;
+    v2loop::Mirror* mirror = nullptr;
+    scanr::ChromeState chrome;
+    int i = 0, last = 0, bad = 0, checked = 0, tapBad = 0;
+    v2esc::Detector esc;
+    bool present(v2run::Runner& run) {
+        if (i > 0 && i != last && mirror->valid) {
+            last = i;
+            const Step& p = steps[(size_t)i - 1];
+            const Fb want = aspectV1Frame(p.sc);
+            ++checked;
+            if (memcmp(want.data(), mirror->px.data(), want.size() * 2) != 0) { ++bad; firstDiff(want, mirror->px, ("aspect_alert_live_flip step " + std::to_string(i - 1)).c_str()); }
+            if (p.sc.control.editor < 0) {   // the cards: is ALERT STYLE (slot 2, payload 20) a listed tap?
+                uieng::HitList h; run.hits(h, false);
+                bool card2 = false;
+                for (int k = 0; k < h.count; ++k) {   // body taps only: a bar's go/menu tap would move the runner
+                    uieng::Hit o{};
+                    if (h.items[k].rect.y >= 44 && h.items[k].rect.y < 274 && !strcmp(h.items[k].slot, "v2") && run.tapHit(h.items[k].payload, ctx(), o) && o.payload == 20 && !strcmp(o.slot, "control-2")) card2 = true;
+                }
+                if (card2 != p.sc.alertLive) ++tapBad;
+            }
+        }
+        if ((size_t)i >= steps.size()) return false;
+        pal::setTheme(steps[(size_t)i].palette);
+        chrome = v2draw::chromeOf(steps[(size_t)i].sc);
+        ++i;
+        run.present(ctx(), 5000 + 20 * (uint32_t)i, false, -1, -1, false, esc, 0);
+        return true;
+    }
+    v2data::Ctx ctx() {
+        v2data::Ctx d{&chrome, {}, nullptr};
+        d.sc.aspect = &steps[(size_t)(i ? i - 1 : 0)].sc;
+        return d;
+    }
+};
+static void aspect_alert_live_flip() {
+    auto step = [](int editor, bool live, uint8_t th) {
+        aspr::AspectScene s = v2sf::aspectBase(2, editor, live);
+        s.theme = th; s.themeName = th == pal::TH_COSMICMUFFIN ? "COSMICMUFFIN" : "UMBRAVOX";
+        return AlertFlipFeed::Step{s, th};
+    };
+    AlertFlipFeed f; v2loop::Mirror m; f.mirror = &m;
+    f.steps = {step(-1, false, pal::TH_UMBRAVOX), step(8, false, pal::TH_UMBRAVOX), step(8, true, pal::TH_COSMICMUFFIN),
+               step(-1, true, pal::TH_COSMICMUFFIN),                                   // DONE: the card is live on the first frame
+               step(8, true, pal::TH_COSMICMUFFIN), step(8, false, pal::TH_UMBRAVOX), step(-1, false, pal::TH_UMBRAVOX)};
+    std::unique_ptr<v2run::Runner> r(new v2run::Runner());
+    r->begin(&builtin, &builtin); r->go(builtin.screenFor(C_ASPECT));
+    v2loop::run(*r, f, 400, 4, &m);
+    pal::setTheme(pal::TH_UMBRAVOX);
+    expect(f.checked == (int)f.steps.size() && f.bad == 0 && f.tapBad == 0,
+           "aspect_alert_live_flip: " + std::to_string(f.checked) + " frames across the THEME step and DONE, " + std::to_string(f.bad) +
+           " differ from v1's whole panel, " + std::to_string(f.tapBad) + " with ALERT STYLE's tap not following alertLive");
+}
+
 static void menu_listed_difference() {
     int n = 0, ok = 0, inside = 0;
     for (const Golden& g : GOLDEN) {
@@ -932,7 +1037,7 @@ int main() {
     for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].type != B_CLASSIC && moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
     bare = builtin;
     for (int i = 0; i < bare.nScreens; ++i) bare.screens[i].n = 1;
-    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
+    builtin_no_classic_scan(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); aspect_matches_v1(); aspect_alert_live_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back(); other_theme_hides_v1_chrome();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
