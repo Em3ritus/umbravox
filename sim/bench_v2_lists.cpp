@@ -230,7 +230,7 @@ struct Feed {
 };
 
 template <class Engine, class Sess = Script>
-static Run runV2(uint8_t theme, const v2theme::Theme& builtin, v2theme::Classic c, int per) {
+static Run runV2(uint8_t theme, const v2theme::Theme& builtin, v2theme::ScreenKind c, int per) {
     Run out;
     std::unique_ptr<Engine> e(new Engine());
     std::unique_ptr<v2run::Runner> r(new v2run::Runner());
@@ -254,7 +254,7 @@ static uint32_t median(const Run& r) {
 static uint64_t total(const std::vector<uint32_t>& v) { uint64_t s = 0; for (uint32_t x : v) s += x; return s; }
 
 template <class Engine, class Scene, class Sess = Script>
-static bool gate(const char* name, uint8_t theme, const v2theme::Theme& builtin, v2theme::Classic c, void (*compose)(scanr::S&, int, int, const Scene&), int per) {
+static bool gate(const char* name, uint8_t theme, const v2theme::Theme& builtin, v2theme::ScreenKind c, void (*compose)(scanr::S&, int, int, const Scene&), int per) {
     Run a = runV1<Engine, Scene, Sess>(theme, compose, per), b = runV2<Engine, Sess>(theme, builtin, c, per);
     uint32_t ma = median(a), mb = median(b);
     for (int k = 1; k < 3; ++k) { ma = std::min(ma, median(runV1<Engine, Scene, Sess>(theme, compose, per))); mb = std::min(mb, median(runV2<Engine, Sess>(theme, builtin, c, per))); }

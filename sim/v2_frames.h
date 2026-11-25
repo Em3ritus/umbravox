@@ -59,7 +59,7 @@ inline long dirRead(void* ctx, const char* path, char* buf, size_t cap) {
 inline v2theme::Source dirSource(Dir& d) { return v2theme::Source{&dirRead, &d, &dirSize}; }
 
 // f(scene, composeStrip, classic) with the fixture scene of classic c.
-template <class F> void withScene(v2theme::Classic c, uint8_t theme, F f) {
+template <class F> void withScene(v2theme::ScreenKind c, uint8_t theme, F f) {
     using namespace v2theme;
     switch (c) {
     case C_SCAN: f(scanfix::demo(theme), [](scanr::S& s, int w, int h, const scanr::ScanScene& x) { scanr::composeStrip(s, w, h, x); }); break;
@@ -80,7 +80,7 @@ template <class F> void withScene(v2theme::Classic c, uint8_t theme, F f) {
 // whole from its blocks (v2draw::compose) with classic c's fixture: an engine Scan, Codex or Echoes screen reads that
 // fixture's scene; the themes.* sources read a picker with the built-in theme configured and no folders.
 // mode 1: the screen's mode on (Omens: the alert detail; Files: the delete confirm); no effect on other screens.
-inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme::Classic c, uint8_t theme, const v2draw::Assets& a, int mode = 0) {
+inline std::vector<uint16_t> frame(const v2theme::Theme* t, int screen, v2theme::ScreenKind c, uint8_t theme, const v2draw::Assets& a, int mode = 0) {
     std::vector<uint16_t> fb((size_t)W * H, 0);
     const bool blockOnly = t && t->classicBlock(screen) < 0;
     withScene(c, theme, [&](const auto& sc0, auto compose) {

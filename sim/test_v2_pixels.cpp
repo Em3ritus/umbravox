@@ -52,7 +52,7 @@ struct Golden { int theme, screen, W; uint32_t hash; };
 
 constexpr int W = 480, H = 320, STRIP = 16;
 // engine_pixels.inc's screen order -> the classic each draws.
-static const Classic kOrder[11] = {C_SCAN, C_CODEX, C_DOMAIN, C_MENU, C_MESH, C_OMENS, C_ECHOES, C_ATTUNE, C_ASPECT, C_DETAIL, C_FILES};
+static const ScreenKind kOrder[11] = {C_SCAN, C_CODEX, C_DOMAIN, C_MENU, C_MESH, C_OMENS, C_ECHOES, C_ATTUNE, C_ASPECT, C_DETAIL, C_FILES};
 
 using Fb = std::vector<uint16_t>;
 static uint32_t fnv(const Fb& fb) {
@@ -67,7 +67,7 @@ static const v2draw::Ring kNoRing = {false, 0, 0, 0};
 
 // One frame: the scene's own composeStrip per strip, then (v2) over() with the theme screen for its classic.
 template <class Scene, class Compose>
-static Fb frame(const Scene& sc, Compose compose, Classic cl, const Theme* t, bool v1Chrome) {
+static Fb frame(const Scene& sc, Compose compose, ScreenKind cl, const Theme* t, bool v1Chrome) {
     Fb fb((size_t)W * H, 0);
     std::vector<uint16_t> buf((size_t)W * STRIP);
     v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
@@ -154,12 +154,12 @@ static void builtin_matches_v14() {
         if (g.W != W || g.screen == 3 || g.screen == 7 || g.screen == 8) continue;   // MENU: menu_listed_difference; ATTUNE, ASPECT: *_matches_v1 (decision 2)
         pal::setTheme((uint8_t)g.theme);
         ++n;
-        withScene(g.screen, (uint8_t)g.theme, [&](const auto& sc, auto compose, Classic cl) {
+        withScene(g.screen, (uint8_t)g.theme, [&](const auto& sc, auto compose, ScreenKind cl) {
             const Fb v2 = frame(sc, compose, cl, &builtin, false);
             if (fnv(v2) == g.hash) { ++same; return; }
             const Fb v1 = frame(sc, compose, cl, nullptr, false);
             char what[64];
-            snprintf(what, sizeof what, "theme %d %s", g.theme, classicName(cl));
+            snprintf(what, sizeof what, "theme %d %s", g.theme, kindName(cl));
             printf("    %s: v1 frame hash %s the golden\n", what, fnv(v1) == g.hash ? "matches" : "DOES NOT match");
             firstDiff(v1, v2, what);
         });
@@ -723,7 +723,7 @@ static void menu_listed_difference() {
         if (g.W != W || g.screen != 3) continue;
         pal::setTheme((uint8_t)g.theme);
         ++n;
-        withScene(3, (uint8_t)g.theme, [&](const auto& sc, auto compose, Classic cl) {
+        withScene(3, (uint8_t)g.theme, [&](const auto& sc, auto compose, ScreenKind cl) {
             const Fb v1 = frame(sc, compose, cl, nullptr, false), v2 = frame(sc, compose, cl, &builtin, false);
             const int out = diffOutsideListed(v1, v2);
             int in = 0; for (int i = 0; i < W * H; ++i) in += v1[i] != v2[i] && inListed(i);
@@ -745,7 +745,7 @@ static void chrome_states_match_v1() {
         if (theme < 0) continue;
         pal::setTheme((uint8_t)theme);
         for (int screen : {0, 3}) {
-            withScene(screen, (uint8_t)theme, [&](const auto& base, auto compose, Classic cl) {
+            withScene(screen, (uint8_t)theme, [&](const auto& base, auto compose, ScreenKind cl) {
                 using Scene = std::decay_t<decltype(base)>;
                 std::vector<std::pair<std::string, Scene>> v;
                 auto add = [&](const char* name, auto mut) { Scene s = base; mut(s); v.push_back({name, s}); };
@@ -772,7 +772,7 @@ static void chrome_states_match_v1() {
                     const Fb a = frame(kv.second, compose, cl, nullptr, false), b = frame(kv.second, compose, cl, &builtin, false);
                     if (cl == C_MENU ? diffOutsideListed(a, b) == 0 : a == b) { ++same; continue; }
                     char what[96];
-                    snprintf(what, sizeof what, "theme %d %s %s", theme, classicName(cl), kv.first.c_str());
+                    snprintf(what, sizeof what, "theme %d %s %s", theme, kindName(cl), kv.first.c_str());
                     firstDiff(a, b, what);
                 }
             });
@@ -830,10 +830,10 @@ static void v1_layout_falls_back() {
     for (int screen : {0, 1, 3}) {
         pal::setTheme(pal::TH_UMBRAVOX);
         uieng::activeLayout() = &lo;
-        withScene(screen, pal::TH_UMBRAVOX, [&](const auto& sc, auto compose, Classic cl) {
+        withScene(screen, pal::TH_UMBRAVOX, [&](const auto& sc, auto compose, ScreenKind cl) {
             const bool v1Chrome = v2draw::v1ChromeFor(false, uieng::activeLayout() != nullptr);
             const Fb a = frame(sc, compose, cl, nullptr, false), b = frame(sc, compose, cl, &builtin, v1Chrome);
-            firstDiff(a, b, classicName(cl));
+            firstDiff(a, b, kindName(cl));
             all &= v1Chrome && a == b;
         });
         uieng::activeLayout() = nullptr;
@@ -845,14 +845,14 @@ static void other_theme_hides_v1_chrome() {
     bool all = true;
     pal::setTheme(pal::TH_UMBRAVOX);
     for (int screen = 0; screen < 11; ++screen)
-        withScene(screen, pal::TH_UMBRAVOX, [&](const auto& sc, auto compose, Classic cl) {
+        withScene(screen, pal::TH_UMBRAVOX, [&](const auto& sc, auto compose, ScreenKind cl) {
             const Fb b = frame(sc, compose, cl, &bare, false);
             int bad = 0;
             for (int y = 0; y < H; ++y) {
                 if (y >= 44 && y < 274) continue;
                 for (int x = 0; x < W; ++x) bad += b[(size_t)y * W + x] != pal::VOID;
             }
-            if (bad) printf("    %s: %d non-void px outside the body\n", classicName(cl), bad);
+            if (bad) printf("    %s: %d non-void px outside the body\n", kindName(cl), bad);
             all &= bad == 0;
         });
     expect(all, "other_theme_hides_v1_chrome: rows 0..43 and 274..319 are void on every screen");

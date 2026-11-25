@@ -33,12 +33,12 @@ int main(int, char** argv) {
     expect(menuLinks && T.menu == menu, "example_about: MENU has a go:about button; menu is the classic menu");
     bool all = true;
     for (int c = 0; c < C_N; ++c) {
-        const int s = T.screenFor((Classic)c);
-        const auto v1 = v2frames::frame(nullptr, -1, (Classic)c, pal::TH_UMBRAVOX, L.view);
-        const auto v2 = v2frames::frame(&T, s, (Classic)c, pal::TH_UMBRAVOX, L.view);
+        const int s = T.screenFor((ScreenKind)c);
+        const auto v1 = v2frames::frame(nullptr, -1, (ScreenKind)c, pal::TH_UMBRAVOX, L.view);
+        const auto v2 = v2frames::frame(&T, s, (ScreenKind)c, pal::TH_UMBRAVOX, L.view);
         bool differs = false;
         for (int i = 0; i < 480 * 44 && !differs; ++i) differs = v1[i] != v2[i];
-        if (!differs) printf("    %s: header rows equal v1's\n", classicName((Classic)c));
+        if (!differs) printf("    %s: header rows equal v1's\n", kindName((ScreenKind)c));
         all &= differs;
     }
     expect(all, "example_hides_v1_chrome: rows 0..43 differ from the v1 frame on every classic screen");
@@ -100,9 +100,9 @@ int main(int, char** argv) {
     // Stage 4b: the demo's Omens and Files are engine screens with a look of their own (compact 44 px rows; Omens' age placed
     // by "before"; Files with a 4 px scrollbar); in every mode they draw only inside their blocks' rects, and each mode
     // draws something the other does not.
-    for (const Classic cl : {C_OMENS, C_FILES}) {
+    for (const ScreenKind cl : {C_OMENS, C_FILES}) {
         const int sx = T.screenFor(cl);
-        const char* nm = classicName(cl);
+        const char* nm = kindName(cl);
         const Block* list = nullptr; bool hasPara = false, hasModeBlock = false, bar4 = false, before = false;
         for (int i = 0; i < T.screens[sx].n; ++i) {
             const Block& b = T.blocks[T.screens[sx].first + i];
@@ -144,7 +144,7 @@ int main(int, char** argv) {
     bool every = true;
     for (int s = 0; s < T.nScreens; ++s) {
         const int w = T.wraps(s);
-        const auto f = v2frames::frame(&T, s, w >= 0 ? (Classic)w : C_SCAN, pal::TH_UMBRAVOX, L.view);
+        const auto f = v2frames::frame(&T, s, w >= 0 ? (ScreenKind)w : C_SCAN, pal::TH_UMBRAVOX, L.view);
         int lit = 0; for (uint16_t p : f) lit += p != 0;
         every &= f.size() == 480u * 320u && lit > 0;
     }

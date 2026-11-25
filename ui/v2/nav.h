@@ -57,7 +57,7 @@ inline const char* actionName(uint8_t kind, uint8_t arg = 0) {
     if (kind == ACT_DISPLAY) return arg < kNDisplayActs ? kDisplayActs[arg] : "";
     return kind >= ACT_ALERT_TEST && kind <= ACT_FILES_NO ? k[kind - ACT_ALERT_TEST] : "";
 }
-inline v2theme::Classic actionEngine(uint8_t kind) {
+inline v2theme::ScreenKind actionEngine(uint8_t kind) {
     if (kind == ACT_ALERT_TEST || kind == ACT_ALERT_CLOSE) return v2theme::C_OMENS;
     if (kind >= ACT_FILES_REFRESH && kind <= ACT_FILES_NO) return v2theme::C_FILES;
     if (kind == ACT_MESH) return v2theme::C_MESH;
@@ -108,7 +108,7 @@ inline bool parseAction(const char* s, const char* const* ids, int nIds, v2theme
     return false;
 }
 
-constexpr uint16_t classicBit(v2theme::Classic c) { return (uint16_t)(1u << c); }
+constexpr uint16_t classicBit(v2theme::ScreenKind c) { return (uint16_t)(1u << c); }
 
 // Bit c set: today's BODY of that classic screen can open classic c (Nav, CodexFilter, OpenLocatedCodex,
 // OpenMesh, Open*Detail hits; the header/footer chrome is not counted). sim/test_v2_nav checks it against
@@ -171,7 +171,7 @@ inline int unreachable(const v2theme::Theme& t) {
             const v2theme::Block& b = t.blocks[cb];
             uint16_t edges = kClassicEdges[b.classic];
             if (b.r.h == v2lim::PANEL_H) edges |= kChromeEdges;
-            for (int c = 0; c < C_N; ++c) if (edges & (1u << c)) visit(t.screenFor((v2theme::Classic)c));
+            for (int c = 0; c < C_N; ++c) if (edges & (1u << c)) visit(t.screenFor((v2theme::ScreenKind)c));
         }
     }
     for (int i = 0; i < t.nScreens; ++i) if (!seen[i]) return i;

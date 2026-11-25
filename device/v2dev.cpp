@@ -307,7 +307,7 @@ bool tick(ui::Nav& nav, uint32_t now) {
     if (!started_) {                          // first loop pass: the theme's start screen
         started_ = true;
         r.takeChanged();
-        const uint8_t want = engineadapter::uiScreenOf((int)r.classic());
+        const uint8_t want = engineadapter::uiScreenOf((int)r.v1Screen());
         live_->lastNav = want;
         holdTarget();
         if (r.wantsPicker()) listThemes();
@@ -331,7 +331,7 @@ bool tick(ui::Nav& nav, uint32_t now) {
     if (r.takeUse(use)) applyUse(use);
     if (r.takeChanged()) {                    // a new theme screen: enter it, even when the v1 screen is the same one
         if (r.wantsPicker()) listThemes();
-        nav.screen = engineadapter::uiScreenOf((int)r.classic());
+        nav.screen = engineadapter::uiScreenOf((int)r.v1Screen());
         live_->lastNav = nav.screen;
         holdTarget();
         return true;

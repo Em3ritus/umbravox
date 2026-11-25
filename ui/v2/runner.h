@@ -47,7 +47,7 @@ static_assert((int)v2theme::C_SCAN == (int)uinav::Screen::Scan && (int)v2theme::
               (int)v2theme::C_ECHOES == (int)uinav::Screen::Echoes && (int)v2theme::C_ATTUNE == (int)uinav::Screen::Attune &&
               (int)v2theme::C_ASPECT == (int)uinav::Screen::Aspect && (int)v2theme::C_DETAIL == (int)uinav::Screen::Detail &&
               (int)v2theme::C_FILES == (int)uinav::Screen::Files && (int)v2theme::C_N == (int)uinav::Screen::Files + 1,
-              "v2theme::Classic must list the engine screens in uinav::Screen order");
+              "v2theme::ScreenKind must list the engine screens in uinav::Screen order");
 
 // The device's rule for a Files row tap (plan decision 3, review focus 3): the absolute index a FileSelect hit selects,
 // or -1 when it no longer names the row it went down on: the key (the absolute index at touch-down, decimal) is
@@ -92,7 +92,7 @@ public:
     void setAssets(const v2draw::Assets* a) { assets_ = a; invalidateAll(); }
 
     // What the current screen's classic block draws (a block-only screen: the v1 screen left behind).
-    uinav::Screen classic() const { return (uinav::Screen)lastClassic_; }
+    uinav::Screen v1Screen() const { return (uinav::Screen)lastV1Screen_; }
 
     // To `screen`, remembering the current one for back.
     void go(int screen) {
@@ -105,7 +105,7 @@ public:
     // current theme screen changed.
     bool follow(uinav::Screen s) {
         if (theme_->wraps(screen_) == (int)s) return false;   // a classic block or an engine screen standing for s
-        const int i = theme_->screenFor((v2theme::Classic)s);
+        const int i = theme_->screenFor((v2theme::ScreenKind)s);
         if (i < 0 || i == screen_) return false;
         go(i);
         return true;
@@ -416,7 +416,7 @@ private:
         screen_ = s;
         modeBits_ = 1;                                       // no mode known on the new screen until its first present
         const int w = theme_->wraps(s);                      // an engine screen: the router is on its classic (Scan)
-        if (w >= 0) lastClassic_ = w;
+        if (w >= 0) lastV1Screen_ = w;
         memset(st_, 0, sizeof st_);
         ring_ = v2draw::Ring{false, 0, 0, 0};
         sched_.reset(v2lim::PANEL_H);
@@ -461,7 +461,7 @@ private:
         enter(s);   // (callers pop with popBack: Detail is never re-entered from history)
         const int w = theme_->wraps(s);
         if (w < 0) return false;
-        const v2theme::Classic c = (v2theme::Classic)w;
+        const v2theme::ScreenKind c = (v2theme::ScreenKind)w;
         if (c == v2theme::C_DETAIL) return false;   // Detail needs a row: reached only as the v1 screen left behind
         out = hit("v2-go", r, uieng::Action::Nav, c == v2theme::C_FILES ? (int)uieng::ScreenId::Files : (int)c);
         return true;
@@ -669,7 +669,7 @@ private:
     const v2theme::Theme* builtin_ = nullptr;
     const v2draw::Assets* assets_ = nullptr;
     int screen_ = 0;
-    int lastClassic_ = 0;
+    int lastV1Screen_ = 0;
     int8_t hist_[v2lim::HISTORY] = {};
     int nHist_ = 0;
     bool changed_ = false, lastV1_ = false;

@@ -28,7 +28,7 @@ struct Run { std::vector<uint32_t> drawn, us; };
 // One case: the scene of the screen, and how each side draws it.
 struct Case {
     const char* name;
-    v2theme::Classic screen;
+    v2theme::ScreenKind screen;
     menr::MenuScene menu;
     detr::DetailScene detail;
     bool isMenu;

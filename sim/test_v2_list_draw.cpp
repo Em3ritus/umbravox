@@ -23,7 +23,7 @@ static void expect(bool c, const std::string& m) { ++checks; if (!c) { ++fails; 
 constexpr int W = 480, H = 320;
 static v2theme::Theme T, F;   // the built-in templates; five 26 px rows
 
-static const v2theme::Block& listOf(const v2theme::Theme& t, v2theme::Classic c) {
+static const v2theme::Block& listOf(const v2theme::Theme& t, v2theme::ScreenKind c) {
     const v2theme::Screen& sc = t.screens[t.screenFor(c)];
     for (int i = 0; i < sc.n; ++i) if (t.blocks[sc.first + i].type == v2theme::B_LIST) return t.blocks[sc.first + i];
     return t.blocks[sc.first];
@@ -230,7 +230,7 @@ static std::string filesList(const std::string& cells, const std::string& extra 
     return "{\"type\":\"list\",\"rect\":[8,52,464,172],\"source\":\"files.rows\",\"row_h\":44,\"bg\":\"mix:void,panel,1/3\",\"ink\":\"dim\",\"rows\":" +
            cells + extra + "}";
 }
-static const v2theme::Block* loadOne(v2theme::Theme& t, const char* engine, const std::string& blocks, v2theme::Classic c, const char* what) {
+static const v2theme::Block* loadOne(v2theme::Theme& t, const char* engine, const std::string& blocks, v2theme::ScreenKind c, const char* what) {
     char why[96];
     if (!v2lfix::loadEngines(t, {{engine, blocks}}, why)) { expect(false, std::string(what) + ": loads (" + why + ")"); return nullptr; }
     return &listOf(t, c);

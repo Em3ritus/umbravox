@@ -17,7 +17,7 @@ int main() {
     expect(T.nScreens == 12 && !strcmp(T.screens[T.start].id, "scan") && !strcmp(T.screens[11].id, "themes"), "builtin_loads: 12 screens (the 11 classics and themes), start scan");
     expect(!strcmp(T.name, "UMBRAVOX"), "builtin_loads: name");
     bool each = true;
-    for (int c = 0; c < C_N; ++c) { const int i = T.screenFor((Classic)c); each &= i >= 0 && !strcmp(T.screens[i].id, classicName((Classic)c)); }
+    for (int c = 0; c < C_N; ++c) { const int i = T.screenFor((ScreenKind)c); each &= i >= 0 && !strcmp(T.screens[i].id, kindName((ScreenKind)c)); }
     expect(each, "builtin_wraps_each_classic_once: screen id == classic name");
     {   const int c = T.screenFor(C_CODEX), e = T.screenFor(C_ECHOES);
         int lists = 0;

@@ -24,9 +24,9 @@
 
 namespace v2theme {
 
-enum Classic : uint8_t { C_SCAN, C_DOMAIN, C_CODEX, C_MENU, C_MESH, C_OMENS, C_ECHOES, C_ATTUNE, C_ASPECT, C_DETAIL, C_FILES, C_N };
-const char* classicName(Classic c);                 // "scan" ... "files"; "" for C_N
-bool classicFrom(const char* name, Classic& out);
+enum ScreenKind : uint8_t { C_SCAN, C_DOMAIN, C_CODEX, C_MENU, C_MESH, C_OMENS, C_ECHOES, C_ATTUNE, C_ASPECT, C_DETAIL, C_FILES, C_N };
+const char* kindName(ScreenKind c);                 // "scan" ... "files"; "" for C_N
+bool kindFrom(const char* name, ScreenKind& out);
 // The engines a screen's "engine" key accepts, as the loader's bad-engine refusal lists them (one text: tests read it too).
 inline constexpr char kEngineList[] = "(scan,codex,echoes,omens,files,mesh,domain,menu,detail,attune,aspect)";
 
@@ -59,7 +59,7 @@ struct Frame9 { uint8_t art; uint8_t slice[4]; };    // art 0xFF = none; slice l
 // font 0xFF = the built-in 5x7, else an index into Theme::fonts; art (picture) indexes Theme::art.
 // The underline is 2 px at r.y + ulY: label-wide under the label, or at r.x + ulX, ulW wide when ulW > 0.
 struct Block {
-    BlockType type; Classic classic; Rect16 r; int16_t group; uint16_t str;
+    BlockType type; ScreenKind classic; Rect16 r; int16_t group; uint16_t str;
     uint8_t source, show, icon, font, scale, fit;
     Align align; VAlign valign; uint8_t art;
     Color bg, ink;
@@ -127,8 +127,8 @@ struct Theme {
     char fonts[v2lim::MAX_FONT_FILES][v2lim::MAX_FILE + 1];
     Cell cells[v2lim::MAX_CELLS];                   // list row templates (stage 4)
     uint16_t nCells;
-    int screenFor(Classic c) const;                 // the screen that wraps c (wraps(i) == c), or -1
-    int wraps(int screen) const {                   // the Classic a screen stands for (its classic block or its engine), or -1
+    int screenFor(ScreenKind c) const;                 // the screen that wraps c (wraps(i) == c), or -1
+    int wraps(int screen) const {                   // the ScreenKind a screen stands for (its classic block or its engine), or -1
         const int cb = classicBlock(screen);
         if (cb >= 0) return blocks[cb].classic;
         return screen >= 0 && screen < nScreens && screens[screen].engine < C_N ? screens[screen].engine : -1;

@@ -27,11 +27,11 @@ int main(int argc, char** argv) {
     if (screen < 0) { fprintf(stderr, "no screen \"%s\"\n", argv[2]); v2assets::release(assets, &free); return 1; }
     const int cb = t.classicBlock(screen);
     // an engine screen reads its classic's fixture; any other block-only screen reads Scan's chrome state
-    const v2theme::Classic c = cb >= 0 ? t.blocks[cb].classic : t.wraps(screen) >= 0 ? (v2theme::Classic)t.wraps(screen) : v2theme::C_SCAN;
+    const v2theme::ScreenKind c = cb >= 0 ? t.blocks[cb].classic : t.wraps(screen) >= 0 ? (v2theme::ScreenKind)t.wraps(screen) : v2theme::C_SCAN;
     const std::vector<uint16_t> fb = v2frames::frame(&t, screen, c, (uint8_t)palette, assets.view, mode);
     const bool ok = png::write(argv[3], fb.data(), v2frames::W, v2frames::H, 1);
     v2assets::release(assets, &free);
     if (!ok) { fprintf(stderr, "could not write %s\n", argv[3]); return 1; }
-    printf("%s: %s/%s (%s)\n", argv[3], t.name, argv[2], cb >= 0 ? v2theme::classicName(c) : t.wraps(screen) >= 0 ? "engine" : "block-only");
+    printf("%s: %s/%s (%s)\n", argv[3], t.name, argv[2], cb >= 0 ? v2theme::kindName(c) : t.wraps(screen) >= 0 ? "engine" : "block-only");
     return 0;
 }

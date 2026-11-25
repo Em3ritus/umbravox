@@ -140,7 +140,7 @@ inline bool modeFrom(const char* name, Mode& out) {
     return false;
 }
 // The engine screen a mode belongs to (refused at load on any other screen).
-inline v2theme::Classic engineOf(Mode m) {
+inline v2theme::ScreenKind engineOf(Mode m) {
     if (m == M_OMENS_DETAIL) return v2theme::C_OMENS;
     if (m == M_FILES_CONFIRM) return v2theme::C_FILES;
     if (m >= M_MESH_HANDHELD && m <= M_MESH_PAIRING) return v2theme::C_MESH;
@@ -174,7 +174,7 @@ namespace v2list {
 // the row's absolute index (Files, plan decision 3), not by a row id (keyed); rowColour: the word a cell names the
 // row's colour by (Color kind 4: "band" on Codex, "conf" on Omens; null: none).
 struct Spec {
-    v2data::Src src; v2theme::Classic engine; uint8_t window; bool keyed; uint8_t nFields;
+    v2data::Src src; v2theme::ScreenKind engine; uint8_t window; bool keyed; uint8_t nFields;
     const char* const* fieldNames; uint32_t flagMask; uint8_t rowAction;
     bool indexKey; const char* rowColour;
 };
@@ -207,7 +207,7 @@ inline const Spec* spec(v2data::Src s) {
 namespace v2data {
 
 // The engine screen a source is read from (refused at load on any other screen), or C_N: any screen.
-inline v2theme::Classic engineOf(Src s) {
+inline v2theme::ScreenKind engineOf(Src s) {
     if (const v2list::Spec* p = v2list::spec(s)) return p->engine;
     if (s >= S_WIFI && s <= S_CHANNEL) return v2theme::C_SCAN;
     if (s == S_CODEX_RANGE || s == S_CODEX_TOTAL) return v2theme::C_CODEX;

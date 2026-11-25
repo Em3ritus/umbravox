@@ -128,7 +128,7 @@ static void classic_edges_match_v1_hits() {
                 const int t = isChrome ? -1 : hitTarget(h.items[i]);
                 if (t >= 0) mask |= (uint16_t)(1u << t);
             }
-        printf("    %-7s 0x%03x (table 0x%03x)\n", classicName((Classic)c), mask, kClassicEdges[c]);
+        printf("    %-7s 0x%03x (table 0x%03x)\n", kindName((ScreenKind)c), mask, kClassicEdges[c]);
         all &= mask == kClassicEdges[c];
     }
     expect(all, "classic_edges_match_v1_hits: kClassicEdges == today's body hits, every screen");
@@ -236,7 +236,7 @@ static void body_hits_match_v1() {
             }
             if (n > most) most = n;
         }
-        printf("    %-7s body hits %d (table %d)\n", classicName((Classic)c), most, kBodyHits[c]);
+        printf("    %-7s body hits %d (table %d)\n", kindName((ScreenKind)c), most, kBodyHits[c]);
         all &= most == kBodyHits[c];
     }
     expect(all, "body_hits_match_v1: kBodyHits == the most body hits today's screen adds, every screen");

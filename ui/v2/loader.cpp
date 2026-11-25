@@ -21,7 +21,7 @@ static_assert(v2lim::MAX_ID == 15 && v2lim::MAX_NAME == 20 && v2lim::MAX_AUTHOR 
 constexpr int Font5x7H = 7;                // the built-in font's line (ui/font5x7.h); text_y is checked against it
 constexpr int BODY_Y = 44, BODY_H = 230;   // the body band: rows 44..273 (drawChrome's header 0..43, footer 274..319)
 
-const char* const kClassic[C_N] = {"scan", "domain", "codex", "menu", "mesh", "omens",
+const char* const kKinds[C_N] = {"scan", "domain", "codex", "menu", "mesh", "omens",
                                    "echoes", "attune", "aspect", "detail", "files"};
 
 bool say(char* why, size_t cap, const char* fmt, ...) {
@@ -203,17 +203,17 @@ bool engineRules(Ctx& c, const Screen& sc) {
         if (b.ink.kind == 5 && sc.engine != C_DETAIL) return say(c.why, c.whyCap, "%s: block %d: ink \"band\" needs the detail screen", c.label, i);
         const bool reads = b.type == B_VALUE || b.type == B_COUNT || b.type == B_LIST || b.type == B_PARA;
         if (reads && v2data::engineOf(src) < C_N && v2data::engineOf(src) != sc.engine)
-            return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::srcName(src), kClassic[v2data::engineOf(src)]);
+            return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::srcName(src), kKinds[v2data::engineOf(src)]);
         if (b.type == B_VALUE && (v2data::listSrc(src) || v2data::paraSrc(src))) return say(c.why, c.whyCap, "%s: block %d: bad source", c.label, i);
         // stage 4b (plan decisions 1, 8): a mode and Omens'/Files' actions only on their engine screen
         if (b.mode != v2data::M_NONE && v2data::engineOf((v2data::Mode)b.mode) != sc.engine)
             return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::modeName((v2data::Mode)b.mode),
-                       kClassic[v2data::engineOf((v2data::Mode)b.mode)]);
+                       kKinds[v2data::engineOf((v2data::Mode)b.mode)]);
         const Action acts[2] = {b.tap, b.hold};
         for (const Action& a : acts) {
-            const Classic need = v2nav::actionEngine(a.kind);
+            const ScreenKind need = v2nav::actionEngine(a.kind);
             if (need < C_N && need != sc.engine)
-                return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2nav::actionName(a.kind, a.arg), kClassic[need]);
+                return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2nav::actionName(a.kind, a.arg), kKinds[need]);
         }
         radars += b.type == B_RADAR;
         lists += b.type == B_LIST;
@@ -679,8 +679,8 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     if (b.type == B_CLASSIC) {
         if (c.isSet) return say(c.why, c.whyCap, "%s: a set cannot hold a classic block or an include", c.path);
         if (!(seen & K_SCREEN)) return say(c.why, c.whyCap, "%s: missing \"screen\"", c.label);
-        Classic cl;
-        if (!classicFrom(cls, cl)) return say(c.why, c.whyCap, "%s: unknown classic screen \"%s\"", c.label, cls);
+        ScreenKind cl;
+        if (!kindFrom(cls, cl)) return say(c.why, c.whyCap, "%s: unknown classic screen \"%s\"", c.label, cls);
         b.classic = cl;
         b.ink = Color{0, 0};
         const Rect16 rc = b.r;
@@ -792,10 +792,10 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
         if (isEngine) {
             char v[16];
             if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
-            static const Classic kEngines[] = {C_SCAN, C_CODEX, C_ECHOES, C_OMENS, C_FILES, C_MESH, C_DOMAIN,   // 4b: omens, files; 5: mesh, domain
+            static const ScreenKind kEngines[] = {C_SCAN, C_CODEX, C_ECHOES, C_OMENS, C_FILES, C_MESH, C_DOMAIN,   // 4b: omens, files; 5: mesh, domain
                                                C_MENU, C_DETAIL, C_ATTUNE, C_ASPECT};                             // 6a: menu, detail; 6b: attune, aspect
-            Classic e = C_N;
-            for (Classic k : kEngines) if (!strcmp(v, kClassic[k])) e = k;
+            ScreenKind e = C_N;
+            for (ScreenKind k : kEngines) if (!strcmp(v, kKinds[k])) e = k;
             if (e == C_N) return say(c.why, c.whyCap, "%s: bad engine \"%s\" %s", c.label, v, kEngineList);
             *engine = e;
             continue;
@@ -904,28 +904,28 @@ bool classicRules(Ctx& c, const Screen& sc, bool (&used)[C_N]) {
         if (b[i].type == B_CLASSIC && i) return say(c.why, c.whyCap, "%s: a classic block must be first", c.label);
     }
     if (sc.engine < C_N || b[0].type == B_CLASSIC) {
-        const Classic w = sc.engine < C_N ? (Classic)sc.engine : b[0].classic;
-        if (used[w] && (sc.engine < C_N || (c.engines & (1u << w)))) return say(c.why, c.whyCap, "%s is wrapped twice", kClassic[w]);
+        const ScreenKind w = sc.engine < C_N ? (ScreenKind)sc.engine : b[0].classic;
+        if (used[w] && (sc.engine < C_N || (c.engines & (1u << w)))) return say(c.why, c.whyCap, "%s is wrapped twice", kKinds[w]);
         if (sc.engine < C_N) { used[w] = true; c.engines = (uint16_t)(c.engines | 1u << w); }
     }
     if (b[0].type != B_CLASSIC) return true;
     for (int i = 1; i < sc.n; ++i)
         if (overlaps(b[i].r, b[0].r)) return say(c.why, c.whyCap, "%s: block %d overlaps the classic block", c.label, i);
-    if (used[b[0].classic]) return say(c.why, c.whyCap, "classic screen \"%s\" used twice", kClassic[b[0].classic]);
+    if (used[b[0].classic]) return say(c.why, c.whyCap, "classic screen \"%s\" used twice", kKinds[b[0].classic]);
     used[b[0].classic] = true;
     return true;
 }
 
 }  // namespace
 
-const char* classicName(Classic c) { return c < C_N ? kClassic[c] : ""; }
+const char* kindName(ScreenKind c) { return c < C_N ? kKinds[c] : ""; }
 
-bool classicFrom(const char* name, Classic& out) {
-    for (int i = 0; i < C_N; ++i) if (!strcmp(name, kClassic[i])) { out = (Classic)i; return true; }
+bool kindFrom(const char* name, ScreenKind& out) {
+    for (int i = 0; i < C_N; ++i) if (!strcmp(name, kKinds[i])) { out = (ScreenKind)i; return true; }
     return false;
 }
 
-int Theme::screenFor(Classic c) const {
+int Theme::screenFor(ScreenKind c) const {
     for (int i = 0; i < nScreens; ++i) if (wraps(i) == (int)c) return i;
     return -1;
 }
@@ -1126,7 +1126,7 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
     }
     if (setTotal) memset(out.blocks + c.cap, 0, (size_t)setTotal * sizeof out.blocks[0]);
     for (int k = 0; k < C_N; ++k)
-        if (!used[k]) return say(why, whyCap, "classic screen \"%s\" missing", kClassic[k]);
+        if (!used[k]) return say(why, whyCap, "classic screen \"%s\" missing", kKinds[k]);
     out.menu = (uint8_t)(sawMenu ? mn : out.screenFor(C_MENU));
     // --- navigation: tap rules per screen in manifest order, then reachability ---
     for (int i = 0; i < out.nScreens; ++i) if (!tapRules(out, i, why, whyCap)) return false;

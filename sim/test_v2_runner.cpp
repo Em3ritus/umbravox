@@ -52,23 +52,23 @@ static void runner_tests() {
     makeSd("files");
     v2run::Runner r;
     r.begin(&sd, &builtin);
-    expect(!r.onBuiltin() && r.classic() == Screen::Files && &r.theme() == &sd, "runner_starts_at_start: files");
+    expect(!r.onBuiltin() && r.v1Screen() == Screen::Files && &r.theme() == &sd, "runner_starts_at_start: files");
 
     uinav::Router router;
     router.dispatch(*slot(uieng::scanHits(480, 320, uieng::HitCtx{}), "nav-menu"));
     r.follow(router.screen());
-    expect(r.classic() == Screen::Menu && r.screen() == sd.screenFor(v2theme::C_MENU), "runner_follows_router: menu");
+    expect(r.v1Screen() == Screen::Menu && r.screen() == sd.screenFor(v2theme::C_MENU), "runner_follows_router: menu");
     r.follow(Screen::Detail);
-    expect(r.classic() == Screen::Detail, "runner_follows_router: detail");
+    expect(r.v1Screen() == Screen::Detail, "runner_follows_router: detail");
 
     r.escape();
-    expect(r.onBuiltin() && r.classic() == Screen::Menu && &r.theme() == &builtin, "escape_goes_to_builtin_menu");
+    expect(r.onBuiltin() && r.v1Screen() == Screen::Menu && &r.theme() == &builtin, "escape_goes_to_builtin_menu");
     r.escape();
-    expect(r.onBuiltin() && r.classic() == Screen::Menu, "escape_goes_to_builtin_menu: twice stays");
+    expect(r.onBuiltin() && r.v1Screen() == Screen::Menu, "escape_goes_to_builtin_menu: twice stays");
 
     v2run::Runner b;
     b.begin(&builtin, &builtin);
-    expect(b.onBuiltin() && b.classic() == Screen::Scan, "runner_on_builtin: starts at scan");
+    expect(b.onBuiltin() && b.v1Screen() == Screen::Scan, "runner_on_builtin: starts at scan");
 }
 
 static void escape_tests() {
@@ -206,7 +206,7 @@ struct Harness {
                 r.compose(s, c());              // a screen with no classic block, composed whole from its blocks
             } else {
                 if (!r.blockOnly() || r.engine()) {
-                    if (r.classic() == Screen::Menu) menr::composeStrip(s, W, H, menu); else scanr::composeStrip(s, W, H, scan);
+                    if (r.v1Screen() == Screen::Menu) menr::composeStrip(s, W, H, menu); else scanr::composeStrip(s, W, H, scan);
                 }
                 r.over(s, c(), v1Chrome);
             }
@@ -1955,7 +1955,7 @@ static void detail_back_origins() {
 
 // ---- stage 6b, Task 2: a palette change repaints a screen whose blocks all stay unchanged (plan decision 1) ----
 static void palette_change_repaints() {
-    struct Case { const char* name; const v2theme::Theme* th; v2theme::Classic c; };
+    struct Case { const char* name; const v2theme::Theme* th; v2theme::ScreenKind c; };
     const Case cases[] = {{"Menu", &EM, v2theme::C_MENU}, {"Domain", &DM, v2theme::C_DOMAIN}};
     for (const Case& k : cases) {
         pal::setTheme(0);

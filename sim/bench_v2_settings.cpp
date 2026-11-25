@@ -34,7 +34,7 @@ struct Case {
     std::vector<atnr::AttuneScene> at;
     std::vector<aspr::AspectScene> as;
     size_t n() const { return attune ? at.size() : as.size(); }
-    v2theme::Classic screen() const { return attune ? v2theme::C_ATTUNE : v2theme::C_ASPECT; }
+    v2theme::ScreenKind screen() const { return attune ? v2theme::C_ATTUNE : v2theme::C_ASPECT; }
 };
 
 static Run runV1(const Case& c) {

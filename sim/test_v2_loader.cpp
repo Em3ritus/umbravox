@@ -105,11 +105,11 @@ static void start_not_first() {
     expect(run(f, why) && T.start == indexOf("files") && T.screens[0].id == std::string("menu"), "start_not_first: start = files, menu first");
 }
 
-static void classic_names() {
-    Classic c;
+static void kind_names() {
+    ScreenKind c;
     bool all = true;
-    for (int i = 0; i < C_N; ++i) all &= classicFrom(kIds[i], c) && c == i && !strcmp(classicName((Classic)i), kIds[i]);
-    expect(all && !classicFrom("grimoire", c), "classic_names: round trip, unknown refused");
+    for (int i = 0; i < C_N; ++i) all &= kindFrom(kIds[i], c) && c == i && !strcmp(kindName((ScreenKind)i), kIds[i]);
+    expect(all && !kindFrom("grimoire", c), "kind_names: round trip, unknown refused");
 }
 
 static void refusals() {
@@ -880,7 +880,7 @@ static void row_actions() {
 
 static void new_actions_need_screen() {
     const char* ids[] = {"scan"};
-    const struct { const char* s; uint8_t kind; Classic eng; } ok[] = {
+    const struct { const char* s; uint8_t kind; ScreenKind eng; } ok[] = {
         {"alert.test", v2nav::ACT_ALERT_TEST, C_OMENS}, {"alert.close", v2nav::ACT_ALERT_CLOSE, C_OMENS},
         {"files.refresh", v2nav::ACT_FILES_REFRESH, C_FILES}, {"files.delete", v2nav::ACT_FILES_DELETE, C_FILES},
         {"files.yes", v2nav::ACT_FILES_YES, C_FILES}, {"files.no", v2nav::ACT_FILES_NO, C_FILES}};
@@ -1562,7 +1562,7 @@ static void aspect_taps_per_view() {
 }
 
 int main() {
-    valid_theme_loads(); start_not_first(); classic_names(); refusals(); limits();
+    valid_theme_loads(); start_not_first(); kind_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
     blocks_parse(); group_relative(); classic_body_rect(); sets_include(); strings_limit(); sizes(); fields();
     assets_listed(); menu_key(); stage1_themes_still_load(); theme_size(); blocks_96_per_screen(); text_y_and_underline_box();
