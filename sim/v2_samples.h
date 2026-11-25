@@ -3,6 +3,10 @@
 #pragma once
 #include "../ui/v2/data.h"
 #include "../ui/v2/draw.h"
+#include "../ui/v2/lists.h"
+#include "../ui/v2/picker.h"
+#include "../ui/v2/context.h"
+#include <string.h>
 #include "scan_fixture.h"
 #include "codex_fixture.h"
 #include "domain_fixture.h"
@@ -22,6 +26,8 @@ struct Set {
     omnr::OmenScene omens; echr::EchoScene echoes; atnr::AttuneScene attune; aspr::AspectScene aspect;
     detr::DetailScene detail; flsr::FilesScene files;
     scanr::ChromeState chrome;     // the chrome every screen shows (the Scan scene's, as the device takes the shown screen's)
+    v2pick::Picker picker;         // the themes.* sources: BUILT-IN and sample folders, the cursor on the second entry
+    v2ctx::Context context = {};   // the screen context: the first Codex row opened (selected.name / selected.band)
     uint32_t now = 5000;           // the millis the scenes were built at
     int omenOffset = 0;            // State::omenScroll
 };
@@ -40,17 +46,35 @@ inline Set demo(uint8_t palette, uint32_t now = 5000) {
     s.detail = detfix::demo(palette, true, now);
     s.files = flsfix::demo(palette, now);
     s.now = now;
+    // The picker as the device fills it (device/v2dev.cpp listThemes: reset, add each folder, sort).
+    s.picker.reset("", true);
+    for (const char* f : {"zulu-theme", "aurora", "Long_Folder_Name_For_Wrapping"}) s.picker.add(f);
+    s.picker.sort();
+    s.picker.step(1);
+    // The selection as a Codex row tap leaves it (runner.cpp takeListTap): kind, band, key and name of row 0.
+    v2data::Ctx d; d.chrome = &s.chrome; d.sc.codex = &s.codex;
+    int band = 0, n = 0;
+    char t[8];
+    s.context.filter = s.codex.filter;
+    v2list::field(v2data::S_CODEX_ROWS, d, 0, v2data::CF_NAME, s.context.selName, sizeof s.context.selName, n);
+    v2list::field(v2data::S_CODEX_ROWS, d, 0, v2data::CF_BAND, t, sizeof t, band);
+    s.context.selBand = (uint8_t)band;
+    s.context.selKind = v2data::S_CODEX_ROWS;
+    v2list::keyText(v2data::S_CODEX_ROWS, d, 0, s.context.selKey, sizeof s.context.selKey);
+    s.context.hasSel = s.context.selName[0] != 0;
     s.chrome = v2draw::chromeOf(s.scan);
     return s;
 }
 
 // Device Live::ctx() (device/v2dev.cpp): the chrome, the engine scenes (each served on its own engine screen only: the
-// device's snapshot sets one), and omenOffset; the runner adds the picker and the context. `engine` is a v2theme::ScreenKind,
+// device's snapshot sets one), and omenOffset; the picker and the screen context are the sample's (see Set). `engine` is a v2theme::ScreenKind,
 // or -1 for a plain block screen (no scene is served).
 inline v2data::Ctx ctx(const Set& s, int engine) {
     v2data::Ctx d;
     d.chrome = &s.chrome;
     d.omenOffset = s.omenOffset;
+    d.pick = &s.picker;      // the device fills the runner's own picker and context; the runner's ctx_ is private, so they ride in Ctx
+    d.ctx = &s.context;
     switch (engine) {
     case v2theme::C_SCAN:   d.sc.scan = &s.scan; break;
     case v2theme::C_CODEX:  d.sc.codex = &s.codex; break;

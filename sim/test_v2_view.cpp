@@ -38,13 +38,43 @@ int main() {
     expect(varied, "view_draws_every_builtin_screen: no frame is a single colour");
     expect(!v2view::draw(builtin, builtin, builtin.nScreens, set, a.data()) && !v2view::draw(builtin, builtin, -1, set, a.data()), "view_bad_screen: false");
 
+    // A, B, A: a draw leaves nothing behind for the next one.
     bool det = true;
     for (int i = 0; i < builtin.nScreens; ++i) {
+        const int other = (i + 1) % builtin.nScreens;
         v2view::draw(builtin, builtin, i, set, a.data());
-        v2view::draw(builtin, builtin, i, set, b.data());
-        if (a != b) { det = false; printf("  screen %d differs\n", i); }
+        v2view::draw(builtin, builtin, other, set, b.data());
+        std::vector<uint16_t> c((size_t)W * H);
+        v2view::draw(builtin, builtin, i, set, c.data());
+        if (a != c) { det = false; printf("  screen %d differs after screen %d\n", i, other); }
     }
-    expect(det, "view_is_deterministic: two draws of each screen are byte-equal");
+    expect(det, "view_is_deterministic: screen A, screen B, screen A: both A draws byte-equal");
+
+    // The sample picker and selection are fed: themes.* and selected.* have data, and the themes screen draws it.
+    {
+        int themes = -1;
+        for (int i = 0; i < builtin.nScreens; ++i)
+            for (int k = 0; k < builtin.screens[i].n; ++k) {
+                const Block& bl = builtin.blocks[builtin.screens[i].first + k];
+                if (bl.type == B_VALUE && bl.source >= v2data::S_PICK && bl.source <= v2data::S_PSTATUS) themes = i;
+            }
+        expect(themes >= 0, "view_sample_picker: the built-in has a themes screen");
+        v2sample::Set bare = set;
+        bare.picker.reset("", true);
+        bare.context = {};
+        std::vector<uint16_t> with((size_t)W * H), without((size_t)W * H);
+        v2view::draw(builtin, builtin, themes, set, with.data());
+        v2view::draw(builtin, builtin, themes, bare, without.data());
+        expect(with != without, "view_sample_picker: the themes screen draws differently with the sample folders");
+        char t[64];
+        v2theme::Tone tone;
+        v2data::read(v2data::S_PICK, v2sample::ctx(set, -1), t, sizeof t, tone);
+        expect(std::string(t) == "AURORA", "view_sample_picker: themes.* reads the sample's second entry (" + std::string(t) + ")");
+        v2data::read(v2data::S_SEL_NAME, v2sample::ctx(set, C_DETAIL), t, sizeof t, tone);
+        expect(t[0] != 0, "view_sample_selection: selected.name has data (" + std::string(t) + ")");
+        v2data::read(v2data::S_SEL_NAME, v2sample::ctx(bare, C_DETAIL), t, sizeof t, tone);
+        expect(t[0] == 0, "view_sample_selection: without the context it reads empty");
+    }
 
     // The spike's path: v2draw::compose over the Scan screen's panel, whole, in 16-row strips.
     const int scr = builtin.screenFor(C_SCAN);
