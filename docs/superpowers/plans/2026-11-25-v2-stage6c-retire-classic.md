@@ -1,7 +1,7 @@
 # UMBRAVOX 2.0 Stage 6c (retire the classic block) Implementation Plan
 
-> **DRAFT: waiting on owner approval of the spec.** The spec below is itself a draft. Do not start Task 1 until the owner
-> approves it; Task 7 also waits on the owner's answer to the spec's open question 1.
+> **Approved 2026-11-25** (spec approved; open question 1 answered: the designer's ASPECT preview switches to the live
+> tabs/cards view, so Task 7 is unblocked).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

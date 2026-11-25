@@ -1,6 +1,6 @@
 # UMBRAVOX 2.0 stage 6c: retire the classic block (design)
 
-Date: 2026-11-25. Status: **DRAFT, written overnight while the owner was away; waiting for owner approval.** The scope
+Date: 2026-11-25. Status: **approved by the owner 2026-11-25** (with every author's call below; open question 1: the designer preview switches to the live view). The scope
 rulings it builds on were made by the owner on 2026-11-21 (Engram `umbravox/decision/v2-stage6-owner-calls`). Every call
 marked *(author's call)* is open to correction. Written from a fresh survey of main @ 33adfb5
 (`private/agent/notes/stage6c-survey.md`, which has every file:line). Parent spec:
@@ -203,6 +203,7 @@ deletion.
    preview shows the pack's emblem (the preview artwork), and the 320x240 Waveshare board preview changes as well as
    the 480x320 one. I recommend the switch, because the preview should show what the device draws. The alternative is
    to keep the dead Aspect code only for the preview. Task 7 waits on your answer; everything else can go ahead.
+   **Answered 2026-11-25: switch to the live tabs/cards view.**
 
 ## Answers from the builder check (2026-11-25)
 
