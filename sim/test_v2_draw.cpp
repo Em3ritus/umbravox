@@ -1137,6 +1137,84 @@ static void value_clip() {
            "value_clip: Detail's long fact row with v1's clip draws v1's text pixels (" + std::to_string(clip) + " chars)");
 }
 
+// ---- stage 6b, Task 11: the touchpad block ----
+// The loader's touchpad defaults (loader.cpp: edge, witch_hi, green: aspr::drawPad's v1 inks).
+static int mkPad(const Rect16& r) {
+    const int bi = mk(B_TOUCHPAD, r);
+    T.blocks[bi].pad = {Color{1, themepack::R_EDGE}, Color{1, themepack::R_WITCHHI}, Color{1, themepack::R_GREEN}};
+    return bi;
+}
+// At v1's pad (displayctl::layout().pad: 8, 80, 464, 140) the block over v1's body equals v1 composeStrip's pad area
+// (controls set, editor 4) for 0, 1 and 32 dots on all 10 palettes, and drawn in 16-line strips it equals the whole draw.
+static void touchpad_equals_v1() {
+    const uieng::Rect lp = displayctl::layout(480, 320).pad;
+    const Rect16 r = {(int16_t)lp.x, (int16_t)lp.y, (int16_t)lp.w, (int16_t)lp.h};
+    const char* const fixtures[] = {"pad_empty", "pad_pressed", "pad_trail32"};
+    bool ok = true, strips = true, drawn = true, counts = true;
+    for (int th = 0; th < 10; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (const char* fx : fixtures) {
+            aspr::AspectScene sc;
+            for (const auto& st : v2sf::aspectStates()) if (st.name == fx) sc = st.sc;
+            sc.theme = (uint8_t)th;
+            counts &= sc.control.editor == 4;
+            reset();
+            const int bi = mkPad(r);
+            v2data::Ctx d{}; d.sc.aspect = &sc;
+            Frame v1(0, 320), got(0, 320);
+            { scanr::S s = v1.s(); aspr::composeStrip(s, 480, 320, sc); }
+            { scanr::S s = got.s(); const uieng::AspectLayout L = uieng::aspect(480, 320);   // v1's body under the pad: its chrome
+              scanr::drawChrome(s, 480, 320, L.body, {sc.gps, sc.nodes, sc.hasCell, sc.battPct, sc.rec, sc.theme, sc.bridgeOn, sc.pmuOk, sc.charging, sc.poi, sc.sd}, -1); }
+            const Frame under = got;
+            { scanr::S s = got.s(); v2draw::drawBlock(s, T, bi, st0(), d, noAssets()); }
+            int bad = 0;
+            for (int y = r.y; y < r.y + r.h; ++y) for (int x = r.x; x < r.x + r.w; ++x) bad += got.at(x, y) != v1.at(x, y);
+            if (bad) printf("    theme %d %s: %d px differ from v1 composeStrip\n", th, fx, bad);
+            ok &= bad == 0;
+            drawn &= got.px != under.px;
+            Frame sl = under;
+            for (int y = 0; y < 320; y += 16) {
+                Frame band(y, 16);
+                memcpy(band.px.data(), &under.px[(size_t)y * W], band.px.size() * 2);
+                scanr::S s = band.s();
+                v2draw::drawBlock(s, T, bi, st0(), d, noAssets());
+                memcpy(&sl.px[(size_t)y * W], band.px.data(), band.px.size() * 2);
+            }
+            strips &= sl.px == got.px;
+        }
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    expect(counts, "touchpad_equals_v1: the fixtures are the touch test (editor 4)");
+    expect(ok && drawn, "touchpad_equals_v1: at l.pad with the loader's default inks the block equals v1's pad, 0, 1 and 32 dots, all 10 palettes");
+    expect(strips, "touchpad_equals_v1: drawn in 16-line strips it equals the whole-frame draw");
+    reset();
+    const int bi = mkPad(r);
+    expect(untouched(drawOne(bi, v2data::Ctx{})), "touchpad_equals_v1: no Aspect scene draws nothing");
+}
+// At a legal 64x64 rect and a 200x100 one, with dots on every edge (a 2x2 dot on the last column or row would spill one
+// pixel in v1) and stale dots outside, the block draws only inside its rect; its frame and an inside dot are drawn.
+static void touchpad_moved() {
+    const Rect16 rs[] = {{100, 100, 64, 64}, {240, 90, 200, 100}};
+    bool inside = true, framed = true, dotted = true;
+    for (const Rect16& r : rs) {
+        reset();
+        const int bi = mkPad(r);
+        aspr::AspectScene sc = v2sf::aspectBase(1, 4);
+        const int16_t x0 = r.x, y0 = r.y, x1 = (int16_t)(r.x + r.w - 1), y1 = (int16_t)(r.y + r.h - 1), cx = (int16_t)(r.x + r.w / 2), cy = (int16_t)(r.y + r.h / 2);
+        const displayctl::State::Dot dots[] = {{x0, y0, true}, {x1, y1, false}, {x1, y0, false}, {x0, y1, false}, {cx, cy, false},
+                                               {(int16_t)(r.x - 20), cy, false}, {cx, (int16_t)(r.y + r.h + 10), false}};
+        for (const auto& dt : dots) sc.control.trail[sc.control.count++] = dt;
+        v2data::Ctx d{}; d.sc.aspect = &sc;
+        const Frame got = drawOne(bi, d);
+        for (int y = 0; y < 320; ++y) for (int x = 0; x < W; ++x) if (!inRect(x, y, r) && got.at(x, y) != 0x1234) inside = false;
+        framed &= got.at(r.x + 5, r.y) == pal::EDGE && got.at(r.x + r.w - 1, r.y + 5) == pal::EDGE;   // (the corners carry dots)
+        dotted &= got.at(cx, cy) == pal::GREEN && got.at(cx + 1, cy + 1) == pal::GREEN;
+        if (!inside) { printf("    rect %d,%d %dx%d draws outside\n", r.x, r.y, r.w, r.h); break; }
+    }
+    expect(inside, "touchpad_moved: at 64x64 and 200x100 the drawing stays inside the rect (edge dots and outside dots clipped)");
+    expect(framed && dotted, "touchpad_moved: its frame and an inside dot are drawn at the moved rect");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     sources_text_and_tone(); text_align(); text_clipped_to_rect(); underline_when(); button_looks(); picture_frames(); ring_steps();
@@ -1144,6 +1222,7 @@ int main() {
     map_block_equals_v1(); map_block_inks(); map_block_moved(); para_fit(); mode16(); mode64();
     detail_sources_per_state(); menu_modes(); detail_longest_strings(); attune_sources_per_state(); attune_modes_per_state(); attune_longest_strings(); aspect_sources_per_state(); aspect_modes_per_state(); aspect_longest_strings(); projection_matches_v1();
     chart_block_equals_v1(); chart_block_moved(); band_ink(); value_clip();
+    touchpad_equals_v1(); touchpad_moved();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

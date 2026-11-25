@@ -111,6 +111,8 @@ struct V2Hooks {
     int (*paraCols)();                                               // its columns, else 0
     int (*mapRadius)();                                              // stage 5: the shown map block's radius (Domain), else 0
     void (*invalidate)();                                            // stage 6b: repaint the whole screen (a palette change)
+    bool (*padRect)(uieng::Rect& out);                               // stage 6b: Aspect's touch-test rect when the runner owns the screen
+                                                                     // (its touchpad block's, or zero: none); false keeps out (l.pad)
 };
 void setV2(const V2Hooks* h);   // nullptr: today's behaviour
 #endif

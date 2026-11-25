@@ -2355,6 +2355,124 @@ static void aspect_tab_selected() {
     expect(bad == 0, ("aspect_tab_selected: exactly the scene's tab is selected (" + std::to_string(bad) + " bad; " + first + ")").c_str());
 }
 
+// ---- stage 6b Task 11: the touchpad block and the rect hand-off (plan Decision 8, Review Focus 2) ----
+// PD: the pad at v1's rect under aspect.pad, the status line above it, the editor title and a body text that never change;
+// PM: the pad moved to a legal 64x64; PB: a 200x100 pad; AS (above): an engine Aspect with no touchpad.
+static v2theme::Theme PD, PM, PB;
+static const uieng::Rect kStatusR = {8, 62, 464, 10}, kTitleR = {8, 48, 464, 10}, kNoteR = {8, 230, 464, 10};
+static bool makeTouchpad() {
+    auto padTheme = [](v2theme::Theme& t, const uieng::Rect& pad, const char* label) {
+        const std::string b = "{\"type\":\"touchpad\",\"rect\":" + rectJson(pad) + ",\"when\":\"aspect.pad\"},"
+                              "{\"type\":\"value\",\"rect\":" + rectJson(kStatusR) + ",\"source\":\"aspect.pad.status\",\"when\":\"aspect.pad\"},"
+                              "{\"type\":\"value\",\"rect\":" + rectJson(kTitleR) + ",\"source\":\"aspect.editor.title\"},"
+                              "{\"type\":\"text\",\"rect\":" + rectJson(kNoteR) + ",\"text\":\"TOUCH TEST\"}";
+        char why[96] = "";
+        if (!v2lfix::loadEngines(t, {{"aspect", b}}, why)) { printf("    %s touchpad theme: %s\n", label, why); return false; }
+        return true;
+    };
+    return padTheme(PD, displayctl::layout(W, H).pad, "v1") && padTheme(PM, {300, 120, 64, 64}, "64x64") && padTheme(PB, {40, 110, 200, 100}, "200x100");
+}
+static uieng::Rect toU(const v2theme::Rect16& r) { return uieng::Rect{r.x, r.y, r.w, r.h}; }
+
+// The runner's touchpadRect() is the block's rect (modes ignored); a dot sampled through it inside the moved rect is kept
+// and drawn, one outside (inside v1's l.pad) is not added.
+static void touchpad_moved() {
+    for (const v2theme::Theme* th : {&PM, &PB}) {
+        const char* tn = th == &PM ? "64x64" : "200x100";
+        AsH h(*th, v2sf::aspectBase(1, -1));   // the cards: the pad is hidden by its mode, the rect is still the block's
+        h.present();
+        const v2theme::Rect16 r = h.r.touchpadRect();
+        const v2theme::Rect16 want = th == &PM ? v2theme::Rect16{300, 120, 64, 64} : v2theme::Rect16{40, 110, 200, 100};
+        expect(r.x == want.x && r.y == want.y && r.w == want.w && r.h == want.h, (std::string("touchpad_moved: ") + tn + ": touchpadRect() is the block's rect, its mode off").c_str());
+        h.sc.control.editor = 4;
+        const int ix = r.x + r.w / 2, iy = r.y + r.h / 2;
+        const int ox = th == &PM ? 100 : 400, oy = 150;   // inside l.pad (8, 80, 464, 140), outside the block
+        displayctl::sample(h.sc.control, toU(h.r.touchpadRect()), true, ix, iy);
+        displayctl::sample(h.sc.control, toU(h.r.touchpadRect()), false, ix, iy);
+        displayctl::sample(h.sc.control, toU(h.r.touchpadRect()), true, ox, oy);
+        const bool one = h.sc.control.count == 1 && h.sc.control.trail[0].x == ix && h.sc.control.trail[0].y == iy;
+        h.present();
+        const std::vector<uint16_t> fb = meshFrame(h.r, h.ctx());
+        const bool drawn = fb[(size_t)iy * W + ix] == pal::GREEN && fb[(size_t)oy * W + ox] != pal::GREEN;
+        expect(one && drawn, (std::string("touchpad_moved: ") + tn + ": a dot inside the moved rect is kept and drawn, one outside is not added").c_str());
+    }
+}
+// A new dot marks only the pad's rows and the status line's (its X/Y), not the body (title, note).
+static void touchpad_marks_pad_only() {
+    const uieng::Rect pad = displayctl::layout(W, H).pad;
+    AsH h(PD, v2sf::aspectBase(1, 4));
+    h.sc.control.down = true; h.sc.control.x = 100; h.sc.control.y = 120; h.sc.control.trail[0] = {100, 120, true}; h.sc.control.count = 1;
+    h.present(); while (h.r.pending()) h.r.nextSlice(100);
+    h.present();
+    const bool quiet = !h.r.pending();
+    displayctl::sample(h.sc.control, pad, true, 140, 160);
+    h.present();
+    uieng::Rect rg[12];
+    const int n = h.r.regions(rg, 12);
+    bool only = n > 0, padHit = false, statusHit = false;
+    for (int i = 0; i < n; ++i) {
+        const int y0 = rg[i].y, y1 = rg[i].y + rg[i].h;
+        const bool inPad = y0 >= pad.y && y1 <= pad.y + pad.h, inStatus = y0 >= kStatusR.y && y1 <= kStatusR.y + kStatusR.h;
+        padHit |= inPad; statusHit |= inStatus;
+        if (!inPad && !inStatus) { only = false; printf("    region %d,%d %dx%d is outside the pad and status rows\n", rg[i].x, rg[i].y, rg[i].w, rg[i].h); }
+    }
+    expect(quiet && only && padHit && statusHit, ("touchpad_marks_pad_only: a new dot marks the pad and the status line only (" + std::to_string(n) + " regions)").c_str());
+    while (h.r.pending()) h.r.nextSlice(100);
+    h.sc.control.trail[0].x += 2;   // the same count, a dot moved (the ring shifts at 32): still the pad
+    h.present();
+    const int n2 = h.r.regions(rg, 12);
+    bool padOnly = n2 > 0;
+    for (int i = 0; i < n2; ++i) padOnly &= rg[i].y >= pad.y && rg[i].y + rg[i].h <= pad.y + pad.h;
+    expect(padOnly, "touchpad_marks_pad_only: a moved dot (same count) marks the pad");
+}
+// The hook's rule (plan Decision 8) as v2run::padRectFor: v2 owns Aspect -> the block rect; an engine Aspect with no
+// touchpad -> a zero rect (samples nothing); the fallback, a classic Aspect or no runner -> false, out keeps l.pad.
+static void touchpad_rect_cases() {
+    const uieng::Rect l = displayctl::layout(W, H).pad;
+    {   AsH h(PM, v2sf::aspectBase(1, 4)); h.present();
+        uieng::Rect out = l;
+        expect(v2run::padRectFor(&h.r, false, out) && out == uieng::Rect{300, 120, 64, 64}, "touchpad_rect_cases: v2 owns Aspect: the block's rect"); }
+    {   AsH h(AS, v2sf::aspectBase(1, 4)); h.present();
+        uieng::Rect out = l;
+        const bool own = v2run::padRectFor(&h.r, false, out);
+        displayctl::State st = h.sc.control; st.count = 0;
+        displayctl::sample(st, out, true, l.x + 10, l.y + 10);
+        expect(own && out.w == 0 && out.h == 0 && st.count == 0, "touchpad_rect_cases: an engine Aspect with no touchpad: a zero rect, which samples nothing"); }
+    {   AsH h(PM, v2sf::aspectBase(1, 4)); h.present();
+        uieng::Rect out = l;
+        expect(!v2run::padRectFor(&h.r, true, out) && out == l, "touchpad_rect_cases: the fallback (v1 chrome): false, out keeps l.pad"); }
+    {   v2run::Runner r; r.begin(&builtin, &builtin); r.go(builtin.screenFor(v2theme::C_ASPECT));
+        uieng::Rect out = l;
+        const bool classic = !r.engine();
+        expect(classic && !v2run::padRectFor(&r, false, out) && out == l, "touchpad_rect_cases: a classic Aspect: false, out keeps l.pad"); }
+    {   AsH h(PM, v2sf::aspectBase(1, 4)); h.r.go(PM.screenFor(v2theme::C_SCAN)); h.present();
+        uieng::Rect out = l;
+        expect(!v2run::padRectFor(&h.r, false, out) && out == l, "touchpad_rect_cases: the runner on another screen: false, out keeps l.pad"); }
+    {   uieng::Rect out = l;
+        expect(!v2run::padRectFor(nullptr, false, out) && out == l, "touchpad_rect_cases: no runner: false, out keeps l.pad"); }
+}
+// Review focus 2: the THEME step lands on a v1 layout pack mid-edit: the screen falls back to v1 chrome, the pad samples at
+// l.pad (a dot outside the moved block, inside l.pad, is kept), and on the way back every block repaints (the whole panel).
+static void pad_rect_fallback() {
+    const uieng::Rect l = displayctl::layout(W, H).pad;
+    AsH h(PM, v2sf::aspectBase(1, 4));
+    h.present(); while (h.r.pending()) h.r.nextSlice(100);
+    auto padFor = [&](bool v1) { uieng::Rect out = l; v2run::padRectFor(&h.r, v1, out); return out; };
+    const bool owned = padFor(false) == uieng::Rect{300, 120, 64, 64};
+    h.now += 20; h.r.present(h.ctx(), h.now, false, -1, -1, true, h.esc, 0);   // the fallback (v1Chrome)
+    while (h.r.pending()) h.r.nextSlice(100);
+    const uieng::Rect fb = padFor(true);
+    displayctl::sample(h.sc.control, fb, true, 100, 150);
+    const bool v1pad = fb == l && h.sc.control.count == 1;
+    h.now += 20; h.r.present(h.ctx(), h.now, false, -1, -1, false, h.esc, 0);   // back to the blocks
+    uieng::Rect rg[12];
+    const bool rows = h.r.regions(rg, 12) == 0;   // the whole rows, not regions
+    const auto sl = h.r.nextSlice(100);
+    const bool all = rows && sl.y0 == 0 && sl.y1 == H;
+    const bool back = padFor(false) == uieng::Rect{300, 120, 64, 64};
+    expect(owned && v1pad && all && back, "pad_rect_fallback: the fallback samples at l.pad; back on the blocks every block repaints and the pad is the block's again");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -2404,6 +2522,8 @@ int main() {
     attune_actions(); attune_tab_selected(); attune_tab_clamped(); stale_card_tap_after_flip(); attune_taps_match_v1();
     if (!makeEngineAspect()) { printf("  FAIL engine aspect theme load\n"); return 1; }
     aspect_actions(); aspect_editor_open_taps(); aspect_tab_selected();
+    if (!makeTouchpad()) { printf("  FAIL touchpad themes load\n"); return 1; }
+    touchpad_moved(); touchpad_marks_pad_only(); touchpad_rect_cases(); pad_rect_fallback();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

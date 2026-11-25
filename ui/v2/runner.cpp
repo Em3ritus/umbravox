@@ -259,6 +259,18 @@ uint32_t Runner::detailSig(const v2theme::Block& b, const v2data::Ctx& d, uint32
     return f.h | 1u;
 }
 
+// The touch-test trail: its count and every dot (at 32 a new dot shifts the ring, so the count alone can repeat).
+uint32_t Runner::padSig(const v2data::Ctx& d, uint32_t look) {
+    Fnv f;
+    f.mix(look);
+    const aspr::AspectScene* s = d.sc.aspect;
+    if (!s) return f.h | 1u;
+    const displayctl::State& v = s->control;
+    f.mix((uint32_t)v.count);
+    for (int i = 0; i < v.count && i < (int)(sizeof v.trail / sizeof v.trail[0]); ++i) { f.mix((uint32_t)(uint16_t)v.trail[i].x); f.mix((uint32_t)(uint16_t)v.trail[i].y); f.mix(v.trail[i].start); }
+    return f.h | 1u;
+}
+
 // The map's dots, track, range, counts and fix state (ui/screen_domain.cpp's test, dompres::sceneDirty's mapSame and gpsState).
 uint32_t Runner::mapSig(const v2data::Ctx& d, uint32_t look) {
     Fnv f;

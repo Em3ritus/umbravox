@@ -234,6 +234,7 @@ public:
             if (b.type == v2theme::B_PARA) n.sig = paraSig(b, d, n.sig);
             if (b.type == v2theme::B_MAP) n.sig = mapSig(d, n.sig);
             if (b.type == v2theme::B_CHART || b.ink.kind == 5) n.sig = detailSig(b, d, n.sig);
+            if (b.type == v2theme::B_TOUCHPAD) n.sig = padSig(d, n.sig);
             n.motion = motion(b, d.sc.scan, clk);
             n.at = st_[i].at;
             if (n.sig != st_[i].sig) { mark(b.r); n.at = clk; }
@@ -369,6 +370,12 @@ public:
         const int i = holdBlock();
         return i < 0 ? v2theme::Rect16{0, 0, 0, 0} : theme_->blocks[theme_->screens[screen_].first + i].r;
     }
+    // The current screen's touchpad block's rect, its mode ignored (the rect is static; plan Decision 8), or a zero rect.
+    v2theme::Rect16 touchpadRect() const {
+        const v2theme::Screen& sc = theme_->screens[screen_];
+        for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].type == v2theme::B_TOUCHPAD) return theme_->blocks[sc.first + i].r;
+        return v2theme::Rect16{0, 0, 0, 0};
+    }
 
 private:
     static uieng::Rect toRect(const v2theme::Rect16& r) { return uieng::Rect{r.x, r.y, r.w, r.h}; }
@@ -389,6 +396,7 @@ private:
     static uint32_t mapSig(const v2data::Ctx& d, uint32_t look);   // a map block's: what dompres::sceneDirty's mapSame + fix state compare
     // a chart's (its history and band) or a band-ink block's (the band): what its pixels draw from the Detail scene
     static uint32_t detailSig(const v2theme::Block& b, const v2data::Ctx& d, uint32_t look);
+    static uint32_t padSig(const v2data::Ctx& d, uint32_t look);   // a touchpad's: the trail's count and dots (what drawPad draws)
     void listSample(const v2data::Ctx& d, bool down, int x, int y, uint32_t touchDowns, v2esc::Detector& esc);
     void listEnded(v2touch::ListGesture::Ev ev);
     uint32_t listMeta(const v2theme::Block& b, const v2data::Ctx& d) const;
@@ -698,5 +706,15 @@ private:
     v2pick::Use use_ = {};
     bool useWanted_ = false;
 };
+
+// Where the device samples Aspect's touch test (plan Decision 8): true when the runner owns the screen (an engine Aspect,
+// not the fallback, by the last snapshot's v1Chrome), with its touchpad block's rect or a zero rect when it has none (samples
+// nothing); false (a classic Aspect, the fallback, another screen, no runner) leaves out alone (the caller's l.pad).
+inline bool padRectFor(const Runner* r, bool v1Chrome, uieng::Rect& out) {
+    if (!r || v1Chrome || !r->engine() || r->theme().wraps(r->screen()) != v2theme::C_ASPECT) return false;
+    const v2theme::Rect16 p = r->touchpadRect();
+    out = uieng::Rect{p.x, p.y, p.w, p.h};
+    return true;
+}
 
 }  // namespace v2run

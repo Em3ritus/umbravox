@@ -733,6 +733,12 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
                             colour(b.chart.text, pal::DIM, d));
         return;
     }
+    if (b.type == B_TOUCHPAD) {   // Aspect's touch-test pad (v1's aspr::drawPad with the block's inks); clipped to this strip and the rect
+        if (d.sc.aspect)
+            aspr::drawPad(s, urect(b.r), d.sc.aspect->control, colour(b.pad.edge, pal::EDGE, d), colour(b.pad.cross, pal::WITCH_HI, d),
+                          colour(b.pad.dot, pal::GREEN, d));
+        return;
+    }
     if (b.type >= B_COUNT && b.type <= B_SPECTRUM) {   // Scan's parts: drawn from the Scan scene (none: only bg and frame)
         if (!d.sc.scan) return;
         switch (b.type) {
