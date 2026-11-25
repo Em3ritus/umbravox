@@ -280,7 +280,7 @@ ENGINE_HDR = ../ui/muffin.h ../ui/muffin_packed.inc ../ui/crew_art.h ../ui/domai
              ../ui/sub_render.h ../ui/mesh_render.h ../ui/mesh_present.h \
              ../ui/omens_render.h ../ui/omens_present.h \
              ../ui/echoes_render.h ../ui/echoes_present.h \
-             ../ui/attune_render.h ../ui/attune_present.h \
+             ../ui/attune_render.h ../ui/attune_present.h ../ui/settings_controls.h \
              ../ui/aspect_render.h ../ui/aspect_present.h ../ui/display_controls.h \
              ../ui/detail_render.h ../ui/detail_present.h \
              ../ui/files_render.h ../ui/files_present.h \
