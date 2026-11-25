@@ -70,7 +70,7 @@ int main() {
         const v2meter::Budget b = v2meter::budget(builtin, C_SCAN, 0);
         const v2meter::Cost ref = v2meter::run(builtin, builtin, sc, 0);
         printf("  heavy %u/%u vs budget %u/%u (builtin %u/%u)\n", c.entry, c.slow, b.entry, b.slow, ref.entry, ref.slow);
-        expect(made && c.entry > ref.entry && v2meter::judge(c, b) == v2meter::RED, "heavier_is_red: judges RED");
+        expect(made && c.entry > ref.entry && c.slow > ref.slow && v2meter::judge(c, b) == v2meter::RED, "heavier_is_red: judges RED");
     }
 
     // plain_screen_uses_ceiling: a plain screen's budget is the dearest built-in entry and slow, each x 115 / 100.
@@ -84,6 +84,13 @@ int main() {
         const v2meter::Budget b = v2meter::budget(builtin, -1, 0);
         expect(b.entry == (uint32_t)((uint64_t)me * 115 / 100), "plain_screen_uses_ceiling: entry = max built-in entry x 115 / 100");
         expect(b.slow == (uint32_t)((uint64_t)ms * 115 / 100), "plain_screen_uses_ceiling: slow = max built-in slow x 115 / 100");
+    }
+
+    // weights_floor: a block never costs less than the background it covers.
+    {
+        bool ok = true;
+        for (int ty = v2theme::B_TEXT; ty <= v2theme::B_TOUCHPAD; ++ty) if (v2meter::kWeight[ty] < v2meter::kWeightBg) { ok = false; printf("  type %d weight %u < bg %u\n", ty, v2meter::kWeight[ty], v2meter::kWeightBg); }
+        expect(ok, "weights_floor: kWeight[t] >= kWeightBg for every type 1..B_TOUCHPAD");
     }
 
     // judge: the three bands.

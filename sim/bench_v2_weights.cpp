@@ -32,6 +32,11 @@ struct Rig {
         v2esc::Detector esc;
         r->present(d, set.now, false, 0, 0, false, esc, 0);
     }
+    // The whole panel as composed, for "does this block paint anything".
+    void render(std::vector<uint16_t>& fb) {
+        fb.assign((size_t)W * H, 0);
+        for (int sy = 0; sy < H; sy += 16) { scanr::S s{buf.data(), W, sy, 16}; r->compose(s, d); memcpy(fb.data() + (size_t)sy * W, buf.data(), (size_t)W * 32); }
+    }
     double ns(int sy0, int sy1, int n) {
         const auto t0 = std::chrono::steady_clock::now();
         for (int i = 0; i < n; ++i)
@@ -72,17 +77,36 @@ int main(int argc, char** argv) {
         bgPx = median(v);
     }
     for (int ty = B_TEXT; ty < N; ++ty) {
+        // The first built-in block of this type that paints something (its screen with and without it differ); if none does
+        // (a bg-less group, a touchpad), the first one given a bg fill, so the weight is a painting block's, not a hit area's.
         int bi = -1, sc = -1;
+        auto setup = [&](int s, int i, bool fill) {
+            *t = *b;
+            std::swap(t->screens[0], t->screens[s]);   // the screen under test is screen 0, with that block alone (engine kept)
+            t->screens[0].first = (uint16_t)i; t->screens[0].n = 1;
+            t->blocks[i].group = -1;
+            if (fill) t->blocks[i].bg = Color{2, 0x07E0};
+            *e = *t; e->screens[0].n = 0;
+        };
+        auto paints = [&](int s, int i, bool fill) {
+            setup(s, i, fill);
+            Rig x(*t, *b, t->wraps(0), *set), y(*e, *b, t->wraps(0), *set);
+            std::vector<uint16_t> fx, fy;
+            x.render(fx); y.render(fy);
+            return fx != fy;
+        };
+        bool fill = false;
+        int firstBi = -1, firstSc = -1;
         for (int s = 0; s < b->nScreens && bi < 0; ++s)
-            for (int i = 0; i < b->screens[s].n; ++i)
-                if (b->blocks[b->screens[s].first + i].type == ty && b->blocks[b->screens[s].first + i].r.w > 0) { bi = b->screens[s].first + i; sc = s; break; }
+            for (int i = 0; i < b->screens[s].n; ++i) {
+                const int g = b->screens[s].first + i;
+                if (b->blocks[g].type != ty || b->blocks[g].r.w <= 0) continue;
+                if (firstBi < 0) { firstBi = g; firstSc = s; }
+                if (paints(s, g, false)) { bi = g; sc = s; break; }
+            }
+        if (bi < 0 && firstBi >= 0) { bi = firstBi; sc = firstSc; fill = true; }
         if (bi < 0) continue;
-        *t = *b;
-        // The one screen under test is screen 0 of the copy, with that block alone (the engine kept, so its scene is served).
-        std::swap(t->screens[0], t->screens[sc]);
-        t->screens[0].first = (uint16_t)bi; t->screens[0].n = 1;
-        t->blocks[bi].group = -1;
-        *e = *t; e->screens[0].n = 0;
+        setup(sc, bi, fill);
         const Rect16& r = t->blocks[bi].r;
         const int x0 = std::max<int>(r.x, 0), x1 = std::min<int>(r.x + r.w, W), y0 = std::max<int>(r.y, 0), y1 = std::min<int>(r.y + r.h, H);
         const double area = (double)std::max(0, x1 - x0) * std::max(0, y1 - y0);
@@ -96,11 +120,12 @@ int main(int argc, char** argv) {
     }
     const double text = ns[B_TEXT];
     if (text <= 0) { printf("no text weight measured\n"); return 1; }
+    const unsigned wbg = (unsigned)std::max(1.0, bgPx / text * 1000.0 + 0.5);
     unsigned w[N] = {};
     unsigned maxw = 0;
     for (int ty = B_TEXT; ty < N; ++ty) if (ns[ty] > 0) { w[ty] = (unsigned)std::min(60000.0, std::max(1.0, ns[ty] / text * 1000.0 + 0.5)); maxw = std::max(maxw, w[ty]); }
     for (int ty = B_TEXT; ty < N; ++ty) if (!w[ty]) w[ty] = maxw;
-    const unsigned wbg = (unsigned)std::max(1.0, bgPx / text * 1000.0 + 0.5);
+    for (int ty = B_TEXT; ty < N; ++ty) w[ty] = std::max(w[ty], wbg);   // a block never costs less than the background it covers
     printf("bg %.3f ns/px (weight %u), text %.3f ns/px (weight 1000)\n", bgPx, wbg, text);
     if (!out) return 0;
     FILE* f = fopen(out, "w");
