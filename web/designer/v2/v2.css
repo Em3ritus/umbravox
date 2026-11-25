@@ -1,0 +1,20 @@
+/* The v2 viewer: only what designer.css does not already give. */
+.card .btn input{display:none}
+.verdict{margin:12px 0 0; font-size:15px; color:var(--violet-hi)}
+.verdict.ok{color:var(--green)} .verdict.bad{color:var(--red)}
+.v2grid{display:grid; grid-template-columns:minmax(180px,.4fr) minmax(0,1.6fr); gap:20px; align-items:start}
+.screenlist{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px}
+.screenlist button{font:inherit; width:100%; text-align:left; cursor:pointer; color:var(--bone); background:var(--field);
+  border:1px solid var(--edge); border-radius:8px; padding:7px 10px; display:flex; align-items:center; gap:8px}
+.screenlist button[aria-current=true]{border-color:var(--violet); background:#2a1650; color:#fff}
+.screenlist .id{flex:1} .screenlist .eng{color:var(--muted); font-size:12px}
+.dot{width:10px; height:10px; border-radius:50%; flex:none; background:var(--muted)}
+.dot.green{background:var(--green)} .dot.amber{background:var(--amber)} .dot.red{background:var(--red)}
+.lbl{font-size:11px; letter-spacing:.06em; text-transform:uppercase}
+.lbl.green{color:var(--green)} .lbl.amber{color:var(--amber)} .lbl.red{color:var(--red)}
+.start{font-size:11px; color:var(--violet-hi); border:1px solid var(--violet); border-radius:999px; padding:0 6px}
+.v2view{width:960px; max-width:100%; aspect-ratio:3/2; image-rendering:pixelated; background:#000; border-radius:4px; display:block}
+.meter{border-collapse:collapse; margin-top:12px}
+.meter th,.meter td{padding:3px 14px 3px 0; text-align:left; font-weight:400}
+.meter thead th{color:var(--muted); font-size:11px; letter-spacing:.14em; text-transform:uppercase}
+@media (max-width:760px){ .v2grid{grid-template-columns:1fr} }

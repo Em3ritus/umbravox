@@ -1,0 +1,51 @@
+// Designer 2.0 viewer: the uv2_* wasm exports as plain JS. It decides nothing: load hands the files over and reports the
+// loader's own verdict. Browser and node (no DOM) both use it.
+const W = 480, H = 320;
+const STATUS = ['green', 'amber', 'red'];
+
+export function createV2(M) {
+  const str = (p) => M.UTF8ToString(p);
+  const enc = new TextEncoder();
+  const cstr = (s) => { const b = enc.encode(s), p = M._malloc(b.length + 1); M.HEAPU8.set(b, p); M.HEAPU8[p + b.length] = 0; return p; };
+
+  function load(files) {
+    M._uv2_clear();
+    for (const [path, e] of files) {
+      const sp = cstr(path), dp = M._malloc(Math.max(1, e.bytes.length));
+      M.HEAPU8.set(e.bytes, dp);
+      M._uv2_add_file(sp, dp, e.bytes.length, e.size);
+      M._free(sp); M._free(dp);
+    }
+    const ok = M._uv2_load() === 1;
+    const why = str(M._uv2_why());
+    if (!ok) return { ok, why, name: '', author: '', screens: [], start: -1 };
+    const screens = [];
+    for (let i = 0; i < M._uv2_screen_count(); i++) screens.push({ id: str(M._uv2_screen_id(i)), engine: M._uv2_screen_engine(i) });
+    return { ok, why, name: str(M._uv2_name()), author: str(M._uv2_author()), screens, start: M._uv2_start() };
+  }
+
+  function render(i, palette) {
+    const p = M._uv2_render(i, palette);
+    if (!p) return null;
+    const src = new Uint16Array(M.HEAPU8.buffer, p, W * H);
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let k = 0; k < W * H; k++) {
+      const v = src[k], r = (v >> 11) & 31, g = (v >> 5) & 63, b = v & 31;
+      data[k * 4] = (r << 3) | (r >> 2); data[k * 4 + 1] = (g << 2) | (g >> 4); data[k * 4 + 2] = (b << 3) | (b >> 2); data[k * 4 + 3] = 255;
+    }
+    return typeof ImageData !== 'undefined' ? new ImageData(data, W, H) : { width: W, height: H, data };
+  }
+
+  function meter(i, palette) {
+    const s = M._uv2_meter(i, palette);
+    if (s < 0 || s > 2) return null;
+    const [entry, slow, budgetEntry, budgetSlow] = [0, 1, 2, 3].map((k) => M._uv2_meter_value(k));
+    return { status: STATUS[s], entry, slow, budgetEntry, budgetSlow };
+  }
+
+  function palettes() {
+    return Array.from({ length: M._uv2_palette_count() }, (_, i) => str(M._uv2_palette_name(i)));
+  }
+
+  return { load, render, meter, palettes };
+}

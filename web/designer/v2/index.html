@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UMBRAVOX theme viewer (Waveshare 2.0)</title>
+<link rel="stylesheet" href="../designer.css">
+<link rel="stylesheet" href="./v2.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><a href="../../" class="logo">UMBRAVOX</a><span class="tag">theme viewer, Waveshare 2.0 themes</span></div>
+  <nav class="steps"><a class="step" href="../">Back to the designer</a></nav>
+</header>
+<main>
+  <h1>Look at a theme</h1>
+  <p class="lede">Open a theme folder or a zip, or start from the built-in. The page asks the device's own loader whether it accepts the theme, then draws every screen with the device's own code. Nothing here edits or saves.</p>
+
+  <section class="card">
+    <div class="row">
+      <button type="button" class="btn go" id="builtin">Built-in</button>
+      <label class="btn">Open folder <input type="file" id="folder" webkitdirectory hidden></label>
+      <label class="btn">Open zip <input type="file" id="zip" accept=".zip,application/zip" hidden></label>
+    </div>
+    <p id="verdict" class="verdict" role="status">Loading the preview engine...</p>
+    <p id="ignored" class="msg tiny"></p>
+  </section>
+
+  <section class="card" id="stage" hidden>
+    <div class="v2grid">
+      <div>
+        <h3>Screens</h3>
+        <ul id="screens" class="screenlist"></ul>
+      </div>
+      <div>
+        <div class="cardhead"><h3 id="shown">Screen</h3>
+          <label class="mini">Palette <select id="palette"></select></label></div>
+        <canvas id="view" class="v2view" width="480" height="320" aria-label="The selected screen as the device draws it"></canvas>
+        <table class="meter" aria-label="Speed meter for the selected screen">
+          <thead><tr><th></th><th>Cost</th><th>Budget</th></tr></thead>
+          <tbody>
+            <tr><th>Entry</th><td id="m-entry"></td><td id="m-bentry"></td></tr>
+            <tr><th>Slow</th><td id="m-slow"></td><td id="m-bslow"></td></tr>
+          </tbody>
+        </table>
+        <p id="m-status" class="msg"></p>
+      </div>
+    </div>
+  </section>
+</main>
+<script type="module" src="./js/viewer.js"></script>
+</body>
+</html>
