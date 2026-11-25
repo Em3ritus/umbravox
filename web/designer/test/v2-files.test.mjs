@@ -170,3 +170,18 @@ test('inflated and stored bytes are fresh buffers, not views of the source', asy
   z.fill(0);
   assert.equal(Buffer.from(entries.get('theme.json').bytes).toString(), '{"k":1}');
 });
+
+import { readSelected } from '../v2/js/files.js';
+test('readSelected reads only the theme files, by name, under a nested root', async () => {
+  const read = [];
+  const names = ['t/theme.json', 't/screens/a.json', 't/art/x.bin', 't/movie.mp4', 't/notes/huge.bin', 'stray.txt'];
+  const { entries, ignored } = await readSelected(names, async (p) => { read.push(p); return { bytes: new Uint8Array(1), size: 1 }; });
+  assert.deepEqual([...entries.keys()].sort(), ['t/art/x.bin', 't/screens/a.json', 't/theme.json']);
+  assert.deepEqual(read.sort(), [...entries.keys()].sort());
+  assert.deepEqual(ignored.sort(), ['stray.txt', 't/movie.mp4', 't/notes/huge.bin']);
+});
+test('readSelected reads nothing when there is no theme.json', async () => {
+  let n = 0;
+  const { entries, ignored } = await readSelected(['a/b.json', 'huge.mp4'], async () => { n++; return { bytes: new Uint8Array(0), size: 0 }; });
+  assert.equal(n, 0); assert.equal(entries.size, 0); assert.equal(ignored.length, 2);
+});

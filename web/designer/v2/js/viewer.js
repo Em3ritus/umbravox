@@ -1,6 +1,6 @@
 // Designer 2.0 stage (a): the read-only viewer page. The theme is untrusted: everything from it goes in with textContent.
 import { createV2 } from './bridge.js';
-import { themeFiles, readZip, fetchBuiltin, CAP } from './files.js';
+import { themeFiles, readZip, readSelected, fetchBuiltin, CAP } from './files.js';
 
 const $ = (id) => document.getElementById(id);
 const LABEL = { green: 'fast enough', amber: 'near the limit', red: 'too slow' };
@@ -53,20 +53,28 @@ function show(entries, extraIgnored) {
   buildList(); drawSelected();
 }
 
+let gen = 0;                                         // load counter: a slower earlier load never overwrites a newer one
 async function guard(fn) {
+  const mine = ++gen;
   showIgnored([]);
-  try { await fn(); } catch (e) { theme = null; $('stage').hidden = true; verdict(`Could not read it: ${e.message}`, 'bad'); }
+  try { await fn(() => mine === gen); } catch (e) {
+    if (mine !== gen) return;
+    theme = null; $('stage').hidden = true; verdict(`Could not read it: ${e.message}`, 'bad');
+  }
 }
 
-async function fromFolder(list) {
-  const m = new Map();
-  for (const f of list) m.set(f.webkitRelativePath || f.name, { bytes: new Uint8Array(await f.slice(0, CAP).arrayBuffer()), size: f.size });
-  show(m, []);
+async function fromFolder(list, current) {
+  const byPath = new Map(list.map((f) => [f.webkitRelativePath || f.name, f]));
+  const { entries, ignored } = await readSelected([...byPath.keys()], async (p) => {
+    const f = byPath.get(p);                         // only theme files get here; each read is capped
+    return { bytes: new Uint8Array(await f.slice(0, CAP).arrayBuffer()), size: f.size };
+  });
+  if (current()) show(entries, ignored);
 }
 
-async function fromZip(file) {
+async function fromZip(file, current) {
   const { entries, ignored } = await readZip(new Uint8Array(await file.arrayBuffer()));
-  show(entries, ignored);
+  if (current()) show(entries, ignored);
 }
 
 async function boot() {
@@ -75,9 +83,9 @@ async function boot() {
   const sel_ = $('palette');
   v2.palettes().forEach((n, i) => { const o = el('option', '', n); o.value = i; sel_.append(o); });
   sel_.addEventListener('change', () => { if (theme) { buildList(); drawSelected(); } });
-  $('builtin').addEventListener('click', () => guard(async () => show(await fetchBuiltin(new URL('../builtin/', import.meta.url).href), [])));
-  $('folder').addEventListener('change', (e) => guard(() => fromFolder([...e.target.files])));
-  $('zip').addEventListener('change', (e) => e.target.files[0] && guard(() => fromZip(e.target.files[0])));
+  $('builtin').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../builtin/', import.meta.url).href); if (current()) show(m, []); }));
+  $('folder').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; guard((c) => fromFolder(l, c)); });
+  $('zip').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) guard((c) => fromZip(f, c)); });
   verdict('Choose a theme above.');
 }
 

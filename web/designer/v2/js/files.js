@@ -21,6 +21,18 @@ export function selectPaths(paths) {
   return { prefix, kept };
 }
 
+// Folder pick: choose the theme from the names alone, then call read(path) for the kept paths only (never for a stray file).
+// read returns {bytes, size}. Returns {entries, ignored} like readZip.
+export async function readSelected(paths, read) {
+  const { kept } = selectPaths(paths);
+  const entries = new Map(), ignored = [];
+  for (const p of paths) {
+    if (kept.has(p)) entries.set(p, await read(p));
+    else ignored.push(p);
+  }
+  return { entries, ignored };
+}
+
 export function themeFiles(entries) {
   const { prefix, kept } = selectPaths([...entries.keys()]);
   const files = new Map(), ignored = [];
