@@ -18,7 +18,8 @@ function drawSelected() {
   const pal = palette(), s = theme.screens[sel];
   $('shown').textContent = s.id;
   const img = v2.render(sel, pal);
-  if (img) $('view').getContext('2d').putImageData(img, 0, 0);
+  const g = $('view').getContext('2d');
+  if (img) g.putImageData(img, 0, 0); else g.clearRect(0, 0, 480, 320);
   const m = v2.meter(sel, pal);
   const set = (id, v) => { $(id).textContent = v === undefined ? '' : String(v); };
   set('m-entry', m && m.entry); set('m-slow', m && m.slow); set('m-bentry', m && m.budgetEntry); set('m-bslow', m && m.budgetSlow);
@@ -53,6 +54,7 @@ function show(entries, extraIgnored) {
 }
 
 async function guard(fn) {
+  showIgnored([]);
   try { await fn(); } catch (e) { theme = null; $('stage').hidden = true; verdict(`Could not read it: ${e.message}`, 'bad'); }
 }
 

@@ -2,21 +2,30 @@
 // An entry is {bytes, size}: `bytes` holds at most CAP bytes, `size` is the real length (the bridge answers "too big" itself).
 export const CAP = 262144;
 
+export const MAX_ENTRIES = 4096, MAX_TOTAL = 64 * 1024 * 1024;   // zip entries read, and bytes copied from all of them
 const keep = (p) => p === 'theme.json' || /^(screens|sets)\/[^/]+\.json$/.test(p) || /^(art|fonts)\/[^/]+$/.test(p);
 
-export function themeFiles(entries) {
-  const roots = [];                                           // theme.json at depth <= 1
-  for (const p of entries.keys()) {
+// Which of these paths are the theme, by name alone: {prefix, kept: Set}. The theme root is the shallowest theme.json at
+// depth <= 1; kept are the allowed paths under it.
+export function selectPaths(paths) {
+  const roots = [];
+  for (const p of paths) {
     const parts = p.split('/');
     if (parts[parts.length - 1] === 'theme.json' && parts.length <= 2) roots.push(p);
   }
   roots.sort((a, b) => a.split('/').length - b.split('/').length || (a < b ? -1 : 1));
+  const kept = new Set();
+  if (roots.length === 0) return { prefix: null, kept };
+  const prefix = roots[0].slice(0, roots[0].length - 'theme.json'.length);
+  for (const p of paths) if (p.startsWith(prefix) && keep(p.slice(prefix.length))) kept.add(p);
+  return { prefix, kept };
+}
+
+export function themeFiles(entries) {
+  const { prefix, kept } = selectPaths([...entries.keys()]);
   const files = new Map(), ignored = [];
-  const rootPath = roots[0];
-  const prefix = rootPath === undefined ? null : rootPath.slice(0, rootPath.length - 'theme.json'.length);
   for (const [p, e] of entries) {
-    const rel = prefix !== null && p.startsWith(prefix) ? p.slice(prefix.length) : null;
-    if (rel !== null && keep(rel)) files.set(rel, { bytes: e.bytes.length > CAP ? e.bytes.subarray(0, CAP) : e.bytes, size: e.size });
+    if (kept.has(p)) files.set(p.slice(prefix.length), { bytes: e.bytes.length > CAP ? e.bytes.subarray(0, CAP) : e.bytes, size: e.size });
     else ignored.push(p);
   }
   return { files, ignored };
@@ -39,7 +48,7 @@ async function inflateCapped(data) {
       out.set(value.subarray(0, take), n); n += take;
     }
   } finally { rd.cancel().catch(() => {}); }
-  return { bytes: out.subarray(0, Math.min(n, CAP)), more: n > CAP };
+  return { bytes: out.slice(0, Math.min(n, CAP)), more: n > CAP };
 }
 
 // Zip bytes -> {entries: Map<path, {bytes, size}>, ignored: string[]}. Stored (0) and deflate (8) only; others are
@@ -49,29 +58,49 @@ export async function readZip(zip) {
   for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 65535); i--) if (u32(zip, i) === 0x06054b50) { eo = i; break; }
   if (eo < 0) throw new Error('not a zip file');
   const count = u16(zip, eo + 10);
+  if (count > MAX_ENTRIES) throw new Error(`zip has too many entries (${count}, at most ${MAX_ENTRIES})`);
   let o = u32(zip, eo + 16);
-  const entries = new Map(), ignored = [];
+  const recs = [], ignored = [];
   const dec = new TextDecoder();
-  for (let k = 0; k < count; k++) {
+  for (let k = 0; k < count; k++) {                           // 1: the directory, names only
     if (o + 46 > zip.length || u32(zip, o) !== 0x02014b50) throw new Error('damaged zip directory');
-    const method = u16(zip, o + 10), csize = u32(zip, o + 20), usize = u32(zip, o + 24);
+    const flags = u16(zip, o + 8), method = u16(zip, o + 10), csize = u32(zip, o + 20), usize = u32(zip, o + 24);
     const nl = u16(zip, o + 28), xl = u16(zip, o + 30), cl = u16(zip, o + 32), lho = u32(zip, o + 42);
     const name = dec.decode(zip.subarray(o + 46, o + 46 + nl));
     o += 46 + nl + xl + cl;
     if (name.endsWith('/')) continue;                         // a folder
-    if (unsafe(name)) { ignored.push(`${name} (unsafe path)`); continue; }
+    recs.push({ name, flags, method, csize, usize, lho });
+  }
+  const ok = recs.filter((r) => !unsafe(r.name));
+  for (const r of recs) if (unsafe(r.name)) ignored.push(`${r.name} (unsafe path)`);
+  const { kept } = selectPaths(ok.map((r) => r.name));
+  const entries = new Map();
+  let total = 0;
+  for (const r of ok) {                                       // 2: inflate only what the theme can use
+    const { name, flags, method, csize, usize, lho } = r;
+    if (!kept.has(name)) { ignored.push(name); continue; }
+    if (flags & 1) { ignored.push(`${name} (encrypted)`); continue; }
+    if (csize === 0xFFFFFFFF || usize === 0xFFFFFFFF || lho === 0xFFFFFFFF) { ignored.push(`${name} (zip64 not supported)`); continue; }
     if (method !== 0 && method !== 8) { ignored.push(`${name} (unsupported zip method ${method})`); continue; }
     if (lho + 30 > zip.length || u32(zip, lho) !== 0x04034b50) { ignored.push(`${name} (damaged entry)`); continue; }
     const ds = lho + 30 + u16(zip, lho + 26) + u16(zip, lho + 28);
     if (ds + csize > zip.length) { ignored.push(`${name} (truncated entry)`); continue; }
+    if (method === 0 && csize !== usize) { ignored.push(`${name} (damaged entry: sizes disagree)`); continue; }
     const raw = zip.subarray(ds, ds + csize);
     try {
-      if (method === 0) entries.set(name, { bytes: raw.slice(0, CAP), size: usize });
+      let e;
+      if (method === 0) e = { bytes: raw.slice(0, CAP), size: csize };
       else {
-        const r = await inflateCapped(raw);
-        entries.set(name, { bytes: r.bytes, size: r.more ? Math.max(usize, CAP + 1) : r.bytes.length });
+        const x = await inflateCapped(raw);
+        e = { bytes: x.bytes, size: x.more ? Math.max(usize, CAP + 1) : x.bytes.length };
       }
-    } catch { ignored.push(`${name} (could not be inflated)`); }
+      total += e.bytes.length;
+      if (total > MAX_TOTAL) throw new Error('zip is too large to read');
+      entries.set(name, e);
+    } catch (err) {
+      if (/too large/.test(err.message)) throw err;
+      ignored.push(`${name} (could not be inflated)`);
+    }
   }
   return { entries, ignored };
 }

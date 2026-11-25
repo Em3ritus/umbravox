@@ -66,8 +66,8 @@ test('deflate entry inflates', async () => {
 
 test('a zip bomb stops at the cap and keeps a size above it', async () => {
   const raw = Buffer.alloc(64 * 1024 * 1024, 0);
-  const r = await readZip(deflZip('art/big.bin', raw, 5));        // the header lies about the size
-  const e = r.entries.get('art/big.bin');
+  const r = await readZip(deflZip('theme.json', raw, 5));        // the header lies about the size
+  const e = r.entries.get('theme.json');
   assert.equal(e.bytes.length, CAP);
   assert.ok(e.size > CAP);
 });
@@ -85,4 +85,65 @@ test('unsupported method and unsafe paths are ignored with a reason, not thrown'
 
 test('not a zip: rejected cleanly', async () => {
   await assert.rejects(readZip(new Uint8Array(10)), /zip/i);
+});
+
+// ---- fix round 1: the zip as a whole is bounded
+import { MAX_ENTRIES } from '../js/../v2/js/files.js';
+
+// many central entries all pointing at one local bomb entry
+function manyZip(n, names, raw) {
+  const body = zlib.deflateRawSync(raw), nm = Buffer.from('x');
+  const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(8, 8);
+  lh.writeUInt32LE(body.length, 18); lh.writeUInt32LE(5, 22); lh.writeUInt16LE(1, 26);
+  const cds = [];
+  for (let i = 0; i < n; i++) {
+    const name = Buffer.from(names(i));
+    const cd = Buffer.alloc(46); cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(8, 10);
+    cd.writeUInt32LE(body.length, 20); cd.writeUInt32LE(5, 24); cd.writeUInt16LE(name.length, 28);
+    cds.push(cd, name);
+  }
+  const cdBuf = Buffer.concat(cds), eo = Buffer.alloc(22);
+  eo.writeUInt32LE(0x06054b50, 0); eo.writeUInt16LE(n, 8); eo.writeUInt16LE(n, 10);
+  eo.writeUInt32LE(cdBuf.length, 12); eo.writeUInt32LE(30 + 1 + body.length, 16);
+  return new Uint8Array(Buffer.concat([lh, nm, body, cdBuf, eo]));
+}
+
+test('many entries sharing one bomb: only theme paths are inflated, fast, bounded', async () => {
+  const t0 = Date.now(), rss0 = process.memoryUsage().rss;
+  const r = await readZip(manyZip(3000, (i) => i === 0 ? 'theme.json' : `junk/${i}.bin`, Buffer.alloc(32 * 1024 * 1024)));
+  const ms = Date.now() - t0;
+  console.log(`bomb zip: ${ms} ms, rss +${((process.memoryUsage().rss - rss0) / 1048576).toFixed(0)} MB`);
+  assert.equal(r.entries.size, 1);
+  assert.equal(r.entries.get('theme.json').bytes.length, CAP);
+  assert.equal(r.ignored.length, 2999);
+  assert.ok(ms < 3000, `took ${ms} ms`);
+});
+
+test('bomb entries that all are theme paths hit the total budget with a clear error', async () => {
+  await assert.rejects(readZip(manyZip(MAX_ENTRIES, (i) => i === 0 ? 'theme.json' : `art/${i}.bin`, Buffer.alloc(1024 * 1024))), /too large/);
+});
+
+test('more entries than the cap is refused', async () => {
+  await assert.rejects(readZip(manyZip(MAX_ENTRIES + 1, (i) => `a${i}`, Buffer.from('x'))), /too many entries/);
+});
+
+test('a stored entry whose header size disagrees with its data is ignored', async () => {
+  const z = Buffer.from(makeZip([{ path: 'theme.json', data: Buffer.from('{"a":1}') }]));
+  const cd = z.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  z.writeUInt32LE(3, cd + 24);                                // usize 3, data 7
+  const r = await readZip(new Uint8Array(z));
+  assert.equal(r.entries.size, 0);
+  assert.match(r.ignored[0], /sizes disagree/);
+});
+
+test('encrypted and zip64 entries are ignored with a reason', async () => {
+  const z = Buffer.from(makeZip([{ path: 'theme.json', data: Buffer.from('{}') }, { path: 'screens/a.json', data: Buffer.from('{}') }]));
+  const cd = z.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  z.writeUInt16LE(z.readUInt16LE(cd + 8) | 1, cd + 8);       // theme.json encrypted
+  const cd2 = z.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), cd + 4);
+  z.writeUInt32LE(0xFFFFFFFF, cd2 + 24);                      // screens/a.json zip64 marker
+  const r = await readZip(new Uint8Array(z));
+  assert.equal(r.entries.size, 0);
+  assert.match(r.ignored.join('|'), /theme\.json \(encrypted\)/);
+  assert.match(r.ignored.join('|'), /screens\/a\.json \(zip64/);
 });
