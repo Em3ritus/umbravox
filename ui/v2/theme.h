@@ -6,15 +6,15 @@
 // boot; nothing parses JSON per frame. Untrusted input: any problem refuses the
 // whole theme with a one-line reason, and the device uses the built-in theme.
 //
-// Block types: text, value, picture, button and group are the stage-2 blocks; count, badge, channel, radar and spectrum are Scan's parts, allowed only on a screen with
-// "engine": "scan" (stage 3; docs/v2/format.md). Stage 4: list draws a list source's visible rows through a row
+// Block types: text, value, picture, button and group are the stage-2 blocks; count, badge, channel, radar and
+// spectrum are Scan's parts, allowed only on a screen with "engine": "scan" (stage 3; docs/v2/format.md). Stage 4: list draws a list source's visible rows through a row
 // template (cells in Theme::cells), on the codex or echoes engine screen. Shared chrome sets are copied into screens at load.
 // Stage 4b: "omens" and "files" engine screens; para draws a para source's firmware multi-line text, paged; any block
 // may name a screen mode ("when"), shown only while the mode is on (or off, "!"). Stage 5: "mesh" and "domain" engine
 // screens; map draws Domain's map (v1's domr::drawMap) in its rect, on the domain engine screen only; para "fit": true.
 // Stage 6a: "menu" and "detail" engine screens; chart draws Detail's RSSI
 // history (v1's detr::drawChart) in its rect, on the detail engine screen only; a value's "clip"; the "band" ink.
-// Stage 6c: the "classic" block is retired (the loader refuses it); every screen is an engine screen (ScreenKind, in
+// Stage 6c: the loader refuses the retired "classic" block; each screen is an engine screen (ScreenKind, in
 // uinav::Screen order; ui/v2/runner.h asserts the match) or a plain block screen.
 #pragma once
 #include <stddef.h>

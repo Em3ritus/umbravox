@@ -77,9 +77,9 @@ bool takeFrame(FrameRec& out);     // true once per finished frame while on
 // The 2.0 runner's hooks (device/v2dev.cpp). Blocks draw over each v1 strip (the fallback) before it is staged; the runner's
 // own dirty rows are composed in service(); its hits join the screen's list, and a committed "v2" hit is translated
 // before the router sees it. v1Chrome: today's chrome must show (the Scan alert takeover, or a v1 layout pack).
-// Every screen is drawn whole by the
-// runner outside the fallback: the v1 engine keeps committing (scene, fx history, touch gate) but its schedule is
-// drained without drawing, and service() composes the runner's regions (compose, regions).
+// Every screen is drawn whole by the runner outside the fallback: the v1 engine keeps committing (scene, fx
+// history, touch gate) but its schedule is drained without drawing, and service() composes the runner's regions
+// (compose, regions).
 // Stage 4: an engine Codex/Echoes is projected with the runner's listRows(); a queued press on its list is the runner's
 // (listPress), its row taps (takeListTap) take the same path as a hit and its drags move nav.scroll (takeScroll);
 // "v2-page" pages by listRows(); touch waits for the runner's entry frame (entryShown, stage-3 minor M6).

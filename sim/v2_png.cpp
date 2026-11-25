@@ -31,6 +31,6 @@ int main(int argc, char** argv) {
     const bool ok = png::write(argv[3], fb.data(), v2frames::W, v2frames::H, 1);
     v2assets::release(assets, &free);
     if (!ok) { fprintf(stderr, "could not write %s\n", argv[3]); return 1; }
-    printf("%s: %s/%s (%s)\n", argv[3], t.name, argv[2], t.wraps(screen) >= 0 ? "engine" : "block-only");
+    printf("%s: %s/%s (%s)\n", argv[3], t.name, argv[2], t.wraps(screen) >= 0 ? "engine" : "block screen");
     return 0;
 }

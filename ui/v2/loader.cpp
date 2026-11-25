@@ -666,8 +666,9 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         return true;
     }
     if (!(seen & K_TYPE)) return say(c.why, c.whyCap, "%s: missing \"type\"", c.label);
-    // Stage 6c: retired (its BlockType slot is B_NONE, which no name picks). Refused before pick() and before the key and rect checks, so the one line
-    // names it wherever it sits (a group, a set) and whatever its keys ("screen" is still read, by blockKey, for this).
+    // Stage 6c: retired (its BlockType slot is B_NONE, which no name picks). Refused before pick() and before the
+    // key and rect checks, so the one line names it wherever it sits (a group, a set) and whatever its keys
+    // ("screen" is still read, by blockKey, for this).
     if (!strcmp(type, "classic")) return say(c.why, c.whyCap, "%s: block %d: the classic block is retired; use \"engine\"", c.label, bi);
     const int t = pick(type, kTypes, kNTypes);
     if (t < 0) return say(c.why, c.whyCap, "%s: unknown block type \"%s\"", c.label, type);
