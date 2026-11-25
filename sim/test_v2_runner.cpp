@@ -5,7 +5,7 @@
 #include "../ui/v2/frame.h"
 #include "../ui/v2/escape.h"
 #include "../ui/v2/boot_choice.h"
-#include "v2_loop.h"
+#include "../ui/v2/loop.h"
 #include "../ui/v2/builtin.h"
 #include "../ui/input_events.h"
 #include "../ui/scan_render.h"
@@ -803,7 +803,7 @@ static void scene_clock_signs() {
     expect(h.inc == h.full(), "scene_clock_signs: a contact expiring between present's clock and the scene's is repainted");
 }
 
-// ---- stage 4, Task 1: entry frames, the region cost guard, entryShown (device-loop shape: sim/v2_loop.h) ----
+// ---- stage 4, Task 1: entry frames, the region cost guard, entryShown (device-loop shape: ui/v2/loop.h) ----
 
 // The Scan feed as the device sees it: compose reads the LAST snapshot's scene (none before the first present on Scan).
 struct ScanFeed {
@@ -1083,7 +1083,7 @@ static void filter_cells_selected() {
            "filter_cells_selected: filter:located -> OpenLocatedCodex");
 }
 
-// Task 9: the device loop's shape (sim/v2_loop.h) on the engine Codex and Echoes: frames finish, use regions, and the
+// Task 9: the device loop's shape (ui/v2/loop.h) on the engine Codex and Echoes: frames finish, use regions, and the
 // mirror equals a full compose.
 static void device_loop_lists() {
     {   ListH h;

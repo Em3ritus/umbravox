@@ -31,7 +31,7 @@
 #include "v2_omens_files_fixture.h"
 #include "v2_mesh_domain_fixture.h"
 #include "v2_menu_detail_fixture.h"
-#include "v2_loop.h"
+#include "../ui/v2/loop.h"
 #include "v2_settings_fixture.h"
 #include <cstdio>
 #include <memory>

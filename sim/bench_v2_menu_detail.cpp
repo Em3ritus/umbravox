@@ -2,7 +2,7 @@
 // bench_v2_lists): the built-in 2.0 Menu (brand and plain labels) and Detail (page 0 with the 28-sample chart, page 1,
 // page 2 with 2 clients), drawn from blocks by the runner, against v1's composeStrip over the whole panel for the same
 // scene, on three palettes. Neither screen has an engine, so a frame is the screen's entry: the runner is sent away and
-// back, presents, and the board's loop (sim/v2_loop.h, one 4-strip slice per pass) composes it.
+// back, presents, and the board's loop (ui/v2/loop.h, one 4-strip slice per pass) composes it.
 //   v1: composeStrip over 16-row strips of the whole panel
 //   v2: Runner::present + v2frame::slice
 // Exit 1 when v2 composes more pixels in total than v1, or its median time per frame is over 1.08x v1's (best of 3).
@@ -12,7 +12,7 @@
 #include "../ui/menu_render.h"
 #include "../ui/detail_render.h"
 #include "v2_menu_detail_fixture.h"
-#include "v2_loop.h"
+#include "../ui/v2/loop.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>

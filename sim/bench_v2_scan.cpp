@@ -4,7 +4,7 @@
 // panel mirror (framepresent::Frame, valid after the first frame), exactly as the board composes:
 //   v1: Engine::commit + scanframe::slice
 //   v2: Engine::commit (the scene and fx history; its schedule drained without drawing) + Runner::present + v2frame::slice
-// in the board's loop shape (sim/v2_loop.h).
+// in the board's loop shape (ui/v2/loop.h).
 // Exit 1 when v2 composes more pixels than v1 in total or in any frame, or its median per-frame time is over 1.08x
 // v1's (best of 3 runs). Plan decision 14.
 #include "../ui/v2/runner.h"
@@ -13,7 +13,7 @@
 #include "../ui/frame_present.h"
 #include "../ui/scan_frame.h"
 #include "scan_fixture.h"
-#include "v2_loop.h"
+#include "../ui/v2/loop.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -45,7 +45,7 @@ struct Run { std::vector<uint32_t> drawn, us; };
 using Clock = std::chrono::steady_clock;
 static uint32_t usSince(Clock::time_point t) { return (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t).count(); }
 
-// Both run the board's loop shape (sim/v2_loop.h, stage-3 minor M7): a snapshot only while no frame is pending, then one
+// Both run the board's loop shape (ui/v2/loop.h, stage-3 minor M7): a snapshot only while no frame is pending, then one
 // 4-strip slice per pass. One entry per snapshot; the first (the entry repaint) is left out.
 static Run runV1(uint8_t theme) {
     Run out;

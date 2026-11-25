@@ -1,6 +1,6 @@
 // Host speed gate for the list screens (not part of `test`; `make -C sim bench` runs it after bench_v2_scan): the
 // built-in 2.0 Codex and Echoes, drawn from list blocks by the runner, against v1's Codex and Echoes engines over the
-// same scripted 300-frame session, on three palettes, in the board's loop shape (sim/v2_loop.h: a snapshot only while
+// same scripted 300-frame session, on three palettes, in the board's loop shape (ui/v2/loop.h: a snapshot only while
 // no frame is pending, one 4-strip slice per pass):
 //   v1: Engine::commit + the screen's composeStrip slices
 //   v2: Engine::commit (its schedule drained without drawing) + Runner::present + v2frame::slice
@@ -16,7 +16,7 @@
 #include "../ui/files_present.h"
 #include "../ui/mesh_present.h"
 #include "../ui/domain_present.h"
-#include "v2_loop.h"
+#include "../ui/v2/loop.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>

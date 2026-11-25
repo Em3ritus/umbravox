@@ -9,7 +9,7 @@
 #include "v2_list_fixture.h"
 #include "v2_omens_files_fixture.h"
 #include "../ui/v2/runner.h"
-#include "v2_loop.h"
+#include "../ui/v2/loop.h"
 #include "../ui/omens_render.h"
 #include "../ui/files_render.h"
 #include <cstdio>

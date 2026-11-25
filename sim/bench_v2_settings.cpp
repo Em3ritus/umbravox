@@ -3,7 +3,7 @@
 // against v1's atnr / aspr composeStrip over the whole panel for the same scenes, on three palettes. A case is a list of
 // scenes, one per frame: ENTRY re-enters the screen each frame (the runner is sent away and back); STEP and FLIP present
 // the next scene in place (a stepping value, a moving press, a tab switch, a card <-> editor flip). The board's loop
-// (sim/v2_loop.h, one 4-strip slice per pass) composes v2.
+// (ui/v2/loop.h, one 4-strip slice per pass) composes v2.
 //   v1: composeStrip over 16-row strips of the whole panel
 //   v2: Runner::present + v2frame::slice
 // Exit 1 when v2 composes more pixels in total than v1, or the median over 7 interleaved repeats of its per-repeat time ratio (10-frame samples) is over 1.08x v1.
@@ -13,7 +13,7 @@
 #include "../ui/attune_render.h"
 #include "../ui/aspect_render.h"
 #include "v2_settings_fixture.h"
-#include "v2_loop.h"
+#include "../ui/v2/loop.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>

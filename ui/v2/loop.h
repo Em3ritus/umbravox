@@ -1,4 +1,5 @@
-// v2_loop.h -- the board's loop shape for host tests and benches (stage-3 minor M7): device/main.cpp snapshots (and so
+// ui/v2/loop.h -- HOST AND WASM ONLY: never include this from device/ or compile it into the firmware (as ui/meter.h).
+// The one copy of the runner loop: the board's loop shape for host tests and benches (stage-3 minor M7): device/main.cpp snapshots (and so
 // presents) only while no frame is pending, then serves one slice of at most `budget` strips per pass. On a screen the
 // runner owns, "pending" is the runner's frame (v2frame::framePending); each slice reads the runner's regions as
 // engineadapter::v2Compose does and composes through v2frame::slice into a panel mirror (the PSRAM frame), valid once a
@@ -7,8 +8,8 @@
 // Feed: bool present(v2run::Runner&)   the snapshot: advance the scene one step, then Runner::present (false: no more)
 //       v2data::Ctx ctx()              what compose reads (the device's Live::ctx(): the LAST snapshot's scene)
 #pragma once
-#include "../ui/v2/runner.h"
-#include "../ui/v2/frame.h"
+#include "runner.h"
+#include "frame.h"
 #include <string.h>
 #include <chrono>
 #include <vector>

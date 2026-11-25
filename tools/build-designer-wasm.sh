@@ -46,6 +46,9 @@ SIM_SRC="$(make -s -C "$ROOT/sim" --no-print-directory --eval 'print-uv-src: ; @
 [ -n "$SIM_SRC" ] || { echo "build-designer-wasm: could not read SRC_NOMAIN from sim/Makefile" >&2; exit 1; }
 SRC=""
 for s in $SIM_SRC; do SRC="$SRC $(cd "$ROOT/sim" && realpath "$s")"; done
+V2_SRC="$(make -s -C "$ROOT/sim" --no-print-directory --eval 'print-v2-src: ; @echo $(V2_SRC)' print-v2-src)"
+[ -n "$V2_SRC" ] || { echo "build-designer-wasm: could not read V2_SRC from sim/Makefile" >&2; exit 1; }
+for s in $V2_SRC; do SRC="$SRC $(cd "$ROOT/sim" && realpath "$s")"; done
 SRC="$SRC $ROOT/web/designer/wasm/bridge.cpp"
 
 # The exported C surface, and the two runtime helpers the JS side needs
@@ -58,7 +61,7 @@ OUT   := $(ROOT)/web/designer/wasm
 OBJD  := $(OUT)/build
 # Same language level and optimisation as the simulator (sim/Makefile).
 # Exceptions stay off (emscripten's default): ui/ throws none.
-CXXFLAGS := -std=c++17 -O2 -Wall -Wextra
+CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -I$(ROOT)
 LDFLAGS  := -O2 -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createUvPreview \
             -sENVIRONMENT=web,node -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0 \
             -sEXPORTED_FUNCTIONS=$(EXPORTS) \
