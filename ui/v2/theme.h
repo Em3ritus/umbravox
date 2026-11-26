@@ -22,6 +22,16 @@
 #include <stdint.h>
 #include "limits.h"
 
+// Draft mode (loadDraft and its work) is compiled in for the host tests and the designer's WebAssembly and out of the
+// firmware, which never calls it. Override with -DUV2_DRAFT=0/1.
+#ifndef UV2_DRAFT
+#ifdef ESP_PLATFORM
+#define UV2_DRAFT 0
+#else
+#define UV2_DRAFT 1
+#endif
+#endif
+
 namespace v2theme {
 
 enum ScreenKind : uint8_t { C_SCAN, C_DOMAIN, C_CODEX, C_MENU, C_MESH, C_OMENS, C_ECHOES, C_ATTUNE, C_ASPECT, C_DETAIL, C_FILES, C_N };
@@ -176,7 +186,9 @@ struct Draft { Problem p[kMaxProblems]; uint8_t n; bool more; Origin origin[v2li
 // Checks every rule load() checks, in the same order, records each problem instead of stopping, and fills out with
 // everything that can be drawn. True when out is drawable (theme.json read as an object and at least one screen listed);
 // false otherwise, with the reason in d.p[0]. Never decides acceptance: only load() does.
+#if UV2_DRAFT
 bool loadDraft(const Source& src, Theme& out, char* scratch, size_t scratchCap, Draft& d);
+#endif
 
 // The manifest's top-level "format" integer; 0 when absent or unreadable.
 int formatOf(const char* json, size_t n);

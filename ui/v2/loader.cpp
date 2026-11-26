@@ -188,8 +188,12 @@ struct Ctx {
     uint8_t inks = 0;                              // the block being parsed: the "inks" names it gave (bit i: panel, edge, grid, ring, text, dim,
                                                    // cross, dot)
     Color padInk[2] = {};                          // ... and its cross and dot (a touchpad's only; the map's inks hold the other six)
+#if UV2_DRAFT
     Draft* d = nullptr;                            // draft mode only (loadDraft); nullptr for load(). Draft-only state lives in
                                                    // d->w, not here, so load()'s stack grows by this pointer only
+#else
+    static constexpr Draft* d = nullptr;           // firmware: no draft mode, so every `if (c.d)` folds away
+#endif
 };
 
 // A problem caught in a set or screen file: false for load() (it stops); in draft mode, recorded and true (carry on).
@@ -1170,7 +1174,13 @@ bool fileList(v2json::Reader& r, char (*names)[v2lim::MAX_FILE + 1], uint8_t& co
 
 // load() with d == nullptr; loadDraft() with its Draft. Every draft catch point is behind `if (d)` (or kept()/caught(),
 // which return false without one), so load() runs today's checks in today's order.
-bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, char* why, size_t whyCap, Draft* d) {
+bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, char* why, size_t whyCap, Draft* dArg) {
+#if UV2_DRAFT
+    Draft* d = dArg;
+#else
+    (void)dArg;
+    constexpr Draft* d = nullptr;                      // firmware: draft branches fold away
+#endif
     memset(&out, 0, sizeof out);
     if (why && whyCap) why[0] = 0;
     if (!scratch || scratchCap < v2lim::MAX_SCREEN_FILE || scratchCap < v2lim::MAX_SET_FILE) {
@@ -1339,7 +1349,9 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
 
     // --- set files, in manifest order: parsed to blocks[0..), then moved to the top of blocks[] ---
     Ctx c{out, "", "", true, 0, v2lim::MAX_BLOCKS, {}, {}, why, whyCap, {}, {}, {}};
+#if UV2_DRAFT
     c.d = d;
+#endif
     for (int i = 0; i < out.nScreens; ++i) c.ids[i] = out.screens[i].id;
     int setTotal = 0;
     for (int i = 0; i < out.nSets; ++i) {
@@ -1436,6 +1448,7 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
     return loadImpl(src, out, scratch, scratchCap, why, whyCap, nullptr);
 }
 
+#if UV2_DRAFT
 bool loadDraft(const Source& src, Theme& out, char* scratch, size_t scratchCap, Draft& d) {
     d.n = 0;
     d.more = false;
@@ -1444,6 +1457,7 @@ bool loadDraft(const Source& src, Theme& out, char* scratch, size_t scratchCap, 
     char why[sizeof d.p[0].reason];                    // here, not in loadImpl: load() keeps today's stack
     return loadImpl(src, out, scratch, scratchCap, why, sizeof why, &d);
 }
+#endif
 
 int formatOf(const char* json, size_t n) {
     v2json::Reader r(json, n);

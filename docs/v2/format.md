@@ -416,7 +416,7 @@ counts it in ASPECT's "packs skipped". If the device resets while loading it, th
 The designer's viewer (`web/designer/v2/`) also loads a theme in a draft mode (`v2theme::loadDraft`): it checks the
 same rules in the same order but lists every problem (up to 64) instead of stopping at the first, leaves out a block
 that breaks a block or engine rule (a tap or navigation problem is listed and the block kept), and still draws the screens. The first problem it lists is the device's reason word for word. The
-device never uses draft mode: a theme is accepted, and can be installed, only when the strict loader takes it.
+device never uses draft mode (it is not compiled into the firmware): a theme is accepted, and can be installed, only when the strict loader takes it.
 
 ## The way out
 
