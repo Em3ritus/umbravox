@@ -73,6 +73,18 @@ bool readFile(const Source& src, const char* path, char* buf, size_t cap, long& 
     return true;
 }
 
+// Draft mode: the line say() just wrote into why becomes the next problem (when the list is full, more is set).
+void note(Draft& d, const char* why, const char* file, int screen, int item, int child, const char* key) {
+    if (d.n >= kMaxProblems) { d.more = true; return; }
+    Problem& p = d.p[d.n++];
+    snprintf(p.file, sizeof p.file, "%s", file);
+    p.screen = (int8_t)screen;
+    p.item = (int16_t)item;
+    p.child = (int16_t)child;
+    snprintf(p.key, sizeof p.key, "%s", key);
+    snprintf(p.reason, sizeof p.reason, "%s", why);
+}
+
 // rect: exactly four integers, inside the panel, at least 1x1.
 bool rect(v2json::Reader& r, Rect16& out) {
     if (!r.arrayBegin()) return false;
@@ -176,7 +188,17 @@ struct Ctx {
     uint8_t inks = 0;                              // the block being parsed: the "inks" names it gave (bit i: panel, edge, grid, ring, text, dim,
                                                    // cross, dot)
     Color padInk[2] = {};                          // ... and its cross and dot (a touchpad's only; the map's inks hold the other six)
+    Draft* d = nullptr;                            // draft mode only (loadDraft); nullptr for load()
+    int8_t screen = -1;                            // draft: the file's Theme screen index (-1 for a set)
+    char failKey[16] = {};                         // draft: the key being read when a block rule failed
 };
+
+// A problem caught in a set or screen file: false for load() (it stops); in draft mode, recorded and true (carry on).
+bool caught(Ctx& c, int item, int child, const char* key) {
+    if (!c.d) return false;
+    note(*c.d, c.why, c.path, c.screen, item, child, key);
+    return true;
+}
 const char* const kRowColour[2] = {"band", "conf"};
 
 // Scan's parts and the engine sources only on their engine screen; one radar and one list per screen (stage 3, plan
@@ -771,36 +793,61 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
     char key[32];
     bool sawBlocks = false, sawBg = false, sawEngine = false;
     n = 0;
-    if (!r.objectBegin()) return jsonFail(c.why, c.whyCap, c.path, r);
+    // Draft mode: a key's problem is recorded and the value skipped; a syntax error or a bad block (stage b1 Task 3 adds
+    // block recovery) ends the file, keeping the blocks before it.
+    if (!r.objectBegin()) return jsonFail(c.why, c.whyCap, c.path, r) || caught(c, -1, -1, "");
     while (r.nextKey(key, sizeof key)) {
         const bool isBg = bg && !strcmp(key, "bg"), isEngine = engine && !strcmp(key, "engine");
-        if (strcmp(key, "blocks") && !isBg && !isEngine) return say(c.why, c.whyCap, "%s: unknown key \"%s\"", c.path, key);
+        if (strcmp(key, "blocks") && !isBg && !isEngine) {
+            say(c.why, c.whyCap, "%s: unknown key \"%s\"", c.path, key);
+            if (!caught(c, -1, -1, key)) return false;
+            r.skip();
+            continue;
+        }
         bool& seen = isBg ? sawBg : isEngine ? sawEngine : sawBlocks;
-        if (seen) return say(c.why, c.whyCap, "%s: key \"%s\" twice", c.path, key);
+        if (seen) {
+            say(c.why, c.whyCap, "%s: key \"%s\" twice", c.path, key);
+            if (!caught(c, -1, -1, key)) return false;
+            r.skip();
+            continue;
+        }
         seen = true;
         if (isEngine) {
             char v[16];
-            if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
+            if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r) || caught(c, -1, -1, key);
             static const ScreenKind kEngines[] = {C_SCAN, C_CODEX, C_ECHOES, C_OMENS, C_FILES, C_MESH, C_DOMAIN,   // 4b: omens, files; 5: mesh, domain
                                                C_MENU, C_DETAIL, C_ATTUNE, C_ASPECT};                             // 6a: menu, detail; 6b: attune, aspect
             ScreenKind e = C_N;
             for (ScreenKind k : kEngines) if (!strcmp(v, kKinds[k])) e = k;
-            if (e == C_N) return say(c.why, c.whyCap, "%s: bad engine \"%s\" %s", c.label, v, kEngineList);
+            if (e == C_N) {
+                say(c.why, c.whyCap, "%s: bad engine \"%s\" %s", c.label, v, kEngineList);
+                if (!caught(c, -1, -1, key)) return false;
+                continue;
+            }
             *engine = e;
             continue;
         }
         if (isBg) {
             char v[16];
-            if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
-            if (!colourFrom(v, *bg)) return say(c.why, c.whyCap, "%s: bad colour \"%s\"", c.label, v);
+            if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r) || caught(c, -1, -1, key);
+            if (!colourFrom(v, *bg)) {
+                say(c.why, c.whyCap, "%s: bad colour \"%s\"", c.label, v);
+                if (!caught(c, -1, -1, key)) return false;
+            }
             continue;
         }
-        if (!r.arrayBegin()) return jsonFail(c.why, c.whyCap, c.path, r);
-        while (r.nextItem()) if (!parseBlock(c, r, n, false)) return false;
-        if (!r.ok()) return jsonFail(c.why, c.whyCap, c.path, r);
+        if (!r.arrayBegin()) return jsonFail(c.why, c.whyCap, c.path, r) || caught(c, -1, -1, key);
+        for (int item = 0; r.nextItem(); ++item) {
+            const int at = n;
+            if (!parseBlock(c, r, n, false)) {
+                if (c.d) n = at;
+                return caught(c, item, -1, c.failKey);
+            }
+        }
+        if (!r.ok()) return jsonFail(c.why, c.whyCap, c.path, r) || caught(c, -1, -1, key);
     }
-    if (!r.ok() || !r.end()) return jsonFail(c.why, c.whyCap, c.path, r);
-    if (!sawBlocks || n == 0) return say(c.why, c.whyCap, "%s: no blocks", c.label);
+    if (!r.ok() || !r.end()) return jsonFail(c.why, c.whyCap, c.path, r) || caught(c, -1, -1, "");
+    if (!sawBlocks || n == 0) return say(c.why, c.whyCap, "%s: no blocks", c.label) || caught(c, -1, -1, "");
     return true;
 }
 
@@ -945,45 +992,92 @@ bool colourFrom(const char* s, Color& out) {
 
 namespace {
 
-// A manifest list of file names ("art", "fonts") into names[]; ext ".art"/".fnt".
+// Draft mode: a manifest problem (its line already in why) is recorded and the load carries on (true); load() stops.
+bool kept(Draft* d, const char* why, const char* key) {
+    if (!d) return false;
+    note(*d, why, "theme.json", -1, -1, -1, key);
+    return true;
+}
+
+bool listed(const char (*names)[v2lim::MAX_FILE + 1], int count, const char* v) {
+    for (int i = 0; i < count; ++i) if (!strcmp(names[i], v)) return true;
+    return false;
+}
+
+// A manifest list of file names ("art", "fonts") into names[]; ext ".art"/".fnt". Draft mode: a bad name is recorded and
+// left out; false only on a syntax error.
 bool fileList(v2json::Reader& r, char (*names)[v2lim::MAX_FILE + 1], uint8_t& count, int max, const char* ext, const char* kind,
-              const char* tooMany, char* why, size_t whyCap) {
+              const char* tooMany, char* why, size_t whyCap, Draft* d, const char* key) {
     if (!r.arrayBegin()) return jsonFail(why, whyCap, "theme.json", r);
     while (r.nextItem()) {
         char v[32];
         if (!r.str(v, sizeof v)) return jsonFail(why, whyCap, "theme.json", r);
-        if (!fileNameOk(v, ext)) return say(why, whyCap, "bad %s file \"%s\"", kind, v);
-        for (int i = 0; i < count; ++i) if (!strcmp(names[i], v)) return say(why, whyCap, "%s \"%s\" listed twice", kind, v);
-        if (count >= max) return say(why, whyCap, "%s", tooMany);
+        if (!fileNameOk(v, ext)) {
+            say(why, whyCap, "bad %s file \"%s\"", kind, v);
+            if (!kept(d, why, key)) return false;
+            continue;
+        }
+        if (listed(names, count, v)) {
+            say(why, whyCap, "%s \"%s\" listed twice", kind, v);
+            if (!kept(d, why, key)) return false;
+            continue;
+        }
+        if (count >= max) {
+            say(why, whyCap, "%s", tooMany);
+            if (!kept(d, why, key)) return false;
+            continue;
+        }
         snprintf(names[count++], v2lim::MAX_FILE + 1, "%.23s", v);   // fileNameOk: <= MAX_FILE
     }
     return r.ok() || jsonFail(why, whyCap, "theme.json", r);
 }
 
-}  // namespace
-
-bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char* why, size_t whyCap) {
+// load() with d == nullptr; loadDraft() with its Draft. Every draft catch point is behind `if (d)` (or kept()/caught(),
+// which return false without one), so load() runs today's checks in today's order.
+bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, char* why, size_t whyCap, Draft* d) {
     memset(&out, 0, sizeof out);
     if (why && whyCap) why[0] = 0;
-    if (!scratch || scratchCap < v2lim::MAX_SCREEN_FILE || scratchCap < v2lim::MAX_SET_FILE) return say(why, whyCap, "loader scratch too small");
+    if (!scratch || scratchCap < v2lim::MAX_SCREEN_FILE || scratchCap < v2lim::MAX_SET_FILE) {
+        say(why, whyCap, "loader scratch too small");
+        if (d) note(*d, why, "", -1, -1, -1, "");
+        return false;
+    }
 
     // --- manifest ---
     long n = 0;
-    if (!readFile(src, "theme.json", scratch, v2lim::MAX_MANIFEST, n, why, whyCap)) return false;
+    if (!readFile(src, "theme.json", scratch, v2lim::MAX_MANIFEST, n, why, whyCap)) {
+        if (d) note(*d, why, "theme.json", -1, -1, -1, "");
+        return false;
+    }
     v2json::Reader r(scratch, (size_t)n);
     char key[32], start[32] = "", board[32] = "", name[32] = "", author[32] = "", menu[32] = "";
     long format = 0;
     bool sawFormat = false, sawBoard = false, sawName = false, sawAuthor = false, sawStart = false, sawScreens = false;
     bool sawSets = false, sawMenu = false, sawArt = false, sawFonts = false;
-    if (!r.objectBegin()) return jsonFail(why, whyCap, "theme.json", r);
+    bool ended = false;                                // draft: a syntax error ended the manifest (already recorded)
+    if (!r.objectBegin()) {
+        jsonFail(why, whyCap, "theme.json", r);
+        if (d) note(*d, why, "theme.json", -1, -1, -1, "");
+        return false;
+    }
     while (r.nextKey(key, sizeof key)) {
         bool* seen = !strcmp(key, "format") ? &sawFormat : !strcmp(key, "board") ? &sawBoard
                    : !strcmp(key, "name") ? &sawName : !strcmp(key, "author") ? &sawAuthor
                    : !strcmp(key, "start") ? &sawStart : !strcmp(key, "screens") ? &sawScreens
                    : !strcmp(key, "sets") ? &sawSets : !strcmp(key, "menu") ? &sawMenu
                    : !strcmp(key, "art") ? &sawArt : !strcmp(key, "fonts") ? &sawFonts : nullptr;
-        if (!seen) return say(why, whyCap, "unknown key \"%s\"", key);
-        if (*seen) return say(why, whyCap, "key \"%s\" twice", key);
+        if (!seen) {
+            say(why, whyCap, "unknown key \"%s\"", key);
+            if (!kept(d, why, key)) return false;
+            r.skip();
+            continue;
+        }
+        if (*seen) {
+            say(why, whyCap, "key \"%s\" twice", key);
+            if (!kept(d, why, key)) return false;
+            r.skip();
+            continue;
+        }
         *seen = true;
         bool ok = true;
         if (seen == &sawFormat) {
@@ -999,64 +1093,121 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
         } else if (seen == &sawMenu) {
             ok = r.str(menu, sizeof menu);
         } else if (seen == &sawArt) {
-            if (!fileList(r, out.art, out.nArt, v2lim::MAX_ART_FILES, ".art", "art", "too many art files", why, whyCap)) return false;
+            if (!fileList(r, out.art, out.nArt, v2lim::MAX_ART_FILES, ".art", "art", "too many art files", why, whyCap, d, key)) {
+                if (!d) return false;
+                if (!r.ok()) { note(*d, why, "theme.json", -1, -1, -1, key); ended = true; break; }
+            }
         } else if (seen == &sawFonts) {
-            if (!fileList(r, out.fonts, out.nFonts, v2lim::MAX_FONT_FILES, ".fnt", "font", "too many fonts", why, whyCap)) return false;
+            if (!fileList(r, out.fonts, out.nFonts, v2lim::MAX_FONT_FILES, ".fnt", "font", "too many fonts", why, whyCap, d, key)) {
+                if (!d) return false;
+                if (!r.ok()) { note(*d, why, "theme.json", -1, -1, -1, key); ended = true; break; }
+            }
         } else if (seen == &sawSets) {
-            if (!r.arrayBegin()) return jsonFail(why, whyCap, "theme.json", r);
+            if (!r.arrayBegin()) {
+                jsonFail(why, whyCap, "theme.json", r);
+                if (!d) return false;
+                note(*d, why, "theme.json", -1, -1, -1, key); ended = true; break;
+            }
             while (r.nextItem()) {
                 char id[32];
-                if (!r.str(id, sizeof id)) return jsonFail(why, whyCap, "theme.json", r);
-                if (!idOk(id)) return say(why, whyCap, "bad set id \"%s\"", id);
-                for (int i = 0; i < out.nSets; ++i)
-                    if (!strcmp(out.sets[i], id)) return say(why, whyCap, "set \"%s\" listed twice", id);
-                if (out.nSets >= v2lim::MAX_SETS) return say(why, whyCap, "too many sets");
+                if (!r.str(id, sizeof id)) break;                  // ok = r.ok() below: the syntax error
+                if (!idOk(id)) {
+                    say(why, whyCap, "bad set id \"%s\"", id);
+                    if (!kept(d, why, key)) return false;
+                    continue;
+                }
+                bool twice = false;
+                for (int i = 0; i < out.nSets; ++i) twice = twice || !strcmp(out.sets[i], id);
+                if (twice) {
+                    say(why, whyCap, "set \"%s\" listed twice", id);
+                    if (!kept(d, why, key)) return false;
+                    continue;
+                }
+                if (out.nSets >= v2lim::MAX_SETS) {
+                    say(why, whyCap, "too many sets");
+                    if (!kept(d, why, key)) return false;
+                    continue;
+                }
                 snprintf(out.sets[out.nSets++], sizeof out.sets[0], "%.15s", id);   // idOk: <= MAX_ID
             }
             ok = r.ok();
         } else {
-            if (!r.arrayBegin()) return jsonFail(why, whyCap, "theme.json", r);
+            if (!r.arrayBegin()) {
+                jsonFail(why, whyCap, "theme.json", r);
+                if (!d) return false;
+                note(*d, why, "theme.json", -1, -1, -1, key); ended = true; break;
+            }
             while (r.nextItem()) {
                 char id[32];
-                if (!r.str(id, sizeof id)) return jsonFail(why, whyCap, "theme.json", r);
-                if (!idOk(id)) return say(why, whyCap, "bad screen id \"%s\"", id);
-                for (int i = 0; i < out.nScreens; ++i)
-                    if (!strcmp(out.screens[i].id, id)) return say(why, whyCap, "screen \"%s\" listed twice", id);
-                if (out.nScreens >= v2lim::MAX_SCREENS) return say(why, whyCap, "too many screens");
+                if (!r.str(id, sizeof id)) break;                  // ok = r.ok() below: the syntax error
+                if (!idOk(id)) {
+                    say(why, whyCap, "bad screen id \"%s\"", id);
+                    if (!kept(d, why, key)) return false;
+                    continue;
+                }
+                bool twice = false;
+                for (int i = 0; i < out.nScreens; ++i) twice = twice || !strcmp(out.screens[i].id, id);
+                if (twice) {
+                    say(why, whyCap, "screen \"%s\" listed twice", id);
+                    if (!kept(d, why, key)) return false;
+                    continue;
+                }
+                if (out.nScreens >= v2lim::MAX_SCREENS) {
+                    say(why, whyCap, "too many screens");
+                    if (!kept(d, why, key)) return false;
+                    continue;
+                }
                 snprintf(out.screens[out.nScreens++].id, sizeof out.screens[0].id, "%.15s", id);   // idOk: <= MAX_ID
             }
             ok = r.ok();
         }
-        if (!ok) return jsonFail(why, whyCap, "theme.json", r);
+        if (!ok) {
+            jsonFail(why, whyCap, "theme.json", r);
+            if (!d) return false;
+            note(*d, why, "theme.json", -1, -1, -1, key); ended = true; break;
+        }
     }
-    if (!r.ok() || !r.end()) return jsonFail(why, whyCap, "theme.json", r);
-    if (!sawFormat || format != 2) return say(why, whyCap, "format must be 2");
-    if (!sawBoard || strcmp(board, "waveshare35")) return say(why, whyCap, "board must be waveshare35");
-    if (!sawName) return say(why, whyCap, "missing \"name\"");
-    if (!sawStart) return say(why, whyCap, "missing \"start\"");
-    if (!sawScreens) return say(why, whyCap, "missing \"screens\"");
-    if (!nameOk(name)) return say(why, whyCap, "bad name");
-    if (sawAuthor && !authorOk(author)) return say(why, whyCap, "bad author");
+    if (!ended && (!r.ok() || !r.end())) {
+        jsonFail(why, whyCap, "theme.json", r);
+        if (!kept(d, why, "")) return false;
+    }
+    // Draft defaults when a check fails: no name or author, start 0, menu as if not given.
+    if (!sawFormat || format != 2) { say(why, whyCap, "format must be 2"); if (!kept(d, why, "format")) return false; }
+    if (!sawBoard || strcmp(board, "waveshare35")) { say(why, whyCap, "board must be waveshare35"); if (!kept(d, why, "board")) return false; }
+    if (!sawName) { say(why, whyCap, "missing \"name\""); if (!kept(d, why, "name")) return false; }
+    if (!sawStart) { say(why, whyCap, "missing \"start\""); if (!kept(d, why, "start")) return false; }
+    if (!sawScreens) { say(why, whyCap, "missing \"screens\""); if (!kept(d, why, "screens")) return false; }
+    // (load() has stopped by here without a name or start, so sawName / sawStart below only matter in draft mode.)
+    if (sawName && !nameOk(name)) { say(why, whyCap, "bad name"); if (!kept(d, why, "name")) return false; name[0] = 0; }
+    if (sawAuthor && !authorOk(author)) { say(why, whyCap, "bad author"); if (!kept(d, why, "author")) return false; author[0] = 0; }
     int st = -1, mn = -1;
     for (int i = 0; i < out.nScreens; ++i) {
         if (!strcmp(out.screens[i].id, start)) st = i;
         if (sawMenu && !strcmp(out.screens[i].id, menu)) mn = i;
     }
-    if (st < 0) return say(why, whyCap, "start screen \"%s\" not listed", start);
-    if (sawMenu && mn < 0) return say(why, whyCap, "menu screen \"%s\" not listed", menu);
+    if (sawStart && st < 0) { say(why, whyCap, "start screen \"%s\" not listed", start); if (!kept(d, why, "start")) return false; }
+    if (sawMenu && mn < 0) { say(why, whyCap, "menu screen \"%s\" not listed", menu); if (!kept(d, why, "menu")) return false; sawMenu = false; }
+    if (st < 0) st = 0;                                // draft only: load() has stopped
     snprintf(out.name, sizeof out.name, "%.20s", name);          // nameOk: <= MAX_NAME
     snprintf(out.author, sizeof out.author, "%.24s", author);    // authorOk: <= MAX_AUTHOR
     out.start = (uint8_t)st;
+    if (d && !out.nScreens) return false;              // nothing to draw; the reason is already d->p[0]
 
     // --- set files, in manifest order: parsed to blocks[0..), then moved to the top of blocks[] ---
     Ctx c{out, "", "", true, 0, v2lim::MAX_BLOCKS, {}, {}, why, whyCap, {}, {}, {}};
+    c.d = d;
     for (int i = 0; i < out.nScreens; ++i) c.ids[i] = out.screens[i].id;
     int setTotal = 0;
     for (int i = 0; i < out.nSets; ++i) {
         char path[48];
         snprintf(path, sizeof path, "sets/%s.json", out.sets[i]);
-        if (!readFile(src, path, scratch, v2lim::MAX_SET_FILE, n, why, whyCap)) return false;
         c.path = path;
+        if (!readFile(src, path, scratch, v2lim::MAX_SET_FILE, n, why, whyCap)) {
+            if (!caught(c, -1, -1, "")) return false;
+            c.setFirst[i] = setTotal;                  // draft: the set has no blocks
+            c.setN[i] = 0;
+            continue;
+        }
         snprintf(c.label, sizeof c.label, "set \"%.15s\"", out.sets[i]);
         c.first = setTotal;
         int k = 0;
@@ -1086,8 +1237,16 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
         Screen& sc = out.screens[i];
         char path[48];
         snprintf(path, sizeof path, "screens/%s.json", sc.id);
-        if (!readFile(src, path, scratch, v2lim::MAX_SCREEN_FILE, n, why, whyCap)) return false;
         c.path = path;
+        c.screen = (int8_t)i;
+        if (!readFile(src, path, scratch, v2lim::MAX_SCREEN_FILE, n, why, whyCap)) {
+            if (!caught(c, -1, -1, "")) return false;
+            sc.first = out.nBlocks;                    // draft: the screen has no blocks
+            sc.n = 0;
+            sc.bg = Color{1, 0};
+            sc.engine = C_N;
+            continue;
+        }
         snprintf(c.label, sizeof c.label, "screen \"%.15s\"", sc.id);
         c.first = out.nBlocks;
         sc.bg = Color{1, 0};                           // void
@@ -1097,17 +1256,43 @@ bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char*
         sc.first = out.nBlocks;
         sc.n = (uint8_t)k;
         out.nBlocks = (uint16_t)(out.nBlocks + k);
-        if (!engineOnce(c, sc, used) || !engineRules(c, sc)) return false;
+        if (!engineOnce(c, sc, used) || !engineRules(c, sc)) return caught(c, -1, -1, "");   // draft: the first only (Task 4)
     }
     if (setTotal) memset(out.blocks + c.cap, 0, (size_t)setTotal * sizeof out.blocks[0]);
     for (int k = 0; k < C_N; ++k)
-        if (!used[k]) return say(why, whyCap, "engine screen \"%s\" missing", kKinds[k]);
+        if (!used[k]) {
+            say(why, whyCap, "engine screen \"%s\" missing", kKinds[k]);
+            if (d) note(*d, why, "", -1, -1, -1, "");
+            return d != nullptr;                       // draft: drawable; the first only (Task 4)
+        }
     out.menu = (uint8_t)(sawMenu ? mn : out.screenFor(C_MENU));
     // --- navigation: tap rules per screen in manifest order, then reachability ---
-    for (int i = 0; i < out.nScreens; ++i) if (!tapRules(out, i, why, whyCap)) return false;
+    for (int i = 0; i < out.nScreens; ++i)
+        if (!tapRules(out, i, why, whyCap)) {
+            if (d) note(*d, why, "", i, -1, -1, "");
+            return d != nullptr;                       // draft: the first only (Task 4)
+        }
     const int lost = v2nav::unreachable(out);
-    if (lost >= 0) return say(why, whyCap, "screen \"%s\" cannot be reached from \"%s\"", out.screens[lost].id, out.screens[out.start].id);
+    if (lost >= 0) {
+        say(why, whyCap, "screen \"%s\" cannot be reached from \"%s\"", out.screens[lost].id, out.screens[out.start].id);
+        if (d) note(*d, why, "", lost, -1, -1, "");
+        return d != nullptr;                           // draft: the first only (Task 4)
+    }
     return true;
+}
+
+}  // namespace
+
+bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char* why, size_t whyCap) {
+    return loadImpl(src, out, scratch, scratchCap, why, whyCap, nullptr);
+}
+
+bool loadDraft(const Source& src, Theme& out, char* scratch, size_t scratchCap, Draft& d) {
+    d.n = 0;
+    d.more = false;
+    for (Origin& o : d.origin) o = Origin{-1, -1};
+    char why[sizeof d.p[0].reason];                    // here, not in loadImpl: load() keeps today's stack
+    return loadImpl(src, out, scratch, scratchCap, why, sizeof why, &d);
 }
 
 int formatOf(const char* json, size_t n) {

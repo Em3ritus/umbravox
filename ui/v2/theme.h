@@ -151,6 +151,24 @@ struct Source { ReadFn read; void* ctx; SizeFn size; };   // size: nullptr for t
 // On false, why holds one NUL-terminated line (truncated to whyCap).
 bool load(const Source& src, Theme& out, char* scratch, size_t scratchCap, char* why, size_t whyCap);
 
+// Draft mode (the web designer only; nothing on the device calls it). The same rules in the same code as load(), but
+// each problem is recorded and the load carries on. Only load() decides whether a theme is accepted.
+constexpr int kMaxProblems = 64;
+struct Problem {
+    char file[32];      // "theme.json", "screens/<id>.json", "sets/<id>.json", "art/<f>" ; "" when the reason names no file
+    int8_t screen;      // Theme screen index, -1 for the manifest and sets
+    int16_t item;       // top-level index in the file's "blocks" array, -1 for a file- or theme-level problem
+    int16_t child;      // index inside that item's group, -1 otherwise
+    char key[16];       // the key being read when the rule failed; "" for rules checked after a block's keys
+    char reason[160];   // exactly the line strict load would give
+};
+struct Origin { int16_t item, child; };   // per Theme block: where it came from in its file (-1, -1 for none)
+struct Draft { Problem p[kMaxProblems]; uint8_t n; bool more; Origin origin[v2lim::MAX_BLOCKS]; };
+// Checks every rule load() checks, in the same order, records each problem instead of stopping, and fills out with
+// everything that can be drawn. True when out is drawable (theme.json read as an object and at least one screen listed);
+// false otherwise, with the reason in d.p[0]. Never decides acceptance: only load() does.
+bool loadDraft(const Source& src, Theme& out, char* scratch, size_t scratchCap, Draft& d);
+
 // The manifest's top-level "format" integer; 0 when absent or unreadable.
 int formatOf(const char* json, size_t n);
 

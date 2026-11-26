@@ -14,8 +14,13 @@
 #include <vector>
 using namespace v2theme;
 
-static int fails = 0, checks = 0;
-static void expect(bool c, const std::string& m) { ++checks; if (!c) { ++fails; printf("  FAIL %s\n", m.c_str()); } else printf("  ok   %s\n", m.c_str()); }
+static int fails = 0, checks = 0, drafts = 0;
+// run() checks the draft invariant on every load; a break is reported by the next expect(), under that case's name.
+static std::string draftBroke;
+static void expect(bool c, const std::string& m) {
+    if (!draftBroke.empty()) { ++checks; ++fails; printf("  FAIL draft invariant (%s): %s\n", m.c_str(), draftBroke.c_str()); draftBroke.clear(); }
+    ++checks; if (!c) { ++fails; printf("  FAIL %s\n", m.c_str()); } else printf("  ok   %s\n", m.c_str());
+}
 
 using Files = std::map<std::string, std::string>;
 
@@ -40,8 +45,25 @@ static Files valid() { return v2min::files(manifest(allIds())); }
 static Theme T;                           // big: static, not on the stack
 static std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
 
+static Theme TD;                          // draft mode's Theme and problems (static: big)
+static Draft D;
+
+// Every load also runs in draft mode, and the invariant must hold: no problem iff strict accepts; when refused, the first
+// problem is strict's reason (read into 160 bytes); when accepted, the same Theme byte for byte (and drawable).
+static void checkDraft(const Source& src) {
+    char wide[160] = "";
+    const bool ok = load(src, T, scratch.data(), scratch.size(), wide, sizeof wide);
+    const bool drawable = loadDraft(src, TD, scratch.data(), scratch.size(), D);
+    ++drafts;
+    if (ok != (D.n == 0)) draftBroke = std::string("strict ") + (ok ? "accepts" : std::string("refuses \"") + wide + "\"") + ", draft has " +
+                                       std::to_string(D.n) + " problems" + (D.n ? std::string(", first \"") + D.p[0].reason + "\"" : "");
+    else if (!ok && strcmp(D.p[0].reason, wide)) draftBroke = std::string("strict \"") + wide + "\", draft \"" + D.p[0].reason + "\"";
+    else if (ok && memcmp(&T, &TD, sizeof T)) draftBroke = "accepted, but the draft Theme differs";
+    else if (ok && !drawable) draftBroke = "accepted, but loadDraft returned false";
+}
 static bool run(Files& f, char* why, size_t whyCap = 96) {
     Source src{&readMem, &f};
+    checkDraft(src);
     why[0] = 0;
     return load(src, T, scratch.data(), scratch.size(), why, whyCap);
 }
@@ -1622,6 +1644,66 @@ static void taps_22_everywhere() {
     refuses(withPlain("about", taps(23)), "screen \"about\": too many taps", "taps_22_everywhere: plain about 23");
 }
 
+// A manifest with three problems: each listed in strict's order and words, and the theme still loads every screen.
+static void draft_manifest_lists_all() {
+    std::string m = manifest(allIds(), ",\"colour\":\"red\"", "nowhere");
+    m.replace(m.find("\"name\":\"UMBRAVOX\","), 18, "");
+    Files f = v2min::files(m);
+    Source src{&readMem, &f, nullptr};
+    const bool drawable = loadDraft(src, TD, scratch.data(), scratch.size(), D);
+    const char* want[] = {"unknown key \"colour\"", "missing \"name\"", "start screen \"nowhere\" not listed"};
+    bool order = D.n == 3;
+    for (int i = 0; order && i < 3; ++i) order = !strcmp(D.p[i].reason, want[i]) && !strcmp(D.p[i].file, "theme.json") && D.p[i].screen == -1;
+    std::string got;
+    for (int i = 0; i < D.n; ++i) got += std::string(" \"") + D.p[i].reason + "\"";
+    expect(drawable && order && !D.more, "draft_manifest_lists_all: 3 problems in strict's order (got" + got + ")");
+    expect(!strcmp(D.p[0].key, "colour"), std::string("draft_manifest_lists_all: the unknown key is named (got \"") + D.p[0].key + "\")");
+    bool all = TD.nScreens == 11 && TD.nBlocks == 19 && TD.start == 0 && TD.name[0] == 0;
+    for (int i = 0; all && i < TD.nScreens; ++i) all = TD.screens[i].n > 0;
+    expect(all, "draft_manifest_lists_all: start 0, no name, every screen loaded (19 blocks)");
+    char why[96];
+    const bool ok = run(f, why);
+    expect(!ok && !strcmp(why, want[0]), std::string("draft_manifest_lists_all: strict refuses with the first (") + why + ")");
+}
+// File-level problems in screen files: each recorded where it is, and the files keep their blocks.
+static void draft_files_list_all() {
+    Files f = valid();
+    f["screens/codex.json"].insert(1, "\"colour\":1,\"bg\":\"nocolour\",");
+    std::string& omens = f["screens/omens.json"];
+    omens.replace(omens.find("\"omens\""), 7, "\"grimoire\"");
+    f.erase("screens/mesh.json");
+    Source src{&readMem, &f, nullptr};
+    const bool drawable = loadDraft(src, TD, scratch.data(), scratch.size(), D);
+    struct { const char* reason; const char* file; int screen; const char* key; } want[] = {
+        {"screens/codex.json: unknown key \"colour\"", "screens/codex.json", 2, "colour"},
+        {"screen \"codex\": bad colour \"nocolour\"", "screens/codex.json", 2, "bg"},
+        {"screens/mesh.json missing", "screens/mesh.json", 4, ""},
+        {"", "screens/omens.json", 5, "engine"},
+        {"engine screen \"mesh\" missing", "", -1, ""},
+    };
+    const std::string badEngine = std::string("screen \"omens\": bad engine \"grimoire\" ") + kEngineList;
+    want[3].reason = badEngine.c_str();
+    bool all = D.n == 5;
+    for (int i = 0; all && i < 5; ++i)
+        all = !strcmp(D.p[i].reason, want[i].reason) && !strcmp(D.p[i].file, want[i].file) && D.p[i].screen == want[i].screen &&
+              !strcmp(D.p[i].key, want[i].key) && D.p[i].item == -1 && D.p[i].child == -1;
+    std::string got;
+    for (int i = 0; i < D.n; ++i) got += std::string(" \"") + D.p[i].reason + "\"@" + D.p[i].file + "/" + D.p[i].key;
+    expect(drawable && all, "draft_files_list_all: 5 problems, each at its file, screen and key (got" + got + ")");
+    expect(TD.screens[2].n > 0 && TD.screens[4].n == 0 && TD.screens[5].n > 0 && TD.screens[5].engine == C_N,
+           "draft_files_list_all: codex and omens keep their blocks (omens as a plain screen), mesh has none");
+}
+static void draft_missing_manifest() {
+    Files f = valid(); f.erase("theme.json");
+    Source src{&readMem, &f, nullptr};
+    char why[160];
+    const bool ok = load(src, T, scratch.data(), scratch.size(), why, sizeof why);
+    const bool drawable = loadDraft(src, TD, scratch.data(), scratch.size(), D);
+    expect(!ok && !drawable && D.n == 1 && !strcmp(D.p[0].reason, why) && !strcmp(D.p[0].file, "theme.json"),
+           std::string("draft_missing_manifest: false, one problem, strict's reason (got ") + std::to_string(D.n) + " \"" +
+               (D.n ? D.p[0].reason : "") + "\")");
+}
+
 int main() {
     valid_theme_loads(); min_fixture_loads(); start_not_first(); kind_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
@@ -1637,6 +1719,8 @@ int main() {
     engine_aspect(); aspect_names(); touchpad_keys(); aspect_taps_per_view();
     classic_refused(); classic_refused_in_set(); classic_refused_in_group(); classic_why_fits(); engine_twice(); engine_missing(); none_never_picked();
     taps_22_everywhere();
+    draft_manifest_lists_all(); draft_files_list_all(); draft_missing_manifest();
+    expect(drafts > 400, "draft invariant checked on " + std::to_string(drafts) + " loads");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
