@@ -191,6 +191,8 @@ struct Ctx {
     Draft* d = nullptr;                            // draft mode only (loadDraft); nullptr for load()
     int8_t screen = -1;                            // draft: the file's Theme screen index (-1 for a set)
     char failKey[16] = {};                         // draft: the key being read when a block rule failed
+    int16_t failChild = -1;                        // draft: ... and the child (index in its group) it failed in, or -1
+    bool included = false;                         // draft: the item just parsed was an include (its copies' origin)
 };
 
 // A problem caught in a set or screen file: false for load() (it stops); in draft mode, recorded and true (carry on).
@@ -635,7 +637,11 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
     case K_BLOCKS: {
         if (inGroup) return say(c.why, c.whyCap, "%s: group inside a group", c.label);
         if (!r.arrayBegin()) return jsonFail(c.why, c.whyCap, c.path, r);
-        while (r.nextItem()) if (!parseBlock(c, r, n, true)) return false;
+        for (int ci = 0; r.nextItem(); ++ci)
+            if (!parseBlock(c, r, n, true)) {
+                if (c.d) c.failChild = (int16_t)ci;
+                return false;
+            }
         return r.ok() || jsonFail(c.why, c.whyCap, c.path, r);
     }
     }
@@ -661,6 +667,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     uint64_t seen = 0;
     if (!r.objectBegin()) return jsonFail(c.why, c.whyCap, c.path, r);
     while (r.nextKey(key, sizeof key)) {
+        if (c.d) snprintf(c.failKey, sizeof c.failKey, "%.15s", key);   // Problem::key: 15 chars
         const int ki = pick(key, kKeys, kNKeys);
         if (ki < 0) return say(c.why, c.whyCap, "%s: unknown key \"%s\"", c.path, key);
         const uint64_t k = 1ull << ki;
@@ -668,6 +675,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         seen |= k;
         if (!blockKey(c, r, k, b, bi, n, type, sizeof type, cls, sizeof cls, include, sizeof include, inGroup)) return false;
     }
+    if (c.d) c.failKey[0] = 0;                     // the rules below are checked after the keys
     if (!r.ok()) return jsonFail(c.why, c.whyCap, c.path, r);
 
     if (seen & K_INCLUDE) {
@@ -685,6 +693,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
             if (cp.group >= 0) cp.group = (int16_t)(base + cp.group);   // set blocks keep set-relative group indices
             c.out.blocks[c.first + n++] = cp;
         }
+        if (c.d) c.included = true;
         return true;
     }
     if (!(seen & K_TYPE)) return say(c.why, c.whyCap, "%s: missing \"type\"", c.label);
@@ -773,7 +782,10 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     if (b.type == B_GROUP) {                       // children: relative -> absolute, and inside the group
         for (int k = bi + 1; k < n; ++k) {
             Block& ch = c.out.blocks[c.first + k];
-            if (ch.r.x + ch.r.w > b.r.w || ch.r.y + ch.r.h > b.r.h) return say(c.why, c.whyCap, "%s: block %d: outside its group", c.label, k);
+            if (ch.r.x + ch.r.w > b.r.w || ch.r.y + ch.r.h > b.r.h) {
+                if (c.d) c.failChild = (int16_t)(k - bi - 1);
+                return say(c.why, c.whyCap, "%s: block %d: outside its group", c.label, k);
+            }
             ch.r.x = (int16_t)(ch.r.x + b.r.x);
             ch.r.y = (int16_t)(ch.r.y + b.r.y);
             ch.group = (int16_t)at;
@@ -786,6 +798,41 @@ bool overlaps(const Rect16& a, const Rect16& b) {
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
+// Draft mode: one top-level item of a file's "blocks" (its index: item) at blocks[c.first + n]. Kept: its blocks' origins
+// are recorded (a screen's; a set's blocks are moved and cleared later, so they carry none) and true. Failing a rule (the
+// item is valid JSON): recorded, everything it wrote to the Theme (blocks, strings, cells) undone, the item skipped and true.
+// A syntax error: recorded once, the partial item undone and false (the file ends, keeping the blocks before it).
+// Out of line so the Reader copy (the mark) is on the draft path's stack only.
+__attribute__((noinline)) bool draftItem(Ctx& c, v2json::Reader& r, int& n, int item) {
+    const v2json::Reader mark = r;
+    const int at = n;
+    const uint16_t strings = c.out.nStrings, cells = c.out.nCells;
+    c.failKey[0] = 0;
+    c.failChild = -1;
+    c.included = false;
+    if (parseBlock(c, r, n, false)) {
+        for (int j = at; !c.isSet && j < n; ++j)
+            c.d->origin[c.first + j] = c.included || j == at ? Origin{(int16_t)item, -1} : Origin{(int16_t)item, (int16_t)(j - at - 1)};
+        return true;
+    }
+    note(*c.d, c.why, c.path, c.screen, item, c.failChild, c.failKey);
+    memset(c.out.blocks + c.first + at, 0, (size_t)(n - at) * sizeof c.out.blocks[0]);
+    n = at;
+    memset(c.out.strings + strings, 0, (size_t)(c.out.nStrings - strings));
+    c.out.nStrings = strings;
+    const int cellEnd = c.out.nCells < v2lim::MAX_CELLS ? c.out.nCells + 1 : v2lim::MAX_CELLS;   // readCells fills cells[nCells] first
+    memset(c.out.cells + cells, 0, (size_t)(cellEnd - cells) * sizeof c.out.cells[0]);
+    c.out.nCells = cells;
+    const bool syntax = !r.ok();
+    r = mark;
+    if (r.skip()) return true;                     // valid JSON (a wrong type or a too-long string counts): carry on
+    if (!syntax) {                                 // a rule failed first; the syntax error later in the item is its own problem
+        jsonFail(c.why, c.whyCap, c.path, r);
+        note(*c.d, c.why, c.path, c.screen, item, -1, "");
+    }
+    return false;
+}
+
 // One screen or set file: {"bg"?: colour, "engine"?: "scan", "blocks": [...]} into blocks[c.first ...]; n = how many.
 // bg and engine: screens only (null for a set).
 bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t* engine) {
@@ -793,8 +840,8 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
     char key[32];
     bool sawBlocks = false, sawBg = false, sawEngine = false;
     n = 0;
-    // Draft mode: a key's problem is recorded and the value skipped; a syntax error or a bad block (stage b1 Task 3 adds
-    // block recovery) ends the file, keeping the blocks before it.
+    // Draft mode: a key's problem is recorded and the value skipped; a bad block is dropped (draftItem); a syntax error
+    // ends the file, keeping the blocks before it.
     if (!r.objectBegin()) return jsonFail(c.why, c.whyCap, c.path, r) || caught(c, -1, -1, "");
     while (r.nextKey(key, sizeof key)) {
         const bool isBg = bg && !strcmp(key, "bg"), isEngine = engine && !strcmp(key, "engine");
@@ -838,11 +885,11 @@ bool blockFile(Ctx& c, const char* text, size_t len, int& n, Color* bg, uint8_t*
         }
         if (!r.arrayBegin()) return jsonFail(c.why, c.whyCap, c.path, r) || caught(c, -1, -1, key);
         for (int item = 0; r.nextItem(); ++item) {
-            const int at = n;
-            if (!parseBlock(c, r, n, false)) {
-                if (c.d) n = at;
-                return caught(c, item, -1, c.failKey);
+            if (c.d) {
+                if (!draftItem(c, r, n, item)) return true;
+                continue;
             }
+            if (!parseBlock(c, r, n, false)) return false;
         }
         if (!r.ok()) return jsonFail(c.why, c.whyCap, c.path, r) || caught(c, -1, -1, key);
     }

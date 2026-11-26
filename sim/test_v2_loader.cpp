@@ -1724,6 +1724,141 @@ static void draft_missing_manifest() {
                (D.n ? D.p[0].reason : "") + "\")");
 }
 
+// Stage b1 Task 3: block-level recovery. Scan's nine go: buttons as one group (one top-level item), so a test can hold scan
+// to a few items and keep every screen reachable.
+static std::string goGroup() {
+    std::string g = "{\"type\":\"group\",\"rect\":[0,52,480,44],\"blocks\":[";
+    std::string s = v2min::scanGo();
+    for (size_t at; (at = s.find(",52,44,44]")) != std::string::npos;) s.replace(at, 10, ",0,44,44]");
+    return g + s + "]}";
+}
+static Files withScan(const std::string& blocks) { Files f = valid(); f["screens/scan.json"] = v2min::engineFile("scan", blocks); return f; }
+static std::string problems() {
+    std::string got;
+    for (int i = 0; i < D.n; ++i)
+        got += std::string(" \"") + D.p[i].reason + "\"@" + D.p[i].file + "/" + std::to_string(D.p[i].item) + "." + std::to_string(D.p[i].child) + "/" + D.p[i].key;
+    return got;
+}
+static bool draftOf(Files& f) { Source src{&readMem, &f, nullptr}; return loadDraft(src, TD, scratch.data(), scratch.size(), D); }
+static int topLevel(const Theme& t, int s) {   // a screen's top-level blocks (not group children)
+    int k = 0;
+    for (int i = 0; i < t.screens[s].n; ++i) k += t.blocks[t.screens[s].first + i].group < 0;
+    return k;
+}
+static bool isProblem(int i, const char* file, int item, int child, const char* key) {
+    return i < D.n && !strcmp(D.p[i].file, file) && D.p[i].item == item && D.p[i].child == child && !strcmp(D.p[i].key, key);
+}
+
+static void draft_bad_block_dropped() {
+    Files f = withScan(text(8, 8, 60, 12, "A") + "," + text(8, 24, 60, 12, "B", ",\"colour\":1") + "," + goGroup());
+    char why[160]; const bool ok = run(f, why, sizeof why);
+    const bool drawable = draftOf(f);
+    expect(!ok && drawable && D.n == 1 && isProblem(0, "screens/scan.json", 1, -1, "colour") && !strcmp(D.p[0].reason, why),
+           "draft_bad_block_dropped: one problem at scan item 1, key colour (got" + problems() + ")");
+    const Screen& sc = TD.screens[0];
+    bool origins = topLevel(TD, 0) == 2 && sc.n == 11 && TD.blocks[sc.first].type == B_TEXT && !strcmp(TD.str(TD.blocks[sc.first].str), "A") &&
+                   TD.blocks[sc.first + 1].type == B_GROUP && D.origin[sc.first].item == 0 && D.origin[sc.first].child == -1 &&
+                   D.origin[sc.first + 1].item == 2 && D.origin[sc.first + 1].child == -1;
+    for (int k = 0; origins && k < 9; ++k) origins = D.origin[sc.first + 2 + k].item == 2 && D.origin[sc.first + 2 + k].child == k;
+    expect(origins, "draft_bad_block_dropped: scan keeps 2 top-level blocks, origins items 0 and 2 (children 2.0 .. 2.8)");
+    bool none = true;
+    for (int i = TD.nBlocks; none && i < v2lim::MAX_BLOCKS; ++i) none = D.origin[i].item == -1 && D.origin[i].child == -1;
+    expect(none, "draft_bad_block_dropped: no origin past the Theme's blocks");
+}
+static void draft_bad_child_drops_group() {
+    const std::string grp = "{\"type\":\"group\",\"rect\":[0,200,200,60],\"blocks\":[" + text(0, 0, 60, 12, "G0") + "," + text(0, 14, 60, 12, "G1") +
+                            ",{\"type\":\"text\",\"rect\":[0,0,0,12],\"text\":\"G2\"}]}";
+    Files f = withScan(grp + "," + goGroup());
+    char why[160]; run(f, why, sizeof why);
+    const bool drawable = draftOf(f);
+    expect(drawable && D.n == 1 && isProblem(0, "screens/scan.json", 0, 2, "rect") && !strcmp(D.p[0].reason, why),
+           "draft_bad_child_drops_group: one problem at item 0, child 2, key rect (got" + problems() + ")");
+    const Screen& sc = TD.screens[0];
+    bool gone = sc.n == 10 && topLevel(TD, 0) == 1;
+    for (int i = 0; gone && i < sc.n; ++i) gone = TD.blocks[sc.first + i].type != B_TEXT;
+    expect(gone && D.origin[sc.first].item == 1, "draft_bad_child_drops_group: the group and its children are gone (the go group is item 1)");
+}
+static void draft_dropped_block_leaves_nothing() {
+    const std::string badText = text(8, 8, 200, 12, std::string(31, 'Z'), ",\"bg\":\"nocolour\"");
+    // ... and a list whose rows (cells) are read before its bad key: no cell left behind either.
+    const std::string badList = "{\"type\":\"list\",\"rect\":[8,104,380,176],\"rows\":[{\"kind\":\"text\",\"rect\":[10,6,300,30],"
+                                "\"field\":\"name\"},{\"kind\":\"box\",\"rect\":[0,0,10,10]}],\"bg\":\"nocolour\"}";
+    const struct { const char* id; const std::string& bad; } where[] = {{"scan", badText}, {"files", badText}, {"files", badList}};
+    for (const auto& w : where) {
+        const char* id = w.id;
+        const std::string& bad = w.bad;
+        Files a = valid();
+        Files b = valid();
+        std::string& s = b[std::string("screens/") + id + ".json"];
+        s.insert(s.rfind(']'), "," + bad);
+        char why[160];
+        const bool okA = run(a, why, sizeof why);
+        const bool drawable = draftOf(b);
+        expect(okA && drawable && D.n == 1 && !strcmp(D.p[0].key, "bg") && !memcmp(&T, &TD, sizeof T),
+               std::string("draft_dropped_block_leaves_nothing: ") + id + (&bad == &badList ? " (list)" : "") + ": the draft Theme of A + a bad block is A's, byte for byte (got" + problems() + ")");
+    }
+}
+static void draft_syntax_error_mid_file() {
+    const std::string i0 = text(8, 8, 60, 12, "A"), i1 = goGroup(), i2 = text(8, 120, 60, 12, "C");
+    const std::string full = v2min::engineFile("scan", i0 + "," + i1 + "," + i2);
+    const size_t from = full.find(i2), to = from + i2.size();
+    bool all = true;
+    for (size_t cut = from + 1; cut < to; ++cut) {
+        Files f = valid();
+        f["screens/scan.json"] = full.substr(0, cut);
+        char why[160]; run(f, why, sizeof why);
+        const bool drawable = draftOf(f);
+        const Screen& sc = TD.screens[0];
+        const bool good = drawable && D.n == 1 && !strcmp(D.p[0].reason, why) && !strcmp(D.p[0].file, "screens/scan.json") && sc.n == 11 &&
+                          topLevel(TD, 0) == 2 && D.origin[sc.first].item == 0 && D.origin[sc.first + 1].item == 1;
+        if (!good) { all = false; printf("    cut %zu:%s\n", cut, problems().c_str()); }
+    }
+    expect(all, "draft_syntax_error_mid_file: every cut inside item 2: one problem, items 0 and 1 kept, true");
+}
+static void draft_problem_cap() {
+    std::string blocks = v2min::scanGo();
+    for (int i = 0; i < 200; ++i) blocks += ",{\"type\":\"text\",\"colour\":1}";
+    Files f = withScan(blocks);
+    char why[160]; run(f, why, sizeof why);
+    const bool drawable = draftOf(f);
+    bool all = D.n == kMaxProblems && D.more;
+    for (int i = 0; all && i < D.n; ++i) all = isProblem(i, "screens/scan.json", 9 + i, -1, "colour");
+    expect(drawable && all && TD.screens[0].n == 9, "draft_problem_cap: 200 bad blocks: 64 problems (items 9 ..), more, the go buttons kept (got " +
+                                                        std::to_string(D.n) + (D.more ? " more" : "") + ")");
+}
+static void draft_include_unknown_set() {
+    const std::string two = text(0, 0, 100, 20, "A") + "," + text(0, 280, 100, 20, "B");
+    Files f = withSet(two, text(0, 100, 100, 20, "S") + ",{\"include\":\"bars\"},{\"include\":\"nope\"}");
+    char why[160]; run(f, why, sizeof why);
+    const bool drawable = draftOf(f);
+    expect(drawable && D.n == 1 && isProblem(0, "screens/scan.json", 2, -1, "") && !strcmp(D.p[0].reason, "unknown set \"nope\""),
+           "draft_include_unknown_set: one problem at the include's item (got" + problems() + ")");
+    const Screen& sc = TD.screens[0];
+    bool kept = sc.n == 12 && !strcmp(TD.str(TD.blocks[sc.first + 2].str), "B") && D.origin[sc.first].item == 0;
+    for (int k = 1; kept && k <= 2; ++k) kept = D.origin[sc.first + k].item == 1 && D.origin[sc.first + k].child == -1;
+    for (int k = 3; kept && k < 12; ++k) kept = D.origin[sc.first + k].item == k;
+    expect(kept, "draft_include_unknown_set: the rest of scan kept; the set's copies carry the include's origin (item 1)");
+}
+
+// A wrong type (or a string over its buffer) stops the Reader, but the item is valid JSON: it is skipped like a rule failure.
+// A rule failure before a syntax error in the same item: two problems at that item, and the file ends there.
+static void draft_wrong_type_skipped() {
+    Files f = withScan(text(8, 8, 60, 12, "A") + ",{\"type\":\"text\",\"rect\":[8,24,60,12],\"text\":5}," + goGroup());
+    char why[160]; run(f, why, sizeof why);
+    const bool drawable = draftOf(f);
+    expect(drawable && D.n == 1 && isProblem(0, "screens/scan.json", 1, -1, "text") && !strcmp(D.p[0].reason, why) && topLevel(TD, 0) == 2 &&
+               D.origin[TD.screens[0].first + 1].item == 2,
+           "draft_wrong_type_skipped: \"text\": 5 is one problem at item 1; item 2 kept (got" + problems() + ")");
+    f = withScan(text(8, 8, 60, 12, "A") + "," + goGroup() + ",{\"type\":\"text\",\"colour\":1,\"rect\":[1,2,3,4]}");
+    std::string& cut = f["screens/scan.json"];
+    cut.resize(cut.rfind("[1,2") + 4);
+    run(f, why, sizeof why);
+    draftOf(f);
+    expect(D.n == 2 && isProblem(0, "screens/scan.json", 2, -1, "colour") && !strcmp(D.p[0].reason, why) && isProblem(1, "screens/scan.json", 2, -1, "") &&
+               strstr(D.p[1].reason, "unexpected end") && TD.screens[0].n == 11,
+           "draft_wrong_type_skipped: a rule then a cut in item 2: two problems there, items 0 and 1 kept (got" + problems() + ")");
+}
+
 int main() {
     valid_theme_loads(); min_fixture_loads(); start_not_first(); kind_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
@@ -1740,6 +1875,8 @@ int main() {
     classic_refused(); classic_refused_in_set(); classic_refused_in_group(); classic_why_fits(); engine_twice(); engine_missing(); none_never_picked();
     taps_22_everywhere();
     draft_manifest_lists_all(); draft_files_list_all(); draft_manifest_syntax_once(); draft_missing_manifest();
+    draft_bad_block_dropped(); draft_bad_child_drops_group(); draft_dropped_block_leaves_nothing(); draft_syntax_error_mid_file();
+    draft_problem_cap(); draft_include_unknown_set(); draft_wrong_type_skipped();
     expect(drafts > 400, "draft invariant checked on " + std::to_string(drafts) + " loads");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
