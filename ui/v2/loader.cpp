@@ -207,48 +207,92 @@ const char* const kRowColour[2] = {"band", "conf"};
 // decisions 5, 11; stage 4, plan decisions 8, 16). Stage 5 (plan decision 9): one map, on the domain screen only. Stage 6a
 // (plan decisions 3, 4): one chart, on the detail screen only; the "band" ink on the detail screen only. Stage 6b (plan
 // Names): one touchpad, on the aspect screen only.
-bool engineRules(Ctx& c, const Screen& sc) {
-    int radars = 0, lists = 0, maps = 0, charts = 0, pads = 0;
-    for (int i = 0; i < sc.n; ++i) {
-        const Block& b = c.out.blocks[sc.first + i];
-        const v2data::Src src = (v2data::Src)b.source;
-        const bool part = b.type >= B_COUNT && b.type <= B_SPECTRUM;
-        if (part && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
-        if (b.type == B_MAP && sc.engine != C_DOMAIN) return say(c.why, c.whyCap, "%s: block %d: map needs the domain screen", c.label, i);
-        if (b.type == B_CHART && sc.engine != C_DETAIL) return say(c.why, c.whyCap, "%s: block %d: chart needs the detail screen", c.label, i);
-        if (b.type == B_TOUCHPAD && sc.engine != C_ASPECT) return say(c.why, c.whyCap, "%s: block %d: touchpad needs the aspect screen", c.label, i);
-        if (b.type == B_MAP || b.type == B_CHART || b.type == B_TOUCHPAD) {   // final review item 5: inside the body (absolute: group children are placed by now), not only its size
-            const uieng::Rect bd = uieng::builtinChrome(v2lim::PANEL_W, v2lim::PANEL_H).body;
-            if (b.r.x < bd.x || b.r.y < bd.y || b.r.x + b.r.w > bd.x + bd.w || b.r.y + b.r.h > bd.y + bd.h)
-                return say(c.why, c.whyCap, "%s: block %d: %s must sit inside the body (%d, %d, %d x %d)", c.label, i, kTypes[b.type], bd.x, bd.y, bd.w, bd.h);
-        }
-        if (b.ink.kind == 5 && sc.engine != C_DETAIL) return say(c.why, c.whyCap, "%s: block %d: ink \"band\" needs the detail screen", c.label, i);
-        const bool reads = b.type == B_VALUE || b.type == B_COUNT || b.type == B_LIST || b.type == B_PARA;
-        if (reads && v2data::engineOf(src) < C_N && v2data::engineOf(src) != sc.engine)
-            return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::srcName(src), kKinds[v2data::engineOf(src)]);
-        if (b.type == B_VALUE && (v2data::listSrc(src) || v2data::paraSrc(src))) return say(c.why, c.whyCap, "%s: block %d: bad source", c.label, i);
-        // stage 4b (plan decisions 1, 8): a mode and Omens'/Files' actions only on their engine screen
-        if (b.mode != v2data::M_NONE && v2data::engineOf((v2data::Mode)b.mode) != sc.engine)
-            return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::modeName((v2data::Mode)b.mode),
-                       kKinds[v2data::engineOf((v2data::Mode)b.mode)]);
-        const Action acts[2] = {b.tap, b.hold};
-        for (const Action& a : acts) {
-            const ScreenKind need = v2nav::actionEngine(a.kind);
-            if (need < C_N && need != sc.engine)
-                return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2nav::actionName(a.kind, a.arg), kKinds[need]);
-        }
-        radars += b.type == B_RADAR;
-        lists += b.type == B_LIST;
-        maps += b.type == B_MAP;
-        charts += b.type == B_CHART;
-        pads += b.type == B_TOUCHPAD;
+// One block's engine rules (i: screen-relative). engineRules: every block in order, then the totals.
+bool engineBlock(Ctx& c, const Screen& sc, int i) {
+    const Block& b = c.out.blocks[sc.first + i];
+    const v2data::Src src = (v2data::Src)b.source;
+    const bool part = b.type >= B_COUNT && b.type <= B_SPECTRUM;
+    if (part && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
+    if (b.type == B_MAP && sc.engine != C_DOMAIN) return say(c.why, c.whyCap, "%s: block %d: map needs the domain screen", c.label, i);
+    if (b.type == B_CHART && sc.engine != C_DETAIL) return say(c.why, c.whyCap, "%s: block %d: chart needs the detail screen", c.label, i);
+    if (b.type == B_TOUCHPAD && sc.engine != C_ASPECT) return say(c.why, c.whyCap, "%s: block %d: touchpad needs the aspect screen", c.label, i);
+    if (b.type == B_MAP || b.type == B_CHART || b.type == B_TOUCHPAD) {   // final review item 5: inside the body (absolute: group children are placed by now), not only its size
+        const uieng::Rect bd = uieng::builtinChrome(v2lim::PANEL_W, v2lim::PANEL_H).body;
+        if (b.r.x < bd.x || b.r.y < bd.y || b.r.x + b.r.w > bd.x + bd.w || b.r.y + b.r.h > bd.y + bd.h)
+            return say(c.why, c.whyCap, "%s: block %d: %s must sit inside the body (%d, %d, %d x %d)", c.label, i, kTypes[b.type], bd.x, bd.y, bd.w, bd.h);
     }
-    if (radars > 1) return say(c.why, c.whyCap, "%s: more than one radar", c.label);
-    if (lists > 1) return say(c.why, c.whyCap, "%s: more than one list", c.label);
-    if (maps > 1) return say(c.why, c.whyCap, "%s: more than one map", c.label);
-    if (charts > 1) return say(c.why, c.whyCap, "%s: more than one chart", c.label);
-    if (pads > 1) return say(c.why, c.whyCap, "%s: more than one touchpad", c.label);
+    if (b.ink.kind == 5 && sc.engine != C_DETAIL) return say(c.why, c.whyCap, "%s: block %d: ink \"band\" needs the detail screen", c.label, i);
+    const bool reads = b.type == B_VALUE || b.type == B_COUNT || b.type == B_LIST || b.type == B_PARA;
+    if (reads && v2data::engineOf(src) < C_N && v2data::engineOf(src) != sc.engine)
+        return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::srcName(src), kKinds[v2data::engineOf(src)]);
+    if (b.type == B_VALUE && (v2data::listSrc(src) || v2data::paraSrc(src))) return say(c.why, c.whyCap, "%s: block %d: bad source", c.label, i);
+    // stage 4b (plan decisions 1, 8): a mode and Omens'/Files' actions only on their engine screen
+    if (b.mode != v2data::M_NONE && v2data::engineOf((v2data::Mode)b.mode) != sc.engine)
+        return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2data::modeName((v2data::Mode)b.mode),
+                   kKinds[v2data::engineOf((v2data::Mode)b.mode)]);
+    const Action acts[2] = {b.tap, b.hold};
+    for (const Action& a : acts) {
+        const ScreenKind need = v2nav::actionEngine(a.kind);
+        if (need < C_N && need != sc.engine)
+            return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2nav::actionName(a.kind, a.arg), kKinds[need]);
+    }
     return true;
+}
+// One radar, list, map, chart and touchpad per screen, checked in that order. On false, bad = the screen-relative index of
+// the second one.
+bool engineTotals(Ctx& c, const Screen& sc, int& bad) {
+    static const BlockType kOne[5] = {B_RADAR, B_LIST, B_MAP, B_CHART, B_TOUCHPAD};
+    int count[5] = {}, second[5] = {};
+    for (int i = 0; i < sc.n; ++i) {
+        const BlockType t = c.out.blocks[sc.first + i].type;
+        for (int k = 0; k < 5; ++k)
+            if (t == kOne[k] && ++count[k] == 2) second[k] = i;
+    }
+    for (int k = 0; k < 5; ++k)
+        if (count[k] > 1) { bad = second[k]; return say(c.why, c.whyCap, "%s: more than one %s", c.label, kTypes[kOne[k]]); }
+    return true;
+}
+// Scan's parts and the engine sources only on their engine screen; one radar and one list per screen (stage 3, plan
+// decisions 5, 11; stage 4, plan decisions 8, 16). Stage 5 (plan decision 9): one map, on the domain screen only. Stage 6a
+// (plan decisions 3, 4): one chart, on the detail screen only; the "band" ink on the detail screen only. Stage 6b (plan
+// Names): one touchpad, on the aspect screen only.
+bool engineRules(Ctx& c, const Screen& sc) {
+    for (int i = 0; i < sc.n; ++i) if (!engineBlock(c, sc, i)) return false;
+    int bad = -1;
+    return engineTotals(c, sc, bad);
+}
+
+// Draft mode: removes the screen's block i (and its children when it is a group) from the Theme: later blocks, their
+// absolute group indices and d->origin shift down; the freed tail is cleared (no block, no origin). Its strings and cells
+// stay in the Theme, unused. load() never drops a block.
+void dropBlock(Ctx& c, Screen& sc, int i) {
+    Theme& t = c.out;
+    const int g = sc.first + i, end = t.nBlocks;
+    int k = 1;
+    if (t.blocks[g].type == B_GROUP) while (i + k < sc.n && t.blocks[g + k].group == g) ++k;   // its children follow it
+    memmove(t.blocks + g, t.blocks + g + k, (size_t)(end - g - k) * sizeof t.blocks[0]);
+    memmove(c.d->origin + g, c.d->origin + g + k, (size_t)(end - g - k) * sizeof c.d->origin[0]);
+    for (int j = g; j < end - k; ++j) if (t.blocks[j].group >= g + k) t.blocks[j].group = (int16_t)(t.blocks[j].group - k);
+    memset(t.blocks + end - k, 0, (size_t)k * sizeof t.blocks[0]);
+    for (int j = end - k; j < end; ++j) c.d->origin[j] = Origin{-1, -1};
+    for (int s = 0; s < t.nScreens; ++s) if (&t.screens[s] != &sc && t.screens[s].first > g) t.screens[s].first = (uint16_t)(t.screens[s].first - k);
+    sc.n = (uint8_t)(sc.n - k);
+    t.nBlocks = (uint16_t)(end - k);
+}
+
+// Draft mode (plan decision 1): a block failing an engine rule is recorded at its origin and dropped, and the same index
+// checked again; then the totals, the second of a kind recorded and dropped until they hold.
+__attribute__((noinline)) void draftEngine(Ctx& c, Screen& sc) {
+    auto drop = [&](int i) {
+        const Origin o = c.d->origin[sc.first + i];
+        note(*c.d, c.why, c.path, c.screen, o.item, o.child, "");
+        dropBlock(c, sc, i);
+    };
+    for (int i = 0; i < sc.n;) {
+        if (engineBlock(c, sc, i)) ++i;
+        else drop(i);
+    }
+    for (int bad = -1; !engineTotals(c, sc, bad);) drop(bad);
 }
 
 bool addString(Ctx& c, const char* s, uint16_t& at) {
@@ -923,51 +967,56 @@ uint32_t tapViews(const Theme& t, int bi, const v2data::Mode* views, int nViews)
     return mask;
 }
 
-// The tap rules of one loaded screen (plan decision 8), run after every screen is read. Stage 6b (plan decision 4): on an
-// engine screen with two or more exclusive views, the taps are counted per view (the most in any one view must fit).
-bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
-    const Screen& sc = t.screens[s];
-    v2data::Mode views[8];   // the engine's exclusive views (none off an engine screen)
+// The engine's exclusive views on screen sc (stage 6b plan decision 4), or 0 when it has fewer than two (every tap block
+// counts: today's total).
+int tapViewList(const Screen& sc, v2data::Mode (&views)[8]) {
     int nViews = 0;
     for (int m = v2data::M_NONE + 1; sc.engine < C_N && m < v2data::M_N && nViews < 8; ++m)
         if (v2data::viewOf((v2data::Mode)m) == m && v2data::engineOf((v2data::Mode)m) == sc.engine) views[nViews++] = (v2data::Mode)m;
-    if (nViews < 2) nViews = 0;   // fewer than two views: every tap block counts (today's total)
-    int taps = 0, holds = 0, perView[8] = {};
-    for (int i = 0; i < sc.n; ++i) {
-        const Block& b = t.blocks[sc.first + i];
-        const bool tap = b.tap.kind || b.hold.kind;
-        if (b.type != B_LIST && (b.tap.kind == v2nav::ACT_OPEN_ROW || b.hold.kind == v2nav::ACT_OPEN_ROW))
-            return say(why, whyCap, "screen \"%s\": block %d: open needs a list", sc.id, i);
-        if (b.type != B_LIST && (b.tap.kind == v2nav::ACT_SELECT || b.hold.kind == v2nav::ACT_SELECT))
-            return say(why, whyCap, "screen \"%s\": block %d: select needs a list", sc.id, i);
-        if ((b.tap.kind == v2nav::ACT_PAGE || b.hold.kind == v2nav::ACT_PAGE) && listOf(t, s) < 0)
-            return say(why, whyCap, "screen \"%s\": block %d: page needs a list", sc.id, i);
-        if (b.type == B_LIST) {   // the list owns every press on it (plan decision 5): no tap block over it
-            for (int j = 0; j < sc.n; ++j) {
-                const Block& o = t.blocks[sc.first + j];
-                if (j != i && (o.tap.kind || o.hold.kind) && overlaps(o.r, b.r))
-                    return say(why, whyCap, "screen \"%s\": block %d: list overlaps block %d's tap", sc.id, i, j);
-            }
-        }
-        if (b.type == B_BUTTON && !b.tap.kind) return say(why, whyCap, "screen \"%s\": a button needs on_tap", sc.id);
-        if (tap && (b.r.w < v2lim::MIN_TAP || b.r.h < v2lim::MIN_TAP)) return say(why, whyCap, "screen \"%s\": block %d: taps need 44x44", sc.id, i);
-        const Action both[2] = {b.tap, b.hold};
-        for (const Action& a : both) {
-            const int to = v2nav::target(t, s, a);
-            if (a.kind == v2nav::ACT_GO && to >= 0 && t.wraps(to) == C_DETAIL)   // stage 6a: the engine Detail too
-                return say(why, whyCap, "screen \"%s\": block %d: go:detail needs a row (stage 4)", sc.id, i);
-        }
-        if (tap && b.group >= 0) {
-            const Block& g = t.blocks[b.group];
-            if (g.tap.kind || g.hold.kind) return say(why, whyCap, "screen \"%s\": a group with on_tap cannot hold taps", sc.id);
-        }
-        if (tap && b.type != B_LIST) {     // a list's rows are not in the hit list (the runner routes presses on it)
-            ++taps;
-            const uint32_t in = nViews ? tapViews(t, sc.first + i, views, nViews) : 0;
-            for (int v = 0; v < nViews; ++v) perView[v] += (in >> v) & 1u;
-        }
-        holds += b.hold.kind != 0;
+    return nViews < 2 ? 0 : nViews;
+}
+// One block's tap rules (i: screen-relative); it is counted into taps, holds and perView first (only the totals read them).
+bool tapBlock(const Theme& t, int s, int i, int& taps, int& holds, int (&perView)[8], const v2data::Mode* views, int nViews,
+              char* why, size_t whyCap) {
+    const Screen& sc = t.screens[s];
+    const Block& b = t.blocks[sc.first + i];
+    const bool tap = b.tap.kind || b.hold.kind;
+    if (tap && b.type != B_LIST) {     // a list's rows are not in the hit list (the runner routes presses on it)
+        ++taps;
+        const uint32_t in = nViews ? tapViews(t, sc.first + i, views, nViews) : 0;
+        for (int v = 0; v < nViews; ++v) perView[v] += (in >> v) & 1u;
     }
+    holds += b.hold.kind != 0;
+    if (b.type != B_LIST && (b.tap.kind == v2nav::ACT_OPEN_ROW || b.hold.kind == v2nav::ACT_OPEN_ROW))
+        return say(why, whyCap, "screen \"%s\": block %d: open needs a list", sc.id, i);
+    if (b.type != B_LIST && (b.tap.kind == v2nav::ACT_SELECT || b.hold.kind == v2nav::ACT_SELECT))
+        return say(why, whyCap, "screen \"%s\": block %d: select needs a list", sc.id, i);
+    if ((b.tap.kind == v2nav::ACT_PAGE || b.hold.kind == v2nav::ACT_PAGE) && listOf(t, s) < 0)
+        return say(why, whyCap, "screen \"%s\": block %d: page needs a list", sc.id, i);
+    if (b.type == B_LIST) {   // the list owns every press on it (plan decision 5): no tap block over it
+        for (int j = 0; j < sc.n; ++j) {
+            const Block& o = t.blocks[sc.first + j];
+            if (j != i && (o.tap.kind || o.hold.kind) && overlaps(o.r, b.r))
+                return say(why, whyCap, "screen \"%s\": block %d: list overlaps block %d's tap", sc.id, i, j);
+        }
+    }
+    if (b.type == B_BUTTON && !b.tap.kind) return say(why, whyCap, "screen \"%s\": a button needs on_tap", sc.id);
+    if (tap && (b.r.w < v2lim::MIN_TAP || b.r.h < v2lim::MIN_TAP)) return say(why, whyCap, "screen \"%s\": block %d: taps need 44x44", sc.id, i);
+    const Action both[2] = {b.tap, b.hold};
+    for (const Action& a : both) {
+        const int to = v2nav::target(t, s, a);
+        if (a.kind == v2nav::ACT_GO && to >= 0 && t.wraps(to) == C_DETAIL)   // stage 6a: the engine Detail too
+            return say(why, whyCap, "screen \"%s\": block %d: go:detail needs a row (stage 4)", sc.id, i);
+    }
+    if (tap && b.group >= 0) {
+        const Block& g = t.blocks[b.group];
+        if (g.tap.kind || g.hold.kind) return say(why, whyCap, "screen \"%s\": a group with on_tap cannot hold taps", sc.id);
+    }
+    return true;
+}
+// The screen's totals: one on_hold, then at most MAX_TAPS (per view: the most that can show together).
+bool tapTotals(const Theme& t, int s, int taps, int holds, const int (&perView)[8], int nViews, char* why, size_t whyCap) {
+    const Screen& sc = t.screens[s];
     if (holds > 1) return say(why, whyCap, "screen \"%s\": more than one on_hold", sc.id);
     if (nViews) {   // the most taps that can show together
         taps = 0;
@@ -975,6 +1024,47 @@ bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
     }
     if (taps > v2lim::MAX_TAPS) return say(why, whyCap, "screen \"%s\": too many taps", sc.id);
     return true;
+}
+// The tap rules of one loaded screen (plan decision 8), run after every screen is read: each block in order, then the
+// totals. Stage 6b (plan decision 4): on an engine screen with two or more exclusive views, the taps are counted per view
+// (the most in any one view must fit).
+bool tapRules(const Theme& t, int s, char* why, size_t whyCap) {
+    v2data::Mode views[8];   // the engine's exclusive views (none off an engine screen)
+    const int nViews = tapViewList(t.screens[s], views);
+    int taps = 0, holds = 0, perView[8] = {};
+    for (int i = 0; i < t.screens[s].n; ++i)
+        if (!tapBlock(t, s, i, taps, holds, perView, views, nViews, why, whyCap)) return false;
+    return tapTotals(t, s, taps, holds, perView, nViews, why, whyCap);
+}
+// Draft mode (plan decision 1): every block's first tap problem recorded at its origin in the screen's file, then each
+// total that fails (both, when there are two holds and too many taps). Nothing is dropped.
+__attribute__((noinline)) void draftTaps(const Theme& t, Draft& d, int s, char* why, size_t whyCap) {
+    char path[32];
+    snprintf(path, sizeof path, "screens/%.15s.json", t.screens[s].id);
+    v2data::Mode views[8];
+    const int nViews = tapViewList(t.screens[s], views);
+    int taps = 0, holds = 0, perView[8] = {};
+    for (int i = 0; i < t.screens[s].n; ++i)
+        if (!tapBlock(t, s, i, taps, holds, perView, views, nViews, why, whyCap)) {
+            const Origin o = d.origin[t.screens[s].first + i];
+            note(d, why, path, s, o.item, o.child, "");
+        }
+    if (!tapTotals(t, s, taps, holds, perView, nViews, why, whyCap)) {
+        note(d, why, path, s, -1, -1, "");
+        if (holds > 1 && !tapTotals(t, s, taps, 0, perView, nViews, why, whyCap)) note(d, why, path, s, -1, -1, "");
+    }
+}
+// Draft mode: every screen not reachable from start, in manifest order, in strict's words, at its file.
+__attribute__((noinline)) void draftReach(const Theme& t, Draft& d, char* why, size_t whyCap) {
+    bool seen[v2lim::MAX_SCREENS];
+    v2nav::reachable(t, seen);
+    for (int i = 0; i < t.nScreens; ++i) {
+        if (seen[i]) continue;
+        char path[32];
+        snprintf(path, sizeof path, "screens/%.15s.json", t.screens[i].id);
+        say(why, whyCap, "screen \"%s\" cannot be reached from \"%s\"", t.screens[i].id, t.screens[t.start].id);
+        note(d, why, path, i, -1, -1, "");
+    }
 }
 
 // The whole-set rule, per loaded screen: each engine screen once (a plain screen wraps none).
@@ -1312,28 +1402,33 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
         sc.first = out.nBlocks;
         sc.n = (uint8_t)k;
         out.nBlocks = (uint16_t)(out.nBlocks + k);
-        if (!engineOnce(c, sc, used) || !engineRules(c, sc)) return caught(c, -1, -1, "");   // draft: the first only (Task 4)
+        if (!d) {
+            if (!engineOnce(c, sc, used) || !engineRules(c, sc)) return false;
+        } else {                                       // draft: engine-once listed (the screen kept), then draftEngine
+            if (!engineOnce(c, sc, used)) caught(c, -1, -1, "engine");
+            draftEngine(c, sc);
+        }
     }
     if (setTotal) memset(out.blocks + c.cap, 0, (size_t)setTotal * sizeof out.blocks[0]);
     for (int k = 0; k < C_N; ++k)
         if (!used[k]) {
             say(why, whyCap, "engine screen \"%s\" missing", kKinds[k]);
-            if (d) note(*d, why, "", -1, -1, -1, "");
-            return d != nullptr;                       // draft: drawable; the first only (Task 4)
+            if (!d) return false;
+            note(*d, why, "", -1, -1, -1, "");         // draft: each one, naming no file (a screen to add, or an engine key)
         }
     out.menu = (uint8_t)(sawMenu ? mn : out.screenFor(C_MENU));
     // --- navigation: tap rules per screen in manifest order, then reachability ---
-    for (int i = 0; i < out.nScreens; ++i)
-        if (!tapRules(out, i, why, whyCap)) {
-            if (d) note(*d, why, "", i, -1, -1, "");
-            return d != nullptr;                       // draft: the first only (Task 4)
-        }
-    const int lost = v2nav::unreachable(out);
-    if (lost >= 0) {
-        say(why, whyCap, "screen \"%s\" cannot be reached from \"%s\"", out.screens[lost].id, out.screens[out.start].id);
-        if (d) note(*d, why, "", lost, -1, -1, "");
-        return d != nullptr;                           // draft: the first only (Task 4)
+    // (draft: menu is 0xFF, no screen, when the menu engine screen is missing and no "menu" key names one)
+    if (d) {                                           // draft: every problem listed, nothing dropped
+        for (int i = 0; i < out.nScreens; ++i) draftTaps(out, *d, i, why, whyCap);
+        draftReach(out, *d, why, whyCap);
+        return true;
     }
+    for (int i = 0; i < out.nScreens; ++i)
+        if (!tapRules(out, i, why, whyCap)) return false;
+    const int lost = v2nav::unreachable(out);
+    if (lost >= 0)
+        return say(why, whyCap, "screen \"%s\" cannot be reached from \"%s\"", out.screens[lost].id, out.screens[out.start].id);
     return true;
 }
 

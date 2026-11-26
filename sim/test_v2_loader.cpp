@@ -1682,16 +1682,17 @@ static void draft_files_list_all() {
         {"screens/mesh.json missing", "screens/mesh.json", 4, ""},
         {"", "screens/omens.json", 5, "engine"},
         {"engine screen \"mesh\" missing", "", -1, ""},
+        {"engine screen \"omens\" missing", "", -1, ""},   // Task 4: every missing engine screen
     };
     const std::string badEngine = std::string("screen \"omens\": bad engine \"grimoire\" ") + kEngineList;
     want[3].reason = badEngine.c_str();
-    bool all = D.n == 5;
-    for (int i = 0; all && i < 5; ++i)
+    bool all = D.n == 6;
+    for (int i = 0; all && i < 6; ++i)
         all = !strcmp(D.p[i].reason, want[i].reason) && !strcmp(D.p[i].file, want[i].file) && D.p[i].screen == want[i].screen &&
               !strcmp(D.p[i].key, want[i].key) && D.p[i].item == -1 && D.p[i].child == -1;
     std::string got;
     for (int i = 0; i < D.n; ++i) got += std::string(" \"") + D.p[i].reason + "\"@" + D.p[i].file + "/" + D.p[i].key;
-    expect(drawable && all, "draft_files_list_all: 5 problems, each at its file, screen and key (got" + got + ")");
+    expect(drawable && all, "draft_files_list_all: 6 problems, each at its file, screen and key (got" + got + ")");
     expect(TD.screens[2].n > 0 && TD.screens[4].n == 0 && TD.screens[5].n > 0 && TD.screens[5].engine == C_N,
            "draft_files_list_all: codex and omens keep their blocks (omens as a plain screen), mesh has none");
 }
@@ -1859,6 +1860,112 @@ static void draft_wrong_type_skipped() {
            "draft_wrong_type_skipped: a rule then a cut in item 2: two problems there, items 0 and 1 kept (got" + problems() + ")");
 }
 
+// Stage b1 Task 4: the screen and graph rules. Plan decision 1: an engine rule failure drops the block (listed); tap and
+// navigation rules, engine-once, missing engine screens and reachability are listed and nothing is dropped. A problem tied
+// to a screen names its file; one tied to a block also its item (child) there. A missing engine screen names no file ("").
+static bool everyScreenLoaded(const Theme& t) {   // every screen read (n > 0), in order, blocks contiguous, and menu set
+    int at = 0;
+    for (int s = 0; s < t.nScreens; ++s) {
+        if (t.screens[s].first != at || t.screens[s].n == 0) return false;
+        at += t.screens[s].n;
+    }
+    return at == t.nBlocks && t.menu == t.screenFor(C_MENU);
+}
+static void draft_engine_rule_drops() {
+    const std::string radar = "{\"type\":\"radar\",\"rect\":[188,100,209,209]}";
+    Files f = withScan(v2min::scanGo() + "," + radar + "," + radar);
+    f["screens/codex.json"] = v2min::engineFile("codex", v2min::codexOpen() + "," + blk("map", 328, 52, 144, 168));
+    char why[160]; const bool ok = run(f, why, sizeof why);
+    const bool drawable = draftOf(f);
+    expect(!ok && drawable && D.n == 2 && !strcmp(why, "screen \"scan\": more than one radar") && !strcmp(D.p[0].reason, why) &&
+               isProblem(0, "screens/scan.json", 10, -1, "") && D.p[0].screen == 0 &&
+               !strcmp(D.p[1].reason, "screen \"codex\": block 1: map needs the domain screen") && isProblem(1, "screens/codex.json", 1, -1, "") &&
+               D.p[1].screen == 2,
+           "draft_engine_rule_drops: scan's second radar (item 10) and codex's map (item 1) listed (got" + problems() + ")");
+    const Screen& scan = TD.screens[0];
+    const Screen& codex = TD.screens[2];
+    int radars = 0;
+    for (int i = 0; i < scan.n; ++i) radars += TD.blocks[scan.first + i].type == B_RADAR;
+    bool origins = true;
+    for (int i = 0; origins && i < scan.n; ++i) origins = D.origin[scan.first + i].item == i && D.origin[scan.first + i].child == -1;
+    origins = origins && codex.n == 1 && TD.blocks[codex.first].type == B_LIST && D.origin[codex.first].item == 0;
+    bool none = true;
+    for (int i = TD.nBlocks; none && i < v2lim::MAX_BLOCKS; ++i) none = D.origin[i].item == -1 && TD.blocks[i].type == B_NONE;
+    expect(scan.n == 10 && radars == 1 && origins && none && everyScreenLoaded(TD),
+           "draft_engine_rule_drops: both blocks gone, scan and codex otherwise intact, every later screen loaded, nothing past nBlocks");
+}
+static void draft_engine_rule_drops_group() {   // a group holding an engine-only block: the child goes, the group stays
+    const std::string grp = "{\"type\":\"group\",\"rect\":[0,100,480,100],\"blocks\":[" + text(0, 0, 60, 12, "G0") + "," +
+                            blk("map", 0, 10, 144, 80) + "," + text(0, 0, 60, 12, "G2") + "]}";
+    Files f = withScan(grp + "," + goGroup() + "," + text(8, 8, 60, 12, "Z"));
+    char why[160]; run(f, why, sizeof why);
+    const bool drawable = draftOf(f);
+    expect(drawable && D.n == 1 && isProblem(0, "screens/scan.json", 0, 1, "") && !strcmp(D.p[0].reason, why) &&
+               !strcmp(why, "screen \"scan\": block 2: map needs the domain screen"),
+           "draft_engine_rule_drops_group: one problem at item 0, child 1 (got" + problems() + ")");
+    const Screen& sc = TD.screens[0];
+    bool kept = sc.n == 14 && TD.blocks[sc.first].type == B_GROUP && TD.blocks[sc.first + 1].group == sc.first &&
+                TD.blocks[sc.first + 2].group == sc.first && !strcmp(TD.str(TD.blocks[sc.first + 2].str), "G2") &&
+                D.origin[sc.first + 2].item == 0 && D.origin[sc.first + 2].child == 2 &&
+                TD.blocks[sc.first + 3].type == B_GROUP && D.origin[sc.first + 3].item == 1;
+    for (int k = 0; kept && k < 9; ++k) kept = TD.blocks[sc.first + 4 + k].group == sc.first + 3 && D.origin[sc.first + 4 + k].child == k;
+    expect(kept && D.origin[sc.first + 13].item == 2 && everyScreenLoaded(TD),
+           "draft_engine_rule_drops_group: group indices and origins shifted down by one");
+}
+static void draft_taps_listed_not_dropped() {
+    const std::string small = "{\"type\":\"button\",\"rect\":[0,0,40,40],\"label\":\"B\",\"on_tap\":\"back\"},"
+                              "{\"type\":\"button\",\"rect\":[100,0,40,40],\"label\":\"B\",\"on_tap\":\"back\"}";
+    Files f = v2min::files(manifest(allIds()), {{"menu", v2min::filler() + "," + small}});
+    char why[160]; const bool ok = run(f, why, sizeof why);
+    const bool drawable = draftOf(f);
+    const int m = 3;
+    expect(!ok && drawable && D.n == 2 && !strcmp(D.p[0].reason, why) && !strcmp(why, "screen \"menu\": block 1: taps need 44x44") &&
+               isProblem(0, "screens/menu.json", 1, -1, "") && D.p[0].screen == m &&
+               !strcmp(D.p[1].reason, "screen \"menu\": block 2: taps need 44x44") && isProblem(1, "screens/menu.json", 2, -1, ""),
+           "draft_taps_listed_not_dropped: two problems, at menu items 1 and 2 (got" + problems() + ")");
+    expect(TD.screens[m].n == 3 && TD.blocks[TD.screens[m].first + 2].type == B_BUTTON && everyScreenLoaded(TD),
+           "draft_taps_listed_not_dropped: both buttons kept");
+}
+static void draft_all_missing_engines() {
+    const std::string scan = "{\"type\":\"button\",\"rect\":[0,52,44,44],\"label\":\"B\",\"on_tap\":\"go:codex\"},"
+                             "{\"type\":\"button\",\"rect\":[52,52,44,44],\"label\":\"B\",\"on_tap\":\"go:menu\"}";
+    Files f = v2min::files(manifest("\"scan\",\"codex\",\"menu\""), {{"scan", scan}});
+    char why[160]; const bool ok = run(f, why, sizeof why);
+    const bool drawable = draftOf(f);
+    bool all = !ok && drawable && D.n == 8 && !strcmp(D.p[0].reason, why);
+    int k = 0;
+    for (int c = 0; all && c < C_N; ++c) {
+        if (c == C_SCAN || c == C_CODEX || c == C_MENU) continue;
+        all = !strcmp(D.p[k].reason, (std::string("engine screen \"") + kindName((ScreenKind)c) + "\" missing").c_str()) &&
+              isProblem(k, "", -1, -1, "") && D.p[k].screen == -1;
+        ++k;
+    }
+    expect(all, "draft_all_missing_engines: eight problems in kKinds order, no file (got" + problems() + ")");
+    expect(TD.menu == 2 && everyScreenLoaded(TD), "draft_all_missing_engines: the three screens loaded, menu = the menu screen");
+}
+static void draft_all_unreachable() {
+    Files f = v2min::files(manifest(allIds() + ",\"p1\",\"p2\",\"p3\""));
+    for (const char* id : {"p1", "p2", "p3"}) f[std::string("screens/") + id + ".json"] = "{\"blocks\":[" + v2min::filler() + "]}";
+    char why[160]; const bool ok = run(f, why, sizeof why);
+    const bool drawable = draftOf(f);
+    bool all = !ok && drawable && D.n == 3 && !strcmp(D.p[0].reason, why);
+    for (int i = 0; all && i < 3; ++i) {
+        const std::string id = "p" + std::to_string(i + 1);
+        all = !strcmp(D.p[i].reason, ("screen \"" + id + "\" cannot be reached from \"scan\"").c_str()) &&
+              isProblem(i, ("screens/" + id + ".json").c_str(), -1, -1, "") && D.p[i].screen == 11 + i;
+    }
+    expect(all && everyScreenLoaded(TD), "draft_all_unreachable: p1, p2, p3 in manifest order, each at its file (got" + problems() + ")");
+}
+static void draft_engine_twice_listed() {
+    Files f = v2min::files(manifest(allIds() + ",\"dup\""));
+    f["screens/dup.json"] = v2min::engineFile("codex", v2min::filler());
+    char why[160]; const bool ok = run(f, why, sizeof why);
+    const bool drawable = draftOf(f);
+    expect(!ok && drawable && D.n == 2 && !strcmp(D.p[0].reason, why) && isProblem(0, "screens/dup.json", -1, -1, "engine") && D.p[0].screen == 11 &&
+               !strcmp(D.p[1].reason, "screen \"dup\" cannot be reached from \"scan\"") && TD.screens[11].n == 1 && everyScreenLoaded(TD),
+           "draft_engine_twice_listed: dup listed at its engine key, kept, then unreachable (got" + problems() + ")");
+}
+
 int main() {
     valid_theme_loads(); min_fixture_loads(); start_not_first(); kind_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
@@ -1877,6 +1984,8 @@ int main() {
     draft_manifest_lists_all(); draft_files_list_all(); draft_manifest_syntax_once(); draft_missing_manifest();
     draft_bad_block_dropped(); draft_bad_child_drops_group(); draft_dropped_block_leaves_nothing(); draft_syntax_error_mid_file();
     draft_problem_cap(); draft_include_unknown_set(); draft_wrong_type_skipped();
+    draft_engine_rule_drops(); draft_engine_rule_drops_group(); draft_taps_listed_not_dropped(); draft_all_missing_engines();
+    draft_all_unreachable(); draft_engine_twice_listed();
     expect(drafts > 400, "draft invariant checked on " + std::to_string(drafts) + " loads");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

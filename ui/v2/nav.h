@@ -120,12 +120,12 @@ inline int target(const v2theme::Theme& t, int screen, const v2theme::Action& a)
     return -1;
 }
 
-// The first screen (manifest order) not reachable from start through its blocks' actions (go, menu, filter, a row's
-// open, ...), or -1. Only blocks' actions lead anywhere (an engine Menu's six tile buttons, go:echoes ... go:aspect, are
-// its only edges to those screens; Detail's are the lists' open rows; sim/test_v2_nav reach_engine_menu, reach_go_and_open_only).
-inline int unreachable(const v2theme::Theme& t) {
-    bool seen[v2lim::MAX_SCREENS] = {};
+// seen[i]: screen i is reachable from start through its blocks' actions (go, menu, filter, a row's open, ...). Only blocks'
+// actions lead anywhere (an engine Menu's six tile buttons, go:echoes ... go:aspect, are its only edges to those screens;
+// Detail's are the lists' open rows; sim/test_v2_nav reach_engine_menu, reach_go_and_open_only). Entries past nScreens: false.
+inline void reachable(const v2theme::Theme& t, bool (&seen)[v2lim::MAX_SCREENS]) {
     int queue[v2lim::MAX_SCREENS], head = 0, tail = 0;
+    for (bool& s : seen) s = false;
     seen[t.start] = true;
     queue[tail++] = t.start;
     while (head < tail) {
@@ -138,6 +138,12 @@ inline int unreachable(const v2theme::Theme& t) {
             visit(target(t, s, b.hold));
         }
     }
+}
+
+// The first screen (manifest order) not reachable from start (reachable()), or -1.
+inline int unreachable(const v2theme::Theme& t) {
+    bool seen[v2lim::MAX_SCREENS];
+    reachable(t, seen);
     for (int i = 0; i < t.nScreens; ++i) if (!seen[i]) return i;
     return -1;
 }

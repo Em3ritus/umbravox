@@ -245,11 +245,32 @@ static void unreachable_names_detail() {
             "unreachable_names_detail: codex and domain lists without on_tap");
 }
 
+// Stage b1 Task 4: reachable() is unreachable()'s walk; the first screen it leaves unseen is the one unreachable() names.
+static void reachable_matches_unreachable() {
+    const Files cases[] = {shape(), engineReach(""), engineReach("go:codex"), openReach(false), engineMenu(0), engineMenu(5),
+                           withAbout(button(0, 0, 100, 44, "back")), aboutReachable(button(0, 0, 100, 44, "back"))};
+    bool all = true;
+    int lost = 0;
+    for (const Files& c : cases) {
+        Files f = c;
+        char why[96];
+        run(f, why);
+        bool seen[v2lim::MAX_SCREENS];
+        reachable(T, seen);
+        int first = -1;
+        for (int i = 0; i < T.nScreens && first < 0; ++i) if (!seen[i]) first = i;
+        all = all && first == unreachable(T) && seen[T.start];
+        lost += first >= 0;
+    }
+    expect(all && lost >= 4, "reachable_matches_unreachable: the first unseen screen is unreachable()'s, on eight fixtures (" + std::to_string(lost) + " lose one)");
+}
+
 int main() {
     parse_actions(); reachable_min_shape(); unreachable_reported(); tap_size();
     taps_limit_plain(); one_hold(); button_needs_tap();
     reach_engine(); reach_open(); reach_engine_menu();
     reach_go_and_open_only(); unreachable_names_omens(); unreachable_names_detail();
+    reachable_matches_unreachable();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
