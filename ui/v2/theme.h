@@ -163,7 +163,16 @@ struct Problem {
     char reason[160];   // exactly the line strict load would give
 };
 struct Origin { int16_t item, child; };   // per Theme block: where it came from in its file (-1, -1 for none)
-struct Draft { Problem p[kMaxProblems]; uint8_t n; bool more; Origin origin[v2lim::MAX_BLOCKS]; };
+// The loader's working state during a draft load (not for the caller). It lives here, not in the loader's per-file
+// context, so load() pays nothing on the stack for draft mode.
+struct DraftWork {
+    int8_t screen = -1;       // the file's Theme screen index (-1 for a set)
+    int16_t failChild = -1;   // the child (index in its group) a block rule failed in, or -1
+    bool included = false;    // the item just parsed was an include (its copies' origin)
+    bool ended = false;       // a syntax error ended the manifest (already recorded)
+    char failKey[16] = {};    // the key being read when a block rule failed
+};
+struct Draft { Problem p[kMaxProblems]; uint8_t n; bool more; Origin origin[v2lim::MAX_BLOCKS]; DraftWork w; };
 // Checks every rule load() checks, in the same order, records each problem instead of stopping, and fills out with
 // everything that can be drawn. True when out is drawable (theme.json read as an object and at least one screen listed);
 // false otherwise, with the reason in d.p[0]. Never decides acceptance: only load() does.

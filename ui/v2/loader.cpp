@@ -188,17 +188,14 @@ struct Ctx {
     uint8_t inks = 0;                              // the block being parsed: the "inks" names it gave (bit i: panel, edge, grid, ring, text, dim,
                                                    // cross, dot)
     Color padInk[2] = {};                          // ... and its cross and dot (a touchpad's only; the map's inks hold the other six)
-    Draft* d = nullptr;                            // draft mode only (loadDraft); nullptr for load()
-    int8_t screen = -1;                            // draft: the file's Theme screen index (-1 for a set)
-    char failKey[16] = {};                         // draft: the key being read when a block rule failed
-    int16_t failChild = -1;                        // draft: ... and the child (index in its group) it failed in, or -1
-    bool included = false;                         // draft: the item just parsed was an include (its copies' origin)
+    Draft* d = nullptr;                            // draft mode only (loadDraft); nullptr for load(). Draft-only state lives in
+                                                   // d->w, not here, so load()'s stack grows by this pointer only
 };
 
 // A problem caught in a set or screen file: false for load() (it stops); in draft mode, recorded and true (carry on).
 bool caught(Ctx& c, int item, int child, const char* key) {
     if (!c.d) return false;
-    note(*c.d, c.why, c.path, c.screen, item, child, key);
+    note(*c.d, c.why, c.path, c.d->w.screen, item, child, key);
     return true;
 }
 const char* const kRowColour[2] = {"band", "conf"};
@@ -282,10 +279,12 @@ void dropBlock(Ctx& c, Screen& sc, int i) {
 
 // Draft mode (plan decision 1): a block failing an engine rule is recorded at its origin and dropped, and the same index
 // checked again; then the totals, the second of a kind recorded and dropped until they hold.
+// Only the failing block goes, even a group's child: by now every block is placed and independent. A parse-time failure
+// in a child drops its whole group instead (draftItem), since undoing part of a group means rewinding inside it. Both on purpose.
 __attribute__((noinline)) void draftEngine(Ctx& c, Screen& sc) {
     auto drop = [&](int i) {
         const Origin o = c.d->origin[sc.first + i];
-        note(*c.d, c.why, c.path, c.screen, o.item, o.child, "");
+        note(*c.d, c.why, c.path, c.d->w.screen, o.item, o.child, "");
         dropBlock(c, sc, i);
     };
     for (int i = 0; i < sc.n;) {
@@ -683,7 +682,7 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
         if (!r.arrayBegin()) return jsonFail(c.why, c.whyCap, c.path, r);
         for (int ci = 0; r.nextItem(); ++ci)
             if (!parseBlock(c, r, n, true)) {
-                if (c.d) c.failChild = (int16_t)ci;
+                if (c.d) c.d->w.failChild = (int16_t)ci;
                 return false;
             }
         return r.ok() || jsonFail(c.why, c.whyCap, c.path, r);
@@ -711,7 +710,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     uint64_t seen = 0;
     if (!r.objectBegin()) return jsonFail(c.why, c.whyCap, c.path, r);
     while (r.nextKey(key, sizeof key)) {
-        if (c.d) snprintf(c.failKey, sizeof c.failKey, "%.15s", key);   // Problem::key: 15 chars
+        if (c.d) snprintf(c.d->w.failKey, sizeof c.d->w.failKey, "%.15s", key);   // Problem::key: 15 chars
         const int ki = pick(key, kKeys, kNKeys);
         if (ki < 0) return say(c.why, c.whyCap, "%s: unknown key \"%s\"", c.path, key);
         const uint64_t k = 1ull << ki;
@@ -719,7 +718,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         seen |= k;
         if (!blockKey(c, r, k, b, bi, n, type, sizeof type, cls, sizeof cls, include, sizeof include, inGroup)) return false;
     }
-    if (c.d) c.failKey[0] = 0;                     // the rules below are checked after the keys
+    if (c.d) c.d->w.failKey[0] = 0;                     // the rules below are checked after the keys
     if (!r.ok()) return jsonFail(c.why, c.whyCap, c.path, r);
 
     if (seen & K_INCLUDE) {
@@ -737,7 +736,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
             if (cp.group >= 0) cp.group = (int16_t)(base + cp.group);   // set blocks keep set-relative group indices
             c.out.blocks[c.first + n++] = cp;
         }
-        if (c.d) c.included = true;
+        if (c.d) c.d->w.included = true;
         return true;
     }
     if (!(seen & K_TYPE)) return say(c.why, c.whyCap, "%s: missing \"type\"", c.label);
@@ -827,7 +826,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         for (int k = bi + 1; k < n; ++k) {
             Block& ch = c.out.blocks[c.first + k];
             if (ch.r.x + ch.r.w > b.r.w || ch.r.y + ch.r.h > b.r.h) {
-                if (c.d) c.failChild = (int16_t)(k - bi - 1);
+                if (c.d) c.d->w.failChild = (int16_t)(k - bi - 1);
                 return say(c.why, c.whyCap, "%s: block %d: outside its group", c.label, k);
             }
             ch.r.x = (int16_t)(ch.r.x + b.r.x);
@@ -851,15 +850,15 @@ __attribute__((noinline)) bool draftItem(Ctx& c, v2json::Reader& r, int& n, int 
     const v2json::Reader mark = r;
     const int at = n;
     const uint16_t strings = c.out.nStrings, cells = c.out.nCells;
-    c.failKey[0] = 0;
-    c.failChild = -1;
-    c.included = false;
+    c.d->w.failKey[0] = 0;
+    c.d->w.failChild = -1;
+    c.d->w.included = false;
     if (parseBlock(c, r, n, false)) {
         for (int j = at; !c.isSet && j < n; ++j)
-            c.d->origin[c.first + j] = c.included || j == at ? Origin{(int16_t)item, -1} : Origin{(int16_t)item, (int16_t)(j - at - 1)};
+            c.d->origin[c.first + j] = c.d->w.included || j == at ? Origin{(int16_t)item, -1} : Origin{(int16_t)item, (int16_t)(j - at - 1)};
         return true;
     }
-    note(*c.d, c.why, c.path, c.screen, item, c.failChild, c.failKey);
+    note(*c.d, c.why, c.path, c.d->w.screen, item, c.d->w.failChild, c.d->w.failKey);
     memset(c.out.blocks + c.first + at, 0, (size_t)(n - at) * sizeof c.out.blocks[0]);
     n = at;
     memset(c.out.strings + strings, 0, (size_t)(c.out.nStrings - strings));
@@ -872,7 +871,7 @@ __attribute__((noinline)) bool draftItem(Ctx& c, v2json::Reader& r, int& n, int 
     if (r.skip()) return true;                     // valid JSON (a wrong type or a too-long string counts): carry on
     if (!syntax) {                                 // a rule failed first; the syntax error later in the item is its own problem
         jsonFail(c.why, c.whyCap, c.path, r);
-        note(*c.d, c.why, c.path, c.screen, item, -1, "");
+        note(*c.d, c.why, c.path, c.d->w.screen, item, -1, "");
     }
     return false;
 }
@@ -1191,7 +1190,6 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
     long format = 0;
     bool sawFormat = false, sawBoard = false, sawName = false, sawAuthor = false, sawStart = false, sawScreens = false;
     bool sawSets = false, sawMenu = false, sawArt = false, sawFonts = false;
-    bool ended = false;                                // draft: a syntax error ended the manifest (already recorded)
     if (!r.objectBegin()) {
         jsonFail(why, whyCap, "theme.json", r);
         if (d) note(*d, why, "theme.json", -1, -1, -1, "");
@@ -1232,18 +1230,18 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
         } else if (seen == &sawArt) {
             if (!fileList(r, out.art, out.nArt, v2lim::MAX_ART_FILES, ".art", "art", "too many art files", why, whyCap, d, key)) {
                 if (!d) return false;
-                if (!r.ok()) { note(*d, why, "theme.json", -1, -1, -1, key); ended = true; break; }
+                if (!r.ok()) { note(*d, why, "theme.json", -1, -1, -1, key); d->w.ended = true; break; }
             }
         } else if (seen == &sawFonts) {
             if (!fileList(r, out.fonts, out.nFonts, v2lim::MAX_FONT_FILES, ".fnt", "font", "too many fonts", why, whyCap, d, key)) {
                 if (!d) return false;
-                if (!r.ok()) { note(*d, why, "theme.json", -1, -1, -1, key); ended = true; break; }
+                if (!r.ok()) { note(*d, why, "theme.json", -1, -1, -1, key); d->w.ended = true; break; }
             }
         } else if (seen == &sawSets) {
             if (!r.arrayBegin()) {
                 jsonFail(why, whyCap, "theme.json", r);
                 if (!d) return false;
-                note(*d, why, "theme.json", -1, -1, -1, key); ended = true; break;
+                note(*d, why, "theme.json", -1, -1, -1, key); d->w.ended = true; break;
             }
             while (r.nextItem()) {
                 char id[32];
@@ -1272,7 +1270,7 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
             if (!r.arrayBegin()) {
                 jsonFail(why, whyCap, "theme.json", r);
                 if (!d) return false;
-                note(*d, why, "theme.json", -1, -1, -1, key); ended = true; break;
+                note(*d, why, "theme.json", -1, -1, -1, key); d->w.ended = true; break;
             }
             while (r.nextItem()) {
                 char id[32];
@@ -1301,7 +1299,7 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
         if (!ok) {
             jsonFail(why, whyCap, "theme.json", r);
             if (!d) return false;
-            note(*d, why, "theme.json", -1, -1, -1, key); ended = true;
+            note(*d, why, "theme.json", -1, -1, -1, key); d->w.ended = true;
             // draft: a half-read value is not used
             if (seen == &sawName) name[0] = 0;
             else if (seen == &sawAuthor) author[0] = 0;
@@ -1310,14 +1308,14 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
             break;
         }
     }
-    if (!ended && (!r.ok() || !r.end())) {
+    if (!(d && d->w.ended) && (!r.ok() || !r.end())) {
         jsonFail(why, whyCap, "theme.json", r);
         if (!kept(d, why, "")) return false;
-        ended = true;
+        d->w.ended = true;
     }
     // Draft defaults when a check fails: no name or author, start 0, menu as if not given. After a syntax error (ended)
     // the checks only set those defaults: the keys after it were never read, so their problems would not be real.
-    auto checked = [&](const char* k) { return ended || kept(d, why, k); };   // load(): ended is false, kept() false
+    auto checked = [&](const char* k) { return (d && d->w.ended) || kept(d, why, k); };   // load(): no d, so false
     if (!sawFormat || format != 2) { say(why, whyCap, "format must be 2"); if (!checked("format")) return false; }
     if (!sawBoard || strcmp(board, "waveshare35")) { say(why, whyCap, "board must be waveshare35"); if (!checked("board")) return false; }
     if (!sawName) { say(why, whyCap, "missing \"name\""); if (!checked("name")) return false; }
@@ -1384,7 +1382,7 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
         char path[48];
         snprintf(path, sizeof path, "screens/%s.json", sc.id);
         c.path = path;
-        c.screen = (int8_t)i;
+        if (d) d->w.screen = (int8_t)i;
         if (!readFile(src, path, scratch, v2lim::MAX_SCREEN_FILE, n, why, whyCap)) {
             if (!caught(c, -1, -1, "")) return false;
             sc.first = out.nBlocks;                    // draft: the screen has no blocks
@@ -1442,6 +1440,7 @@ bool loadDraft(const Source& src, Theme& out, char* scratch, size_t scratchCap, 
     d.n = 0;
     d.more = false;
     for (Origin& o : d.origin) o = Origin{-1, -1};
+    d.w = DraftWork{};
     char why[sizeof d.p[0].reason];                    // here, not in loadImpl: load() keeps today's stack
     return loadImpl(src, out, scratch, scratchCap, why, sizeof why, &d);
 }

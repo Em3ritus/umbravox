@@ -115,7 +115,11 @@ EMSCRIPTEN_KEEPALIVE void uv2_add_file(const char* path, const uint8_t* data, in
 // 1 accepted, 0 refused (uv2_why). The device's order: v2theme::load, then v2assets::load.
 EMSCRIPTEN_KEEPALIVE int uv2_load() {
     forget();
-    if (!builtin()) { snprintf(g_why, sizeof g_why, "built-in theme failed to load"); return 0; }
+    if (!builtin()) {                              // internal: the theme is not read, so this is its one problem
+        snprintf(g_why, sizeof g_why, "built-in theme failed to load");
+        addProblem(g_why);
+        return 0;
+    }
     const v2theme::Source src{&vread, nullptr, &vsize};
     bool ok = v2theme::load(src, g_theme, g_scratch, sizeof g_scratch, g_why, sizeof g_why);
     if (ok) {
