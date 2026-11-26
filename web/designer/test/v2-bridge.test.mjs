@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './_util.mjs';
+import { createV2 } from '../v2/js/bridge.js';
 import { loadModule, walk, W, addFile, loadFiles, str, fb, fnv, ids } from './_v2wasm.mjs';
 
 let M;
@@ -65,8 +66,9 @@ test('second_load_resets: files, theme, screens, render', () => {
   assert.equal(loadFiles(demo).ok, 1);
   assert.ok(M._uv2_screen_count() > 0);
   assert.ok(fb(0, 0));
-  const c = buildCase('screen-bad-id');
-  assert.equal(loadFiles(c.files, c.io).ok, 0);
+  assert.equal(loadFiles({ 'theme.json': Buffer.from('not json') }).ok, 0);   // refused and not drawable: nothing is kept
+  assert.equal(M._uv2_drawable(), 0);
+  assert.equal(M._uv2_problem_count(), 1);
   assert.equal(M._uv2_screen_count(), 0);
   assert.equal(M._uv2_render(0, 0), 0);
   assert.equal(M._uv2_meter(0, 0), -1);
@@ -166,4 +168,66 @@ test('read_bounded: more bytes sent than the loader\'s cap is refused, never cop
   // size 0 with bytes present
   const z = loadFiles({ ...plain, 'screens/x.json': Buffer.alloc(300000, 0x20) }, { size: { 'screens/x.json': 0 }, fail: new Set() });
   assert.equal(z.ok, 0);
+});
+
+// Draft mode through the JS bridge: every refused case lists its problems, the first is the strict reason, and a
+// drawable draft renders every screen. Nothing new is enabled by a draft: ok still means strict accepted.
+const toEntries = (files, io) => new Map(Object.entries(files).map(([p, d]) => [p, {
+  bytes: io.fail.has(p) ? new Uint8Array(0) : d, size: p in io.size ? io.size[p] : d.length }]));
+
+test('draft_problems_parity: problems[0].reason is the strict reason for every refused case, none when accepted', () => {
+  const v2 = createV2(M);
+  const names = fs.readdirSync(CASES).filter((n) => n !== 'base' && fs.statSync(path.join(CASES, n)).isDirectory());
+  let drawable = 0;
+  for (const n of names) {
+    const c = buildCase(n);
+    if (c.io.fail.size) continue;                       // an unreadable file has no JS-side bytes; the C++ parity test covers it
+    const r = v2.load(toEntries(c.files, c.io));
+    assert.equal(r.ok, c.expect === 'ok', n);
+    if (r.ok) { assert.equal(r.problems.length, 0, n); assert.equal(r.drawable, true, n); continue; }
+    assert.ok(r.problems.length >= 1, n);
+    assert.equal(r.problems[0].reason, c.expect, n);
+    assert.equal(r.why, c.expect, n);
+    if (r.drawable) {
+      drawable++;
+      assert.ok(r.screens.length > 0, n);
+      for (let i = 0; i < r.screens.length; i++) {
+        const img = v2.render(i, 0);
+        assert.ok(img, `${n}: screen ${i} renders`);
+        assert.equal(img.width, 480); assert.equal(img.height, 320);
+      }
+    } else {
+      assert.deepEqual(r.screens, [], n);
+      assert.equal(v2.render(0, 0), null, n);
+    }
+  }
+  assert.ok(drawable > 10, 'many refused cases still draw');
+});
+
+test('draft_json_escape: a reason with quotes parses; the fields are typed', () => {
+  const v2 = createV2(M);
+  const files = walk(path.join(ROOT, 'ui/v2/builtin'));
+  files['screens/menu.json'] = Buffer.from(files['screens/menu.json'].toString().replace('"blocks"', '"colour":1,"blocks"'));
+  const r = v2.load(toEntries(files, { size: {}, fail: new Set() }));
+  assert.equal(r.ok, false);
+  const p = r.problems.find((q) => q.reason.includes('"colour"'));
+  assert.ok(p, JSON.stringify(r.problems));
+  assert.match(p.reason, /unknown key "colour"/);
+  assert.equal(typeof p.file, 'string'); assert.equal(typeof p.screen, 'number');
+  assert.equal(typeof p.item, 'number'); assert.equal(typeof p.child, 'number'); assert.equal(typeof p.key, 'string');
+  assert.equal(r.more, false);
+  assert.equal(r.drawable, true);
+  for (let i = 0; i < M._uv2_problem_count(); i++) JSON.parse(str(M._uv2_problem(i)));
+  assert.equal(str(M._uv2_problem(999)), '');
+});
+
+test('draft_asset_refusal: an art problem is problems[0] and the screens draw with no pictures held', () => {
+  const v2 = createV2(M);
+  const c = buildCase('art-over-cap');
+  const r = v2.load(toEntries(c.files, { size: { 'art/big.art': 196609 }, fail: new Set() }));
+  assert.equal(r.ok, false);
+  assert.equal(r.problems[0].reason, 'art/big.art over 196608 bytes');
+  assert.equal(r.drawable, true);
+  assert.ok(v2.render(0, 0));
+  assert.equal(v2.load(toEntries(walk(path.join(ROOT, 'ui/v2/builtin')), { size: {}, fail: new Set() })).problems.length, 0);
 });

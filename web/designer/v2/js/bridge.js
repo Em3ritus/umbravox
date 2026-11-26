@@ -3,6 +3,15 @@
 const W = 480, H = 320;
 const STATUS = ['green', 'amber', 'red'];
 
+// One row of the problem list: `<file> · item <n> · <key>: <reason>`, each part only when set.
+export function problemLine(p) {
+  const parts = [];
+  if (p.file) parts.push(p.file);
+  if (p.item >= 0) parts.push(`item ${p.item}`);
+  if (p.key) parts.push(p.key);
+  return (parts.length ? parts.join(' \u00b7 ') + ': ' : '') + p.reason;
+}
+
 export function createV2(M) {
   const str = (p) => M.UTF8ToString(p);
   const enc = new TextEncoder();
@@ -18,10 +27,14 @@ export function createV2(M) {
     }
     const ok = M._uv2_load() === 1;
     const why = str(M._uv2_why());
-    if (!ok) return { ok, why, name: '', author: '', screens: [], start: -1 };
+    const problems = [];
+    if (!ok) for (let i = 0; i < M._uv2_problem_count(); i++) problems.push(JSON.parse(str(M._uv2_problem(i))));
+    const more = !ok && M._uv2_problems_more() === 1;
+    const drawable = M._uv2_drawable() === 1;
+    if (!drawable) return { ok, why, drawable, problems, more, name: '', author: '', screens: [], start: -1 };
     const screens = [];
     for (let i = 0; i < M._uv2_screen_count(); i++) screens.push({ id: str(M._uv2_screen_id(i)), engine: M._uv2_screen_engine(i) });
-    return { ok, why, name: str(M._uv2_name()), author: str(M._uv2_author()), screens, start: M._uv2_start() };
+    return { ok, why, drawable, problems, more, name: str(M._uv2_name()), author: str(M._uv2_author()), screens, start: M._uv2_start() };
   }
 
   function render(i, palette) {

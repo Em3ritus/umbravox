@@ -1,5 +1,5 @@
 // Designer 2.0 stage (a): the read-only viewer page. The theme is untrusted: everything from it goes in with textContent.
-import { createV2 } from './bridge.js';
+import { createV2, problemLine } from './bridge.js';
 import { themeFiles, readZip, readSelected, fetchBuiltin, CAP } from './files.js';
 
 const $ = (id) => document.getElementById(id);
@@ -43,12 +43,29 @@ function buildList() {
   });
 }
 
+function showProblems(r) {                           // every line from the theme goes in with textContent
+  const ul = $('problems'); ul.replaceChildren();
+  if (!r || r.ok) { $('problemhead').hidden = true; ul.hidden = true; $('problemmore').hidden = true; return; }
+  $('problemhead').hidden = false; ul.hidden = false;
+  $('problemhead').textContent = `${r.problems.length}${r.more ? '+' : ''} problem${r.problems.length === 1 ? '' : 's'}`;
+  for (const p of r.problems) ul.append(el('li', '', problemLine(p)));
+  $('problemmore').hidden = !r.more;
+}
+
 function show(entries, extraIgnored) {
   const { files, ignored } = themeFiles(entries);
   showIgnored([...extraIgnored, ...ignored]);
   const r = v2.load(files);                       // the loader decides; the page only reports
   heading('');
-  if (!r.ok) { theme = null; $('stage').hidden = true; verdict(`Refused: ${r.why}`, 'bad'); return; }
+  showProblems(r);
+  if (!r.ok) {
+    verdict(`Refused: ${r.why}`, 'bad');
+    if (!r.drawable) { theme = null; $('stage').hidden = true; return; }
+    theme = r; sel = Math.max(0, r.start);           // refused but drawable: look at it; nothing is enabled by this
+    heading(`Draft: ${r.name}${r.author ? ' by ' + r.author : ''} (not accepted)`);
+    $('stage').hidden = false; buildList(); drawSelected();
+    return;
+  }
   theme = r; sel = Math.max(0, r.start);
   verdict(`Accepted: ${r.name} by ${r.author}, ${r.screens.length} screens.`, 'ok');
   heading(`Theme: ${r.name}${r.author ? ' by ' + r.author : ''}`);
@@ -59,10 +76,10 @@ function show(entries, extraIgnored) {
 let gen = 0;                                         // load counter: a slower earlier load never overwrites a newer one
 async function guard(fn) {
   const mine = ++gen;
-  showIgnored([]); heading('');
+  showIgnored([]); heading(''); showProblems(null);
   try { await fn(() => mine === gen); } catch (e) {
     if (mine !== gen) return;
-    theme = null; $('stage').hidden = true; heading(''); verdict(`Could not read it: ${e.message}`, 'bad');
+    theme = null; $('stage').hidden = true; heading(''); showProblems(null); verdict(`Could not read it: ${e.message}`, 'bad');
   }
 }
 

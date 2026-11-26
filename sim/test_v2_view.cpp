@@ -201,6 +201,26 @@ int main() {
         if (ok) v2assets::release(L, &afree);
     }
 
+    // Draft mode: a refused theme still draws. The built-in's ids, scan without its engine key, the menu file gone, and a
+    // picture whose art is over the cap. loadDraft is true, every listed screen draws with no assets, ASan stays quiet.
+    {
+        Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"DRAFT\",\"start\":\"scan\",\"screens\":[" + v2min::ids() + ",\"x\"],\"art\":[\"big.art\"]}",
+                               {{"x", "{\"type\":\"picture\",\"rect\":[100,100,16,12],\"art\":\"big.art\"}"}});
+        f["screens/scan.json"] = "{\"blocks\":[" + v2min::scanGo() + "]}";   // no "engine": scan is now a plain screen
+        f.erase("screens/menu.json");
+        f["art/big.art"] = std::string(196609, 'x');
+        static v2theme::Draft dr;
+        memset(&dr, 0, sizeof dr);
+        const v2theme::Source src{&readMem, &f, &sizeMem};
+        const bool ok = v2theme::loadDraft(src, T, scratch, sizeof scratch, dr);
+        expect(ok, "draft_renders_every_screen: loadDraft is true for a drawable refused theme");
+        expect(dr.n >= 2, "draft_renders_every_screen: it lists the problems (" + std::to_string(dr.n) + ")");
+        int drawn = 0;
+        const std::unique_ptr<v2sample::Set> s(new v2sample::Set(v2sample::demo(0)));
+        for (int i = 0; ok && i < T.nScreens; ++i) if (v2view::draw(T, builtin, i, *s, a.data(), nullptr)) ++drawn;
+        expect(ok && T.nScreens > 0 && drawn == T.nScreens, "draft_renders_every_screen: all " + std::to_string(T.nScreens) + " screens draw (" + std::to_string(drawn) + ")");
+    }
+
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

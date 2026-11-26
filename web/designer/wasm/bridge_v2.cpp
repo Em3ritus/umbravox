@@ -25,6 +25,9 @@ struct VFile { std::string path; std::vector<char> bytes; long size; bool unread
 std::vector<VFile> g_files;
 v2theme::Theme g_theme, g_builtin;      // big: static, never on the wasm stack
 v2assets::Loaded g_assets;
+v2theme::Draft g_draft;                 // big: static. Filled when strict load refused (n = 0 after an accepted load)
+bool g_drawable = false;                // screens can be rendered: accepted, or the draft is drawable
+char g_pjson[512];
 bool g_loaded = false, g_assetsHeld = false, g_builtinOk = false;
 char g_why[256];
 char g_scratch[v2lim::MAX_SCREEN_FILE];
@@ -62,7 +65,10 @@ void releaseAssets() {
 void forget() {                  // the theme, its pictures, the frame and the meter's last result
     releaseAssets();
     g_loaded = false;
+    g_drawable = false;
     g_why[0] = 0;
+    memset(&g_draft, 0, sizeof g_draft);
+    memset(&g_assets, 0, sizeof g_assets);
     memset(&g_theme, 0, sizeof g_theme);
     memset(g_fb, 0, sizeof g_fb);
     g_cost = {0, 0};
@@ -75,10 +81,19 @@ bool builtin() {
     return g_builtinOk;
 }
 bool palOk(int p) { return p >= 0 && p < pal::themeCount(); }
-bool screenOk(int s) { return g_loaded && s >= 0 && s < g_theme.nScreens; }
+bool screenOk(int s) { return g_drawable && s >= 0 && s < g_theme.nScreens; }
 const v2sample::Set& sample(int palette) {
     if (!g_set || g_setPal != palette) { g_set.reset(new v2sample::Set(v2sample::demo((uint8_t)palette))); g_setPal = palette; }
     return *g_set;
+}
+
+// Add the assets refusal to the draft's list (the list is capped; past the cap it is "more").
+void addProblem(const char* reason) {
+    if (g_draft.n >= v2theme::kMaxProblems) { g_draft.more = true; return; }
+    v2theme::Problem& p = g_draft.p[g_draft.n++];
+    memset(&p, 0, sizeof p);
+    p.screen = -1; p.item = -1; p.child = -1;
+    snprintf(p.reason, sizeof p.reason, "%s", reason);
 }
 
 }  // namespace
@@ -108,18 +123,68 @@ EMSCRIPTEN_KEEPALIVE int uv2_load() {
         ok = v2assets::load(src, g_theme, g_assets, &aalloc, &afree, g_why, sizeof g_why);
         if (!ok) g_assetsHeld = false;
     }
-    if (!ok) { releaseAssets(); memset(&g_theme, 0, sizeof g_theme); }
     g_loaded = ok;
-    return ok ? 1 : 0;
+    g_drawable = ok;
+    if (ok) return 1;
+    // Refused: list every problem and draw what can be drawn. Nothing here changes the verdict above.
+    releaseAssets();
+    memset(&g_assets, 0, sizeof g_assets);
+    memset(&g_theme, 0, sizeof g_theme);
+    memset(&g_draft, 0, sizeof g_draft);
+    g_drawable = v2theme::loadDraft(src, g_theme, g_scratch, sizeof g_scratch, g_draft);
+    if (g_drawable) {
+        char why[256];
+        g_assetsHeld = true;
+        if (!v2assets::load(src, g_theme, g_assets, &aalloc, &afree, why, sizeof why)) {   // as the device; no pictures or fonts held
+            g_assetsHeld = false;
+            memset(&g_assets, 0, sizeof g_assets);
+            addProblem(why);
+        }
+    } else {
+        memset(&g_theme, 0, sizeof g_theme);
+    }
+    if (g_draft.n == 0) addProblem(g_why);
+    return 0;
 }
 EMSCRIPTEN_KEEPALIVE const char* uv2_why() { return g_why; }
 
-EMSCRIPTEN_KEEPALIVE int uv2_screen_count() { return g_loaded ? g_theme.nScreens : 0; }
+EMSCRIPTEN_KEEPALIVE int uv2_drawable() { return g_drawable ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int uv2_problem_count() { return g_loaded ? 0 : g_draft.n; }
+EMSCRIPTEN_KEEPALIVE int uv2_problems_more() { return !g_loaded && g_draft.more ? 1 : 0; }
+// One line of JSON: {"file":..,"screen":..,"item":..,"child":..,"key":..,"reason":..}; "" for an index out of range.
+EMSCRIPTEN_KEEPALIVE const char* uv2_problem(int i) {
+    g_pjson[0] = 0;
+    if (g_loaded || i < 0 || i >= g_draft.n) return g_pjson;
+    const v2theme::Problem& p = g_draft.p[i];
+    size_t o = 0;
+    auto put = [&](const char* t) { for (; *t && o + 2 < sizeof g_pjson; ++t) g_pjson[o++] = *t; };
+    auto str = [&](const char* t) {
+        put("\"");
+        for (; *t && o + 3 < sizeof g_pjson; ++t) {
+            const unsigned char c = (unsigned char)*t;
+            if (c == '"' || c == '\\') g_pjson[o++] = '\\';
+            g_pjson[o++] = (c < 0x20 || c > 0x7e) ? '?' : (char)c;
+        }
+        put("\"");
+    };
+    char num[16];
+    put("{\"file\":"); str(p.file);
+    snprintf(num, sizeof num, "%d", p.screen); put(",\"screen\":"); put(num);
+    snprintf(num, sizeof num, "%d", p.item); put(",\"item\":"); put(num);
+    snprintf(num, sizeof num, "%d", p.child); put(",\"child\":"); put(num);
+    put(",\"key\":"); str(p.key);
+    put(",\"reason\":"); str(p.reason);
+    put("}");
+    g_pjson[o] = 0;
+    return g_pjson;
+}
+
+EMSCRIPTEN_KEEPALIVE int uv2_screen_count() { return g_drawable ? g_theme.nScreens : 0; }
 EMSCRIPTEN_KEEPALIVE const char* uv2_screen_id(int i) { return screenOk(i) ? g_theme.screens[i].id : ""; }
 EMSCRIPTEN_KEEPALIVE int uv2_screen_engine(int i) { return screenOk(i) ? g_theme.wraps(i) : -1; }
-EMSCRIPTEN_KEEPALIVE int uv2_start() { return g_loaded ? g_theme.start : -1; }
-EMSCRIPTEN_KEEPALIVE const char* uv2_name() { return g_loaded ? g_theme.name : ""; }
-EMSCRIPTEN_KEEPALIVE const char* uv2_author() { return g_loaded ? g_theme.author : ""; }
+EMSCRIPTEN_KEEPALIVE int uv2_start() { return g_drawable ? g_theme.start : -1; }
+EMSCRIPTEN_KEEPALIVE const char* uv2_name() { return g_drawable ? g_theme.name : ""; }
+EMSCRIPTEN_KEEPALIVE const char* uv2_author() { return g_drawable ? g_theme.author : ""; }
 
 EMSCRIPTEN_KEEPALIVE int uv2_palette_count() { return pal::themeCount(); }
 EMSCRIPTEN_KEEPALIVE const char* uv2_palette_name(int p) { return palOk(p) ? pal::themeName((uint8_t)p) : ""; }
