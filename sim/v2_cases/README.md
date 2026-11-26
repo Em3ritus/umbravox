@@ -14,9 +14,9 @@ A case is the folder `base/` (the minimum theme, as `sim/v2_min_fixture.h` build
   - `fail <path>`: reading that path returns an I/O error (the loader's "could not be read");
 - `expect`: one line, `ok` or the exact reason; compared after trimming. Not a theme file.
 
-The verdict is `v2theme::load`; when that accepts a theme listing art or fonts, `v2assets::load` runs too (art and font caps are
+The verdict is `v2theme::load`; when that accepts a theme, `v2assets::load` runs too (art and font caps are
 applied there, size before read). Read contract of the source: -1 missing, -2 over the cap given, other negative = I/O error;
-size: -1 missing.
+size: -1 missing. A 0-byte file counts as missing (read and size both -1), as on the device.
 
 ## Cases and the `return say(why, ...)` in `ui/v2/loader.cpp` each covers
 
@@ -26,7 +26,7 @@ shape refusal goes through.
 | line | reason | case |
 |---|---|---|
 | 37 | `<file>: <json error> at byte N` | manifest-bad-json |
-| 70 | `<path> missing` | manifest-missing, screen-file-missing |
+| 70 | `<path> missing` | manifest-missing, screen-file-missing, file-zero-bytes |
 | 71 | `<path> over N bytes` | manifest-over-cap |
 | 72 | `<path> could not be read` | screen-unreadable |
 | 846 | open needs a list | open-needs-list |

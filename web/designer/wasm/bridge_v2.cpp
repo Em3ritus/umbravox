@@ -41,10 +41,10 @@ v2meter::Budget g_lastBudget{0, 0};
 
 const VFile* find(const char* p) { for (const VFile& f : g_files) if (f.path == p) return &f; return nullptr; }
 
-long vsize(void*, const char* p) { const VFile* f = find(p); return f ? f->size : -1; }
+long vsize(void*, const char* p) { const VFile* f = find(p); return f && f->size != 0 ? f->size : -1; }   // a 0-byte file is missing, as on the device
 long vread(void*, const char* p, char* buf, size_t cap) {
     const VFile* f = find(p);
-    if (!f) return -1;
+    if (!f || f->size == 0) return -1;                                  // a 0-byte file is missing, as on the device
     if (f->size > 0 && (size_t)f->size > cap) return -2;               // as the device: measured first, never read over the cap
     if (f->unreadable) return -3;                                       // an I/O error
     if ((long)f->bytes.size() < f->size) return -2;                     // JS sent only the first n bytes of a bigger file

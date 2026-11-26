@@ -74,7 +74,7 @@ static long readFn(void* ctx, const char* path, char* buf, size_t cap) {
     const Theme_& t = *static_cast<const Theme_*>(ctx);
     if (t.fail.count(path)) return -3;
     auto it = t.f.find(path);
-    if (it == t.f.end()) return -1;
+    if (it == t.f.end() || it->second.empty()) return -1;   // a 0-byte file is missing, as on the device
     if (it->second.size() > cap) return -2;
     memcpy(buf, it->second.data(), it->second.size());
     return (long)it->second.size();
@@ -84,7 +84,7 @@ static long sizeFn(void* ctx, const char* path) {
     auto s = t.size.find(path);
     if (s != t.size.end()) return s->second;
     auto it = t.f.find(path);
-    return it == t.f.end() ? -1 : (long)it->second.size();
+    return it == t.f.end() || it->second.empty() ? -1 : (long)it->second.size();
 }
 static void* allocFn(size_t n) { return malloc(n); }
 static void freeFn(void* p) { free(p); }
@@ -98,11 +98,9 @@ static std::string verdict(Theme_& th) {
     why[0] = 0;
     v2theme::Source src{&readFn, &th, &sizeFn};
     if (!v2theme::load(src, T, scratch.data(), scratch.size(), why, sizeof why)) return why;
-    if (T.nArt || T.nFonts) {
-        static v2assets::Loaded L;
-        if (!v2assets::load(src, T, L, allocFn, freeFn, why, sizeof why)) return why;
-        v2assets::release(L, freeFn);
-    }
+    static v2assets::Loaded L;   // always, as the device does
+    if (!v2assets::load(src, T, L, allocFn, freeFn, why, sizeof why)) return why;
+    v2assets::release(L, freeFn);
     return "ok";
 }
 
