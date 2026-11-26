@@ -1164,29 +1164,38 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
         if (!ok) {
             jsonFail(why, whyCap, "theme.json", r);
             if (!d) return false;
-            note(*d, why, "theme.json", -1, -1, -1, key); ended = true; break;
+            note(*d, why, "theme.json", -1, -1, -1, key); ended = true;
+            // draft: a half-read value is not used
+            if (seen == &sawName) name[0] = 0;
+            else if (seen == &sawAuthor) author[0] = 0;
+            else if (seen == &sawStart) start[0] = 0;
+            else if (seen == &sawMenu) { menu[0] = 0; sawMenu = false; }
+            break;
         }
     }
     if (!ended && (!r.ok() || !r.end())) {
         jsonFail(why, whyCap, "theme.json", r);
         if (!kept(d, why, "")) return false;
+        ended = true;
     }
-    // Draft defaults when a check fails: no name or author, start 0, menu as if not given.
-    if (!sawFormat || format != 2) { say(why, whyCap, "format must be 2"); if (!kept(d, why, "format")) return false; }
-    if (!sawBoard || strcmp(board, "waveshare35")) { say(why, whyCap, "board must be waveshare35"); if (!kept(d, why, "board")) return false; }
-    if (!sawName) { say(why, whyCap, "missing \"name\""); if (!kept(d, why, "name")) return false; }
-    if (!sawStart) { say(why, whyCap, "missing \"start\""); if (!kept(d, why, "start")) return false; }
-    if (!sawScreens) { say(why, whyCap, "missing \"screens\""); if (!kept(d, why, "screens")) return false; }
+    // Draft defaults when a check fails: no name or author, start 0, menu as if not given. After a syntax error (ended)
+    // the checks only set those defaults: the keys after it were never read, so their problems would not be real.
+    auto checked = [&](const char* k) { return ended || kept(d, why, k); };   // load(): ended is false, kept() false
+    if (!sawFormat || format != 2) { say(why, whyCap, "format must be 2"); if (!checked("format")) return false; }
+    if (!sawBoard || strcmp(board, "waveshare35")) { say(why, whyCap, "board must be waveshare35"); if (!checked("board")) return false; }
+    if (!sawName) { say(why, whyCap, "missing \"name\""); if (!checked("name")) return false; }
+    if (!sawStart) { say(why, whyCap, "missing \"start\""); if (!checked("start")) return false; }
+    if (!sawScreens) { say(why, whyCap, "missing \"screens\""); if (!checked("screens")) return false; }
     // (load() has stopped by here without a name or start, so sawName / sawStart below only matter in draft mode.)
-    if (sawName && !nameOk(name)) { say(why, whyCap, "bad name"); if (!kept(d, why, "name")) return false; name[0] = 0; }
-    if (sawAuthor && !authorOk(author)) { say(why, whyCap, "bad author"); if (!kept(d, why, "author")) return false; author[0] = 0; }
+    if (sawName && !nameOk(name)) { say(why, whyCap, "bad name"); if (!checked("name")) return false; name[0] = 0; }
+    if (sawAuthor && !authorOk(author)) { say(why, whyCap, "bad author"); if (!checked("author")) return false; author[0] = 0; }
     int st = -1, mn = -1;
     for (int i = 0; i < out.nScreens; ++i) {
         if (!strcmp(out.screens[i].id, start)) st = i;
         if (sawMenu && !strcmp(out.screens[i].id, menu)) mn = i;
     }
-    if (sawStart && st < 0) { say(why, whyCap, "start screen \"%s\" not listed", start); if (!kept(d, why, "start")) return false; }
-    if (sawMenu && mn < 0) { say(why, whyCap, "menu screen \"%s\" not listed", menu); if (!kept(d, why, "menu")) return false; sawMenu = false; }
+    if (sawStart && st < 0) { say(why, whyCap, "start screen \"%s\" not listed", start); if (!checked("start")) return false; }
+    if (sawMenu && mn < 0) { say(why, whyCap, "menu screen \"%s\" not listed", menu); if (!checked("menu")) return false; sawMenu = false; }
     if (st < 0) st = 0;                                // draft only: load() has stopped
     snprintf(out.name, sizeof out.name, "%.20s", name);          // nameOk: <= MAX_NAME
     snprintf(out.author, sizeof out.author, "%.24s", author);    // authorOk: <= MAX_AUTHOR

@@ -104,6 +104,20 @@ static std::string verdict(Theme_& th) {
     return "ok";
 }
 
+// Draft parity with the theme step (v2theme::load only; the assets step is not draft mode's): no problem iff strict
+// accepts; refused: the first problem is strict's reason (read into 160 bytes); accepted: the same Theme byte for byte.
+static v2theme::Theme TD;
+static v2theme::Draft D;
+static void draftParity(const std::string& name, Theme_& th) {
+    v2theme::Source src{&readFn, &th, &sizeFn};
+    char wide[160] = "";
+    const bool ok = v2theme::load(src, T, scratch.data(), scratch.size(), wide, sizeof wide);
+    const bool drawable = v2theme::loadDraft(src, TD, scratch.data(), scratch.size(), D);
+    const bool same = ok ? D.n == 0 && drawable && !memcmp(&T, &TD, sizeof T) : D.n > 0 && !strcmp(D.p[0].reason, wide);
+    expect(same, name + ": draft parity (strict " + (ok ? std::string("accepts") : "\"" + std::string(wide) + "\"") + ", draft " +
+                     std::to_string(D.n) + (D.n ? " \"" + std::string(D.p[0].reason) + "\"" : std::string("")) + ")");
+}
+
 int main(int argc, char** argv) {
     const std::string root = argc > 1 ? argv[1] : "v2_cases";
     Files base;
@@ -135,6 +149,7 @@ int main(int argc, char** argv) {
         if (over.count("remove")) for (const std::string& l : lines(over["remove"])) th.f.erase(l);
         if (!hasExpect) { expect(false, name + ": no expect file"); continue; }
         ++cases;
+        draftParity(name, th);
         const std::string got = verdict(th);
         expect(got == want, name + ": \"" + want + "\"" + (got == want ? "" : " got \"" + got + "\""));
     }

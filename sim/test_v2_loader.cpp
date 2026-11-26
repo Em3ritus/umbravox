@@ -50,10 +50,10 @@ static Draft D;
 
 // Every load also runs in draft mode, and the invariant must hold: no problem iff strict accepts; when refused, the first
 // problem is strict's reason (read into 160 bytes); when accepted, the same Theme byte for byte (and drawable).
-static void checkDraft(const Source& src) {
+static void checkDraft(const Source& src, size_t scratchCap = v2lim::MAX_SCREEN_FILE) {
     char wide[160] = "";
-    const bool ok = load(src, T, scratch.data(), scratch.size(), wide, sizeof wide);
-    const bool drawable = loadDraft(src, TD, scratch.data(), scratch.size(), D);
+    const bool ok = load(src, T, scratch.data(), scratchCap, wide, sizeof wide);
+    const bool drawable = loadDraft(src, TD, scratch.data(), scratchCap, D);
     ++drafts;
     if (ok != (D.n == 0)) draftBroke = std::string("strict ") + (ok ? "accepts" : std::string("refuses \"") + wide + "\"") + ", draft has " +
                                        std::to_string(D.n) + " problems" + (D.n ? std::string(", first \"") + D.p[0].reason + "\"" : "");
@@ -227,6 +227,7 @@ static void why_truncates() {
     Files f = valid(); f.erase("theme.json");
     char why[16]; memset(why, 'Z', sizeof why);
     Source src{&readMem, &f};
+    checkDraft(src);
     const bool ok = load(src, T, scratch.data(), scratch.size(), why, 8);
     expect(!ok && strlen(why) == 7 && why[8] == 'Z', "why_truncates: 7 chars + NUL, nothing past the cap");
 }
@@ -234,6 +235,7 @@ static void why_truncates() {
 static void small_scratch() {
     Files f = valid(); char why[96];
     Source src{&readMem, &f};
+    checkDraft(src, 100);
     expect(!load(src, T, scratch.data(), 100, why, sizeof why) && !strcmp(why, "loader scratch too small"), "small_scratch: refused, not overrun");
 }
 
@@ -1693,6 +1695,24 @@ static void draft_files_list_all() {
     expect(TD.screens[2].n > 0 && TD.screens[4].n == 0 && TD.screens[5].n > 0 && TD.screens[5].engine == C_N,
            "draft_files_list_all: codex and omens keep their blocks (omens as a plain screen), mesh has none");
 }
+// A syntax error in the manifest is one problem: the keys after it were never read, so no "missing" or "bad" follows.
+static void draft_manifest_syntax_once() {
+    const std::string full = manifest(allIds());
+    std::string longName = full;
+    longName.replace(longName.find("UMBRAVOX"), 8, std::string(40, 'A'));
+    const std::string cases[][2] = {{"name over 31 chars", longName}, {"format as a string", "{\"format\":\"2\"" + full.substr(full.find(","))},
+                                    {"cut after \"name\"", full.substr(0, full.find("\"author\""))}};
+    for (const auto& cs : cases) {
+        Files f = v2min::files(cs[1]);
+        Source src{&readMem, &f, nullptr};
+        char why[160];
+        const bool ok = load(src, T, scratch.data(), scratch.size(), why, sizeof why);
+        loadDraft(src, TD, scratch.data(), scratch.size(), D);
+        expect(!ok && D.n == 1 && !strcmp(D.p[0].reason, why) && !strcmp(D.p[0].file, "theme.json"),
+               "draft_manifest_syntax_once: " + cs[0] + ": one problem, strict's (got " + std::to_string(D.n) + " \"" +
+                   (D.n ? D.p[0].reason : "") + "\"" + (D.n > 1 ? std::string(", then \"") + D.p[1].reason + "\"" : "") + ")");
+    }
+}
 static void draft_missing_manifest() {
     Files f = valid(); f.erase("theme.json");
     Source src{&readMem, &f, nullptr};
@@ -1719,7 +1739,7 @@ int main() {
     engine_aspect(); aspect_names(); touchpad_keys(); aspect_taps_per_view();
     classic_refused(); classic_refused_in_set(); classic_refused_in_group(); classic_why_fits(); engine_twice(); engine_missing(); none_never_picked();
     taps_22_everywhere();
-    draft_manifest_lists_all(); draft_files_list_all(); draft_missing_manifest();
+    draft_manifest_lists_all(); draft_files_list_all(); draft_manifest_syntax_once(); draft_missing_manifest();
     expect(drafts > 400, "draft invariant checked on " + std::to_string(drafts) + " loads");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
