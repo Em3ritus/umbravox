@@ -413,6 +413,11 @@ lower case, and not a DOS device name (`con`, `nul`, `com1`...). The device appl
 If the named theme is refused, the device uses the built-in theme, writes `v2: <folder>: <reason>` to the log and
 counts it in ASPECT's "packs skipped". If the device resets while loading it, the next boot skips it once.
 
+The designer's viewer (`web/designer/v2/`) also loads a theme in a draft mode (`v2theme::loadDraft`): it checks the
+same rules in the same order but lists every problem (up to 64) instead of stopping at the first, leaves out a block
+that breaks a block or engine rule (a tap or navigation problem is listed and the block kept), and still draws the screens. The first problem it lists is the device's reason word for word. The
+device never uses draft mode: a theme is accepted, and can be installed, only when the strict loader takes it.
+
 ## The way out
 
 Hold a still finger anywhere on the screen for 3 seconds: the device switches to the built-in theme's menu for the
