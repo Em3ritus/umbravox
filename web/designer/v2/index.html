@@ -44,6 +44,7 @@
           <button type="button" role="tab" class="tab" id="tab-screens" data-tab="screens" aria-selected="true" aria-controls="tp-screens">Screens</button>
           <button type="button" role="tab" class="tab" id="tab-blocks" data-tab="blocks" aria-selected="false" aria-controls="tp-blocks">Blocks</button>
           <button type="button" role="tab" class="tab" id="tab-add" data-tab="add" aria-selected="false" aria-controls="tp-add">Add a block</button>
+          <button type="button" role="tab" class="tab" id="tab-checks" data-tab="checks" aria-selected="false" aria-controls="tp-checks">Checks</button>
         </div>
         <div class="tabpanel" id="tp-screens" role="tabpanel" aria-labelledby="tab-screens">
           <ul id="screens" class="screenlist"></ul>
@@ -76,6 +77,13 @@
             <button type="button" class="btn small" id="setdetach" disabled title="Turn the selected set block into ordinary blocks on this screen">Detach</button>
             <p id="setmsg" class="msg tiny" role="status"></p>
           </div>
+        </div>
+        <div class="tabpanel" id="tp-checks" role="tabpanel" aria-labelledby="tab-checks" hidden>
+          <p id="checkhead" class="checkhead" role="status"></p>
+          <table class="checks" aria-label="Checks for every screen">
+            <thead><tr><th>Screen</th><th>Speed</th><th>Entry</th><th>Slow</th><th>Reach</th><th>Fix</th></tr></thead>
+            <tbody id="checkbody"></tbody>
+          </table>
         </div>
         <div class="tabpanel" id="tp-add" role="tabpanel" aria-labelledby="tab-add" hidden>
           <p class="msg tiny">A grey one does not fit this screen: point at it to see why. The device loader decides.</p>

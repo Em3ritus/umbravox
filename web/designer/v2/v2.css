@@ -167,3 +167,12 @@
 .trying .v2overlay{display:none}
 .trying #view{touch-action:none; cursor:pointer}
 .trying .rowcard{display:none}
+
+.checkhead{margin:0 0 8px; font-size:15px} .checkhead.ok{color:var(--green)} .checkhead.bad{color:var(--red)}
+.checks{border-collapse:collapse; font-size:12px; width:100%}
+.checks th,.checks td{padding:2px 6px 2px 0; text-align:left; font-weight:400; white-space:nowrap}
+.checks thead th{color:var(--muted); font-size:10px; letter-spacing:.08em; text-transform:uppercase}
+.checks td.num{text-align:right} .checks .warn{color:var(--amber)}
+.checks td:nth-child(2){display:flex; align-items:center; gap:5px}
+.checks .linkbtn{font:inherit; color:var(--violet-hi); background:none; border:0; padding:0; cursor:pointer; text-decoration:underline}
+.checks .linkbtn:disabled{color:var(--bone); cursor:default; text-decoration:none}

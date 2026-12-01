@@ -10,6 +10,7 @@ import { PROPS } from './props.js';
 import { initTabs } from './tabs.js';
 import { layoutMap, drawMap } from './map.js';
 import { createTryIt } from './tryit.js';
+import { checksTable } from './checks.js';
 import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,6 +18,7 @@ const LABEL = { green: 'fast enough', amber: 'near the limit', red: 'too slow' }
 let autosave = null;                                 // set in boot(): IndexedDB, or memory when the browser has none
 let showLeft = () => {}, showRight = () => {}, lastSelK = null;
 let v2 = null, theme = null, sel = 0, ed = null, overlay = null, focusKey = null;
+let meters = [], navNow = null;                      // the meters and navigation of the loaded theme: computed once per refresh (computeMeters)
 let tryMode = null;                                  // Try it (tryit.js), made in boot()
 let rowOverlay = null, rowKey = '', rowSize = { w: 480, h: 44 }, rowFocus = null;   // the row template editor (a list's first row)
 
@@ -56,7 +58,7 @@ function showView(map) {                             // Screen | Map above the c
 }
 function buildMap() {                                // rebuilt on every refresh while shown; the loader's nav() and the editor's labels
   if (!mapShown || !theme || !v2 || !ed) return;
-  const m = layoutMap(theme.screens, v2.nav(), theme.start, (from, block) => { const b = ed.blocks(from)[block]; return b ? b.label : ''; });
+  const m = layoutMap(theme.screens, navNow || v2.nav(), theme.start, (from, block) => { const b = ed.blocks(from)[block]; return b ? b.label : ''; });
   drawMap($('map'), m, (i) => { sel = i; if (overlay) overlay.select(null); showView(false); drawSelected(); });
 }
 
@@ -65,7 +67,7 @@ function drawSelected() {
   syncMode();
   $('shown').textContent = s.id;
   drawFrame();
-  const m = v2.meter(sel, pal);
+  const m = meters[sel] || null;
   const set = (id, v) => { $(id).textContent = v === undefined ? '' : String(v); };
   set('m-entry', m && m.entry); set('m-slow', m && m.slow); set('m-bentry', m && m.budgetEntry); set('m-bslow', m && m.budgetSlow);
   $('m-status').textContent = m ? `${m.status}: ${LABEL[m.status]}` : 'No meter for this screen.';
@@ -74,11 +76,36 @@ function drawSelected() {
   buildBlocks(); buildAddBlocks(); updateScreenTools(); buildMap();
 }
 
+function computeMeters() {                           // the only uv2_meter / uv2_reachable calls per refresh; the list, tooltips, gate and checks share them
+  meters = theme && v2 ? theme.screens.map((_, i) => v2.meter(i, palette())) : [];
+  navNow = theme && v2 ? v2.nav() : null;
+}
+
+const DOT_TEXT = { green: 'fast enough', amber: 'near the limit', red: 'too slow', '': 'no meter' };
+function buildChecks() {                             // the Checks tab: a header and one row per screen (checks.js decides, this draws)
+  const head = $('checkhead'), body = $('checkbody'); body.replaceChildren();
+  if (!theme) { head.textContent = ''; return; }
+  const t = checksTable(theme, meters, navNow ? navNow.reachable : []);
+  head.textContent = t.header; head.className = 'checkhead ' + (t.ready ? 'ok' : 'bad');
+  for (const r of t.rows) {
+    const tr = el('tr', r.screen >= 0 ? 'clickable' : '');
+    const name = el('td'); const b = el('button', 'linkbtn', r.id); b.type = 'button'; b.disabled = r.screen < 0; b.title = r.kind;
+    if (r.screen >= 0) b.addEventListener('click', () => { if (tryMode && tryMode.running()) return; sel = r.screen; if (overlay) overlay.select(null); showView(false); drawSelected(); });
+    name.append(b);
+    const st = el('td'); st.append(el('span', 'dot ' + r.status), el('span', 'lbl ' + r.status, DOT_TEXT[r.status]));
+    const pc = (v) => (v === null ? '-' : v + '%');
+    tr.append(name, st, el('td', 'num', pc(r.entryPct)), el('td', 'num', pc(r.slowPct)),
+      el('td', r.reachable ? '' : 'warn', r.reachable ? 'yes' : 'no'), el('td', r.problems ? 'warn' : '', String(r.problems)));
+    body.append(tr);
+  }
+}
+
 function buildList() {
+  computeMeters();
   const ul = $('screens'); ul.replaceChildren();
   const rows = screenRows(theme, ed ? parsed('theme.json') : null);
   rows.forEach((r) => {
-    const i = r.screen, m = v2.meter(i, palette());
+    const i = r.screen, m = meters[i] || null;
     const b = el('button'); b.type = 'button'; b.dataset.i = i;
     b.append(el('span', 'dot ' + (m ? m.status : '')), el('span', 'id', r.id));
     if (!r.plain) b.append(el('span', 'eng', 'device screen'));
@@ -90,6 +117,7 @@ function buildList() {
     b.addEventListener('click', () => { sel = i; if (overlay) overlay.select(null); drawSelected(); });
     const li = el('li'); li.append(b); ul.append(li);
   });
+  buildChecks();
 }
 
 // The screens panel: the name box and buttons. Each edit is judged by the loader; a refusal shows its reason.
@@ -251,7 +279,7 @@ function report(r) {                                 // the loader's verdict, as
   }
 }
 
-function statuses() { return theme.screens.map((_, i) => { const m = v2.meter(i, palette()); return m ? m.status : ''; }); }
+function statuses() { return theme.screens.map((_, i) => (meters[i] ? meters[i].status : '')); }
 
 const dec = new TextDecoder();
 function parsed(path) { try { return JSON.parse(dec.decode(ed.files().get(path).bytes)); } catch { return null; } }
@@ -502,7 +530,7 @@ function show(entries, extraIgnored) {
   showProblems(r);
   if (!r.drawable) {
     verdict(`Refused: ${r.why}`, 'bad');
-    theme = null; $('stage').hidden = true; return;
+    theme = null; buildChecks(); $('stage').hidden = true; return;
   }
   ed = e; theme = r; bgFor = null; sel = Math.max(0, r.start);     // refused but drawable: look at it and fix it; nothing is enabled by this
   $('stage').hidden = false;
@@ -517,7 +545,7 @@ async function guard(fn) {
   showIgnored([]); heading(''); showProblems(null);
   try { await fn(() => mine === gen); } catch (e) {
     if (mine !== gen) return;
-    stopEditing(); theme = null; $('stage').hidden = true; heading(''); showProblems(null); verdict(`Could not read it: ${e.message}`, 'bad');
+    stopEditing(); theme = null; buildChecks(); $('stage').hidden = true; heading(''); showProblems(null); verdict(`Could not read it: ${e.message}`, 'bad');
   }
 }
 

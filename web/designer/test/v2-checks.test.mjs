@@ -1,0 +1,63 @@
+// Designer 2.0 stage (d), task 4: the checks table (pure; the page wiring is checked in a browser).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { checksTable } from '../v2/js/checks.js';
+
+const screens = [{ id: 'scan', engine: 0 }, { id: 'menu', engine: -1 }, { id: 'info', engine: -1 }];
+const green = { status: 'green', entry: 50, slow: 60, budgetEntry: 100, budgetSlow: 100 };
+const ok = { ok: true, problems: [], more: false, screens };
+
+test('header_ready', () => {
+  const t = checksTable(ok, [green, green, green], [true, true, true]);
+  assert.equal(t.ready, true);
+  assert.equal(t.header, 'Ready to download and install');
+  assert.equal(t.rows.length, 3);
+  assert.equal(t.rows[0].status, 'green');
+});
+
+test('header_not_ready', () => {
+  const r = { ...ok, ok: false, problems: [{ file: 'screens/info.json', reason: 'bad' }, { reason: 'theme wide' }] };
+  const t = checksTable(r, [green, green, green], [true, true, true]);
+  assert.equal(t.ready, false);
+  assert.equal(t.header, '2 problems');
+  assert.equal(t.rows[0].screen, -1);
+  assert.equal(t.rows[0].id, 'Theme');
+  assert.equal(t.rows[0].problems, 1);
+  assert.equal(t.rows.find((x) => x.id === 'info').problems, 1);
+  assert.equal(t.rows.find((x) => x.id === 'scan').problems, 0);
+});
+
+test('header_one_problem', () => {
+  const t = checksTable({ ...ok, ok: false, problems: [{ reason: 'x' }] }, [green, green, green], [true, true, true]);
+  assert.equal(t.header, '1 problem');
+});
+
+test('header_over_budget', () => {
+  const red = { ...green, status: 'red', entry: 120 };
+  const t = checksTable(ok, [green, red, green], [true, true, true]);
+  assert.equal(t.ready, false);
+  assert.equal(t.header, '1 screen over budget');
+  assert.equal(checksTable(ok, [red, red, green], [true, true, true]).header, '2 screens over budget');
+});
+
+test('header_both', () => {
+  const red = { ...green, status: 'red' };
+  const r = { ...ok, ok: false, problems: [{ reason: 'a' }, { reason: 'b' }] };
+  assert.equal(checksTable(r, [red, green, green], [true, true, true]).header, '2 problems, 1 screen over budget');
+});
+
+test('pct', () => {
+  const t = checksTable(ok, [{ ...green, entry: 115, slow: 33.4 }, null, green], [true, true, true]);
+  assert.equal(t.rows[0].entryPct, 115);
+  assert.equal(t.rows[0].slowPct, 33);
+  assert.equal(t.rows[1].status, '');
+  assert.equal(t.rows[1].entryPct, null);
+});
+
+test('unreachable', () => {
+  const t = checksTable(ok, [green, green, green], [true, false, true]);
+  assert.equal(t.rows[1].reachable, false);
+  assert.equal(t.rows[0].reachable, true);
+  assert.equal(t.rows[0].kind, 'device screen');
+  assert.equal(t.rows[1].kind, 'screen');
+});
