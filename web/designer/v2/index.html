@@ -86,7 +86,10 @@
       <div class="wsmid">
         <div class="cardhead"><h3 id="shown">Screen</h3>
           <label class="mini">Palette <select id="palette"></select></label>
-          <label class="mini" id="modewrap" hidden>Mode <select id="mode"></select></label></div>
+          <label class="mini" id="modewrap" hidden>Mode <select id="mode"></select></label>
+          <span class="viewtoggle" role="group" aria-label="Show the screen or the navigation map">
+            <button type="button" class="btn small" id="viewscreen" aria-pressed="true">Screen</button>
+            <button type="button" class="btn small" id="viewmap" aria-pressed="false">Map</button></span></div>
         <div class="row tools" role="toolbar" aria-label="Edit the selected block">
           <button type="button" class="btn small" id="undo" disabled>Undo</button>
           <button type="button" class="btn small" id="redo" disabled>Redo</button>
@@ -95,6 +98,9 @@
           <button type="button" class="btn small" id="dup" disabled>Duplicate</button>
           <button type="button" class="btn small" id="del" disabled title="Delete (Delete key)">Delete</button>
           <button type="button" class="btn small go" id="download" disabled>Download zip</button>
+        </div>
+        <div class="mapwrap" id="mapwrap" hidden>
+          <svg id="map" class="v2map" role="group" aria-label="Screens as boxes, taps as arrows; unreachable screens are red. Click a box to open that screen."></svg>
         </div>
         <div class="v2host" id="host">
           <canvas id="view" class="v2view" width="480" height="320" aria-label="The selected screen as the device draws it"></canvas>

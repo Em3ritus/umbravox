@@ -136,3 +136,23 @@
 .rowhost .v2view{width:100%; aspect-ratio:auto; height:auto}
 .v2overlay .box.hidden{opacity:.35}
 #modewrap[hidden]{display:none}
+
+/* the navigation map: screens as boxes, taps as arrows; unreachable screens in the red role */
+.viewtoggle{margin-left:auto; display:inline-flex; gap:4px}
+.viewtoggle button[aria-pressed=true]{border-color:var(--violet); background:#2a1650; color:#fff}
+.mapwrap{overflow:auto; max-height:70vh; border:1px solid var(--edge); border-radius:6px; padding:4px}
+.mapwrap[hidden], .v2host[hidden]{display:none}
+.v2map{display:block; font:12px system-ui, sans-serif}
+.v2map .mapbox{cursor:pointer}
+.v2map .mapbox rect{fill:var(--field); stroke:var(--edge); stroke-width:1.5}
+.v2map .mapbox text{fill:var(--bone); pointer-events:none}
+.v2map .mapbox.start rect{stroke:var(--violet-hi); stroke-width:2.5}
+.v2map .mapbox.red rect{stroke:var(--red); fill:none}
+.v2map .mapbox.red text{fill:var(--red)}
+.v2map .mapbox:hover rect, .v2map .mapbox:focus-visible rect{stroke:var(--green)}
+.v2map .mapbox:focus-visible{outline:none}
+.v2map .mapsub{font-size:10px}
+.v2map .mapline{stroke:var(--muted); stroke-width:1.2}
+.v2map .mapline.hold{stroke-dasharray:4 3}
+.v2map .maphead{fill:var(--muted)}
+.v2map .maplabel{fill:var(--muted); font-size:10px}

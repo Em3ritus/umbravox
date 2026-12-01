@@ -8,6 +8,7 @@ import { createAutosave, idbStore, memoryStore } from './autosave.js';
 import { screenRows } from './screens.js';
 import { PROPS } from './props.js';
 import { initTabs } from './tabs.js';
+import { layoutMap, drawMap } from './map.js';
 import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
 
 const $ = (id) => document.getElementById(id);
@@ -44,6 +45,19 @@ function drawFrame() {                               // the picture only (cheap 
   drawRow();
 }
 
+let mapShown = false;
+function showView(map) {                             // Screen | Map above the canvas
+  mapShown = map;
+  $('mapwrap').hidden = !map; $('host').hidden = map;
+  $('viewscreen').setAttribute('aria-pressed', String(!map)); $('viewmap').setAttribute('aria-pressed', String(map));
+  buildMap();
+}
+function buildMap() {                                // rebuilt on every refresh while shown; the loader's nav() and the editor's labels
+  if (!mapShown || !theme || !v2 || !ed) return;
+  const m = layoutMap(theme.screens, v2.nav(), theme.start, (from, block) => { const b = ed.blocks(from)[block]; return b ? b.label : ''; });
+  drawMap($('map'), m, (i) => { sel = i; if (overlay) overlay.select(null); showView(false); drawSelected(); });
+}
+
 function drawSelected() {
   const pal = palette(), s = theme.screens[sel];
   syncMode();
@@ -55,7 +69,7 @@ function drawSelected() {
   $('m-status').textContent = m ? `${m.status}: ${LABEL[m.status]}` : 'No meter for this screen.';
   for (const b of $('screens').querySelectorAll('button')) b.setAttribute('aria-current', String(+b.dataset.i === sel));
   if (overlay) overlay.render();
-  buildBlocks(); buildAddBlocks(); updateScreenTools();
+  buildBlocks(); buildAddBlocks(); updateScreenTools(); buildMap();
 }
 
 function buildList() {
@@ -545,6 +559,8 @@ async function boot() {
   $('folder').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; guard((c) => fromFolder(l, c)); });
   $('zip').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) guard((c) => fromZip(f, c)); });
   wireScreens(); wireSets();
+  $('viewscreen').addEventListener('click', () => showView(false));
+  $('viewmap').addEventListener('click', () => showView(true));
   $('undo').addEventListener('click', () => { const keep = theme && theme.screens[sel] ? theme.screens[sel].id : null; if (ed && ed.undo()) { overlay.select(null); theme = ed.result; const at = theme.screens.findIndex((x) => x.id === keep); sel = at >= 0 ? at : Math.max(0, theme.start); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
   $('redo').addEventListener('click', () => { const keep = theme && theme.screens[sel] ? theme.screens[sel].id : null; if (ed && ed.redo()) { overlay.select(null); theme = ed.result; const at = theme.screens.findIndex((x) => x.id === keep); sel = at >= 0 ? at : Math.max(0, theme.start); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
   for (const [id, act] of [['forward', 'forward'], ['back', 'back'], ['dup', 'dup'], ['del', 'del']]) $(id).addEventListener('click', () => overlay && overlay.act(act));

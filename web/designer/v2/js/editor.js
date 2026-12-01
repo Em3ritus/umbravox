@@ -19,6 +19,7 @@ function labelOf(it, copyOf) {
   if (it.include !== undefined) return clip(`set ${clip(it.include, 19)} #${copyOf}`, 60);
   const parts = [clip(it.type === undefined ? 'block' : it.type, 16)];
   if (typeof it.text === 'string' && it.text) parts.push(`"${clip(it.text, 18)}"`);
+  else if (typeof it.label === 'string' && it.label) parts.push(`"${clip(it.label, 18)}"`);   // a button's caption
   else if (typeof it.source === 'string' && it.source) parts.push(clip(it.source, 24));
   if (it.type === 'group' && Array.isArray(it.blocks)) parts.push(`(${it.blocks.length} inside)`);
   return clip(parts.join(' '), 60);
