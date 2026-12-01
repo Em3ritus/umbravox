@@ -352,3 +352,137 @@ test('an aborted drag keeps the redo stack', () => {
   assert.equal(ed.redo(), true);
   assert.equal(ed.blocks(screen)[k].x, b.x + 4);
 });
+
+// ---- (b2b) task 1: keys, raw files, art and fonts, bytes-based undo ----
+const pathOf = (ed, screen) => `screens/${ed.result.screens[screen].id}.json`;
+
+test('setKey sets, changes and deletes one key; undo/redo are byte-equal; a no-op leaves no undo step', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, k, b } = plain(ed, 'text');
+  const p = pathOf(ed, screen), before = text(ed, p), al = () => jsonOf(ed.files(), p).blocks[b.item].align;
+  const r = ed.setKey(screen, k, 'align', 'right');
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(al(), 'right');
+  assert.equal(ed.setKey(screen, k, 'align', 'right').changed, false);       // same value: nothing
+  assert.equal(ed.setKey(screen, k, 'align', 'center').changed, true);
+  assert.equal(ed.setKey(screen, k, 'align', undefined).changed, true);
+  assert.equal('align' in jsonOf(ed.files(), p).blocks[b.item], false);
+  assert.equal(ed.setKey(screen, k, 'align', undefined).changed, false);     // already absent
+  assert.equal(ed.undo(), true); assert.equal(al(), 'center');
+  assert.equal(ed.redo(), true); assert.equal('align' in jsonOf(ed.files(), p).blocks[b.item], false);
+  while (ed.undo());
+  assert.equal(text(ed, p), before);                                          // byte-equal after all the way back
+});
+
+test('setKey refuses type and rect, locked and missing blocks, with nothing changed', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, k } = plain(ed, 'text');
+  const p = pathOf(ed, screen), before = text(ed, p);
+  assert.equal(ed.setKey(screen, k, 'type', 'value').ok, false);
+  assert.equal(ed.setKey(screen, k, 'rect', [0, 0, 4, 4]).ok, false);
+  assert.equal(ed.setKey(screen, 9999, 'ink', 1).ok, false);
+  let locked = null;
+  for (let s = 0; s < ed.result.screens.length && !locked; s++) { const i = ed.blocks(s).findIndex((b) => b.locked); if (i >= 0) locked = [s, i]; }
+  if (locked) assert.equal(ed.setKey(locked[0], locked[1], 'ink', 1).ok, false);
+  assert.equal(text(ed, p), before);
+  assert.equal(ed.canUndo, false);
+});
+
+test('setKey on a child block edits the child; a key the loader refuses reverts with the loader\'s reason', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, g, c } = group(ed);
+  const p = pathOf(ed, screen), gi = ed.blocks(screen)[g].item;
+  assert.equal(ed.setKey(screen, c, 'scale', 2).ok, true);
+  assert.equal(jsonOf(ed.files(), p).blocks[gi].blocks[0].scale, 2);
+  ed.undo();
+  const t = plain(ed, 'text'), tp = pathOf(ed, t.screen), before = text(ed, tp);
+  const bad = ed.setKey(t.screen, t.k, 'scale', 9);
+  assert.equal(bad.ok, false);
+  assert.match(bad.reason, /scale/);
+  assert.equal(text(ed, tp), before);
+  assert.equal(ed.canUndo, false);
+});
+
+test('setFile: parse failure, no-op, accepted as typed (formatting kept), refused by the loader, undo/redo', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const p = pathOf(ed, 0), before = text(ed, p);
+  const bad = ed.setFile(p, '{ not json');
+  assert.equal(bad.ok, false); assert.ok(bad.reason.length > 0);
+  assert.equal(text(ed, p), before);
+  assert.deepEqual({ ok: true, changed: false }, { ok: ed.setFile(p, before).ok, changed: ed.setFile(p, before).changed });
+  assert.equal(ed.canUndo, false);
+  const typed = JSON.stringify(JSON.parse(before));                          // compact: differs in bytes, same meaning
+  const r = ed.setFile(p, typed);
+  assert.equal(r.ok, true, r.reason); assert.equal(r.changed, true);
+  assert.equal(text(ed, p), typed);
+  const worse = JSON.parse(before); worse.blocks[0].scale = 9;
+  const w = ed.setFile(p, JSON.stringify(worse));
+  assert.equal(w.ok, false); assert.match(w.reason, /scale/);
+  assert.equal(text(ed, p), typed);                                          // refused text reverted, last good kept
+  assert.equal(ed.undo(), true); assert.equal(text(ed, p), before);
+  assert.equal(ed.redo(), true); assert.equal(text(ed, p), typed);
+});
+
+test('setFile refuses a non-json or unknown path', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  assert.equal(ed.setFile('art/x.art', '{}').ok, false);
+  assert.equal(ed.setFile('screens/nope.json', '{}').ok, false);
+});
+
+test('putFile / removeFile: name rules, add, replace, remove, undo to absent and back', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const bytes = new Uint8Array([1, 2, 3]);
+  for (const bad of ['art/Bad.art', 'art/x.png', 'fonts/x.art', 'screens/x.art', 'art/a/b.art', 'art/.art', `art/${'a'.repeat(20)}.art`, 'theme.json'])
+    assert.equal(ed.putFile(bad, bytes).ok, false, bad);
+  assert.equal(ed.removeFile('art/none.art').ok, false);
+  assert.equal(ed.removeFile('theme.json').ok, false);
+  assert.equal(ed.canUndo, false);
+  // A stub loader so only the file handling is under test (the real art parser would judge the bytes).
+  const stub = { load: (f) => ({ ok: true, why: '', drawable: true, problems: [], more: false, name: 'n', author: 'a', screens: [{ id: 'a', engine: -1 }], start: 0 }), blocks: () => [] };
+  const e = new Map(); put(e, 'screens/a.json', { blocks: [] });
+  const s = createEditor(e, stub);
+  assert.equal(s.putFile('art/x.art', bytes).changed, true);
+  assert.deepEqual([...s.files().get('art/x.art').bytes], [1, 2, 3]);
+  assert.equal(s.files().get('art/x.art').size, 3);
+  assert.equal(s.putFile('art/x.art', new Uint8Array([1, 2, 3])).changed, false);
+  assert.equal(s.putFile('art/x.art', new Uint8Array([9])).changed, true);
+  assert.equal(s.removeFile('art/x.art').ok, true);
+  assert.equal(s.files().has('art/x.art'), false);
+  s.undo(); assert.deepEqual([...s.files().get('art/x.art').bytes], [9]);
+  s.undo(); assert.deepEqual([...s.files().get('art/x.art').bytes], [1, 2, 3]);
+  s.undo(); assert.equal(s.files().has('art/x.art'), false);
+  assert.equal(s.canUndo, false);
+  s.redo(); assert.equal(s.files().has('art/x.art'), true);
+});
+
+test('putFile: a valid listed picture loads; one over the cap is reverted with the loader\'s reason; undo restores it', () => {
+  const ed = createEditor(entries(DEMO), v2);
+  const art = (w, h) => { const d = [0x55, 0x56, 0x41, 0x52, 1, 0, w, 0, h, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0xFF, 0xFF, 100, 0]; for (let i = 0; i < Math.ceil(w * h / 2); i++) d.push(0x11); return new Uint8Array(d); };
+  const good = art(4, 4), th = jsonOf(ed.files(), 'theme.json');
+  th.art = ['big.art'];
+  assert.equal(ed.putFile('art/big.art', good).ok, true);                     // unlisted: the loader does not read it yet
+  const lt = ed.setFile('theme.json', JSON.stringify(th)); assert.equal(lt.ok, true, lt.reason);
+  const r = ed.putFile('art/big.art', new Uint8Array(300000));               // over the 196608 cap
+  assert.equal(r.ok, false); assert.match(r.reason, /big\.art/);
+  assert.deepEqual([...ed.files().get('art/big.art').bytes], [...good]);       // the old picture is back
+  assert.equal(ed.result.ok, true);
+  assert.equal(ed.removeFile('art/big.art').ok, false);                       // listed by theme.json: the loader wants it
+  assert.equal(ed.files().has('art/big.art'), true);
+  ed.undo(); ed.undo();
+  assert.equal(ed.files().has('art/big.art'), false);
+});
+
+test('undo depth is 100; a new edit clears redo; undo after a refused edit still works', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, k } = plain(ed, 'text');
+  for (let i = 1; i <= 105; i++) assert.equal(ed.setKey(screen, k, 'align', i % 2 ? 'right' : 'center').ok, true);
+  let n = 0; while (ed.undo()) n++;
+  assert.equal(n, 100);
+  assert.equal(ed.canRedo, true);
+  assert.equal(ed.setKey(screen, k, 'align', 'left').changed, true);
+  assert.equal(ed.canRedo, false);
+  const bad = ed.setKey(screen, k, 'scale', 9);
+  assert.equal(bad.ok, false);
+  assert.equal(ed.canUndo, true);
+  assert.equal(ed.undo(), true);
+});
