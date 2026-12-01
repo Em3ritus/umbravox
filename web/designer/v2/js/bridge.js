@@ -116,5 +116,21 @@ export function createV2(M) {
     return out;
   }
 
-  return { load, render, meter, palettes, blocks, roleColours, nav, modes, renderMode, shown, listFields };
+  // Try it: the device's touch loop run on the loaded theme, one sample at a time (ui/v2/tryit.h). Ends on any load.
+  const RESULT = ['none', 'moved', 'device'];
+  const tryit = {
+    begin: (palette) => M._uv2_try_begin(palette) === 1,
+    step: (now, down, x, y) => RESULT[M._uv2_try_step(now >>> 0, down ? 1 : 0, x | 0, y | 0)] ?? 'none',
+    // A copy of the 480x320 RGB565 frame (valid after later steps); null when no try runs.
+    frame: () => { const p = M._uv2_try_frame(); return p ? new Uint16Array(M.HEAPU8.buffer.slice(p, p + W * H * 2)) : null; },
+    screen: () => M._uv2_try_screen(),
+    ring: () => M._uv2_try_ring() === 1,
+    canBack: () => M._uv2_try_can_back() === 1,
+    note: () => str(M._uv2_try_note()),
+    back: () => M._uv2_try_back(),
+    restart: () => M._uv2_try_restart(),
+    end: () => M._uv2_try_end(),
+  };
+
+  return { load, render, tryit, meter, palettes, blocks, roleColours, nav, modes, renderMode, shown, listFields };
 }

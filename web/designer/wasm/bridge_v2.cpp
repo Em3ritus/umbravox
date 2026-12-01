@@ -12,6 +12,7 @@
 #include "../../../ui/v2/nav.h"
 #include "../../../sim/v2_mode_samples.h"
 #include "../../../ui/v2/meter.h"
+#include "../../../ui/v2/tryit.h"
 #include "../../../ui/palette.h"
 #include <emscripten/emscripten.h>
 #include <stdlib.h>
@@ -35,6 +36,10 @@ bool g_loaded = false, g_assetsHeld = false, g_builtinOk = false;
 char g_why[256];
 char g_scratch[v2lim::MAX_SCREEN_FILE];
 uint16_t g_fb[v2loop::W * v2loop::H];
+
+// Try it: one driver for the loaded theme. It points into g_theme and g_assets, so every clear/load ends it first.
+v2try::Driver g_try;
+bool g_trying = false;
 
 // Sample set and meter budgets: per palette, rebuilt when the palette changes. The built-in reference never changes.
 std::unique_ptr<v2sample::Set> g_set;
@@ -67,6 +72,7 @@ void releaseAssets() {
     g_assetsHeld = false;
 }
 void forget() {                  // the theme, its pictures, the frame and the meter's last result
+    g_trying = false;
     releaseAssets();
     g_loaded = false;
     g_drawable = false;
@@ -340,5 +346,26 @@ EMSCRIPTEN_KEEPALIVE int uv2_meter(int screen, int palette) {
 EMSCRIPTEN_KEEPALIVE uint32_t uv2_meter_value(int k) {
     switch (k) { case 0: return g_cost.entry; case 1: return g_cost.slow; case 2: return g_lastBudget.entry; case 3: return g_lastBudget.slow; default: return 0; }
 }
+
+// Try it. begin: 1 when the loaded theme is drawable and the try started on its start screen; 0 otherwise (and none runs).
+EMSCRIPTEN_KEEPALIVE int uv2_try_begin(int palette) {
+    g_trying = false;
+    if (!g_drawable || !palOk(palette) || !builtin()) return 0;
+    g_try.begin(&g_theme, &g_builtin, g_assetsHeld ? &g_assets.view : nullptr, (uint8_t)palette);
+    g_trying = true;
+    return 1;
+}
+// One touch sample (panel coordinates): 0 nothing, 1 moved, 2 a device action (uv2_try_note). 0 when no try runs.
+EMSCRIPTEN_KEEPALIVE int uv2_try_step(uint32_t now, int down, int x, int y) {
+    return g_trying ? (int)g_try.step(now, down != 0, x, y) : 0;
+}
+EMSCRIPTEN_KEEPALIVE const uint16_t* uv2_try_frame() { return g_trying ? g_try.frame() : nullptr; }
+EMSCRIPTEN_KEEPALIVE int uv2_try_screen() { return g_trying ? g_try.screen() : -1; }
+EMSCRIPTEN_KEEPALIVE int uv2_try_ring() { return g_trying && g_try.ringShown() ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int uv2_try_can_back() { return g_trying && g_try.canBack() ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE const char* uv2_try_note() { return g_trying ? g_try.lastNote() : ""; }
+EMSCRIPTEN_KEEPALIVE void uv2_try_back() { if (g_trying) g_try.back(); }
+EMSCRIPTEN_KEEPALIVE void uv2_try_restart() { if (g_trying) g_try.restart(); }
+EMSCRIPTEN_KEEPALIVE void uv2_try_end() { g_trying = false; }
 
 }  // extern "C"
