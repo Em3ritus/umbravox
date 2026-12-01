@@ -9,6 +9,7 @@ import { screenRows } from './screens.js';
 import { PROPS } from './props.js';
 import { initTabs } from './tabs.js';
 import { layoutMap, drawMap } from './map.js';
+import { createTryIt } from './tryit.js';
 import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
 
 const $ = (id) => document.getElementById(id);
@@ -16,6 +17,7 @@ const LABEL = { green: 'fast enough', amber: 'near the limit', red: 'too slow' }
 let autosave = null;                                 // set in boot(): IndexedDB, or memory when the browser has none
 let showLeft = () => {}, showRight = () => {}, lastSelK = null;
 let v2 = null, theme = null, sel = 0, ed = null, overlay = null, focusKey = null;
+let tryMode = null;                                  // Try it (tryit.js), made in boot()
 let rowOverlay = null, rowKey = '', rowSize = { w: 480, h: 44 }, rowFocus = null;   // the row template editor (a list's first row)
 
 const verdict = (text, cls) => { const e = $('verdict'); e.textContent = text; e.className = 'verdict ' + (cls || ''); };
@@ -462,6 +464,7 @@ function saveStatus() {
 }
 
 function refresh() {                                 // after an edit: everything that depends on the theme
+  leaveTry();
   if (ed && autosave) autosave.schedule(ed.files());
   theme = ed.result;
   if (sel >= theme.screens.length) sel = Math.max(0, theme.start);
@@ -480,12 +483,13 @@ const hooks = {
 };
 
 function stopEditing() {
-  dropRow();
+  leaveTry(); dropRow();
   if (overlay) { overlay.destroy(); overlay = null; }
   ed = null; $('editstatus').textContent = '';
 }
 
 function show(entries, extraIgnored) {
+  leaveTry();
   if (jsonDirty() && !confirm('The JSON box has text you have not applied. Drop it and open the other theme?')) { $('jstatus').textContent = 'Kept your text; the other theme was not opened.'; return; }
   if (ed) $('jtext').value = jBase;                  // dropped with the user's say-so: the reload below is not a second question
   $('restored').hidden = true;                       // the banner is about the theme that was restored, not this one
@@ -509,6 +513,7 @@ function show(entries, extraIgnored) {
 let gen = 0;                                         // load counter: a slower earlier load never overwrites a newer one
 async function guard(fn) {
   const mine = ++gen;
+  leaveTry();
   showIgnored([]); heading(''); showProblems(null);
   try { await fn(() => mine === gen); } catch (e) {
     if (mine !== gen) return;
@@ -540,6 +545,51 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// Edit / Try it. Try it runs the device's own touch loop on the loaded theme; editing is switched off meanwhile.
+let tryImg = null;
+function drawTryFrame(f) {                           // RGB565 -> the canvas
+  const g = $('view').getContext('2d');
+  if (!tryImg) tryImg = g.createImageData(480, 320);
+  const d = tryImg.data;
+  for (let i = 0, j = 0; i < f.length; i++, j += 4) {
+    const p = f[i], r = (p >> 11) & 31, gr = (p >> 5) & 63, b = p & 31;
+    d[j] = (r << 3) | (r >> 2); d[j + 1] = (gr << 2) | (gr >> 4); d[j + 2] = (b << 3) | (b >> 2); d[j + 3] = 255;
+  }
+  g.putImageData(tryImg, 0, 0);
+}
+function tryState(s) {
+  const on = s.running;
+  document.body.classList.toggle('trying', on);
+  $('modeedit').setAttribute('aria-pressed', String(!on)); $('modetry').setAttribute('aria-pressed', String(on));
+  $('trystrip').hidden = !on;
+  for (const c of document.querySelectorAll('.wscol, .tools')) c.inert = on;
+  for (const id of ['palette', 'mode', 'viewscreen', 'viewmap']) $(id).disabled = on;
+  if (on) {
+    const sc = theme && theme.screens[s.screenId];
+    $('tryscreen').textContent = sc ? sc.id : '';
+    $('tryback').hidden = !s.canBack;
+    $('trypal').textContent = $('palette').selectedOptions[0] ? $('palette').selectedOptions[0].textContent : '';
+    $('trynote').textContent = s.note ? `On the board this would: ${s.note}` : '';
+  } else if (theme && v2) drawFrame();               // back to the screen selected before Try it began
+}
+function leaveTry() { if (tryMode) tryMode.stop(); }
+function enterTry() {
+  if (!tryMode || !theme || !ed || tryMode.running()) return;
+  flushPanel(); if (mapShown) showView(false);
+  if (overlay) overlay.select(null);
+  if (!tryMode.start(palette())) $('editstatus').textContent = 'Try it could not start: the theme is not complete enough to run.';
+}
+function setupTry() {
+  tryMode = createTryIt({ tryit: v2.tryit, draw: drawTryFrame, onState: tryState, raf: (f) => requestAnimationFrame(f), caf: (i) => cancelAnimationFrame(i), now: () => performance.now(), doc: document });
+  const c = $('view');
+  const at = (e) => { const r = c.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * 480 / r.width), Math.round((e.clientY - r.top) * 320 / r.height)]; };
+  const send = (type) => (e) => { if (!tryMode.running()) return; e.preventDefault(); if (type === 'down') { try { c.setPointerCapture(e.pointerId); } catch {} } tryMode.pointer(type, ...at(e)); };
+  c.addEventListener('pointerdown', send('down')); c.addEventListener('pointermove', send('move'));
+  c.addEventListener('pointerup', send('up')); c.addEventListener('pointercancel', send('cancel'));
+  $('modeedit').addEventListener('click', leaveTry); $('modetry').addEventListener('click', enterTry);
+  $('tryback').addEventListener('click', () => tryMode.back()); $('tryrestart').addEventListener('click', () => tryMode.restart());
+}
+
 async function boot() {
   showLeft = initTabs($('tabs-left').parentElement); showRight = initTabs($('tabs-right').parentElement);
   const opts = { onWrite: () => saveStatus() };
@@ -550,6 +600,7 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autosave.flushNow(); });
   const factory = (await import(new URL('../../wasm/uv_preview.js', import.meta.url).href)).default;
   v2 = createV2(await factory());
+  setupTry();
   const sel_ = $('palette');
   v2.palettes().forEach((n, i) => { const o = el('option', '', n); o.value = i; sel_.append(o); });
   $('mode').addEventListener('change', () => { if (theme) { drawFrame(); if (overlay) overlay.render(); } });

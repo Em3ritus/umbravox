@@ -156,3 +156,14 @@
 .v2map .mapline.hold{stroke-dasharray:4 3}
 .v2map .maphead{fill:var(--muted)}
 .v2map .maplabel{fill:var(--muted); font-size:10px}
+
+/* Edit / Try it: the switch above the canvas, the strip under it; while trying, editing is switched off */
+.modebar{display:inline-flex; gap:4px; margin:0 0 6px}
+.modebar button[aria-pressed=true]{border-color:var(--violet); background:#2a1650; color:#fff}
+.trystrip{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0; font-size:13px}
+.trystrip[hidden]{display:none}
+.trystrip .trynote{flex:1 1 100%; color:var(--muted)}
+.trystrip .trynote:empty{display:none}
+.trying .v2overlay{display:none}
+.trying #view{touch-action:none; cursor:pointer}
+.trying .rowcard{display:none}

@@ -1,0 +1,89 @@
+// Designer 2.0 stage (d), task 3: the Try it driver with a fake tryit, a fake clock and a fake document.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createTryIt } from '../v2/js/tryit.js';
+
+function rig(answers = []) {
+  const calls = [], states = [], drawn = [];
+  let t = 1000, queue = [], nextId = 1, cancelled = [], hidden = false;
+  const listeners = new Map();
+  const tryit = {
+    begin: (p) => { calls.push(['begin', p]); return true; },
+    step: (now, down, x, y) => { calls.push(['step', now, down ? 1 : 0, x, y]); return answers.length ? answers.shift() : 'none'; },
+    frame: () => new Uint16Array(4), screen: () => 2, ring: () => false, canBack: () => true,
+    note: () => 'turn logging on or off',
+    back: () => calls.push(['back']), restart: () => calls.push(['restart']), end: () => calls.push(['end']),
+  };
+  const doc = {
+    get visibilityState() { return hidden ? 'hidden' : 'visible'; },
+    addEventListener: (n, f) => listeners.set(n, f), removeEventListener: (n) => listeners.delete(n),
+  };
+  const raf = (cb) => { const id = nextId++; queue.push([id, cb]); return id; };
+  const caf = (id) => { cancelled.push(id); queue = queue.filter(([i]) => i !== id); };
+  const tick = () => { t += 16; const q = queue; queue = []; for (const [, cb] of q) cb(t); };
+  const ti = createTryIt({ tryit, draw: (f) => drawn.push(f), onState: (s) => states.push(s), raf, caf, now: () => t, doc });
+  return { ti, calls, states, drawn, tick, cancelled, listeners, hide: () => { hidden = true; listeners.get('visibilitychange')(); } };
+}
+const steps = (r) => r.calls.filter((c) => c[0] === 'step');
+
+test('loop_feeds_pointer', () => {
+  const r = rig();
+  assert.equal(r.ti.start(3), true);
+  assert.deepEqual(r.calls[0], ['begin', 3]);
+  r.ti.pointer('down', 10, 10); r.tick(); r.tick();
+  r.ti.pointer('up', 10, 10); r.tick();
+  const s = steps(r);
+  assert.equal(s.length, 3);
+  assert.deepEqual(s.map((c) => c[2]), [1, 1, 0]);
+  assert.ok(s[0][1] < s[1][1] && s[1][1] < s[2][1]);
+  assert.deepEqual([s[0][3], s[0][4]], [10, 10]);
+  assert.equal(r.drawn.length, 4);                 // one on start, one per tick
+});
+
+test('device_note_shown', () => {
+  const r = rig(['device', 'moved']);
+  r.ti.start(0); r.tick();
+  assert.equal(r.states.at(-1).note, 'turn logging on or off');
+  r.tick();
+  assert.equal(r.states.at(-1).note, '');
+});
+
+test('stops_on_edit_and_hidden', () => {
+  const r = rig();
+  r.ti.start(0); r.tick();
+  r.hide();
+  assert.equal(r.ti.running(), false);
+  assert.equal(r.cancelled.length, 1);
+  assert.ok(r.calls.some((c) => c[0] === 'end'));
+  assert.equal(r.states.at(-1).running, false);
+  assert.equal(r.listeners.size, 0);
+  r.ti.start(1);
+  assert.equal(r.calls.filter((c) => c[0] === 'begin').length, 2);
+  assert.equal(r.ti.running(), true);
+});
+
+test('no_step_after_stop', () => {
+  const r = rig();
+  r.ti.start(0); r.tick(); r.ti.stop();
+  const n = steps(r).length;
+  r.tick(); r.tick(); r.ti.pointer('down', 1, 1); r.tick();
+  assert.equal(steps(r).length, n);
+  r.ti.stop();                                        // stopping twice is harmless
+  assert.equal(r.calls.filter((c) => c[0] === 'end').length, 1);
+});
+
+test('back_restart_and_state', () => {
+  const r = rig(['device']);
+  r.ti.start(0); r.tick();
+  assert.equal(r.states.at(-1).canBack, true);
+  assert.equal(r.states.at(-1).screenId, 2);
+  r.ti.back(); assert.ok(r.calls.some((c) => c[0] === 'back'));
+  assert.equal(r.states.at(-1).note, '');
+  r.ti.restart(); assert.ok(r.calls.some((c) => c[0] === 'restart'));
+});
+
+test('refused_begin_does_not_run', () => {
+  const r = rig(); r.ti.start = r.ti.start;
+  const ti = createTryIt({ tryit: { begin: () => false, end() {} }, draw() {}, onState() {}, raf: () => 1, caf() {}, now: () => 0, doc: { addEventListener() {}, removeEventListener() {} } });
+  assert.equal(ti.start(0), false); assert.equal(ti.running(), false);
+});
