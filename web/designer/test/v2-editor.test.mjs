@@ -1,0 +1,218 @@
+// Designer 2.0 stage (b2a), task 2: the editing model. Edits change the theme's own JSON, the device loader judges them
+// (through the wasm bridge), and an edit that makes the theme worse is undone with the loader's reason.
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { ROOT } from './_util.mjs';
+import { createV2 } from '../v2/js/bridge.js';
+import { createEditor } from '../v2/js/editor.js';
+import { readZip } from '../v2/js/files.js';
+import { loadModule, walk } from './_v2wasm.mjs';
+
+let v2;
+before(async () => { v2 = createV2(await loadModule()); });
+
+const BUILTIN = path.join(ROOT, 'ui/v2/builtin');
+const DEMO = path.join(ROOT, 'docs/v2/examples/blocks-demo');
+const dec = new TextDecoder(), enc = new TextEncoder();
+const entries = (dir) => new Map(Object.entries(walk(dir)).map(([p, d]) => [p, { bytes: new Uint8Array(d), size: d.length }]));
+const text = (ed, p) => dec.decode(ed.files().get(p).bytes);
+const put = (e, p, o) => { const b = enc.encode(typeof o === 'string' ? o : JSON.stringify(o)); e.set(p, { bytes: b, size: b.length }); };
+const jsonOf = (e, p) => JSON.parse(dec.decode(e.get(p).bytes));
+const screenIndex = (ed, id) => ed.result.screens.findIndex((s) => s.id === id);
+const find = (ed, screen, pred) => ed.blocks(screen).findIndex(pred);
+
+// The first plain (not included, not group) block of type `type` in any screen: {screen, k, file, b}.
+function plain(ed, type) {
+  const e = ed.files();
+  for (let s = 0; s < ed.result.screens.length; s++) {
+    const f = jsonOf(e, `screens/${ed.result.screens[s].id}.json`);
+    const k = find(ed, s, (b) => b.group < 0 && b.child < 0 && f.blocks[b.item] && !f.blocks[b.item].include && f.blocks[b.item].type === type);
+    if (k >= 0) return { screen: s, k, file: f, b: ed.blocks(s)[k] };
+  }
+  throw new Error('no plain ' + type);
+}
+// The first group with children (not from an include).
+function group(ed) {
+  const e = ed.files();
+  for (let s = 0; s < ed.result.screens.length; s++) {
+    const f = jsonOf(e, `screens/${ed.result.screens[s].id}.json`);
+    const bl = ed.blocks(s);
+    const g = bl.findIndex((b) => b.child < 0 && b.group < 0 && f.blocks[b.item] && f.blocks[b.item].type === 'group' && !f.blocks[b.item].include && f.blocks[b.item].blocks && f.blocks[b.item].blocks.length);
+    if (g >= 0) {
+      const c = bl.findIndex((b) => b.group === g && b.child === 0);
+      return { screen: s, g, c, file: f };
+    }
+  }
+  throw new Error('no group with children');
+}
+
+test('setRect changes only that block\'s rect; undo restores byte-equal text; redo reapplies', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, k, b } = plain(ed, 'text');
+  const p = `screens/${ed.result.screens[screen].id}.json`;
+  const before = text(ed, p);
+  assert.equal(ed.setRect(screen, k, [b.x, b.y, b.w, b.h]).ok, true);       // the same rect: nothing changes, no undo step
+  assert.equal(ed.canUndo, false);
+  const moved = ed.setRect(screen, k, [b.x + 4, b.y, b.w, b.h]);
+  assert.equal(moved.ok, true, moved.reason);
+  const after = jsonOf(ed.files(), p), was = JSON.parse(before);
+  const item = ed.blocks(screen)[k].item;
+  assert.deepEqual(after.blocks[item].rect, [b.x + 4, b.y, b.w, b.h]);
+  for (const key of Object.keys(was.blocks[item])) if (key !== 'rect') assert.deepEqual(after.blocks[item][key], was.blocks[item][key], key);
+  assert.equal(ed.blocks(screen)[k].x, b.x + 4);
+  assert.equal(ed.canUndo, true);
+  assert.equal(ed.undo(), true);
+  assert.equal(text(ed, p), before);
+  assert.equal(ed.blocks(screen)[k].x, b.x);
+  assert.equal(ed.redo(), true);
+  assert.equal(ed.blocks(screen)[k].x, b.x + 4);
+});
+
+test('moving a group moves its children (their JSON stays relative); a child dragged out of its group is refused', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, g, c } = group(ed);
+  const gb = ed.blocks(screen)[g], cb = ed.blocks(screen)[c];
+  const p = `screens/${ed.result.screens[screen].id}.json`;
+  const childJson = JSON.stringify(jsonOf(ed.files(), p).blocks[gb.item].blocks[0]);
+  const r = ed.setRect(screen, g, [gb.x - 4, gb.y, gb.w, gb.h]);
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(ed.blocks(screen)[c].x, cb.x - 4);
+  assert.equal(JSON.stringify(jsonOf(ed.files(), p).blocks[gb.item].blocks[0]), childJson);
+  const kept = text(ed, p);
+  const bad = ed.setRect(screen, c, [gb.x - 40, cb.y, cb.w, cb.h]);       // left of the group
+  assert.equal(bad.ok, false);
+  assert.ok(bad.reason.length > 0);
+  assert.equal(text(ed, p), kept);
+});
+
+test('a rect off the screen is refused with the loader\'s reason and leaves no undo step', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, k, b } = plain(ed, 'text');
+  const p = `screens/${ed.result.screens[screen].id}.json`, before = text(ed, p);
+  const r = ed.setRect(screen, k, [-10, b.y, b.w, b.h]);
+  assert.equal(r.ok, false);
+  assert.ok(r.reason.length > 0);
+  assert.equal(text(ed, p), before);
+  assert.equal(ed.result.ok, true);
+  assert.equal(ed.canUndo, false);
+});
+
+test('move: the first block back is a no-op; forward swaps with the next and undo restores', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const screen = screenIndex(ed, 'scan');
+  const p = 'screens/scan.json', before = text(ed, p);
+  const k0 = find(ed, screen, (b) => b.item === 0);
+  const r = ed.move(screen, k0, -1);
+  assert.equal(r.ok, true);
+  assert.equal(ed.canUndo, false);
+  const r2 = ed.move(screen, k0, 1);
+  assert.equal(r2.ok, true, r2.reason);
+  const f = jsonOf(ed.files(), p), was = JSON.parse(before);
+  assert.deepEqual(f.blocks[1], was.blocks[0]);
+  assert.deepEqual(f.blocks[0], was.blocks[1]);
+  ed.undo();
+  assert.equal(text(ed, p), before);
+});
+
+test('remove and duplicate edit the array; undo restores', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, k, file, b } = plain(ed, 'text');
+  const p = `screens/${ed.result.screens[screen].id}.json`, before = text(ed, p);
+  const n = file.blocks.length, item = b.item;
+  const d = ed.duplicate(screen, k);
+  assert.equal(d.ok, true, d.reason);
+  let f = jsonOf(ed.files(), p);
+  assert.equal(f.blocks.length, n + 1);
+  assert.deepEqual(f.blocks[item + 1].rect, [file.blocks[item].rect[0] + 8, file.blocks[item].rect[1] + 8, file.blocks[item].rect[2], file.blocks[item].rect[3]]);
+  ed.undo();
+  assert.equal(text(ed, p), before);
+  const r = ed.remove(screen, k);
+  if (r.ok) { f = jsonOf(ed.files(), p); assert.equal(f.blocks.length, n - 1); ed.undo(); assert.equal(text(ed, p), before); }
+  else assert.ok(r.reason.length > 0, 'a refused delete says why');
+});
+
+test('a theme that is already refused can still be edited, unless the edit adds problems', () => {
+  const e = entries(BUILTIN);
+  const scan = jsonOf(e, 'screens/scan.json');
+  scan.blocks.unshift({ type: 'text', rect: [0, 0, 10, 10], colour: 'ice' });     // one problem: this item is dropped
+  put(e, 'screens/scan.json', scan);
+  const ed = createEditor(e, v2);
+  assert.equal(ed.result.ok, false);
+  assert.equal(ed.result.problems.length, 1);
+  const screen = screenIndex(ed, 'scan');
+  // the dropped item leaves a gap: the first kept block is file item 1, and an edit lands on that item
+  const k = find(ed, screen, (b) => b.item === 1 && b.child < 0 && b.group < 0);
+  assert.ok(k >= 0);
+  const b = ed.blocks(screen)[k];
+  const ok = ed.setRect(screen, k, [b.x, b.y + 4, b.w, b.h]);
+  assert.equal(ok.ok, true, ok.reason);
+  assert.deepEqual(jsonOf(ed.files(), 'screens/scan.json').blocks[1].rect, [b.x, b.y + 4, b.w, b.h]);
+  assert.equal(ed.result.problems.length, 1);
+  const worse = ed.setRect(screen, k, [-10, b.y, b.w, b.h]);                      // a second problem
+  assert.equal(worse.ok, false);
+  assert.equal(ed.result.problems.length, 1);
+});
+
+test('a screen file that is not valid JSON is refused without throwing', () => {
+  const e = entries(BUILTIN);
+  const good = dec.decode(e.get('screens/scan.json').bytes);
+  const cut = good.slice(0, good.indexOf('{"type": "badge"') + 16);              // cut inside the second item
+  put(e, 'screens/scan.json', cut);
+  const ed = createEditor(e, v2);
+  assert.equal(ed.result.ok, false);
+  const screen = screenIndex(ed, 'scan');
+  const k = ed.blocks(screen).findIndex((b) => b.item === 0);
+  assert.ok(k >= 0, 'the first item was read before the cut');
+  const b = ed.blocks(screen)[k];
+  const r = ed.setRect(screen, k, [b.x + 4, b.y, b.w, b.h]);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /valid JSON/);
+  assert.equal(dec.decode(ed.files().get('screens/scan.json').bytes), cut);
+  assert.equal(ed.canUndo, false);
+});
+
+test('a drag is one undo step; abortDrag restores the start and adds none', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, k, b } = plain(ed, 'text');
+  const p = `screens/${ed.result.screens[screen].id}.json`, before = text(ed, p);
+  ed.beginDrag();
+  for (let i = 1; i <= 5; i++) assert.equal(ed.setRect(screen, k, [b.x + i, b.y, b.w, b.h]).ok, true);
+  ed.endDrag();
+  assert.equal(ed.blocks(screen)[k].x, b.x + 5);
+  assert.equal(ed.undo(), true);
+  assert.equal(text(ed, p), before);
+  assert.equal(ed.canUndo, false);
+  ed.beginDrag();
+  ed.setRect(screen, k, [b.x + 3, b.y, b.w, b.h]);
+  ed.abortDrag();
+  assert.equal(text(ed, p), before);
+  assert.equal(ed.blocks(screen)[k].x, b.x);
+  assert.equal(ed.canUndo, false);
+});
+
+test('blocks from an include are locked and refuse edits', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const screen = screenIndex(ed, 'scan');
+  const f = jsonOf(ed.files(), 'screens/scan.json');
+  const k = find(ed, screen, (b) => f.blocks[b.item] && f.blocks[b.item].include);
+  assert.ok(k >= 0);
+  const b = ed.blocks(screen)[k];
+  assert.equal(b.locked, true);
+  const r = ed.setRect(screen, k, [b.x, b.y + 4, b.w, b.h]);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /set/);
+});
+
+for (const [name, dir] of [['built-in', BUILTIN], ['blocks-demo', DEMO]]) {
+  test(`${name}: an unedited editor's zip keeps every file (JSON by value, the rest byte for byte)`, async () => {
+    const src = entries(dir), ed = createEditor(new Map(src), v2);
+    const zip = ed.toZip();
+    const { entries: back } = await readZip(zip);
+    assert.deepEqual([...back.keys()].sort(), [...src.keys()].sort());
+    for (const [p, e] of src) {
+      if (p.endsWith('.json')) assert.deepEqual(JSON.parse(dec.decode(back.get(p).bytes)), JSON.parse(dec.decode(e.bytes)), p);
+      else assert.deepEqual([...back.get(p).bytes], [...e.bytes], p);
+    }
+  });
+}
