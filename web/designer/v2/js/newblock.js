@@ -19,9 +19,10 @@ const PANEL_W = 480, PANEL_H = 320, TOP = 48, STEP = 4;
 // The first point on the 4 px grid (rows from y = 48 down, left to right) where a w x h rect fits the panel and overlaps
 // none of `taken` ({x, y, w, h}); [8, 48] when there is none. `from` [x, y] moves the first point (the body of an engine
 // screen starts at 8, 52: the editor tries that second when the loader refuses the first).
-export function freeSpot(w, h, taken, from = [0, TOP]) {
-  for (let y = from[1]; y + h <= PANEL_H; y += STEP) {
-    for (let x = from[0]; x + w <= PANEL_W; x += STEP) {
+// `bounds` [w, h] replaces the panel's size (a list row's cells are placed inside the row).
+export function freeSpot(w, h, taken, from = [0, TOP], bounds = [PANEL_W, PANEL_H]) {
+  for (let y = from[1]; y + h <= bounds[1]; y += STEP) {
+    for (let x = from[0]; x + w <= bounds[0]; x += STEP) {
       if (!taken.some((t) => x < t.x + t.w && t.x < x + w && y < t.y + t.h && t.y < y + h)) return [x, y];
     }
   }

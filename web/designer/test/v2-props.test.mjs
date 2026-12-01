@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './_util.mjs';
 import { createV2 } from '../v2/js/bridge.js';
-import { COMMON, TEXT_KEYS, PROPS } from '../v2/js/props.js';
+import { COMMON, TEXT_KEYS, PROPS, CELL_PROPS } from '../v2/js/props.js';
 import { NEW_BLOCK } from '../v2/js/newblock.js';
 import { loadModule, walk } from './_v2wasm.mjs';
 
@@ -202,3 +202,14 @@ for (const type of TYPES) {
     }
   });
 }
+
+// ---- CELL_PROPS (stage c2, task 5): the row-cell keys of the "Lists" section ---------------------------------------
+test('CELL_PROPS: the keys docs/v2/format.md names for a row cell, in the entry form of PROPS', () => {
+  const sect = between('### Lists (stages 4 and 4b)', '`scrollbar`:');
+  for (const p of CELL_PROPS) {
+    assert.ok(sect.includes('`' + p.key + '`'), `Lists section names ${p.key}`);
+    assert.ok(p.help && !p.help.includes('\n') && 'sample' in p, `${p.key}: help and sample`);
+  }
+  assert.deepEqual(names(CELL_PROPS), 'field when skip_first ink off scale fit wrap align before gap'.split(' ').sort());
+  assert.equal(new Set(names(CELL_PROPS)).size, CELL_PROPS.length);
+});

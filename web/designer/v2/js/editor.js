@@ -510,6 +510,85 @@ export function createEditor(entries, v2) {
     return { ok: true, reason: '', changed: true, k };
   }
 
+  // ---- a list block's row template: its `rows` cells (docs/v2/format.md "Lists") ----
+  const CELL_ADD = ['text', 'box', 'frame', 'meter'];
+  // The list block (screen, k): {p, o, t} (pick, its file object, its place) or {err: Edit}. `o` is a parsed copy.
+  function listOf(screen, k) {
+    const p = pick(screen, k);
+    if (p.err) return p;
+    const o = readJson(p.path);
+    if (!o || !Array.isArray(o.blocks)) return { err: fail(`${p.path} is not a usable screen file`) };
+    const t = locate(o, p.b), it = t.arr[t.idx];
+    if (!it || it.type !== 'list') return { err: fail('not a list') };
+    return { p, o, t, it };
+  }
+  // The row: {w, h, cells: [{c, kind, rect, label}], fields} or {err: string}.
+  function rowOf(screen, k) {
+    const l = listOf(screen, k);
+    if (l.err) return { err: l.err.reason };
+    const b = blocks(screen)[k];
+    if (typeof l.it.row_h !== 'number') return { err: 'set row_h first' };
+    const cells = (Array.isArray(l.it.rows) ? l.it.rows : []).map((c, i) => {
+      const kind = c && typeof c.kind === 'string' ? c.kind : '?';
+      return { c: i, kind, rect: c && Array.isArray(c.rect) ? c.rect : [0, 0, 0, 0], label: clip(c && typeof c.field === 'string' && c.field ? `${kind} ${c.field}` : kind, 40) };
+    });
+    return { w: b.w, h: l.it.row_h, cells, fields: v2.listFields(screen, k) };
+  }
+  // One edit of cell c: fn(cell, rows) on a parsed copy of the list's file, judged and recorded by apply.
+  function cellEdit(screen, k, c, fn) {
+    const p = pick(screen, k);
+    if (p.err) return p.err;
+    return apply(p.path, (o) => {
+      const it = locate(o, p.b); const li = it.arr[it.idx];
+      if (!li || li.type !== 'list') throw new Error('not a list');
+      if (!Array.isArray(li.rows) || !li.rows[c] || typeof li.rows[c] !== 'object') throw new Error('no such cell');
+      fn(li.rows[c], li.rows, li);
+    });
+  }
+  const setCellRect = (screen, k, c, rect) => (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isInteger))
+    ? fail('a rect is four whole numbers') : cellEdit(screen, k, c, (cell) => { cell.rect = rect; });
+  function setCellKey(screen, k, c, key, value) {
+    if (key === 'kind' || key === 'rect') return fail(key === 'rect' ? 'the rect is set by moving or resizing' : 'a cell\'s kind cannot change');
+    return cellEdit(screen, k, c, (cell) => { if (value === undefined) delete cell[key]; else cell[key] = value; });
+  }
+  function moveCell(screen, k, c, dir) {
+    return cellEdit(screen, k, c, (_, rs) => {
+      const to = c + (dir < 0 ? -1 : 1);
+      if (to < 0 || to >= rs.length) return;
+      [rs[c], rs[to]] = [rs[to], rs[c]];
+    });
+  }
+  const removeCell = (screen, k, c) => cellEdit(screen, k, c, (_, rs) => { rs.splice(c, 1); });
+  const duplicateCell = (screen, k, c) => cellEdit(screen, k, c, (cell, rs) => { rs.splice(c + 1, 0, JSON.parse(JSON.stringify(cell))); });
+  // Try each candidate cell through run(path, fileObject) -> {ok, reason}; the first accepted wins, else the first reason.
+  function tryCells(screen, k, kind, run) {
+    if (!CELL_ADD.includes(kind)) return { ok: false, reason: 'no such cell kind' };
+    const r = rowOf(screen, k);
+    if (r.err) return { ok: false, reason: r.err };
+    const l = listOf(screen, k);
+    const w = Math.min(r.w, 80), h = Math.min(r.h, 16);
+    let at = freeSpot(w, h, r.cells.map((c) => ({ x: c.rect[0], y: c.rect[1], w: c.rect[2], h: c.rect[3] })), [0, 0], [r.w, r.h]);
+    if (at[0] + w > r.w || at[1] + h > r.h) at = [0, 0];     // no free spot in the row (freeSpot's fallback is the panel's): overlap at the corner
+    const fieldKind = kind === 'text' || kind === 'meter';
+    const cands = fieldKind ? r.fields.map((field) => ({ kind, rect: [at[0], at[1], w, h], field })) : [{ kind, rect: [at[0], at[1], w, h] }];
+    if (!cands.length) cands.push({ kind, rect: [at[0], at[1], w, h] });
+    let first = null;
+    for (const cand of cands) {
+      const o2 = JSON.parse(JSON.stringify(l.o)), t = locate(o2, l.p.b), li = t.arr[t.idx];
+      if (!Array.isArray(li.rows)) li.rows = [];
+      li.rows.push(cand);
+      const res = run(l.p.path, o2);
+      if (res.ok) return { ...res, c: li.rows.length - 1 };
+      if (first === null) first = res.reason;
+    }
+    return { ok: false, reason: first === null ? 'nothing to try' : first };
+  }
+  const canAddCell = (screen, k, kind) => tryCells(screen, k, kind, (p, o) => probe([{ path: p, after: fmt(o) }])).ok;
+  function addCell(screen, k, kind) {
+    const r = tryCells(screen, k, kind, (p, o) => trialMulti([{ path: p, after: fmt(o) }], true));
+    return r.ok ? { ok: true, reason: '', changed: true, c: r.c } : { ok: false, reason: r.reason, changed: false };
+  }
+
   function beginDrag() { drag = { path: null, before: null, redo: redoStack.slice() }; }   // redo is kept if the drag is cancelled
   function endDrag() {
     const d = drag; drag = null;
@@ -546,7 +625,7 @@ export function createEditor(entries, v2) {
     get canUndo() { return undoStack.length > 0; },
     get canRedo() { return redoStack.length > 0; },
     files: () => files,
-    blocks, setIds, setUsers, makeSet, includeSet, detach, probe, tapOptions, canAdd, addBlock, setRect, setKey, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
+    blocks, setIds, setUsers, makeSet, includeSet, detach, probe, tapOptions, canAdd, addBlock, setRect, setKey, rowOf, setCellRect, setCellKey, moveCell, removeCell, duplicateCell, canAddCell, addCell, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
     toZip: () => makeZip([...files].map(([path, e]) => ({ path, data: e.bytes }))),
   };
 }

@@ -149,3 +149,19 @@ export function suggestions(type, entry, ctx = {}) {
   if (entry.key === 'when') return (SUGGEST.mode[ctx.engine] || []).flatMap((m) => [m, '!' + m]);
   return [];
 }
+
+// The keys a list's row cell may carry besides kind and rect (docs/v2/format.md "Lists"); the loader judges which cell
+// kind takes which. Same entry form as PROPS.
+export const CELL_PROPS = [
+  e('field', 'text', 'The row field this cell shows (text and meter cells; required).', { sample: 'name' }),
+  e('when', 'text', 'Draw only when this row field is non-empty / true ("!field": empty / false).', { sample: '!hidden' }),
+  e('skip_first', 'enum', 'true: not on the first row (for dividers).', { values: ['true', 'false'], sample: 'true' }),
+  e('ink', 'colour', 'The cell\'s colour (a role, #rrggbb, mix:, or band / conf where the source has them).', { sample: 'bright' }),
+  e('off', 'colour', 'A meter\'s unlit bars (default edge).', { sample: 'edge' }),
+  e('scale', 'int', 'Text size multiplier, 1 to 4.', { min: 1, max: 4, sample: 2 }),
+  e('fit', 'int', 'The largest scale up to this (1 to 4) that fits the cell\'s width.', { min: 1, max: 4, sample: 2 }),
+  e('wrap', 'int', 'Wrap to 1 or 2 lines, split at a space.', { min: 1, max: 2, sample: 2 }),
+  e('align', 'enum', 'Where the text sits across the cell.', { values: ['left', 'center', 'right'], sample: 'left' }),
+  e('before', 'text', 'Another text field: this text ends `gap` px left of where that right-aligned field starts.', { sample: 'size' }),
+  e('gap', 'int', 'Pixels between this text and the `before` field, 0 to 32 (default 8).', { min: 0, max: 32, sample: 8 }),
+];
