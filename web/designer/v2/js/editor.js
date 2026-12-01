@@ -40,17 +40,50 @@ export function createEditor(entries, v2) {
   const reload = () => { result = v2.load(files); };
   const screenPath = (screen) => (result.screens[screen] ? `screens/${result.screens[screen].id}.json` : null);
 
+  // The place of each block of set `id`, in the order the loader copies them into a screen: every top-level block, and a
+  // group's children straight after it. null when the set file cannot be read.
+  function setWalk(id) {
+    const p = `sets/${id}.json`;
+    if (!files.has(p)) return null;
+    let o = null;
+    try { o = JSON.parse(textOf(p)); } catch { return null; }
+    if (!o || !Array.isArray(o.blocks)) return null;
+    const walk = [];
+    o.blocks.forEach((t, item) => {
+      walk.push({ item, child: -1 });
+      if (t && typeof t === 'object' && t.type === 'group' && Array.isArray(t.blocks)) t.blocks.forEach((_, child) => walk.push({ item, child }));
+    });
+    return walk;
+  }
+
   function blocks(screen) {
     const p = screenPath(screen);
     if (!p || !result.drawable) return [];
     let file = null;
     try { file = JSON.parse(textOf(p)); } catch { /* an unreadable file: its blocks are all locked below */ }
+    const rows = v2.blocks(screen);
+    const total = new Map();                         // include item -> how many copy rows the loader made from it
+    for (const b of rows) total.set(b.item, (total.get(b.item) || 0) + 1);
+    const walks = new Map();                         // set id -> setWalk
     const copies = new Map();                        // include item -> how many of its copies came so far
-    return v2.blocks(screen).map((b) => {
+    return rows.map((b) => {
       const top = file && b.item >= 0 && Array.isArray(file.blocks) ? file.blocks[b.item] : null;
       const it = top && b.child >= 0 && Array.isArray(top.blocks) ? top.blocks[b.child] : top;
-      const n = top && top.include !== undefined ? (copies.set(b.item, (copies.get(b.item) || 0) + 1), copies.get(b.item)) : 0;
-      return { ...b, path: p, locked: !top || top.include !== undefined, label: labelOf(it, n) };
+      const isCopy = !!top && top.include !== undefined;
+      const n = isCopy ? (copies.set(b.item, (copies.get(b.item) || 0) + 1), copies.get(b.item)) : 0;
+      const row = { ...b, path: p, locked: !top, label: labelOf(it, n), set: null, setAt: null };
+      if (!isCopy) return row;
+      const id = top.include;
+      row.set = typeof id === 'string' ? id : null;
+      if (!walks.has(id)) walks.set(id, typeof id === 'string' ? setWalk(id) : null);
+      const walk = walks.get(id);
+      if (walk && walk.length === total.get(b.item)) {
+        row.setAt = walk[n - 1];
+      } else {
+        row.locked = true;
+        row.lockReason = `the set ${clip(id, 15)} has problems: fix it in the JSON view`;
+      }
+      return row;
     });
   }
 
@@ -121,7 +154,8 @@ export function createEditor(entries, v2) {
     const b = blocks(screen)[k];
     if (!b) return { err: { ok: false, reason: 'no such block' } };
     try { JSON.parse(textOf(b.path)); } catch { return { err: { ok: false, reason: `${b.path} is not valid JSON` } }; }
-    if (b.locked) return { err: { ok: false, reason: 'this block comes from a set: edit it in the set' } };
+    if (b.locked) return { err: { ok: false, reason: b.lockReason || 'this block cannot be edited here' } };
+    if (b.setAt) return { b: { ...b, item: b.setAt.item, child: b.setAt.child }, path: `sets/${b.set}.json` };   // a set copy: edit the set file
     return { b, path: b.path };
   }
 
@@ -331,6 +365,55 @@ export function createEditor(entries, v2) {
     return trialMulti(list, true, result.problems.some(unlinked(old)) ? unlinked(id) : undefined);   // an unlinked screen stays unlinked under its new name
   }
 
+  // ---- sets: blocks shared by several screens, kept in sets/<id>.json and listed in theme.json "sets" ----
+  const setIds = () => { const m = readJson('theme.json'); return m && Array.isArray(m.sets) ? m.sets.filter((x) => typeof x === 'string') : []; };
+  const setUsers = (id) => result.screens.map((s) => s.id).filter((sid) => {
+    const o = files.has(`screens/${sid}.json`) ? readJson(`screens/${sid}.json`) : null;
+    return !!o && Array.isArray(o.blocks) && o.blocks.some((t) => t && typeof t === 'object' && t.include === id);
+  });
+
+  function makeSet(screen, ks, id) {
+    const p = screenPath(screen), rows = blocks(screen), refuse = 'pick whole blocks on this screen';
+    if (!p || !Array.isArray(ks) || !ks.length) return fail(refuse);
+    if (typeof id !== 'string' || !ID_OK.test(id)) return fail('a set name is 1 to 15 characters: a-z, 0-9 and _');
+    const m = readJson('theme.json');
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return fail('theme.json is not a usable manifest');
+    const listed = Array.isArray(m.sets) ? m.sets : [];
+    if (listed.includes(id) || files.has(`sets/${id}.json`)) return fail(`there is already a set "${id}"`);
+    const items = new Set();
+    for (const k of ks) {
+      const b = Number.isInteger(k) ? rows[k] : null;
+      if (!b || b.child >= 0 || b.set !== null || b.locked || b.item < 0) return fail(refuse);
+      items.add(b.item);
+    }
+    const o = readJson(p);
+    if (!o || !Array.isArray(o.blocks)) return fail(`${p} is not a usable screen file`);
+    const order = [...items].sort((x, y) => x - y);
+    if (!order.every((i) => o.blocks[i] && typeof o.blocks[i] === 'object' && o.blocks[i].include === undefined)) return fail(refuse);
+    const chosen = order.map((i) => JSON.parse(JSON.stringify(o.blocks[i])));
+    const kept = [];
+    o.blocks.forEach((t, i) => { if (i === order[0]) kept.push({ include: id }); else if (!items.has(i)) kept.push(t); });
+    o.blocks = kept;
+    m.sets = [...listed, id];
+    return trialMulti([{ path: `sets/${id}.json`, after: fmt({ blocks: chosen }) }, { path: p, after: fmt(o) }, { path: 'theme.json', after: fmt(m) }], true);
+  }
+
+  function includeSet(screen, id) {
+    const p = screenPath(screen);
+    if (!p || !files.has(p)) return fail('no such screen');
+    if (!setIds().includes(id)) return fail(`there is no set "${id}"`);
+    return apply(p, (o) => { o.blocks.push({ include: id }); });
+  }
+
+  function detach(screen, k) {
+    const b = blocks(screen)[k];
+    if (!b) return fail('no such block');
+    if (b.set === null) return fail('this block is not from a set');
+    const s = readJson(`sets/${b.set}.json`);
+    if (!s || !Array.isArray(s.blocks)) return fail(`the set ${b.set} has problems: fix it in the JSON view`);
+    return apply(b.path, (o) => { o.blocks.splice(b.item, 1, ...JSON.parse(JSON.stringify(s.blocks))); });
+  }
+
   function deleteScreen(screen) {
     const g = guardPlain(screen, 'deleted');
     if (g) return { ...fail(g), retargeted: [] };
@@ -459,7 +542,7 @@ export function createEditor(entries, v2) {
     get canUndo() { return undoStack.length > 0; },
     get canRedo() { return redoStack.length > 0; },
     files: () => files,
-    blocks, probe, tapOptions, canAdd, addBlock, setRect, setKey, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
+    blocks, setIds, setUsers, makeSet, includeSet, detach, probe, tapOptions, canAdd, addBlock, setRect, setKey, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
     toZip: () => makeZip([...files].map(([path, e]) => ({ path, data: e.bytes }))),
   };
 }

@@ -197,17 +197,24 @@ test('a drag is one undo step; abortDrag restores the start and adds none', () =
   assert.equal(ed.canUndo, false);
 });
 
-test('blocks from an include are locked and refuse edits', () => {
+test('blocks from an include edit the set; they are locked only when the set file is unreadable', () => {
   const ed = createEditor(entries(BUILTIN), v2);
   const screen = screenIndex(ed, 'scan');
   const f = jsonOf(ed.files(), 'screens/scan.json');
   const k = find(ed, screen, (b) => f.blocks[b.item] && f.blocks[b.item].include);
   assert.ok(k >= 0);
   const b = ed.blocks(screen)[k];
-  assert.equal(b.locked, true);
+  assert.equal(b.locked, false);
+  assert.ok(b.set);
+  const p = `sets/${b.set}.json`, setBefore = text(ed, p), scanBefore = text(ed, 'screens/scan.json');
   const r = ed.setRect(screen, k, [b.x, b.y + 4, b.w, b.h]);
-  assert.equal(r.ok, false);
-  assert.match(r.reason, /set/);
+  assert.equal(r.ok, true, r.reason);
+  assert.notEqual(text(ed, p), setBefore);
+  assert.equal(text(ed, 'screens/scan.json'), scanBefore);
+  const e = entries(BUILTIN);
+  put(e, p, '{not json');
+  const bad = createEditor(e, v2);                 // an unreadable set: no copy is drawn, and none is ever editable
+  assert.ok(bad.blocks(screen).every((x) => x.set === null || x.locked));
 });
 
 for (const [name, dir] of [['built-in', BUILTIN], ['blocks-demo', DEMO]]) {
