@@ -38,3 +38,14 @@
 .v2overlay .handle.sw{left:0; top:100%; cursor:nesw-resize} .v2overlay .handle.w{left:0; top:50%; cursor:ew-resize}
 .v2overlay .guide{position:absolute; background:var(--amber); pointer-events:none}
 .v2overlay .guide.gx{top:0; bottom:0; width:1px} .v2overlay .guide.gy{left:0; right:0; height:1px}
+
+.blockhead{margin-top:18px}
+.blocklist{max-height:340px; overflow-y:auto}
+.blocklist .id{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.blocklist .id.child{padding-left:14px}
+.blocklist .id.child::before{content:"\21B3  "; color:var(--muted)}
+.blocklist li.locked button{border-style:dashed; color:var(--muted)}
+.v2overlay .tag{display:none; position:absolute; left:-1px; bottom:100%; max-width:240px; padding:1px 6px; font-size:11px; line-height:1.4;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#fff; background:#2a1650; border:1px solid var(--violet); pointer-events:none; z-index:2}
+.v2overlay .box.sel .tag,.v2overlay .box:hover .tag,.v2overlay .box:focus-visible .tag{display:block}
+.v2overlay .box.sel{z-index:1}

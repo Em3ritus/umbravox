@@ -33,6 +33,7 @@ function drawSelected() {
   $('m-status').textContent = m ? `${m.status}: ${LABEL[m.status]}` : 'No meter for this screen.';
   for (const b of $('screens').querySelectorAll('button')) b.setAttribute('aria-current', String(+b.dataset.i === sel));
   if (overlay) overlay.render();
+  buildBlocks();
 }
 
 function buildList() {
@@ -47,6 +48,21 @@ function buildList() {
     b.title = m ? `meter: ${m.status} (${LABEL[m.status]})` : '';
     b.addEventListener('click', () => { sel = i; if (overlay) overlay.select(null); drawSelected(); });
     const li = el('li'); li.append(b); ul.append(li);
+  });
+}
+
+function buildBlocks() {                             // the selected screen's blocks by name, in draw order (later = on top)
+  const ul = $('blocklist'); ul.replaceChildren();
+  if (!ed || !overlay) return;
+  const cur = overlay.selected(), bl = ed.blocks(sel);
+  bl.forEach((b, k) => {
+    const btn = el('button'); btn.type = 'button';
+    btn.setAttribute('aria-current', String(!!cur && cur.k === k));
+    btn.append(el('span', 'id' + (b.group >= 0 ? ' child' : ''), b.label));
+    if (b.locked) btn.append(el('span', 'eng', 'set'));
+    btn.title = b.locked ? `${b.label}: from a set, edit it in the set` : b.label;
+    btn.addEventListener('click', () => overlay.select(k));
+    const li = el('li', b.locked ? 'locked' : ''); li.append(btn); ul.append(li);
   });
 }
 
@@ -79,6 +95,7 @@ function updateTools() {
   for (const id of ['forward', 'back', 'dup', 'del']) $(id).disabled = !can;
   const g = downloadGate(ed.result, statuses());
   $('download').disabled = !g.ok; $('dlnote').textContent = g.why;
+  buildBlocks();
 }
 
 function refresh() {                                 // after an edit: everything that depends on the theme

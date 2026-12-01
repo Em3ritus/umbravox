@@ -10,7 +10,7 @@ const W = 480, H = 320;
 export function overlayModel(blocks, selected) {
   return blocks.map((b, i) => ({
     i, rect: [b.x, b.y, b.w, b.h], locked: !!b.locked, selected: i === selected,
-    handles: i === selected && !b.locked, label: `block ${i + 1}`,
+    handles: i === selected && !b.locked, label: b.label || `block ${i + 1}`,
   }));
 }
 
@@ -52,7 +52,8 @@ export function attach(host, canvas, ed, hooks) {
       e.tabIndex = 0; e.dataset.i = m.i;
       e.setAttribute('role', 'button');
       e.setAttribute('aria-label', m.locked ? `${m.label}, from a set: edit it in the set` : m.label);
-      e.title = m.locked ? 'From a set: edit it in the set.' : m.label;
+      e.title = m.locked ? `${m.label} (from a set: edit it in the set)` : m.label;
+      const tag = mk('tag'); tag.textContent = m.label; e.append(tag);
       if (m.handles) for (const h of HANDLES) { const d = mk('handle ' + h); d.dataset.h = h; e.append(d); }
       overlay.append(e);
     }

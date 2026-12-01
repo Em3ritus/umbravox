@@ -297,3 +297,30 @@ test('an edit that swaps one problem for another is undone (a count is not the r
   assert.equal(fix.ok, true, fix.reason);
   assert.equal(ed.result.ok, true);
 });
+
+test('every block has a readable label from its own JSON: type, then its words or source', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const scan = screenIndex(ed, 'scan');
+  const f = jsonOf(ed.files(), 'screens/scan.json');
+  const bl = ed.blocks(scan);
+  const first = bl.find((b) => b.item === 0);
+  assert.match(first.label, /^count/);
+  assert.match(first.label, /wifi\.count/);
+  assert.match(bl.find((b) => f.blocks[b.item].type === 'group' && b.group < 0).label, /^group/);
+  const copies = bl.filter((b) => f.blocks[b.item].include).map((b) => b.label);
+  assert.ok(copies.length > 1);
+  assert.ok(copies.every((l) => l.includes('bars')), copies.join(' | '));
+  assert.equal(new Set(copies).size, copies.length, 'copies of a set are told apart');
+  for (const b of bl) { assert.equal(typeof b.label, 'string'); assert.ok(b.label.length > 0 && b.label.length <= 60, b.label); }
+});
+
+test('a label from hostile theme text is one short plain line', () => {
+  const e = entries(BUILTIN);
+  const f = jsonOf(e, 'screens/scan.json');
+  f.blocks.push({ type: 'text', rect: [0, 0, 40, 12], text: 'A\nB<img src=x onerror=1>' + 'z'.repeat(200) });
+  put(e, 'screens/scan.json', f);
+  const ed = createEditor(e, v2);
+  const scan = screenIndex(ed, 'scan');
+  const b = ed.blocks(scan).find((x) => x.item === f.blocks.length - 1);
+  if (b) { assert.ok(!/[\u0000-\u001f]/.test(b.label), 'no control characters'); assert.ok(b.label.length <= 60); assert.match(b.label, /^text/); }
+});

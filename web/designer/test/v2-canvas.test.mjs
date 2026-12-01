@@ -41,3 +41,9 @@ test('after forward, back or duplicate the selection follows the block; with no 
   assert.equal(nextSelection(kids, kids[1], 1, 1), 2);
   assert.equal(nextSelection(kids, kids[2], 1, 2), 2);
 });
+
+test('the overlay carries each block\'s label, falling back to its number', () => {
+  const m = overlayModel([{ ...B(0), label: 'count wifi.count' }, B(30)], null);
+  assert.equal(m[0].label, 'count wifi.count');
+  assert.equal(m[1].label, 'block 2');
+});

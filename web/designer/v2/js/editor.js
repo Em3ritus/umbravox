@@ -7,6 +7,20 @@ import { makeZip } from '../../js/zip.js';
 const UNDO_DEPTH = 100, DUP_OFFSET = 8;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
+// One plain line from theme text: control characters become spaces, cut to n characters. (The page also uses textContent.)
+const clip = (v, n) => String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, n);
+
+// What to call a block in the list and on the canvas, from its own JSON: its type, then its words or its source.
+function labelOf(it, copyOf) {
+  if (!it) return 'block';
+  if (it.include !== undefined) return clip(`set ${clip(it.include, 19)} #${copyOf}`, 60);
+  const parts = [clip(it.type === undefined ? 'block' : it.type, 16)];
+  if (typeof it.text === 'string' && it.text) parts.push(`"${clip(it.text, 18)}"`);
+  else if (typeof it.source === 'string' && it.source) parts.push(clip(it.source, 24));
+  if (it.type === 'group' && Array.isArray(it.blocks)) parts.push(`(${it.blocks.length} inside)`);
+  return clip(parts.join(' '), 60);
+}
+
 export function createEditor(entries, v2) {
   const files = new Map(entries);                    // path -> {bytes, size}; replaced entry by entry, never mutated
   let result = v2.load(files);
@@ -23,9 +37,12 @@ export function createEditor(entries, v2) {
     if (!p || !result.drawable) return [];
     let file = null;
     try { file = JSON.parse(textOf(p)); } catch { /* an unreadable file: its blocks are all locked below */ }
+    const copies = new Map();                        // include item -> how many of its copies came so far
     return v2.blocks(screen).map((b) => {
-      const it = file && b.item >= 0 && Array.isArray(file.blocks) ? file.blocks[b.item] : null;
-      return { ...b, path: p, locked: !it || it.include !== undefined };
+      const top = file && b.item >= 0 && Array.isArray(file.blocks) ? file.blocks[b.item] : null;
+      const it = top && b.child >= 0 && Array.isArray(top.blocks) ? top.blocks[b.child] : top;
+      const n = top && top.include !== undefined ? (copies.set(b.item, (copies.get(b.item) || 0) + 1), copies.get(b.item)) : 0;
+      return { ...b, path: p, locked: !top || top.include !== undefined, label: labelOf(it, n) };
     });
   }
 
