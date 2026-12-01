@@ -635,6 +635,7 @@ async function boot() {
   sel_.addEventListener('change', () => { if (theme) { buildList(); drawSelected(); updateTools(); } });
   $('builtin').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../builtin/', import.meta.url).href); if (current()) show(m, []); }));
   $('blank').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../blank/', import.meta.url).href); if (current()) show(m, []); }));
+  $('example').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../example/', import.meta.url).href); if (current()) show(m, []); }));
   $('folder').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; guard((c) => fromFolder(l, c)); });
   $('zip').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) guard((c) => fromZip(f, c)); });
   wireScreens(); wireSets();
