@@ -19,7 +19,7 @@ const snap = (ed) => new Map([...ed.files()].map(([p, e]) => [p, [...e.bytes].jo
 const same = (a, b) => assert.deepEqual([...a], [...b]);
 const idx = (ed, id) => ed.result.screens.findIndex((s) => s.id === id);
 const mk = () => createEditor(entries(BLANK), v2);
-const back = (ed, screen) => ed.blocks(screen).findIndex((b) => b.label.startsWith('set') && b.set === 'bar' && b.setAt && b.setAt.item === 1);
+const back = (ed, screen) => ed.blocks(screen).findIndex((b) => b.set === 'bar' && b.setAt && b.setAt.item === 1);
 const OTHERS = ['domain', 'codex', 'menu', 'mesh', 'omens', 'echoes', 'attune', 'aspect', 'detail', 'files'];
 
 test('set copies are editable and edit the set file', () => {

@@ -319,8 +319,9 @@ test('every block has a readable label from its own JSON: type, then its words o
   assert.match(bl.find((b) => f.blocks[b.item].type === 'group' && b.group < 0).label, /^group/);
   const copies = bl.filter((b) => f.blocks[b.item].include).map((b) => b.label);
   assert.ok(copies.length > 1);
-  assert.ok(copies.every((l) => l.includes('bars')), copies.join(' | '));
-  assert.equal(new Set(copies).size, copies.length, 'copies of a set are told apart');
+  assert.ok(copies.every((l) => /\(set bars\)$/.test(l) && !l.includes('#')), copies.join(' | '));   // the set block's own label, then the set
+  const setFile = jsonOf(ed.files(), 'sets/bars.json');
+  assert.match(copies[0], new RegExp(`^${setFile.blocks[0].type} `));
   for (const b of bl) { assert.equal(typeof b.label, 'string'); assert.ok(b.label.length > 0 && b.label.length <= 60, b.label); }
 });
 

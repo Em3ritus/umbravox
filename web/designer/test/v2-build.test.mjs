@@ -25,3 +25,8 @@ test('the wasm still exports every v1 function after ui/v2 joins the build', asy
   const M = await (await import(pathToFileURL(path.join(ROOT, 'web/designer/wasm/uv_preview.js')).href)).default();
   for (const name of V1_EXPORTS) assert.equal(typeof M[name], 'function', name);
 });
+
+test('the designer page has the sets controls', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'web/designer/v2/index.html'), 'utf8');
+  for (const id of ['setname', 'setmake', 'setpick', 'setinclude', 'setdetach', 'setnote']) assert.match(html, new RegExp(`id="${id}"`), id);
+});

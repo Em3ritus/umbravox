@@ -423,7 +423,9 @@ move or resize (4 px snap, guides to the other blocks' edges and centres), arrow
 Up and Page Down change the draw order, Delete removes, and Undo and Redo walk back through the edits. The page
 changes only the block's `rect` (a group child's rect stays relative to its group), its place in the `blocks` list, or
 the list itself, and asks the loader after every change: a change that makes the theme worse is undone and the loader's
-own reason is shown. A block that comes from an `include` is shown dashed and locked; edit it in its set. "Download zip"
+own reason is shown. A block that comes from an `include` is shown dashed and is edited in place: the change is written to the set file and so
+changes every screen that includes it (a line says how many). The Blocks tab can make a set from ticked blocks, include a
+set on the screen, and detach a set block into ordinary blocks; a set whose file has problems stays locked. "Download zip"
 is offered only when the device's loader accepts the theme and the meter calls no screen too slow; the zip unpacks to a
 folder `tools/sdput.py put` takes.
 

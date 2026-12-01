@@ -79,6 +79,10 @@ export function createEditor(entries, v2) {
       const walk = walks.get(id);
       if (walk && walk.length === total.get(b.item)) {
         row.setAt = walk[n - 1];
+        const so = readJson(`sets/${id}.json`), st = so && Array.isArray(so.blocks) ? so.blocks[row.setAt.item] : null;
+        const sit = st && row.setAt.child >= 0 && Array.isArray(st.blocks) ? st.blocks[row.setAt.child] : st;
+        const tail = ` (set ${clip(id, 15)})`;
+        row.label = clip(labelOf(sit, 0), 60 - tail.length) + tail;
       } else {
         row.locked = true;
         row.lockReason = `the set ${clip(id, 15)} has problems: fix it in the JSON view`;

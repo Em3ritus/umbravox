@@ -47,3 +47,10 @@ test('the overlay carries each block\'s label, falling back to its number', () =
   assert.equal(m[0].label, 'count wifi.count');
   assert.equal(m[1].label, 'block 2');
 });
+
+test('a set copy carries its set id, is dashed (fromset) and is locked only when the editor says so', () => {
+  const m = overlayModel([{ ...B(0), set: 'bar' }, { ...B(30, true), set: 'bar' }, B(60)], 0);
+  assert.deepEqual(m.map((b) => b.set), ['bar', 'bar', null]);
+  assert.deepEqual(m.map((b) => b.locked), [false, true, false]);
+  assert.equal(m[0].handles, true);
+});

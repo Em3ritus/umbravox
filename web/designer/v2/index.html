@@ -66,8 +66,16 @@
         </div>
         </div>
         <div class="tabpanel" id="tp-blocks" role="tabpanel" aria-labelledby="tab-blocks" hidden>
-          <p class="msg tiny">Click a name to select that block, or click it on the picture. Dashed ones come from a set and cannot be moved here.</p>
+          <p class="msg tiny">Click a name to select that block, or click it on the picture. Dashed ones come from a set: an edit to one changes the set, on every screen that includes it.</p>
           <ul id="blocklist" class="screenlist blocklist" aria-label="Blocks on the selected screen"></ul>
+          <div class="setbox" role="group" aria-label="Sets: blocks shared by several screens">
+            <label class="mini">Set name <input id="setname" type="text" maxlength="15" spellcheck="false" autocomplete="off" placeholder="a-z, 0-9, _"></label>
+            <button type="button" class="btn small" id="setmake" disabled>Make a set from the ticked blocks</button>
+            <label class="mini">Sets <select id="setpick" aria-label="A set to include"></select></label>
+            <button type="button" class="btn small" id="setinclude" disabled>Include on this screen</button>
+            <button type="button" class="btn small" id="setdetach" disabled title="Turn the selected set block into ordinary blocks on this screen">Detach</button>
+            <p id="setmsg" class="msg tiny" role="status"></p>
+          </div>
         </div>
         <div class="tabpanel" id="tp-add" role="tabpanel" aria-labelledby="tab-add" hidden>
           <p class="msg tiny">A grey one does not fit this screen: point at it to see why. The device loader decides.</p>
@@ -92,6 +100,7 @@
           <div class="v2overlay" id="overlay"></div>
         </div>
         <p id="editstatus" class="msg" role="status"></p>
+        <p id="setnote" class="msg tiny" role="note"></p>
         <p id="dlnote" class="msg tiny"></p>
         <div class="meterrow">
           <table class="meter" aria-label="Speed meter for the selected screen">

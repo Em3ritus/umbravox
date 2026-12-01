@@ -114,14 +114,69 @@ function buildBlocks() {                             // the selected screen's bl
   const ul = $('blocklist'); ul.replaceChildren();
   if (!ed || !overlay) return;
   const cur = overlay.selected(), bl = ed.blocks(sel);
+  const sig = (theme.screens[sel] ? theme.screens[sel].id : '') + '|' + bl.map((b) => `${b.item}.${b.child}.${b.label}`).join('|');
+  if (sig !== tickedFor) { tickedFor = sig; ticked.clear(); }   // another screen or other blocks: the old ticks mean other blocks now
   bl.forEach((b, k) => {
+    const li = el('li', (b.locked ? 'locked' : '') + (b.set ? ' fromset' : ''));
+    if (b.group < 0 && b.set === null && !b.locked && b.item >= 0) {   // a whole top-level block of this screen: it can go into a new set
+      const cb = el('input'); cb.type = 'checkbox'; cb.dataset.k = k; cb.checked = ticked.has(k);
+      cb.setAttribute('aria-label', `Tick ${b.label} for a new set`);
+      cb.addEventListener('change', () => { if (cb.checked) ticked.add(k); else ticked.delete(k); updateSetTools(); });
+      li.append(cb);
+    }
     const btn = el('button'); btn.type = 'button';
     btn.setAttribute('aria-current', String(!!cur && cur.k === k));
     btn.append(el('span', 'id' + (b.group >= 0 ? ' child' : ''), b.label));
-    if (b.locked) btn.append(el('span', 'eng', 'set'));
-    btn.title = b.locked ? `${b.label}: from a set, edit it in the set` : b.label;
+    if (b.set) btn.append(el('span', 'eng', b.locked ? 'set, locked' : 'set'));
+    btn.title = b.locked ? `${b.label}: ${b.lockReason || 'locked'}` : b.set ? `${b.label}: an edit changes the set` : b.label;
     btn.addEventListener('click', () => overlay.select(k));
-    const li = el('li', b.locked ? 'locked' : ''); li.append(btn); ul.append(li);
+    li.append(btn); ul.append(li);
+  });
+  updateSetTools();
+}
+
+// ---- sets: blocks shared by several screens ----
+const ticked = new Set();                            // block indexes ticked in the list (cleared when the screen or the blocks change)
+let tickedFor = '';
+function updateSetTools() {
+  if (!ed || !theme || !theme.screens[sel]) return;
+  $('setmake').disabled = ticked.size === 0;
+  const ids = ed.setIds(), pick = $('setpick');
+  if (ids.join('|') !== [...pick.options].map((o) => o.value).join('|')) {
+    const keep = pick.value;
+    pick.replaceChildren(...ids.map((x) => { const o = el('option', '', x); o.value = x; return o; }));
+    if (ids.includes(keep)) pick.value = keep;
+  }
+  $('setinclude').disabled = ids.length === 0;
+  const s = overlay && overlay.selected();
+  $('setdetach').disabled = !s || !s.set;
+  const n = s && s.set ? ed.setUsers(s.set).length : 0;
+  $('setnote').textContent = s && s.set ? `From set ${s.set}, on ${n} screen${n === 1 ? '' : 's'}: an edit changes all of them.` : '';
+}
+function setEdit(run, text) {                        // one set edit: the loader judges it; the reason or the result goes to the status lines
+  if (!ed) return;
+  flushPanel();
+  const r = run();
+  if (!r.ok) { $('setmsg').textContent = r.reason; return; }
+  $('setmsg').textContent = '';
+  if (!r.changed) { $('editstatus').textContent = 'No change.'; return; }
+  $('editstatus').textContent = text;
+  ticked.clear();
+  if (overlay) overlay.select(null);
+  forceJson = true; theme = ed.result; refresh();
+}
+function wireSets() {
+  $('setmake').addEventListener('click', () => {
+    const n = $('setname').value.trim(), ks = [...ticked].sort((a, b) => a - b), scr = sel;
+    setEdit(() => ed.makeSet(scr, ks, n), `Made the set ${n} from ${ks.length} block${ks.length === 1 ? '' : 's'}. Screens that include it share them.`);
+    if ($('setmsg').textContent === '') $('setname').value = '';
+  });
+  $('setinclude').addEventListener('click', () => { const id = $('setpick').value; setEdit(() => ed.includeSet(sel, id), `Included the set ${id} on this screen.`); });
+  $('setdetach').addEventListener('click', () => {
+    const s = overlay && overlay.selected();
+    if (!s || !s.set) return;
+    const id = s.set;
+    setEdit(() => ed.detach(sel, s.k), `Detached the set ${id} on this screen: its blocks are now ordinary here.`);
   });
 }
 
@@ -171,6 +226,8 @@ function statuses() { return theme.screens.map((_, i) => { const m = v2.meter(i,
 const dec = new TextDecoder();
 function parsed(path) { try { return JSON.parse(dec.decode(ed.files().get(path).bytes)); } catch { return null; } }
 
+function srcOf(b) { return b.setAt ? { path: `sets/${b.set}.json`, b: { ...b, ...b.setAt } } : { path: b.path, b }; }   // where a block's JSON lives
+
 let building = false;                                // buildPanel is not re-entered (a commit inside a rebuild would nest)
 function buildPanel() {                              // the selected block's fields, from the current files
   if (building) return;
@@ -182,15 +239,16 @@ function buildPanelNow() {
   const host = $('panel'), s = overlay && overlay.selected();
   const b = s ? ed.blocks(sel)[s.k] : null;
   if (!b) { renderPanel(host, null); return; }
-  const item = itemOf(parsed(b.path), b);
+  const at = srcOf(b);                               // a set copy is read and edited in its set file
+  const item = itemOf(parsed(at.path), at.b);
   if (b.locked || !item || typeof item.type !== 'string') {
-    renderPanel(host, { title: b.label, note: b.locked ? 'This block comes from a set: edit the set in its JSON tab.' : 'This block\'s type cannot be read.', locked: true, fields: [] }, null);
+    renderPanel(host, { title: b.label, note: b.locked ? `This block is locked: ${b.lockReason || 'it cannot be edited here'}.` : 'This block\'s type cannot be read.', locked: true, fields: [] }, null);
     return;
   }
   const model = { title: b.label, note: 'Blank removes the key (the device default). Enter or leaving the field applies it.', locked: false,
     fields: fieldsFor(item.type, item), art: listed(parsed('theme.json'), 'art'), fonts: listed(parsed('theme.json'), 'fonts'),
     palette: v2.roleColours(palette()),              // the roles as the preview palette paints them (the swatches follow the picker)
-    ctx: { screens: theme.screens.map((x) => x.id), engine: (({ engine }) => (typeof engine === 'string' ? engine : undefined))(parsed(b.path) || {}) } };
+    ctx: { screens: theme.screens.map((x) => x.id), engine: (({ engine }) => (typeof engine === 'string' ? engine : undefined))(parsed(at.path) || {}) } };
   const k = s.k, scr = sel, want = focusKey; focusKey = null;
   model.tapOptions = (key) => ed.tapOptions(scr, k, key);
   renderPanel(host, model, (key, value) => {
@@ -236,7 +294,8 @@ function updateTools() {
 const assetMsg = (t) => { $('assetstatus').textContent = t; };
 function selectedPicture() {                         // the selected picture block's {w, h}, or null
   const s = overlay && overlay.selected(), b = s && ed ? ed.blocks(sel)[s.k] : null;
-  const item = b && !b.locked ? itemOf(parsed(b.path), b) : null;
+  const at = b && !b.locked ? srcOf(b) : null;
+  const item = at ? itemOf(parsed(at.path), at.b) : null;
   return item && item.type === 'picture' ? { w: b.w, h: b.h } : null;
 }
 function buildAssets() {
@@ -383,7 +442,7 @@ async function boot() {
   $('blank').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../blank/', import.meta.url).href); if (current()) show(m, []); }));
   $('folder').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; guard((c) => fromFolder(l, c)); });
   $('zip').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) guard((c) => fromZip(f, c)); });
-  wireScreens();
+  wireScreens(); wireSets();
   $('undo').addEventListener('click', () => { const keep = theme && theme.screens[sel] ? theme.screens[sel].id : null; if (ed && ed.undo()) { overlay.select(null); theme = ed.result; const at = theme.screens.findIndex((x) => x.id === keep); sel = at >= 0 ? at : Math.max(0, theme.start); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
   $('redo').addEventListener('click', () => { const keep = theme && theme.screens[sel] ? theme.screens[sel].id : null; if (ed && ed.redo()) { overlay.select(null); theme = ed.result; const at = theme.screens.findIndex((x) => x.id === keep); sel = at >= 0 ? at : Math.max(0, theme.start); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
   for (const [id, act] of [['forward', 'forward'], ['back', 'back'], ['dup', 'dup'], ['del', 'del']]) $(id).addEventListener('click', () => overlay && overlay.act(act));

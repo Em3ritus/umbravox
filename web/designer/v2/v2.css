@@ -29,6 +29,7 @@
 .v2overlay .box{position:absolute; border:1px solid transparent; cursor:move}
 .v2overlay .box:hover{border-color:rgba(214,188,255,.6)}
 .v2overlay .box.sel{border-color:var(--green); box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+.v2overlay .box.fromset{border-style:dashed; border-color:rgba(214,188,255,.35)}
 .v2overlay .box.locked{cursor:not-allowed; border-style:dashed}
 .v2overlay .box:focus-visible{outline:2px solid var(--violet-hi); outline-offset:1px}
 .v2overlay .handle{position:absolute; width:9px; height:9px; margin:-5px 0 0 -5px; background:var(--green); border:1px solid #000}
@@ -47,6 +48,11 @@
 .blocklist .id.child{padding-left:14px}
 .blocklist .id.child::before{content:"\21B3  "; color:var(--muted)}
 .blocklist li.locked button{border-style:dashed; color:var(--muted)}
+.blocklist li.fromset button{border-style:dashed}
+.blocklist li{display:flex; align-items:center; gap:6px}
+.blocklist li button{flex:1; min-width:0}
+.setbox{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px}
+.setbox .msg{flex-basis:100%}
 .v2overlay .tag{display:none; position:absolute; left:-1px; bottom:100%; max-width:240px; padding:1px 6px; font-size:11px; line-height:1.4;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#fff; background:#2a1650; border:1px solid var(--violet); pointer-events:none; z-index:2}
 .v2overlay .box.sel .tag,.v2overlay .box:hover .tag,.v2overlay .box:focus-visible .tag{display:block}

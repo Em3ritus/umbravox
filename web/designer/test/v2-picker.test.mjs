@@ -31,7 +31,7 @@ test('tapOptions on a fresh button offers go:<every screen but detail>, back, me
 });
 
 test('tapOptions on a menu button does not offer a re-point that orphans its screen', () => {
-  const ed = blank(), m = at(ed, 'menu'), k = ed.blocks(m).findIndex((b) => b.label.startsWith('button'));
+  const ed = blank(), m = at(ed, 'menu'), k = ed.blocks(m).findIndex((b) => b.set === null && b.label.startsWith('button'));
   const cur = JSON.parse(new TextDecoder().decode(ed.files().get('screens/menu.json').bytes)).blocks[ed.blocks(m)[k].item].on_tap;
   const o = acts(ed.tapOptions(m, k, 'on_tap'));
   assert.ok(o.includes(cur), 'the current value stays offered');

@@ -9,7 +9,7 @@ const W = 480, H = 320;
 // What the overlay draws: one box per block, in block order (later = on top).
 export function overlayModel(blocks, selected) {
   return blocks.map((b, i) => ({
-    i, rect: [b.x, b.y, b.w, b.h], locked: !!b.locked, selected: i === selected,
+    i, rect: [b.x, b.y, b.w, b.h], locked: !!b.locked, set: typeof b.set === 'string' ? b.set : null, why: b.lockReason || '', selected: i === selected,
     handles: i === selected && !b.locked, label: b.label || `block ${i + 1}`,
   }));
 }
@@ -46,13 +46,14 @@ export function attach(host, canvas, ed, hooks) {
     const bl = blocks();
     if (sel !== null && !bl[sel]) sel = null;
     for (const m of overlayModel(bl, sel)) {
-      const e = mk('box' + (m.selected ? ' sel' : '') + (m.locked ? ' locked' : ''));
+      const e = mk('box' + (m.selected ? ' sel' : '') + (m.set ? ' fromset' : '') + (m.locked ? ' locked' : ''));
       e.style.left = pct(m.rect[0], W); e.style.top = pct(m.rect[1], H);
       e.style.width = pct(m.rect[2], W); e.style.height = pct(m.rect[3], H);
       e.tabIndex = 0; e.dataset.i = m.i;
       e.setAttribute('role', 'button');
-      e.setAttribute('aria-label', m.locked ? `${m.label}, from a set: edit it in the set` : m.label);
-      e.title = m.locked ? `${m.label} (from a set: edit it in the set)` : m.label;
+      const why = m.why || 'this block cannot be edited here';
+      e.setAttribute('aria-label', m.locked ? `${m.label}, locked: ${why}` : m.label);
+      e.title = m.locked ? `${m.label} (${why})` : m.label;
       const tag = mk('tag'); tag.textContent = m.label; e.append(tag);
       if (m.handles) for (const h of HANDLES) { const d = mk('handle ' + h); d.dataset.h = h; e.append(d); }
       overlay.append(e);
@@ -77,7 +78,7 @@ export function attach(host, canvas, ed, hooks) {
     if (!box) { select(null); return; }
     const k = +box.dataset.i, b = blocks()[k];
     if (sel !== k) select(k);
-    if (!b || b.locked) { hooks.status(b && b.locked ? 'This block comes from a set: edit it in the set.' : ''); return; }
+    if (!b || b.locked) { hooks.status(b && b.locked ? `This block is locked: ${b.lockReason || 'it cannot be edited here'}.` : ''); return; }
     const h = e.target.dataset && e.target.dataset.h;
     drag = { k, mode: h || 'move', start: [b.x, b.y, b.w, b.h], pt: point(e) };
     ed.beginDrag();
@@ -133,7 +134,7 @@ export function attach(host, canvas, ed, hooks) {
     const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (arrows) {
       e.preventDefault();
-      if (!b || b.locked) { hooks.status('This block comes from a set: edit it in the set.'); return; }
+      if (!b || b.locked) { hooks.status(`This block is locked: ${b && b.lockReason || 'it cannot be edited here'}.`); return; }
       const step = e.shiftKey ? 4 : 1;
       const r = ed.setRect(hooks.screen(), k, nudge([b.x, b.y, b.w, b.h], arrows[0] * step, arrows[1] * step));
       hooks.status(r.ok ? '' : r.reason);
@@ -152,7 +153,7 @@ export function attach(host, canvas, ed, hooks) {
     render: () => render(),
     select,
     act,
-    selected: () => { const b = sel === null ? null : blocks()[sel]; return b ? { k: sel, locked: !!b.locked } : null; },
+    selected: () => { const b = sel === null ? null : blocks()[sel]; return b ? { k: sel, locked: !!b.locked, set: typeof b.set === 'string' ? b.set : null } : null; },
     destroy: () => { ctl.abort(); overlay.replaceChildren(); },
   };
 }
