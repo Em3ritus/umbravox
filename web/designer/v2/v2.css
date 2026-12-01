@@ -83,3 +83,8 @@
 .pfield .pfraw{margin-top:4px; font-size:11px; background:none; border:0; color:var(--violet-hi); text-decoration:underline; cursor:pointer; padding:0}
 .pmore{margin:8px 0}
 .pmore>summary{cursor:pointer; font-size:13px; color:var(--violet-hi); margin-bottom:6px}
+.scrtools{display:flex; flex-direction:column; gap:6px; margin-top:8px}
+.scrtools .row{display:flex; flex-wrap:wrap; gap:6px}
+.scrtools input{font:inherit; color:var(--bone); background:var(--field); border:1px solid var(--line, #444); border-radius:6px; padding:3px 6px; width:100%; box-sizing:border-box}
+.screenlist .mark{font-size:11px; color:var(--muted)}
+.screenlist .warn{font-size:11px; color:var(--amber, #e0a030)}

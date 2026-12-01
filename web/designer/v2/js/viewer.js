@@ -5,6 +5,7 @@ import { createEditor } from './editor.js';
 import { attach, downloadGate } from './canvas.js';
 import { fieldsFor, itemOf, listed, renderPanel, flushPanel } from './panel.js';
 import { createAutosave, idbStore, memoryStore } from './autosave.js';
+import { screenRows } from './screens.js';
 import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
 
 const $ = (id) => document.getElementById(id);
@@ -37,22 +38,73 @@ function drawSelected() {
   $('m-status').textContent = m ? `${m.status}: ${LABEL[m.status]}` : 'No meter for this screen.';
   for (const b of $('screens').querySelectorAll('button')) b.setAttribute('aria-current', String(+b.dataset.i === sel));
   if (overlay) overlay.render();
-  buildBlocks();
+  buildBlocks(); updateScreenTools();
 }
 
 function buildList() {
   const ul = $('screens'); ul.replaceChildren();
-  theme.screens.forEach((s, i) => {
-    const m = v2.meter(i, palette());
+  const rows = screenRows(theme, ed ? parsed('theme.json') : null);
+  rows.forEach((r) => {
+    const i = r.screen, m = v2.meter(i, palette());
     const b = el('button'); b.type = 'button'; b.dataset.i = i;
-    b.append(el('span', 'dot ' + (m ? m.status : '')), el('span', 'id', s.id));
-    b.append(el('span', 'eng', s.engine >= 0 ? 'engine' : 'plain'));
+    b.append(el('span', 'dot ' + (m ? m.status : '')), el('span', 'id', r.id));
+    if (!r.plain) b.append(el('span', 'eng', 'device screen'));
     if (m) b.append(el('span', 'lbl ' + m.status, m.status));
-    if (i === theme.start) b.append(el('span', 'start', 'start'));
+    if (r.start) b.append(el('span', 'start', 'start'));
+    if (r.menu) b.append(el('span', 'start', 'menu'));
+    if (r.unreachable) b.append(el('span', 'warn', 'nothing leads here yet'));
     b.title = m ? `meter: ${m.status} (${LABEL[m.status]})` : '';
     b.addEventListener('click', () => { sel = i; if (overlay) overlay.select(null); drawSelected(); });
     const li = el('li'); li.append(b); ul.append(li);
   });
+}
+
+// The screens panel: the name box and buttons. Each edit is judged by the loader; a refusal shows its reason.
+let bgFor = '';
+function updateScreenTools() {
+  const plain = !!ed && !!theme && !!theme.screens[sel] && ed.isPlain(sel);
+  for (const id of ['scrdup', 'scrren', 'scrdel']) $(id).disabled = !plain;
+  const id = theme && theme.screens[sel] ? theme.screens[sel].id : '';
+  if (id !== bgFor) {                                // the box follows the selected screen, unless the user is typing in it
+    bgFor = id;
+    const bg = ed && id ? parsed(`screens/${id}.json`) : null;
+    $('scrbg').value = bg && typeof bg.bg === 'string' ? bg.bg : '';
+  }
+  const dl = $('scrbg-l');
+  if (v2 && dl.children.length === 0) for (const r of v2.roleColours(palette())) { const o = el('option'); o.value = r.role; dl.append(o); }
+}
+function screenEdit(run, say) {                      // run -> {ok, reason, changed, ...}; refresh, then select by id (indexes move)
+  if (!ed) return;
+  flushPanel();
+  const before = theme.screens[sel] ? theme.screens[sel].id : null;
+  const r = run();
+  if (!r.ok) { $('scrmsg').textContent = r.reason; return; }
+  $('scrmsg').textContent = '';
+  if (!r.changed) { $('editstatus').textContent = 'No change.'; return; }
+  const want = say && say.select !== undefined ? say.select : before;
+  $('editstatus').textContent = say && say.text ? say.text(r) : '';
+  if (overlay) overlay.select(null);
+  forceJson = true; bgFor = '';
+  theme = ed.result;
+  const at = theme.screens.findIndex((x) => x.id === want);
+  sel = at >= 0 ? at : Math.max(0, theme.start);
+  refresh();
+}
+const typedName = () => $('scrname').value.trim();
+function wireScreens() {
+  const cur = () => (theme && theme.screens[sel] ? theme.screens[sel].id : '');
+  $('scradd').addEventListener('click', () => { const n = typedName(); screenEdit(() => ed.addScreen(n), { select: n, text: () => `Added ${n}. Nothing leads to it yet: give a button go:${n}.` }); });
+  $('scrdup').addEventListener('click', () => { const n = typedName(), from = cur(); screenEdit(() => ed.duplicateScreen(sel, n), { select: n, text: () => `Duplicated ${from} as ${n}.` }); });
+  $('scrren').addEventListener('click', () => { const n = typedName(), from = cur(); screenEdit(() => ed.renameScreen(sel, n), { select: n, text: () => `Renamed ${from} to ${n}.` }); });
+  $('scrdel').addEventListener('click', () => {
+    const id = cur();
+    if (!id || !confirm(`Delete the screen ${id}?`)) return;
+    screenEdit(() => ed.deleteScreen(sel), { select: '', text: (r) => `Deleted ${id}.${r.retargeted && r.retargeted.length ? ` ${r.retargeted.length} tap${r.retargeted.length === 1 ? '' : 's'} that led to ${id} now go back.` : ''}` });
+  });
+  $('scrstart').addEventListener('click', () => { const id = cur(); screenEdit(() => ed.setStart(sel), { text: () => `${id} is the start screen.` }); });
+  $('scrmenu').addEventListener('click', () => { const id = cur(); screenEdit(() => ed.setMenu(sel), { text: () => `${id} is the menu screen.` }); });
+  $('scrbgset').addEventListener('click', () => { const v = $('scrbg').value.trim(), id = cur(); screenEdit(() => ed.setScreenBg(sel, v === '' ? undefined : v), { text: () => (v === '' ? `${id} has the default background.` : `${id} background is ${v}.`) }); });
+  $('scrname').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('scradd').click(); } });
 }
 
 function buildBlocks() {                             // the selected screen's blocks by name, in draw order (later = on top)
@@ -146,6 +198,7 @@ function showJson(force) {                           // refresh the file list; r
 
 function updateTools() {
   if (!ed) return;
+  updateScreenTools();
   const s = overlay && overlay.selected(), can = !!s && !s.locked;
   $('undo').disabled = !ed.canUndo; $('redo').disabled = !ed.canRedo;
   for (const id of ['forward', 'back', 'dup', 'del']) $(id).disabled = !can;
@@ -248,7 +301,7 @@ function show(entries, extraIgnored) {
     verdict(`Refused: ${r.why}`, 'bad');
     theme = null; $('stage').hidden = true; return;
   }
-  ed = e; theme = r; sel = Math.max(0, r.start);     // refused but drawable: look at it and fix it; nothing is enabled by this
+  ed = e; theme = r; bgFor = null; sel = Math.max(0, r.start);     // refused but drawable: look at it and fix it; nothing is enabled by this
   $('stage').hidden = false;
   overlay = attach($('host'), $('view'), ed, hooks);
   report(r); buildList(); drawSelected(); updateTools(); showJson(true);
@@ -304,6 +357,7 @@ async function boot() {
   $('blank').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../blank/', import.meta.url).href); if (current()) show(m, []); }));
   $('folder').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; guard((c) => fromFolder(l, c)); });
   $('zip').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) guard((c) => fromZip(f, c)); });
+  wireScreens();
   $('undo').addEventListener('click', () => { if (ed && ed.undo()) { overlay.select(null); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
   $('redo').addEventListener('click', () => { if (ed && ed.redo()) { overlay.select(null); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
   for (const [id, act] of [['forward', 'forward'], ['back', 'back'], ['dup', 'dup'], ['del', 'del']]) $(id).addEventListener('click', () => overlay && overlay.act(act));

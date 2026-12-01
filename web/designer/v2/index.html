@@ -38,6 +38,23 @@
       <div>
         <h3>Screens</h3>
         <ul id="screens" class="screenlist"></ul>
+        <div class="scrtools" role="group" aria-label="Add and change screens">
+          <label class="mini">Name <input id="scrname" type="text" maxlength="15" spellcheck="false" autocomplete="off" placeholder="a-z, 0-9, _"></label>
+          <div class="row">
+            <button type="button" class="btn small" id="scradd">Add</button>
+            <button type="button" class="btn small" id="scrdup" disabled>Duplicate</button>
+            <button type="button" class="btn small" id="scrren" disabled>Rename</button>
+            <button type="button" class="btn small" id="scrdel" disabled>Delete</button>
+          </div>
+          <div class="row">
+            <button type="button" class="btn small" id="scrstart">Set as start</button>
+            <button type="button" class="btn small" id="scrmenu">Set as menu</button>
+          </div>
+          <label class="mini">Background <input id="scrbg" type="text" list="scrbg-l" spellcheck="false" autocomplete="off" placeholder="role or #rrggbb"></label>
+          <datalist id="scrbg-l"></datalist>
+          <button type="button" class="btn small" id="scrbgset">Set background</button>
+          <p id="scrmsg" class="msg tiny" role="status"></p>
+        </div>
         <h3 class="blockhead">Blocks on this screen</h3>
         <p class="msg tiny">Click a name to select that block, or click it on the picture. Dashed ones come from a set and cannot be moved here.</p>
         <ul id="blocklist" class="screenlist blocklist" aria-label="Blocks on the selected screen"></ul>
