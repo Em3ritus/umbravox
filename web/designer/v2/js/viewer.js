@@ -112,13 +112,15 @@ function buildPanelNow() {
     return;
   }
   const model = { title: b.label, note: 'Blank removes the key (the device default). Enter or leaving the field applies it.', locked: false,
-    fields: fieldsFor(item.type, item), art: listed(parsed('theme.json'), 'art'), fonts: listed(parsed('theme.json'), 'fonts') };
+    fields: fieldsFor(item.type, item), art: listed(parsed('theme.json'), 'art'), fonts: listed(parsed('theme.json'), 'fonts'),
+    palette: v2.roleColours(palette()),              // the roles as the preview palette paints them (the swatches follow the picker)
+    ctx: { screens: theme.screens.map((x) => x.id), engine: (({ engine }) => (typeof engine === 'string' ? engine : undefined))(parsed(b.path) || {}) } };
   const k = s.k, scr = sel, want = focusKey; focusKey = null;
   renderPanel(host, model, (key, value) => {
     const r = ed.setKey(scr, k, key, value);
     if (r.ok && r.changed) { $('editstatus').textContent = ''; refresh(); }
     return r;
-  }, want, (key) => { focusKey = key; });
+  }, want, (key) => { focusKey = key; }, () => buildPanel());
 }
 
 const JSON_FILES = /^(theme\.json|(screens|sets)\/[^/]+\.json)$/;

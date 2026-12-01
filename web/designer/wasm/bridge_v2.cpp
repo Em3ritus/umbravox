@@ -224,6 +224,13 @@ EMSCRIPTEN_KEEPALIVE const uint16_t* uv2_render(int screen, int palette) {
     return g_fb;
 }
 
+// Role `role` (0..19, the order of the theme.json colour names) at `palette` as RGB565, the device's own roleColor; -1 on bad arguments.
+EMSCRIPTEN_KEEPALIVE int uv2_role_rgb(int palette, int role) {
+    if (!palOk(palette) || role < 0 || role >= themepack::N_COLORS) return -1;
+    pal::setTheme((uint8_t)palette);
+    return scanr::roleColor(role);
+}
+
 // The meter's status (0 green, 1 amber, 2 red), -1 on bad arguments; then uv2_meter_value(k).
 EMSCRIPTEN_KEEPALIVE int uv2_meter(int screen, int palette) {
     if (!screenOk(screen) || !palOk(palette) || !builtin()) return -1;

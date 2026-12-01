@@ -1,5 +1,6 @@
 // Designer 2.0 viewer: the uv2_* wasm exports as plain JS. It decides nothing: load hands the files over and reports the
 // loader's own verdict. Browser and node (no DOM) both use it.
+import { ROLES } from '../../js/palette.js';
 const W = 480, H = 320;
 const STATUS = ['green', 'amber', 'red'];
 
@@ -73,5 +74,17 @@ export function createV2(M) {
     return out;
   }
 
-  return { load, render, meter, palettes, blocks };
+  // The 20 colour roles at palette p, in ROLES order: {role, rgb565, css '#rrggbb'} (the device's own values); [] for a bad palette.
+  function roleColours(p) {
+    const out = [];
+    for (let i = 0; i < ROLES.length; i++) {
+      const v = M._uv2_role_rgb(p, i);
+      if (v < 0) return [];
+      const r = (v >> 11) & 31, g = (v >> 5) & 63, b = v & 31, x = (n) => n.toString(16).padStart(2, '0');
+      out.push({ role: ROLES[i], rgb565: v, css: '#' + x((r << 3) | (r >> 2)) + x((g << 2) | (g >> 4)) + x((b << 3) | (b >> 2)) });
+    }
+    return out;
+  }
+
+  return { load, render, meter, palettes, blocks, roleColours };
 }

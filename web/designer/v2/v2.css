@@ -70,3 +70,16 @@
 .assetlist li{display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:3px 0}
 .assetform{align-items:flex-end; gap:12px; margin-top:8px}
 .assetform input[type=number]{width:5em}
+/* the friendlier panel: swatches, small forms, "More settings" */
+.pfield .pfkey{color:var(--muted); font-size:10px; margin-left:4px}
+.pfield input[type=number]{padding:4px 8px; font-size:13px; width:6em}
+.pfield .swatches{display:flex; flex-wrap:wrap; gap:3px; margin:0 0 4px}
+.pfield .swatch{width:16px; height:16px; padding:0; border:1px solid var(--muted); border-radius:3px; cursor:pointer}
+.pfield .swatch:focus-visible,.pfield .cpick:focus-visible{outline:2px solid var(--violet-hi); outline-offset:1px}
+.pfield .cpick{width:34px; height:24px; padding:0; margin:0 6px 4px 0; vertical-align:middle}
+.pfield .pw{display:block}
+.pfield .pform{display:grid; gap:6px; padding-left:8px; border-left:2px solid var(--muted)}
+.pfield .psub label{font-size:11px; color:var(--muted)}
+.pfield .pfraw{margin-top:4px; font-size:11px; background:none; border:0; color:var(--violet-hi); text-decoration:underline; cursor:pointer; padding:0}
+.pmore{margin:8px 0}
+.pmore>summary{cursor:pointer; font-size:13px; color:var(--violet-hi); margin-bottom:6px}

@@ -2,6 +2,8 @@
 // (ui/v2/loader.cpp, kAllowed) and docs/v2/format.md name them. The panel builds its fields from this; the loader
 // still judges every value. Entry: {key, kind, min?, max?, values?, help, sample}. kinds: int, colour, text, enum,
 // art, font, source, json. `sample` is a value the loader takes (the tests use it); the panel ignores it.
+// The friendly panel adds (at the end of this file, to PROPS): `label` (plain English), `group` ('main' = everyday, 'more'
+// = under "More settings") and `form` (a json entry the panel shows as a small form, see panel.js FORMS).
 // `type` and `rect` are not here (the type is fixed; the rect is moved on the canvas).
 
 const e = (key, kind, help, more = {}) => ({ key, kind, help, ...more });
@@ -35,7 +37,7 @@ const SOURCE = (help, sample) => e('source', 'source', help, { sample });
 const INKS = (help, sample) => e('inks', 'json', help, { sample });
 
 // The entries each type takes, common and text keys included where the loader allows them.
-export const PROPS = {
+const RAW = {
   text: [...COMMON, e('text', 'text', 'The words (printable ASCII, at most 31 characters).', { sample: 'HELLO' }),
     e('edge', 'colour', 'A 1 px frame in this colour; with blank text it is a frame block.', { sample: 'edge' }), ...TEXT_KEYS],
   value: [...COMMON, SOURCE('The live value this block shows (a source name).', 'mesh.nodes'),
@@ -79,3 +81,71 @@ export const PROPS = {
   chart: [...pick('when'), INKS('Colours (each optional): panel edge text.', { edge: 'witch' })],
   touchpad: [...pick('when'), INKS('Colours (each optional): edge cross dot.', { cross: 'amber' })],
 };
+
+// ---- the friendly layer: labels, everyday groups, sub-forms ----
+const LABEL = {
+  bg: 'Fill colour', frame: 'Picture frame', on_tap: 'Tap action', on_hold: 'Hold action', when: 'Show only when', ink: 'Text colour', font: 'Font',
+  scale: 'Text size', fit: 'Shrink to fit', align: 'Align across', text_x: 'Text left offset', valign: 'Align down', text_y: 'Text top offset',
+  underline: 'Underline', text: 'Words', edge: 'Edge colour', source: 'Shows', template: 'Text around the value', tones: 'Colour by state',
+  show: 'Indicator', clip: 'Cut long values at', art: 'Picture', label: 'Label', icon: 'Icon', pressed: 'While pressed', selected: 'While current',
+  disabled: 'While disabled', blocks: 'Child blocks', accent: 'Accent colour', row_h: 'Row height', rows: 'Row layout', empty_y: 'Empty text top',
+  empty_y2: 'Second empty line top', ink2: 'Second line colour', scrollbar: 'Scroll bar', line_h: 'Line spacing', lines: 'Lines per page', inks: 'Colours',
+};
+const LABEL_T = { 'list.ink': 'Empty-list colour', 'button.label': 'Button words', 'count.label': 'Tile label', 'para.fit': 'Shrink lines to fit' };
+const MAIN = {
+  text: ['bg', 'on_tap', 'text', 'ink', 'scale', 'align'], value: ['source', 'template', 'ink', 'scale'], picture: ['art', 'on_tap'],
+  button: ['label', 'on_tap', 'ink', 'bg', 'edge'], group: ['bg', 'on_tap'], count: ['source', 'label', 'accent'],
+  badge: ['bg', 'on_tap'], channel: ['bg', 'on_tap'], radar: ['bg', 'on_tap'], spectrum: ['bg', 'on_tap'],
+  list: ['bg', 'on_tap', 'source', 'row_h', 'rows'], para: ['source', 'line_h', 'lines', 'scale', 'ink', 'align'],
+  map: ['inks'], chart: ['when', 'inks'], touchpad: ['when', 'inks'],
+};
+const FORM = { underline: 'underline', pressed: 'look', selected: 'look', disabled: 'look', tones: 'tones', frame: 'frame', scrollbar: 'scrollbar', inks: 'inks' };
+export const PROPS = Object.fromEntries(Object.entries(RAW).map(([t, list]) => [t, list.map((x) => ({
+  ...x, label: LABEL_T[`${t}.${x.key}`] || LABEL[x.key], group: MAIN[t].includes(x.key) ? 'main' : 'more', ...(x.kind === 'json' && FORM[x.key] ? { form: FORM[x.key] } : {}),
+}))]));
+
+// ---- suggestions (an <input list>; any text can still be typed, the loader judges). The tests load each one. ----
+const nums = (n) => Array.from({ length: n }, (_, i) => i);
+const withK = (pre, n, tails) => nums(n).flatMap((k) => tails.map((t) => `${pre}${k}.${t}`));
+export const SUGGEST = {
+  source: {
+    value: ['gps.fix', 'mesh.nodes', 'bridge.state', 'power.battery', 'sd.state', 'rec.state', 'poi.state', 'theme.title', 'scan.channel', 'wifi.count', 'wifi5.count', 'ble.count',
+      'themes.pick', 'themes.active', 'themes.status', 'codex.range', 'codex.total', 'codex.filter', 'echoes.page', 'echoes.drops', 'echoes.count',
+      'omens.level', 'omens.detail_page', 'files.status', 'files.range', 'files.delete', 'files.confirm_size', 'selected.name', 'selected.band',
+      'mesh.title', 'mesh.hint', 'mesh.line0', 'mesh.enroll', 'domain.header', 'domain.range',
+      'detail.name', 'detail.addr', 'detail.band', 'detail.rssi', 'detail.page', 'detail.auth', 'detail.cipher', 'detail.where0', 'detail.where1', 'detail.seen', 'detail.why',
+      'detail.threat', ...nums(7).map((k) => `detail.fact${k}`), 'detail.clients.head', 'detail.clients.range', 'detail.clients.drops',
+      ...withK('detail.client', 2, ['l0', 'l1', 'l2']),
+      ...withK('attune.card', 4, ['title', 'value', 'hint']), ...['title', 'value', 'hint', 'note'].map((t) => `attune.editor.${t}`),
+      ...withK('aspect.card', 4, ['title', 'value']), ...['title', 'value', 'note', 'default'].map((t) => `aspect.editor.${t}`), 'aspect.pad.status'],
+    count: ['wifi.count', 'wifi5.count', 'ble.count'],
+    list: ['codex.filtered', 'echoes.rows', 'omens.rows', 'files.rows', 'domain.rows'],
+    para: ['omens.detail', 'files.confirm_name', 'mesh.lines', 'mesh.help'],
+  },
+  action: ['back', 'menu', 'mark_poi', 'record.start', 'record.stop', 'record.toggle', 'set:bridge=on', 'set:bridge=off', 'set:bridge=toggle', 'open:gps', 'open:power', 'open:bridge',
+    'open:fleet', 'open:threat', 'detail:more', 'client:prev', 'client:next', 'filter:wifi', 'filter:wifi5', 'filter:ble', 'filter:located', 'open', 'select', 'page:prev', 'page:next',
+    'theme.prev', 'theme.next', 'theme.use', 'alert.test', 'alert.close', 'files.refresh', 'files.delete', 'files.yes', 'files.no',
+    'mesh:prev', 'mesh:next', 'mesh:scanning', 'mesh:connection', 'mesh:network', 'mesh:enroll', 'mesh:reset', 'range:-', 'range:+',
+    ...nums(5).map((k) => `settings:tab=${k}`), ...nums(4).map((k) => `settings:card=${k}`), 'settings:minus', 'settings:plus', 'settings:default', 'settings:done',
+    ...nums(3).map((k) => `display:tab=${k}`), ...nums(4).map((k) => `display:card=${k}`), 'display:minus', 'display:plus', 'display:default', 'display:done'],
+  mode: {
+    omens: ['omens.detail'], files: ['files.confirm'], domain: ['domain.empty'], menu: ['labels.brand', 'labels.plain'],
+    mesh: ['mesh.handheld', 'mesh.node', 'mesh.node_ok', 'mesh.node_stale', 'mesh.network', 'mesh.scanning', 'mesh.connection', 'mesh.pairing'],
+    detail: ['detail.gone', 'detail.page0', 'detail.page1', 'detail.page2', 'detail.ble', 'detail.located', 'detail.clients.unavailable', 'detail.clients.none',
+      'detail.clients.drops', 'detail.clients.prev', 'detail.clients.next', 'detail.client0', 'detail.client1'],
+    attune: ['attune.cards', 'attune.editor', ...nums(4).flatMap((k) => [`attune.card${k}.on`, `attune.card${k}.live`])],
+    aspect: ['aspect.cards', 'aspect.editor', 'aspect.pad', ...nums(4).flatMap((k) => [`aspect.card${k}.enabled`, `aspect.card${k}.tap`])],
+  },
+};
+
+// The suggestions for one entry of a `type` block. ctx: {screens: [ids in the theme], engine: this screen's engine name or undefined}.
+export function suggestions(type, entry, ctx = {}) {
+  if (entry.kind === 'source') return SUGGEST.source[type] || [];
+  if (entry.key === 'on_tap' || entry.key === 'on_hold') {
+    if (type === 'list') return ['open', 'select'];
+    return [...SUGGEST.action.filter((a) => a !== 'open' && a !== 'select'), ...(ctx.screens || []).filter((s) => s !== 'detail').map((s) => `go:${s}`)];
+  }
+  if (entry.key === 'ink' && entry.kind === 'colour') return ctx.engine === 'detail' ? ['band'] : [];   // band: only on the detail screen
+  if (entry.key === 'when') return (SUGGEST.mode[ctx.engine] || []).flatMap((m) => [m, '!' + m]);
+  return [];
+}
