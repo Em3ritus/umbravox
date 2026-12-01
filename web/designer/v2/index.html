@@ -51,9 +51,12 @@
           <button type="button" class="btn small" id="del" disabled title="Delete (Delete key)">Delete</button>
           <button type="button" class="btn small go" id="download" disabled>Download zip</button>
         </div>
+        <div class="v2work">
         <div class="v2host" id="host">
           <canvas id="view" class="v2view" width="480" height="320" aria-label="The selected screen as the device draws it"></canvas>
           <div class="v2overlay" id="overlay"></div>
+        </div>
+        <div class="panel" id="panel" aria-label="Properties of the selected block"></div>
         </div>
         <p id="editstatus" class="msg" role="status"></p>
         <p id="dlnote" class="msg tiny"></p>
@@ -66,6 +69,16 @@
         </table>
         <p id="m-status" class="msg"></p>
       </div>
+    </div>
+    <div class="jsonview">
+      <h3>JSON</h3>
+      <p class="msg tiny">The theme's own files. Apply asks the loader; if it refuses, the reason shows here and your text stays.</p>
+      <div class="row">
+        <label class="mini">File <select id="jfile"></select></label>
+        <button type="button" class="btn small go" id="japply">Apply</button>
+      </div>
+      <textarea id="jtext" class="jtext" spellcheck="false" aria-label="The file's JSON" rows="14"></textarea>
+      <p id="jstatus" class="msg" role="status"></p>
     </div>
   </section>
 </main>

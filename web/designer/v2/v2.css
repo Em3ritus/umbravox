@@ -49,3 +49,17 @@
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#fff; background:#2a1650; border:1px solid var(--violet); pointer-events:none; z-index:2}
 .v2overlay .box.sel .tag,.v2overlay .box:hover .tag,.v2overlay .box:focus-visible .tag{display:block}
 .v2overlay .box.sel{z-index:1}
+
+.v2work{display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:16px; align-items:start}
+@media (max-width:1100px){ .v2work{grid-template-columns:1fr} }
+.panel{min-width:0; max-height:640px; overflow-y:auto}
+.panelhead{margin:0 0 6px; font-size:15px; overflow-wrap:anywhere}
+.pfield{margin:0 0 10px}
+.pfield label{display:block; font-size:12px; color:var(--violet-hi); margin-bottom:2px}
+.pfield input[type=text],.pfield select{padding:4px 8px; font-size:13px}
+.pfield .pfhelp{margin:2px 0 0; color:var(--muted)}
+.pfield .pferr{margin:2px 0 0; min-height:0}
+.jsonview{margin-top:16px}
+.jtext{display:block; width:100%; margin-top:10px; box-sizing:border-box; font:12px/1.4 ui-monospace,monospace; color:#fff;
+  background:var(--field); border:1px solid var(--edge); border-radius:8px; padding:8px 10px; resize:vertical; tab-size:2}
+.jtext:focus{outline:2px solid var(--violet-hi); outline-offset:1px}

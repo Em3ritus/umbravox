@@ -3,10 +3,11 @@ import { createV2, problemLine } from './bridge.js';
 import { themeFiles, readZip, readSelected, fetchBuiltin, CAP } from './files.js';
 import { createEditor } from './editor.js';
 import { attach, downloadGate } from './canvas.js';
+import { fieldsFor, itemOf, listed, renderPanel } from './panel.js';
 
 const $ = (id) => document.getElementById(id);
 const LABEL = { green: 'fast enough', amber: 'near the limit', red: 'too slow' };
-let v2 = null, theme = null, sel = 0, ed = null, overlay = null;
+let v2 = null, theme = null, sel = 0, ed = null, overlay = null, focusKey = null;
 
 const verdict = (text, cls) => { const e = $('verdict'); e.textContent = text; e.className = 'verdict ' + (cls || ''); };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -88,6 +89,42 @@ function report(r) {                                 // the loader's verdict, as
 
 function statuses() { return theme.screens.map((_, i) => { const m = v2.meter(i, palette()); return m ? m.status : ''; }); }
 
+const dec = new TextDecoder();
+function parsed(path) { try { return JSON.parse(dec.decode(ed.files().get(path).bytes)); } catch { return null; } }
+
+function buildPanel() {                              // the selected block's fields, from the current files
+  const host = $('panel'), s = overlay && overlay.selected();
+  const b = s ? ed.blocks(sel)[s.k] : null;
+  if (!b) { renderPanel(host, null); return; }
+  const item = itemOf(parsed(b.path), b);
+  if (b.locked || !item || typeof item.type !== 'string') {
+    renderPanel(host, { title: b.label, note: b.locked ? 'This block comes from a set: edit the set in its JSON tab.' : 'This block\'s type cannot be read.', locked: true, fields: [] }, null);
+    return;
+  }
+  const model = { title: b.label, note: 'Blank removes the key (the device default). Enter or leaving the field applies it.', locked: false,
+    fields: fieldsFor(item.type, item), art: listed(parsed('theme.json'), 'art'), fonts: listed(parsed('theme.json'), 'fonts') };
+  const k = s.k, want = focusKey; focusKey = null;
+  renderPanel(host, model, (key, value) => {
+    const r = ed.setKey(sel, k, key, value);
+    if (r.ok && r.changed) { $('editstatus').textContent = ''; refresh(); }
+    return r;
+  }, want, (key) => { focusKey = key; });
+}
+
+const JSON_FILES = /^(theme\.json|(screens|sets)\/[^/]+\.json)$/;
+let jBase = '';                                      // the text the box was last loaded with (dirty = the box differs)
+function jsonFiles() { return [...ed.files().keys()].filter((p) => JSON_FILES.test(p)).sort((a, b) => (a === 'theme.json' ? -1 : b === 'theme.json' ? 1 : a < b ? -1 : 1)); }
+function showJson(force) {                           // refresh the file list; reload the box unless the user is mid-edit
+  const sel_ = $('jfile'), names = jsonFiles(), cur = names.includes(sel_.value) ? sel_.value : names[0];
+  if (names.join('|') !== [...sel_.options].map((o) => o.value).join('|')) {
+    sel_.replaceChildren(...names.map((n) => { const o = el('option', '', n); o.value = n; return o; }));
+  }
+  const changedFile = sel_.value !== cur; sel_.value = cur;
+  const box = $('jtext');
+  if (!cur) { box.value = ''; jBase = ''; return; }
+  if (force || changedFile || box.value === jBase) { jBase = dec.decode(ed.files().get(cur).bytes); box.value = jBase; }
+}
+
 function updateTools() {
   if (!ed) return;
   const s = overlay && overlay.selected(), can = !!s && !s.locked;
@@ -95,14 +132,15 @@ function updateTools() {
   for (const id of ['forward', 'back', 'dup', 'del']) $(id).disabled = !can;
   const g = downloadGate(ed.result, statuses());
   $('download').disabled = !g.ok; $('dlnote').textContent = g.why;
-  buildBlocks();
+  buildBlocks(); buildPanel();
 }
 
 function refresh() {                                 // after an edit: everything that depends on the theme
   theme = ed.result;
   if (sel >= theme.screens.length) sel = Math.max(0, theme.start);
-  report(theme); buildList(); drawSelected(); updateTools();
+  report(theme); buildList(); drawSelected(); updateTools(); showJson(forceJson); forceJson = false;
 }
+let forceJson = false;
 
 const hooks = {
   screen: () => sel,
@@ -132,7 +170,7 @@ function show(entries, extraIgnored) {
   ed = e; theme = r; sel = Math.max(0, r.start);     // refused but drawable: look at it and fix it; nothing is enabled by this
   $('stage').hidden = false;
   overlay = attach($('host'), $('view'), ed, hooks);
-  report(r); buildList(); drawSelected(); updateTools();
+  report(r); buildList(); drawSelected(); updateTools(); showJson(true);
 }
 
 let gen = 0;                                         // load counter: a slower earlier load never overwrites a newer one
@@ -178,10 +216,19 @@ async function boot() {
   $('builtin').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../builtin/', import.meta.url).href); if (current()) show(m, []); }));
   $('folder').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; guard((c) => fromFolder(l, c)); });
   $('zip').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) guard((c) => fromZip(f, c)); });
-  $('undo').addEventListener('click', () => { if (ed && ed.undo()) { overlay.select(null); refresh(); $('editstatus').textContent = ''; } });
-  $('redo').addEventListener('click', () => { if (ed && ed.redo()) { overlay.select(null); refresh(); $('editstatus').textContent = ''; } });
+  $('undo').addEventListener('click', () => { if (ed && ed.undo()) { overlay.select(null); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
+  $('redo').addEventListener('click', () => { if (ed && ed.redo()) { overlay.select(null); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
   for (const [id, act] of [['forward', 'forward'], ['back', 'back'], ['dup', 'dup'], ['del', 'del']]) $(id).addEventListener('click', () => overlay && overlay.act(act));
   $('download').addEventListener('click', download);
+  $('jfile').addEventListener('change', () => { if (ed) showJson(true); $('jstatus').textContent = ''; });
+  $('japply').addEventListener('click', () => {
+    if (!ed) return;
+    const r = ed.setFile($('jfile').value, $('jtext').value);
+    if (!r.ok) { $('jstatus').textContent = r.reason; return; }           // refused: the text stays in the box
+    $('jstatus').textContent = r.changed ? 'Applied.' : 'No change.';
+    if (r.changed) { overlay.select(null); forceJson = true; refresh(); }
+    jBase = $('jtext').value;
+  });
   verdict('Choose a theme above.');
 }
 
