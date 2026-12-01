@@ -14,7 +14,7 @@
 </header>
 <main>
   <h1>Edit a theme</h1>
-  <p class="lede">Open a theme folder or a zip, or start from the built-in. The page asks the device's own loader whether it accepts the theme and draws every screen with the device's own code. Click a block to move or resize it; the loader judges each change and a change that makes the theme worse is undone. Nothing is saved in the browser yet: download the zip to keep your work.</p>
+  <p class="lede">Open a theme folder or a zip, or start from the built-in. The page asks the device's own loader whether it accepts the theme and draws every screen with the device's own code. Click a block to move or resize it; the loader judges each change and a change that makes the theme worse is undone. Your work is also kept in this browser a second after each change; download the zip to keep a copy.</p>
 
   <section class="card">
     <div class="row">
@@ -27,6 +27,7 @@
     <ul id="problems" class="problems" hidden></ul>
     <p id="problemmore" class="msg tiny" hidden>and more (the list stops at 64).</p>
     <p id="ignored" class="msg tiny"></p>
+    <p id="restored" class="msg" role="status" hidden><span id="restoredtext"></span> <button type="button" class="btn small" id="startover">Start over</button></p>
   </section>
 
   <section class="card" id="stage" hidden>
@@ -69,6 +70,24 @@
         </table>
         <p id="m-status" class="msg"></p>
       </div>
+    </div>
+    <div class="assets">
+      <h3>Pictures and fonts</h3>
+      <div id="assetlist"></div>
+      <div class="row assetform">
+        <label class="mini">Picture (PNG or GIF) <input type="file" id="picfile" accept=".png,.gif,image/png,image/gif"></label>
+        <label class="mini">Name <input type="text" id="picname" maxlength="19" size="14" placeholder="a-z 0-9 _ -"></label>
+        <label class="mini" id="picsizebox">Size <input type="number" id="picw" min="1" max="480" value="64"> x <input type="number" id="pich" min="1" max="320" value="64"></label>
+        <button type="button" class="btn small go" id="picadd">Add picture</button>
+      </div>
+      <p id="picnote" class="msg tiny"></p>
+      <div class="row assetform">
+        <label class="mini">Font (BDF, TTF or OTF) <input type="file" id="fntfile" accept=".bdf,.ttf,.otf"></label>
+        <label class="mini">Name <input type="text" id="fntname" maxlength="19" size="14" placeholder="a-z 0-9 _ -"></label>
+        <label class="mini">Pixel size (TTF/OTF) <input type="number" id="fntpx" min="6" max="32" value="12"></label>
+        <button type="button" class="btn small go" id="fntadd">Add font</button>
+      </div>
+      <p id="assetstatus" class="msg" role="status"></p>
     </div>
     <div class="jsonview">
       <h3>JSON</h3>

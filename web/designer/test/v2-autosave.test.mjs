@@ -1,0 +1,51 @@
+// Designer 2.0 (b2b) task 4: autosave. A debounced write of the theme's files to a store (IndexedDB in the page, memory here).
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { createAutosave, memoryStore } from '../v2/js/autosave.js';
+
+const files = (n) => new Map([['theme.json', { bytes: new Uint8Array([1, 2, n]), size: 3 }], ['art/a.art', { bytes: new Uint8Array([9, n]), size: 2 }]]);
+
+test('schedule is debounced: several calls inside the delay make one write of the last files', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const store = memoryStore(); let writes = 0; const set = store.set; store.set = async (...a) => { writes++; return set(...a); };
+    const a = createAutosave(store, { delay: 1000, now: () => 5 });
+    a.schedule(files(1)); mock.timers.tick(600); a.schedule(files(2)); mock.timers.tick(600);
+    assert.equal(writes, 0);
+    mock.timers.tick(400);
+    await a.flushed();
+    assert.equal(writes, 1);
+    const r = await a.restore();
+    assert.deepEqual([...r.files.get('theme.json').bytes], [1, 2, 2]);
+    assert.equal(r.savedAt, 5);
+  } finally { mock.timers.reset(); }
+});
+
+test('restore returns the saved bytes (a copy of what was scheduled); nothing saved gives null; clear empties and cancels a pending write', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const a = createAutosave(memoryStore(), { delay: 10 });
+    assert.equal(await a.restore(), null);
+    const f = files(3); a.schedule(f); f.get('theme.json').bytes[2] = 99;   // the bytes are copied when scheduled
+    mock.timers.tick(10); await a.flushed();
+    const r = await a.restore();
+    assert.deepEqual([...r.files.keys()], ['theme.json', 'art/a.art']);
+    assert.deepEqual([...r.files.get('theme.json').bytes], [1, 2, 3]);
+    assert.deepEqual([...r.files.get('art/a.art').bytes], [9, 3]);
+    assert.equal(r.files.get('art/a.art').size, 2);
+    await a.clear();
+    assert.equal(await a.restore(), null);
+    a.schedule(files(4)); await a.clear(); mock.timers.tick(100); await a.flushed();
+    assert.equal(await a.restore(), null);
+  } finally { mock.timers.reset(); }
+});
+
+test('a store that fails does not throw out of schedule', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const a = createAutosave({ get: async () => null, set: async () => { throw new Error('quota'); }, del: async () => {} }, { delay: 1 });
+    a.schedule(files(1)); mock.timers.tick(1);
+    await a.flushed();
+    assert.match(a.lastError || '', /quota/);
+  } finally { mock.timers.reset(); }
+});

@@ -4,9 +4,12 @@ import { themeFiles, readZip, readSelected, fetchBuiltin, CAP } from './files.js
 import { createEditor } from './editor.js';
 import { attach, downloadGate } from './canvas.js';
 import { fieldsFor, itemOf, listed, renderPanel } from './panel.js';
+import { createAutosave, idbStore, memoryStore } from './autosave.js';
+import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
 
 const $ = (id) => document.getElementById(id);
 const LABEL = { green: 'fast enough', amber: 'near the limit', red: 'too slow' };
+let autosave = null;                                 // set in boot(): IndexedDB, or memory when the browser has none
 let v2 = null, theme = null, sel = 0, ed = null, overlay = null, focusKey = null;
 
 const verdict = (text, cls) => { const e = $('verdict'); e.textContent = text; e.className = 'verdict ' + (cls || ''); };
@@ -132,10 +135,58 @@ function updateTools() {
   for (const id of ['forward', 'back', 'dup', 'del']) $(id).disabled = !can;
   const g = downloadGate(ed.result, statuses());
   $('download').disabled = !g.ok; $('dlnote').textContent = g.why;
-  buildBlocks(); buildPanel();
+  buildBlocks(); buildPanel(); buildAssets();
+}
+
+// ---- pictures and fonts ----
+const assetMsg = (t) => { $('assetstatus').textContent = t; };
+function selectedPicture() {                         // the selected picture block's {w, h}, or null
+  const s = overlay && overlay.selected(), b = s && ed ? ed.blocks(sel)[s.k] : null;
+  const item = b && !b.locked ? itemOf(parsed(b.path), b) : null;
+  return item && item.type === 'picture' ? { w: b.w, h: b.h } : null;
+}
+function buildAssets() {
+  renderAssetList($('assetlist'), parsed('theme.json'), ed.files(), (path) => {
+    const r = ed.removeAsset(path);
+    if (!r.ok) { assetMsg(r.reason); return; }
+    assetMsg(`Removed ${path}.`); overlay.select(null); forceJson = true; refresh();
+  });
+  const p = selectedPicture();
+  $('picsizebox').hidden = !!p;
+  $('picnote').textContent = p ? `The picture will be ${p.w} x ${p.h} pixels, the size of the selected picture block.` : 'Select a picture block to import at its size, or type the size here.';
+}
+async function addPicture() {
+  const f = $('picfile').files[0], name = $('picname').value.trim();
+  if (!ed) return;
+  if (!f) { assetMsg('Choose a PNG or GIF first.'); return; }
+  if (!NAME_RULE.test(name)) { assetMsg('The name is 1 to 19 characters from a-z, 0-9, _ and -.'); return; }
+  const p = selectedPicture(), w = p ? p.w : Math.round(+$('picw').value), h = p ? p.h : Math.round(+$('pich').value);
+  if (!(w >= 1 && h >= 1 && w <= 480 && h <= 320)) { assetMsg('A picture is 1x1 to 480x320 pixels.'); return; }
+  assetMsg('Converting...');
+  try {
+    const r = ed.addAsset(`art/${name}.art`, await pictureBytes(f, w, h));
+    if (!r.ok) { assetMsg(r.reason); return; }
+    assetMsg(r.changed ? `Added art/${name}.art (${w} x ${h}).` : 'No change.');
+    if (r.changed) { overlay.select(null); forceJson = true; refresh(); }
+  } catch (e) { assetMsg(`Could not read that picture: ${e.message}`); }
+}
+async function addFont() {
+  const f = $('fntfile').files[0], name = $('fntname').value.trim(), px = Math.round(+$('fntpx').value);
+  if (!ed) return;
+  if (!f) { assetMsg('Choose a BDF, TTF or OTF file first.'); return; }
+  if (!NAME_RULE.test(name)) { assetMsg('The name is 1 to 19 characters from a-z, 0-9, _ and -.'); return; }
+  if (!/\.bdf$/i.test(f.name) && !(px >= 6 && px <= 32)) { assetMsg('The pixel size is 6 to 32.'); return; }
+  assetMsg('Converting...');
+  try {
+    const r = ed.addAsset(`fonts/${name}.fnt`, await fontBytes(f, px));
+    if (!r.ok) { assetMsg(r.reason); return; }
+    assetMsg(r.changed ? `Added fonts/${name}.fnt. Only share fonts you have the right to share.` : 'No change.');
+    if (r.changed) { overlay.select(null); forceJson = true; refresh(); }
+  } catch (e) { assetMsg(`Could not read that font: ${e.message}`); }
 }
 
 function refresh() {                                 // after an edit: everything that depends on the theme
+  if (ed && autosave) autosave.schedule(ed.files());
   theme = ed.result;
   if (sel >= theme.screens.length) sel = Math.max(0, theme.start);
   report(theme); buildList(); drawSelected(); updateTools(); showJson(forceJson); forceJson = false;
@@ -208,6 +259,7 @@ function download() {
 }
 
 async function boot() {
+  try { autosave = createAutosave(typeof indexedDB === 'undefined' ? memoryStore() : idbStore('umbravox-designer-v2')); } catch { autosave = createAutosave(memoryStore()); }
   const factory = (await import(new URL('../../wasm/uv_preview.js', import.meta.url).href)).default;
   v2 = createV2(await factory());
   const sel_ = $('palette');
@@ -229,7 +281,22 @@ async function boot() {
     if (r.changed) { overlay.select(null); forceJson = true; refresh(); }
     jBase = $('jtext').value;
   });
-  verdict('Choose a theme above.');
+  $('picfile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f && !$('picname').value) $('picname').value = suggestName(f.name); });
+  $('fntfile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f && !$('fntname').value) $('fntname').value = suggestName(f.name); });
+  $('picadd').addEventListener('click', addPicture);
+  $('fntadd').addEventListener('click', addFont);
+  $('startover').addEventListener('click', async () => {
+    if (!confirm('Throw away the saved work and start again from the built-in theme?')) return;
+    await autosave.clear();
+    $('restored').hidden = true;
+    guard(async (current) => { const m = await fetchBuiltin(new URL('../builtin/', import.meta.url).href); if (current()) show(m, []); });
+  });
+  const saved = await autosave.restore();
+  if (saved) {
+    $('restoredtext').textContent = `Restored your work from ${new Date(saved.savedAt).toLocaleString()}.`;
+    $('restored').hidden = false;
+    show(saved.files, []);
+  } else verdict('Choose a theme above.');
 }
 
 boot().catch((e) => verdict(`The preview engine did not start: ${e.message}`, 'bad'));

@@ -11,6 +11,8 @@ import { createV2 } from '../v2/js/bridge.js';
 import { createEditor } from '../v2/js/editor.js';
 import { readZip } from '../v2/js/files.js';
 import { loadModule, walk } from './_v2wasm.mjs';
+import { imageToArt, artToBin } from '../js/artfmt.js';
+import { encodeFont, parseBdf } from '../js/fontfmt.js';
 
 let v2;
 before(async () => { v2 = createV2(await loadModule()); });
@@ -485,4 +487,76 @@ test('undo depth is 100; a new edit clears redo; undo after a refused edit still
   assert.equal(bad.ok, false);
   assert.equal(ed.canUndo, true);
   assert.equal(ed.undo(), true);
+});
+
+// ---- b2b task 4: pictures and fonts as one-step changes (file + theme.json list) ----
+const rgba = (w, h) => { const d = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) d.set([i * 7 & 255, i * 13 & 255, 200, 255], i * 4); return d; };
+const v1Art = (w, h) => artToBin(imageToArt([rgba(w, h)], w, h, { w, h }));
+const v1Font = () => encodeFont({ h: 8, ascent: 6, glyphs: Array.from({ length: 95 }, (_, i) => ({ code: 32 + i, adv: 5, w: 4, rows: [0, 6, 9, 9, 15, 9, 9, 0] })) });
+const bdf = ['STARTFONT 2.1', 'FONTBOUNDINGBOX 5 8 0 -2', 'FONT_ASCENT 6', 'FONT_DESCENT 2', 'CHARS 1', 'STARTCHAR A', 'ENCODING 65', 'DWIDTH 5 0',
+  'BBX 4 8 0 -2', 'BITMAP', '00', '60', '90', '90', 'F0', '90', '90', '00', 'ENDCHAR', 'ENDFONT'].join('\n');
+
+test('addAsset: a v1 picture is listed and loaded in one step; a picture block can use it; undo removes both', () => {
+  const ed = createEditor(entries(DEMO), v2);
+  const th0 = text(ed, 'theme.json');
+  const r = ed.addAsset('art/pic.art', v1Art(8, 6));
+  assert.equal(r.ok, true, r.reason); assert.equal(r.changed, true);
+  assert.deepEqual(jsonOf(ed.files(), 'theme.json').art, ['pic.art']);
+  assert.equal(ed.result.ok, true);
+  const sc = jsonOf(ed.files(), 'screens/about.json');
+  sc.blocks.push({ type: 'picture', rect: [0, 0, 8, 6], art: 'pic.art' });
+  assert.equal(ed.setFile('screens/about.json', JSON.stringify(sc)).ok, true);
+  assert.equal(ed.removeAsset('art/pic.art').ok, false);                       // a block still names it
+  assert.equal(ed.files().has('art/pic.art'), true);
+  assert.equal(ed.undo(), true);                                              // the screen edit
+  assert.equal(ed.undo(), true);                                              // the import: file and list together
+  assert.equal(ed.files().has('art/pic.art'), false);
+  assert.equal(text(ed, 'theme.json'), th0);
+  assert.equal(ed.canUndo, false);
+  assert.equal(ed.redo(), true);
+  assert.equal(ed.files().has('art/pic.art'), true); assert.deepEqual(jsonOf(ed.files(), 'theme.json').art, ['pic.art']);
+});
+
+test('addAsset / removeAsset: fonts (encodeFont and parseBdf) are accepted and a text block can use one', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  for (const [name, bytes] of [['fonts/big.fnt', v1Font()], ['fonts/bdf.fnt', encodeFont(parseBdf(bdf))]]) {
+    const r = ed.addAsset(name, bytes); assert.equal(r.ok, true, r.reason);
+  }
+  assert.deepEqual(jsonOf(ed.files(), 'theme.json').fonts, ['big.fnt', 'bdf.fnt']);
+  const { screen, k } = plain(ed, 'text');
+  const r = ed.setKey(screen, k, 'font', 'big.fnt'); assert.equal(r.ok, true, r.reason);
+  assert.equal(ed.removeAsset('fonts/big.fnt').ok, false);
+  assert.equal(ed.setKey(screen, k, 'font', undefined).ok, true);
+  const rm = ed.removeAsset('fonts/big.fnt'); assert.equal(rm.ok, true, rm.reason);
+  assert.deepEqual(jsonOf(ed.files(), 'theme.json').fonts, ['bdf.fnt']);
+  assert.equal(ed.files().has('fonts/big.fnt'), false);
+  ed.undo(); assert.equal(ed.files().has('fonts/big.fnt'), true); assert.deepEqual(jsonOf(ed.files(), 'theme.json').fonts, ['big.fnt', 'bdf.fnt']);
+});
+
+test('addAsset: over-cap art is refused with the loader\'s reason and nothing changes; bad names refused', () => {
+  const ed = createEditor(entries(DEMO), v2);
+  const th0 = text(ed, 'theme.json');
+  const r = ed.addAsset('art/huge.art', new Uint8Array(300000));
+  assert.equal(r.ok, false); assert.match(r.reason, /huge\.art/);
+  assert.equal(ed.files().has('art/huge.art'), false);
+  assert.equal(text(ed, 'theme.json'), th0);
+  assert.equal(ed.canUndo, false);
+  for (const bad of ['art/Bad.art', 'art/x.png', 'fonts/x.art', 'screens/a.json', 'theme.json', 'art/a/b.art'])
+    assert.equal(ed.addAsset(bad, new Uint8Array([1])).ok, false, bad);
+  assert.equal(ed.addAsset('art/x.art', 'no').ok, false);
+  assert.equal(ed.removeAsset('art/none.art').ok, false);
+  assert.equal(ed.removeAsset('theme.json').ok, false);
+  assert.equal(text(ed, 'theme.json'), th0);
+});
+
+test('addAsset: replacing a listed file is a one-file step; an unparseable theme.json is refused', () => {
+  const ed = createEditor(entries(DEMO), v2);
+  assert.equal(ed.addAsset('art/p.art', v1Art(4, 4)).ok, true);
+  const th = text(ed, 'theme.json');
+  const r = ed.addAsset('art/p.art', v1Art(6, 4)); assert.equal(r.ok, true, r.reason);
+  assert.equal(text(ed, 'theme.json'), th);
+  assert.equal(ed.addAsset('art/p.art', v1Art(6, 4)).changed, false);
+  ed.undo(); assert.equal(ed.files().get('art/p.art').bytes.length, v1Art(4, 4).length);
+  const bad = entries(DEMO); put(bad, 'theme.json', '{nope');
+  assert.equal(createEditor(bad, v2).addAsset('art/z.art', v1Art(4, 4)).ok, false);
 });

@@ -63,3 +63,10 @@
 .jtext{display:block; width:100%; margin-top:10px; box-sizing:border-box; font:12px/1.4 ui-monospace,monospace; color:#fff;
   background:var(--field); border:1px solid var(--edge); border-radius:8px; padding:8px 10px; resize:vertical; tab-size:2}
 .jtext:focus{outline:2px solid var(--violet-hi); outline-offset:1px}
+
+.assets{margin-top:16px}
+.assethead{margin:8px 0 4px; font-size:13px; color:var(--violet-hi)}
+.assetlist{list-style:none; margin:0 0 8px; padding:0}
+.assetlist li{display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:3px 0}
+.assetform{align-items:flex-end; gap:12px; margin-top:8px}
+.assetform input[type=number]{width:5em}
