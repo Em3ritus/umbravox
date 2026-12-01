@@ -425,7 +425,17 @@ changes only the block's `rect` (a group child's rect stays relative to its grou
 the list itself, and asks the loader after every change: a change that makes the theme worse is undone and the loader's
 own reason is shown. A block that comes from an `include` is shown dashed and locked; edit it in its set. "Download zip"
 is offered only when the device's loader accepts the theme and the meter calls no screen too slow; the zip unpacks to a
-folder `tools/sdput.py put` takes. Nothing is saved in the browser yet.
+folder `tools/sdput.py put` takes.
+
+Beside the screen, the property panel lists every key the selected block's type takes (one table per type,
+`web/designer/v2/js/props.js`, checked by the tests against this page and the loader). A blank field means the key is
+absent (the device default); Enter or leaving the field applies it, and a value the loader refuses shows the loader's
+reason under that field. Compound keys (`underline`, `pressed`, `on_tap`, `rows` ...) are typed as JSON. The JSON view
+edits `theme.json`, a screen or a set as raw text, stored as typed; a refused text is not applied and stays in the box.
+Pictures and fonts are imported with the v1 encoders (a PNG or GIF at the picture block's size; a BDF, or a TTF/OTF at a
+chosen pixel size), named by the rule above and listed in `theme.json` in the same step; removing one that a block still
+names is refused. Every change is one Undo step. The theme is saved in the browser (IndexedDB) a second after the last
+change and when the tab is hidden or closed, and offered back on the next visit; "Start over" forgets it.
 
 ## The way out
 
