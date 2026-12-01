@@ -210,6 +210,7 @@ function tapPicker(f, id, text, options, onPick) {
   let typing = false;
   select.addEventListener('change', () => {
     if (select.value === TYPE_IT) { typing = true; input.hidden = false; input.focus(); return; }
+    typing = false; input.hidden = true; input.value = select.value;
     onPick();
   });
   root.append(select, input);
