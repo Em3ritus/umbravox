@@ -1,0 +1,331 @@
+// Host test for ui/v2/tryit.h (the designer's Try it driver): scripted touch samples, fed through the same press queue,
+// list gesture, way out and router order as the board, reach the screens the runner tests expect; a device action is
+// announced and changes nothing. ASan/UBSan.
+#include "../ui/v2/tryit.h"
+#include "../ui/v2/builtin.h"
+#include "v2_frames.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+using v2try::Driver;
+using v2try::Result;
+
+static int fails = 0, checks = 0;
+static void expect(bool c, const std::string& m) { ++checks; if (!c) { ++fails; printf("  FAIL %s\n", m.c_str()); } else printf("  ok   %s\n", m.c_str()); }
+
+static v2theme::Theme B, EX;
+static v2assets::Loaded EXA;
+static bool haveEx = false;
+
+struct Pt { int x, y; };
+static Pt centre(const v2theme::Rect16& r) { return Pt{r.x + r.w / 2, r.y + r.h / 2}; }
+static bool inside(const v2theme::Rect16& r, int x, int y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
+
+// The topmost block on screen s with a tap or hold at (x,y) (the runner's hit list is topmost first: the last block wins), or -1.
+static int topAt(const v2theme::Theme& t, int s, int x, int y) {
+    const v2theme::Screen& sc = t.screens[s];
+    for (int i = sc.n - 1; i >= 0; --i) {
+        const v2theme::Block& b = t.blocks[sc.first + i];
+        if ((b.tap.kind || b.hold.kind) && inside(b.r, x, y)) return i;
+    }
+    return -1;
+}
+// The first block on screen s whose tap is `kind` (and, for go, leads to `to`; -1: any), or -1.
+static int blockWith(const v2theme::Theme& t, int s, uint8_t kind, int to = -1) {
+    const v2theme::Screen& sc = t.screens[s];
+    for (int i = 0; i < sc.n; ++i) {
+        const v2theme::Block& b = t.blocks[sc.first + i];
+        if (b.tap.kind == kind && (to < 0 || v2nav::target(t, s, b.tap) == to)) return i;
+    }
+    return -1;
+}
+static const v2theme::Block& blk(const v2theme::Theme& t, int s, int i) { return t.blocks[t.screens[s].first + i]; }
+// A point on screen s that no tap, hold or list block covers.
+static Pt blank(const v2theme::Theme& t, int s) {
+    for (int y = 60; y < 270; y += 7)
+        for (int x = 20; x < 460; x += 7) {
+            bool hit = false;
+            const v2theme::Screen& sc = t.screens[s];
+            for (int i = 0; i < sc.n && !hit; ++i) {
+                const v2theme::Block& b = t.blocks[sc.first + i];
+                hit = (b.tap.kind || b.hold.kind || b.type == v2theme::B_LIST) && inside(b.r, x - 20, y - 20);
+                hit |= (b.tap.kind || b.hold.kind || b.type == v2theme::B_LIST) && inside(b.r, x + 20, y + 20);
+                hit |= (b.tap.kind || b.hold.kind || b.type == v2theme::B_LIST) && inside(b.r, x, y);
+            }
+            if (!hit) return Pt{x, y};
+        }
+    return Pt{-1, -1};
+}
+
+struct Rig {
+    std::unique_ptr<Driver> d{new Driver()};
+    uint32_t now = 1000;
+    explicit Rig(const v2theme::Theme* t = &B, const v2draw::Assets* a = nullptr) { d->begin(t, &B, a, pal::TH_UMBRAVOX); }
+    // A tap: down, then up 80 ms later at the same point; the first result that is not R_NONE.
+    Result tap(int x, int y) {
+        const Result a = d->step(now, true, x, y);
+        now += 80;
+        const Result b = d->step(now, false, x, y);
+        now += 120;
+        return a != v2try::R_NONE ? a : b;
+    }
+    Result tap(const Pt& p) { return tap(p.x, p.y); }
+};
+
+static void starts_on_start() {
+    Rig r;
+    const uint16_t* f = r.d->frame();
+    bool varied = false;
+    for (int i = 1; f && i < 480 * 320 && !varied; ++i) varied = f[i] != f[0];
+    expect(r.d->screen() == B.start && f && varied && r.d->onBuiltin(), "starts_on_start: the built-in's start screen, a frame that is not one colour");
+}
+
+static void tap_follows_theme() {
+    const int scan = B.start, menu = B.screenFor(v2theme::C_MENU);
+    const int mb = blockWith(B, scan, v2nav::ACT_MENU);
+    {   Rig r;
+        const Result res = mb >= 0 ? r.tap(centre(blk(B, scan, mb).r)) : v2try::R_NONE;
+        expect(res == v2try::R_MOVED && r.d->screen() == menu, "tap_follows_theme: Scan's MENU block moves to the menu screen");
+    }
+    int n = 0;
+    bool all = true;
+    for (int i = 0; i < B.screens[menu].n; ++i) {
+        const v2theme::Block& b = blk(B, menu, i);
+        if (b.tap.kind != v2nav::ACT_GO) continue;
+        const Pt p = centre(b.r);
+        if (topAt(B, menu, p.x, p.y) != i) continue;   // covered by a block above it
+        const int to = v2nav::target(B, menu, b.tap);
+        Rig r;
+        r.tap(centre(blk(B, scan, mb).r));
+        const Result res = r.tap(p);
+        const bool ok = res == v2try::R_MOVED && r.d->screen() == to;
+        if (!ok) printf("    menu block %d (go %s): result %d, screen %d, want %d\n", i, B.screens[to].id, (int)res, r.d->screen(), to);
+        all &= ok; ++n;
+    }
+    expect(all && n >= 6, "tap_follows_theme: every menu go: block reaches its screen (" + std::to_string(n) + ")");
+}
+
+static void back_returns() {
+    Rig r;
+    const int mb = blockWith(B, B.start, v2nav::ACT_MENU);
+    r.tap(centre(blk(B, B.start, mb).r));
+    const bool moved = r.d->screen() == B.screenFor(v2theme::C_MENU);
+    r.d->back();
+    expect(moved && r.d->screen() == B.start, "back_returns: back() after a move returns to the previous screen");
+}
+
+// To the built-in Codex by the bars' go:codex block.
+static bool toCodex(Rig& r) {
+    const int cx = B.screenFor(v2theme::C_CODEX);
+    const int b = blockWith(B, B.start, v2nav::ACT_GO, cx);
+    return b >= 0 && r.tap(centre(blk(B, B.start, b).r)) == v2try::R_MOVED && r.d->screen() == cx;
+}
+static const v2theme::Block* listOf(const v2theme::Theme& t, int s) {
+    for (int i = 0; i < t.screens[s].n; ++i) if (blk(t, s, i).type == v2theme::B_LIST) return &blk(t, s, i);
+    return nullptr;
+}
+
+static void list_drag_scrolls() {
+    Rig r;
+    const bool there = toCodex(r);
+    const v2theme::Block* l = listOf(B, r.d->screen());
+    const int first = r.d->firstRow();
+    const int x = l ? l->r.x + 150 : 0, y0 = l ? l->r.y + l->r.h - 20 : 0;
+    bool quiet = r.d->step(r.now, true, x, y0) == v2try::R_NONE;
+    for (int i = 1; i <= 35; ++i) { r.now += 20; quiet &= r.d->step(r.now, true, x, y0 - 4 * i) == v2try::R_NONE; }
+    r.now += 20;
+    quiet &= r.d->step(r.now, false, x, y0 - 140) == v2try::R_NONE;
+    r.now += 20;
+    quiet &= r.d->step(r.now, false, -1, -1) == v2try::R_NONE;
+    const int after = r.d->firstRow();
+    expect(there && l && quiet && after == first + 3 && r.d->screen() == B.screenFor(v2theme::C_CODEX),
+           "list_drag_scrolls: a 140 px drag up on Codex scrolls 3 rows (" + std::to_string(first) + " -> " + std::to_string(after) + "), no tap, no move");
+}
+
+static void row_tap_opens_detail() {
+    Rig r;
+    const bool there = toCodex(r);
+    const v2theme::Block* l = listOf(B, r.d->screen());
+    const Result res = l ? r.tap(l->r.x + 100, l->r.y + l->rowH / 2) : v2try::R_NONE;
+    expect(there && res == v2try::R_MOVED && B.wraps(r.d->screen()) == v2theme::C_DETAIL, "row_tap_opens_detail: a Codex row tap moves to Detail");
+}
+
+static void hold_ring_then_way_out() {
+    const v2theme::Theme* t = haveEx ? &EX : &B;
+    Rig r(t, haveEx ? &EXA.view : nullptr);
+    const Pt p = blank(*t, t->start);
+    const uint32_t t0 = r.now;
+    bool early = false, at900 = true, at1100 = false, fired = false, firedAt3000 = false;
+    for (uint32_t ms = 0; ms <= 3000; ms += 20) {
+        const Result res = r.d->step(t0 + ms, true, p.x, p.y);
+        if (ms < 3000 && res != v2try::R_NONE) early = true;
+        if (ms == 900) at900 = r.d->ringShown();
+        if (ms == 1100) at1100 = r.d->ringShown();
+        if (res == v2try::R_MOVED) { fired = true; firedAt3000 = ms == 3000; }
+    }
+    expect(p.x >= 0 && !at900 && at1100, "hold_ring_then_way_out: the ring is hidden at 900 ms and shown at 1100 ms of a still hold");
+    expect(!early && fired && firedAt3000 && r.d->onBuiltin() && r.d->screen() == B.screenFor(v2theme::C_MENU),
+           std::string("hold_ring_then_way_out: at 3000 ms the way out moves to the built-in menu (") + (haveEx ? "from the example theme" : "built-in") + ")");
+}
+
+static void hold_drift_no_tap() {
+    Rig r;
+    const Pt p = blank(B, B.start);
+    const int start = r.d->screen();
+    bool calm = true, ringMid = false;
+    for (uint32_t ms = 0; ms <= 2000; ms += 20) {
+        const int dx = (ms / 20) % 2 ? 4 : 0, dy = (ms / 40) % 2 ? 4 : 0;
+        calm &= r.d->step(r.now + ms, true, p.x + dx, p.y + dy) == v2try::R_NONE;
+        if (ms == 1500) ringMid = r.d->ringShown();
+    }
+    calm &= r.d->step(r.now + 2020, false, -1, -1) == v2try::R_NONE;
+    expect(p.x >= 0 && calm && ringMid && !r.d->ringShown() && r.d->screen() == start,
+           "hold_drift_no_tap: a 2 s hold with 4 px drift: no move, no device action, the ring hidden after the lift");
+}
+
+static void device_action_announced() {
+    Rig r;
+    const int menu = B.screenFor(v2theme::C_MENU), attune = B.screenFor(v2theme::C_ATTUNE);
+    r.tap(centre(blk(B, B.start, blockWith(B, B.start, v2nav::ACT_MENU)).r));
+    const int go = blockWith(B, menu, v2nav::ACT_GO, attune);
+    const bool there = go >= 0 && r.tap(centre(blk(B, menu, go).r)) == v2try::R_MOVED && r.d->screen() == attune;
+    // A settings card shown in the sample's cards view (the topmost tap block at its centre is a settings:* one).
+    Pt p{-1, -1};
+    for (int i = 0; i < B.screens[attune].n && p.x < 0; ++i) {
+        const v2theme::Block& b = blk(B, attune, i);
+        if (b.tap.kind != v2nav::ACT_SETTINGS || b.tap.arg < settingsctl::TABS || b.tap.arg >= settingsctl::TABS + 4) continue;
+        const Pt c = centre(b.r);
+        if (topAt(B, attune, c.x, c.y) == i) p = c;
+    }
+    std::vector<uint16_t> before(r.d->frame(), r.d->frame() + 480 * 320);
+    const Result res = p.x >= 0 ? r.tap(p) : v2try::R_NONE;
+    const char* note = r.d->lastNote();
+    const bool same = !memcmp(before.data(), r.d->frame(), before.size() * 2);
+    expect(there && res == v2try::R_DEVICE && r.d->screen() == attune, "device_action_announced: a settings card on Attune is a device action, no move");
+    expect(note && note[0] && strncmp(note, "use ", 4) != 0, std::string("device_action_announced: a plain note (\"") + (note ? note : "") + "\")");
+    expect(same, "device_action_announced: the frame is byte-equal to the one before the tap (no state change)");
+}
+
+static void no_press_carries_over() {
+    Rig r;
+    const int cx = B.screenFor(v2theme::C_CODEX);
+    // Scan's 5 GHz count opens Codex on touch-down; Codex's list lies under the same point.
+    int b = -1;
+    for (int i = 0; i < B.screens[B.start].n; ++i)
+        if (blk(B, B.start, i).tap.kind == v2nav::ACT_FILTER && blk(B, B.start, i).tap.arg == 1) b = i;
+    const Pt p = b >= 0 ? centre(blk(B, B.start, b).r) : Pt{-1, -1};
+    const v2theme::Block* l = listOf(B, cx);
+    const Result first = r.d->step(r.now, true, p.x, p.y);
+    const uieng::Action a0 = r.d->lastHit().action;
+    const Result up = r.d->step(r.now, false, p.x, p.y);
+    const Result again = r.d->step(r.now, true, p.x, p.y);   // the same ms, the same point, on the new screen
+    expect(b >= 0 && l && inside(l->r, p.x, p.y) && first == v2try::R_MOVED && r.d->screen() == cx && a0 == uieng::Action::CodexFilter,
+           "no_press_carries_over: Scan's 5 GHz count moves to Codex on touch-down");
+    expect(up == v2try::R_NONE && again == v2try::R_NONE && r.d->screen() == cx,
+           "no_press_carries_over: a press at the old point on the new screen does not fire the old screen's hit");
+    r.now += 80;
+    const Result lift = r.d->step(r.now, false, p.x, p.y);
+    expect(lift == v2try::R_MOVED && B.wraps(r.d->screen()) == v2theme::C_DETAIL, "no_press_carries_over: its lift is the new screen's row tap (Detail)");
+}
+
+// The header's bridge chip is the press queue's hold rect: a quick tap there fires on lift (set:bridge=toggle, a device
+// action), a 600 ms hold fires its on_hold (open:bridge: Attune, a move).
+static void bridge_chip_tap_and_hold() {
+    int b = -1;
+    for (int i = 0; i < B.screens[B.start].n; ++i) if (blk(B, B.start, i).hold.kind == v2nav::ACT_OPEN_BRIDGE) b = i;
+    const Pt p = b >= 0 ? centre(blk(B, B.start, b).r) : Pt{-1, -1};
+    {   Rig r;
+        const Result down = r.d->step(r.now, true, p.x, p.y);
+        const Result up = r.d->step(r.now + 80, false, p.x, p.y);
+        expect(b >= 0 && down == v2try::R_NONE && up == v2try::R_DEVICE && !strcmp(r.d->lastNote(), "turn the phone bridge on or off"),
+               "bridge_chip_tap_and_hold: a quick tap fires on lift as the bridge toggle (a device action)");
+    }
+    {   Rig r;
+        bool early = false, moved = false;
+        for (uint32_t ms = 0; ms <= 700; ms += 20) {
+            const Result res = r.d->step(r.now + ms, true, p.x, p.y);
+            if (ms < 600 && res != v2try::R_NONE) early = true;
+            moved |= res == v2try::R_MOVED;
+        }
+        const Result up = r.d->step(r.now + 720, false, p.x, p.y);
+        expect(b >= 0 && !early && moved && up == v2try::R_NONE && r.d->screen() == B.screenFor(v2theme::C_ATTUNE),
+               "bridge_chip_tap_and_hold: a 600 ms hold opens Attune, the lift taps nothing");
+    }
+}
+
+static void every_action_has_a_note() {
+    bool all = true;
+    for (int a = 0; a <= (int)uieng::Action::AlertDismiss; ++a) {
+        const uieng::Hit h{"x", {}, (uieng::Action)a, 0, nullptr, ""};
+        const char* n = v2try::noteFor(h);
+        if (!n || !n[0] || !strcmp(n, "use x")) { all = false; printf("    action %d has no note\n", a); }
+    }
+    const uieng::Hit odd{"odd-slot", {}, (uieng::Action)999, 0, nullptr, ""};
+    expect(all, "every_action_has_a_note: every uieng::Action has its own line");
+    expect(!strcmp(v2try::noteFor(odd), "use odd-slot"), "every_action_has_a_note: an unknown one falls back to \"use <slot>\"");
+}
+
+// Every go: block on every screen reachable by go:/menu blocks from the example's start, tapped on a fresh driver that
+// replays the way there, reaches its target.
+static void example_theme_walks() {
+    if (!haveEx) { expect(false, "example_theme_walks: blocks-demo loads"); return; }
+    struct Way { int screen; std::vector<Pt> taps; };
+    std::vector<Way> todo{{EX.start, {}}};
+    std::vector<bool> seen(EX.nScreens, false);
+    seen[EX.start] = true;
+    int tried = 0;
+    bool all = true;
+    while (!todo.empty()) {
+        const Way w = todo.back();
+        todo.pop_back();
+        for (int i = 0; i < EX.screens[w.screen].n; ++i) {
+            const v2theme::Block& b = blk(EX, w.screen, i);
+            if (b.tap.kind != v2nav::ACT_GO && b.tap.kind != v2nav::ACT_MENU) continue;
+            const Pt p = centre(b.r);
+            if (topAt(EX, w.screen, p.x, p.y) != i) continue;
+            Rig r(&EX, &EXA.view);
+            for (const Pt& q : w.taps) r.tap(q);
+            if (r.d->screen() != w.screen) { all = false; printf("    replay to %s failed\n", EX.screens[w.screen].id); continue; }
+            r.tap(p);
+            const int to = v2nav::target(EX, w.screen, b.tap);
+            if (b.tap.kind == v2nav::ACT_GO) {
+                ++tried;
+                if (r.d->screen() != to) { all = false; printf("    %s block %d: at %s, want %s\n", EX.screens[w.screen].id, i, EX.screens[r.d->screen()].id, EX.screens[to].id); }
+            }
+            const int at = r.d->screen();
+            if (!seen[at]) { seen[at] = true; Way n = w; n.taps.push_back(p); n.screen = at; todo.push_back(n); }
+        }
+    }
+    expect(all && tried >= 10, "example_theme_walks: every go: block of blocks-demo reaches its target (" + std::to_string(tried) + " taps)");
+}
+
+int main(int, char** argv) {
+    pal::setTheme(pal::TH_UMBRAVOX);
+    std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
+    if (!v2builtin::load(B, scratch.data(), scratch.size())) { printf("built-in theme failed to load\n"); return 1; }
+    std::string self = argv[0];
+    const size_t slash = self.rfind('/');
+    v2frames::Dir dir{(slash == std::string::npos ? std::string(".") : self.substr(0, slash)) + "/../docs/v2/examples/blocks-demo"};
+    char why[96] = "";
+    const v2theme::Source src = v2frames::dirSource(dir);
+    haveEx = v2theme::load(src, EX, scratch.data(), scratch.size(), why, sizeof why) && v2assets::load(src, EX, EXA, &malloc, &free, why, sizeof why);
+    if (!haveEx) printf("  blocks-demo: %s\n", why);
+
+    starts_on_start();
+    tap_follows_theme();
+    back_returns();
+    list_drag_scrolls();
+    row_tap_opens_detail();
+    hold_ring_then_way_out();
+    hold_drift_no_tap();
+    device_action_announced();
+    no_press_carries_over();
+    bridge_chip_tap_and_hold();
+    every_action_has_a_note();
+    example_theme_walks();
+    printf("%d/%d checks passed\n", checks - fails, checks);
+    return fails ? 1 : 0;
+}
