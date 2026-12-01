@@ -210,6 +210,7 @@ export function createEditor(entries, v2) {
     if (!d || !d.path) return;
     const after = bytesOf(d.path);
     if (!sameBytes(after, d.before)) record([{ path: d.path, before: d.before, after }]);
+    else redoStack.splice(0, redoStack.length, ...d.redo);          // a net-zero drag is no edit: redo stays
   }
   function abortDrag() {
     const d = drag; drag = null;

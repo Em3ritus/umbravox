@@ -187,3 +187,20 @@ for (const type of TYPES) {
     }
   });
 }
+
+// ---- ranges: the loader accepts min and max of every int entry and refuses min-1 and max+1 ----
+// A tall list overlaps a demo block's tap: that is geometry, not the range, so it does not count against the value.
+const rangeReasons = (r) => r.mine.map((q) => q.reason).filter((x) => !/overlaps block \d+'s tap/.test(x));
+for (const type of TYPES) {
+  test(`loader check: ${type} int ranges match the table`, () => {
+    for (const p of PROPS[type].filter((x) => x.kind === 'int')) {
+      const host = HOST[type] || (SCAN.includes(type) ? 'scan' : 'menu');
+      for (const [v, want] of [[p.min, true], [p.max, true], [p.min - 1, false], [p.max + 1, false]]) {
+        // some ranges are also bounded by the block's own size: give the block room so only the range decides
+        const room = p.key === 'text_x' || p.key === 'text_y' ? { rect: [8, 60, 300, 150] } : (p.key === 'empty_y' || p.key === 'empty_y2') && v > 150 ? { rect: [8, 52, 300, 268] } : p.key === 'row_h' ? { rect: [8, 52, 300, v <= 12 ? 96 : 200] } : {};
+        const r = trial(type, { ...room, [p.key]: v });
+        assert.equal(rangeReasons(r).length === 0, want, `${type}.${p.key} = ${v} (${host}): ${JSON.stringify(rangeReasons(r))}`);
+      }
+    }
+  });
+}

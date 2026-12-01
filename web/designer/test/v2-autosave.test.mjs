@@ -65,3 +65,47 @@ test('flushNow writes a waiting save at once (the tab is closing) and does nothi
     assert.equal(writes, 1, 'the cancelled timer does not write again');
   } finally { mock.timers.reset(); }
 });
+
+// ---- fix round: finding 1, a second slot keeps the save a different theme is about to replace ----
+const themed = (name, n) => { const b = new TextEncoder().encode(JSON.stringify({ name, author: 'a', screens: ['scan'] })); return new Map([['theme.json', { bytes: b, size: b.length }], ['x', { bytes: new Uint8Array([n]), size: 1 }]]); };
+const settle = async (a) => { mock.timers.tick(1); await a.flushed(); };
+
+test('a different theme moves the old save to the previous slot; the same theme does not', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const a = createAutosave(memoryStore(), { delay: 1, prev: memoryStore() });
+    assert.equal(await a.previous(), null);
+    a.schedule(themed('One', 1)); await settle(a);
+    a.schedule(themed('One', 2)); await settle(a);
+    assert.equal(await a.previous(), null, 'edits of the same theme keep no previous');
+    a.schedule(themed('Two', 3)); await settle(a);
+    const p = await a.previous();
+    assert.equal(p.files.get('x').bytes[0], 2, 'the last save of One is kept');
+    assert.equal((await a.restore()).files.get('x').bytes[0], 3);
+    a.schedule(themed('Two', 4)); await settle(a);
+    assert.equal((await a.previous()).files.get('x').bytes[0], 2, 'further edits of Two leave it alone');
+    await a.clear();
+    assert.equal(await a.previous(), null, 'start over forgets both');
+  } finally { mock.timers.reset(); }
+});
+
+test('the previous slot is optional', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const a = createAutosave(memoryStore(), { delay: 1 });
+    a.schedule(themed('One', 1)); await settle(a); a.schedule(themed('Two', 2)); await settle(a);
+    assert.equal(await a.previous(), null);
+    assert.equal(a.lastError, '');
+  } finally { mock.timers.reset(); }
+});
+
+test('onWrite is called after each write settles, with lastError already set or cleared', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const seen = []; let fail = true;
+    let a; a = createAutosave({ get: async () => null, set: async () => { if (fail) throw new Error('quota'); }, del: async () => {} }, { delay: 1, onWrite: () => seen.push(a.lastError) });
+    a.schedule(files(1)); mock.timers.tick(1); await a.flushed();
+    fail = false; a.schedule(files(2)); mock.timers.tick(1); await a.flushed();
+    assert.deepEqual(seen, ['quota', '']);
+  } finally { mock.timers.reset(); }
+});

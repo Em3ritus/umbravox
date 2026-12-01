@@ -72,6 +72,7 @@ export function attach(host, canvas, ed, hooks) {
 
   on(overlay, 'pointerdown', (e) => {
     if (!e.isPrimary || e.button !== 0 || drag) return;     // only the first finger / left button starts or owns a drag
+    if (hooks.beforeSelect) hooks.beforeSelect();           // typed-but-uncommitted panel text goes to its own block first
     const box = e.target.closest && e.target.closest('.box');
     if (!box) { select(null); return; }
     const k = +box.dataset.i, b = blocks()[k];

@@ -7,8 +7,8 @@ const STRUCTURAL = new Set(['type', 'rect']);        // never fields (the type i
 
 // Typed text -> {value} (undefined = remove the key) or {error}.
 export function parseField(entry, str) {
-  const s = String(str).trim();
-  if (s === '') return { value: undefined };
+  const s = entry.kind === 'text' ? String(str) : String(str).trim();   // text keeps its spaces (a template " {}")
+  if (s.trim() === '') return { value: undefined };
   switch (entry.kind) {
     case 'int': {
       if (!/^-?\d+$/.test(s)) return { error: 'a whole number' + range(entry) };
@@ -64,7 +64,16 @@ const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // host: the container element. model: {title, note, locked, fields (fieldsFor), art: [names], fonts: [names]} or null,
 // set(key, value) -> {ok, reason} (the editor's Edit). focusKey: put the focus in that field after this build;
 // wantFocus(key) is called when Enter commits, before set(), so the rebuild it causes can restore the focus.
+let fields = [];                                     // the live fields: {input, commit, dirty()}
+// Commit the focused field if its text differs from what was last applied (a click on the canvas is about to change the
+// selection and rebuild the panel). The commit goes to the block the field was built for, never the newly selected one.
+export function flushPanel() {
+  const a = typeof document !== 'undefined' ? document.activeElement : null;
+  for (const f of fields) if (f.input === a && f.dirty()) f.commit(false);
+}
+
 export function renderPanel(host, model, set, focusKey, wantFocus) {
+  fields = [];
   host.replaceChildren();
   if (!model) { host.append(mk('p', 'msg tiny', 'Select a block to see its properties.')); return; }
   host.append(mk('h3', 'panelhead', model.title));
@@ -104,6 +113,7 @@ export function renderPanel(host, model, set, focusKey, wantFocus) {
       if (!r.ok) { err.textContent = r.reason; return; }
       err.textContent = ''; base = input.value;
     };
+    fields.push({ input, commit, dirty: () => input.value !== base });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(true); } });
     input.addEventListener('blur', () => commit(false));
     if (input.tagName === 'SELECT') input.addEventListener('change', () => commit(true));

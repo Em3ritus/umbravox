@@ -35,9 +35,9 @@ test('json: parsed, or the parser reason', () => {
   assert.ok(parseField(fr, '{nope').error);
 });
 
-test('colour, text, art, font, source: trimmed strings', () => {
+test('colour, text, art, font, source: trimmed strings (text keeps its spaces)', () => {
   assert.deepEqual(parseField(ent('text', 'bg'), '  #aabbcc '), { value: '#aabbcc' });
-  assert.deepEqual(parseField(ent('text', 'text'), ' HI there '), { value: 'HI there' });
+  assert.deepEqual(parseField(ent('text', 'text'), ' HI there '), { value: ' HI there ' });
   assert.deepEqual(parseField(ent('picture', 'art'), 'a.art'), { value: 'a.art' });
   assert.deepEqual(parseField(ent('text', 'font'), ' f.fnt'), { value: 'f.fnt' });
   assert.deepEqual(parseField(ent('value', 'source'), 'mesh.nodes '), { value: 'mesh.nodes' });
@@ -84,4 +84,10 @@ test('listed: the theme\'s art and font names, strings only', () => {
   assert.deepEqual(listed({ fonts: ['f.fnt'] }, 'art'), []);
   assert.deepEqual(listed(null, 'fonts'), []);
   assert.deepEqual(listed({ art: 'x' }, 'art'), []);
+});
+
+test('text fields keep leading and trailing spaces; blank-only still removes the key', () => {
+  assert.deepEqual(parseField({ key: 'template', kind: 'text' }, ' {} '), { value: ' {} ' });
+  assert.deepEqual(parseField({ key: 'template', kind: 'text' }, '   '), { value: undefined });
+  assert.deepEqual(parseField({ key: 'ink', kind: 'colour' }, ' red '), { value: 'red' });
 });

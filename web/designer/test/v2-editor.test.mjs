@@ -560,3 +560,19 @@ test('addAsset: replacing a listed file is a one-file step; an unparseable theme
   const bad = entries(DEMO); put(bad, 'theme.json', '{nope');
   assert.equal(createEditor(bad, v2).addAsset('art/z.art', v1Art(4, 4)).ok, false);
 });
+
+test('a drag that ends where it began keeps the redo stack', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, k, b } = plain(ed, 'text');
+  assert.equal(ed.setRect(screen, k, [b.x + 4, b.y, b.w, b.h]).ok, true);   // the first edit of a file re-serialises it, so start from there
+  assert.equal(ed.setRect(screen, k, [b.x + 8, b.y, b.w, b.h]).ok, true);
+  ed.undo();
+  assert.equal(ed.canRedo, true);
+  ed.beginDrag();
+  assert.equal(ed.setRect(screen, k, [b.x + 2, b.y, b.w, b.h]).ok, true);
+  assert.equal(ed.setRect(screen, k, [b.x + 4, b.y, b.w, b.h]).ok, true);
+  ed.endDrag();
+  assert.equal(ed.canRedo, true, 'a net-zero drag is no edit');
+  assert.equal(ed.redo(), true);
+  assert.equal(ed.blocks(screen)[k].x, b.x + 8);
+});

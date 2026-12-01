@@ -3,7 +3,7 @@ import { createV2, problemLine } from './bridge.js';
 import { themeFiles, readZip, readSelected, fetchBuiltin, CAP } from './files.js';
 import { createEditor } from './editor.js';
 import { attach, downloadGate } from './canvas.js';
-import { fieldsFor, itemOf, listed, renderPanel } from './panel.js';
+import { fieldsFor, itemOf, listed, renderPanel, flushPanel } from './panel.js';
 import { createAutosave, idbStore, memoryStore } from './autosave.js';
 import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
 
@@ -95,7 +95,14 @@ function statuses() { return theme.screens.map((_, i) => { const m = v2.meter(i,
 const dec = new TextDecoder();
 function parsed(path) { try { return JSON.parse(dec.decode(ed.files().get(path).bytes)); } catch { return null; } }
 
+let building = false;                                // buildPanel is not re-entered (a commit inside a rebuild would nest)
 function buildPanel() {                              // the selected block's fields, from the current files
+  if (building) return;
+  flushPanel();                                      // typed text goes to the block it was typed for before the panel changes
+  building = true;
+  try { buildPanelNow(); } finally { building = false; }
+}
+function buildPanelNow() {
   const host = $('panel'), s = overlay && overlay.selected();
   const b = s ? ed.blocks(sel)[s.k] : null;
   if (!b) { renderPanel(host, null); return; }
@@ -106,26 +113,33 @@ function buildPanel() {                              // the selected block's fie
   }
   const model = { title: b.label, note: 'Blank removes the key (the device default). Enter or leaving the field applies it.', locked: false,
     fields: fieldsFor(item.type, item), art: listed(parsed('theme.json'), 'art'), fonts: listed(parsed('theme.json'), 'fonts') };
-  const k = s.k, want = focusKey; focusKey = null;
+  const k = s.k, scr = sel, want = focusKey; focusKey = null;
   renderPanel(host, model, (key, value) => {
-    const r = ed.setKey(sel, k, key, value);
+    const r = ed.setKey(scr, k, key, value);
     if (r.ok && r.changed) { $('editstatus').textContent = ''; refresh(); }
     return r;
   }, want, (key) => { focusKey = key; });
 }
 
 const JSON_FILES = /^(theme\.json|(screens|sets)\/[^/]+\.json)$/;
-let jBase = '';                                      // the text the box was last loaded with (dirty = the box differs)
+let jBase = '', jFile = '';                          // the text and file the box was last loaded with (dirty = the box differs)
+const jsonDirty = () => !!ed && $('jtext').value !== jBase;
 function jsonFiles() { return [...ed.files().keys()].filter((p) => JSON_FILES.test(p)).sort((a, b) => (a === 'theme.json' ? -1 : b === 'theme.json' ? 1 : a < b ? -1 : 1)); }
 function showJson(force) {                           // refresh the file list; reload the box unless the user is mid-edit
   const sel_ = $('jfile'), names = jsonFiles(), cur = names.includes(sel_.value) ? sel_.value : names[0];
   if (names.join('|') !== [...sel_.options].map((o) => o.value).join('|')) {
     sel_.replaceChildren(...names.map((n) => { const o = el('option', '', n); o.value = n; return o; }));
   }
-  const changedFile = sel_.value !== cur; sel_.value = cur;
+  const changedFile = sel_.value !== cur;
   const box = $('jtext');
-  if (!cur) { box.value = ''; jBase = ''; return; }
-  if (force || changedFile || box.value === jBase) { jBase = dec.decode(ed.files().get(cur).bytes); box.value = jBase; }
+  if (!cur) { sel_.value = cur; box.value = ''; jBase = ''; jFile = ''; return; }
+  if (jsonDirty() && jFile && names.includes(jFile)) {   // the user is mid-edit: only a confirmed reload may drop the text
+    sel_.value = jFile;
+    if (force && !confirm('The file changed and the JSON box has text you have not applied. Drop your text?')) { $('jstatus').textContent = 'The file changed; your text is not applied.'; return; }
+    if (!force) return;
+  }
+  sel_.value = cur;
+  if (force || changedFile || box.value === jBase) { jBase = dec.decode(ed.files().get(cur).bytes); jFile = cur; box.value = jBase; }
 }
 
 function updateTools() {
@@ -164,7 +178,9 @@ async function addPicture() {
   if (!(w >= 1 && h >= 1 && w <= 480 && h <= 320)) { assetMsg('A picture is 1x1 to 480x320 pixels.'); return; }
   assetMsg('Converting...');
   try {
-    const r = ed.addAsset(`art/${name}.art`, await pictureBytes(f, w, h));
+    const mine = ed, bytes = await pictureBytes(f, w, h);
+    if (ed !== mine) { assetMsg('The theme changed while converting; not added.'); return; }
+    const r = ed.addAsset(`art/${name}.art`, bytes);
     if (!r.ok) { assetMsg(r.reason); return; }
     assetMsg(r.changed ? `Added art/${name}.art (${w} x ${h}).` : 'No change.');
     if (r.changed) { overlay.select(null); forceJson = true; refresh(); }
@@ -178,11 +194,19 @@ async function addFont() {
   if (!/\.bdf$/i.test(f.name) && !(px >= 6 && px <= 32)) { assetMsg('The pixel size is 6 to 32.'); return; }
   assetMsg('Converting...');
   try {
-    const r = ed.addAsset(`fonts/${name}.fnt`, await fontBytes(f, px));
+    const mine = ed, bytes = await fontBytes(f, px);
+    if (ed !== mine) { assetMsg('The theme changed while converting; not added.'); return; }
+    const r = ed.addAsset(`fonts/${name}.fnt`, bytes);
     if (!r.ok) { assetMsg(r.reason); return; }
     assetMsg(r.changed ? `Added fonts/${name}.fnt. Only share fonts you have the right to share.` : 'No change.');
     if (r.changed) { overlay.select(null); forceJson = true; refresh(); }
   } catch (e) { assetMsg(`Could not read that font: ${e.message}`); }
+}
+
+// Autosave state in plain sight: a failing store is said, and the save a different theme replaced can be brought back.
+function saveStatus() {
+  $('savestatus').textContent = autosave && autosave.lastError ? `Autosave is not working: ${autosave.lastError}. Download your theme to keep it.` : '';
+  if (autosave) autosave.previous().then((p) => { $('prevsave').hidden = !p; });
 }
 
 function refresh() {                                 // after an edit: everything that depends on the theme
@@ -199,6 +223,7 @@ const hooks = {
   refresh: () => refresh(),
   status: (t) => { $('editstatus').textContent = t; },
   changed: () => updateTools(),
+  beforeSelect: () => flushPanel(),
 };
 
 function stopEditing() {
@@ -207,6 +232,9 @@ function stopEditing() {
 }
 
 function show(entries, extraIgnored) {
+  if (jsonDirty() && !confirm('The JSON box has text you have not applied. Drop it and open the other theme?')) { $('jstatus').textContent = 'Kept your text; the other theme was not opened.'; return; }
+  if (ed) $('jtext').value = jBase;                  // dropped with the user's say-so: the reload below is not a second question
+  $('restored').hidden = true;                       // the banner is about the theme that was restored, not this one
   const { files, ignored } = themeFiles(entries);
   showIgnored([...extraIgnored, ...ignored]);
   stopEditing();
@@ -259,7 +287,9 @@ function download() {
 }
 
 async function boot() {
-  try { autosave = createAutosave(typeof indexedDB === 'undefined' ? memoryStore() : idbStore('umbravox-designer-v2')); } catch { autosave = createAutosave(memoryStore()); }
+  const opts = { onWrite: () => saveStatus() };
+  try { autosave = typeof indexedDB === 'undefined' ? createAutosave(memoryStore(), { ...opts, prev: memoryStore() })
+    : createAutosave(idbStore('umbravox-designer-v2'), { ...opts, prev: idbStore('umbravox-designer-v2', 'previous') }); } catch { autosave = createAutosave(memoryStore(), { ...opts, prev: memoryStore() }); }
   // A save still waiting for its delay is written when the tab is hidden or closed, so the last second of work is kept.
   addEventListener('pagehide', () => autosave.flushNow());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autosave.flushNow(); });
@@ -275,14 +305,25 @@ async function boot() {
   $('redo').addEventListener('click', () => { if (ed && ed.redo()) { overlay.select(null); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
   for (const [id, act] of [['forward', 'forward'], ['back', 'back'], ['dup', 'dup'], ['del', 'del']]) $(id).addEventListener('click', () => overlay && overlay.act(act));
   $('download').addEventListener('click', download);
-  $('jfile').addEventListener('change', () => { if (ed) showJson(true); $('jstatus').textContent = ''; });
+  $('jfile').addEventListener('change', () => {
+    if (ed && jsonDirty()) {
+      if (!confirm('The JSON box has text you have not applied. Drop it and open the other file?')) { $('jfile').value = jFile; return; }
+      $('jtext').value = jBase;
+    }
+    if (ed) showJson(true);
+    $('jstatus').textContent = '';
+  });
   $('japply').addEventListener('click', () => {
     if (!ed) return;
+    const now = ed.files().get($('jfile').value);
+    if (now && $('jfile').value === jFile && dec.decode(now.bytes) !== jBase && !confirm('This file changed since you started typing. Overwrite it with your text?')) {
+      $('jstatus').textContent = 'This file changed since you started typing: copy your text, then reload the file.'; return;
+    }
     const r = ed.setFile($('jfile').value, $('jtext').value);
     if (!r.ok) { $('jstatus').textContent = r.reason; return; }           // refused: the text stays in the box
     $('jstatus').textContent = r.changed ? 'Applied.' : 'No change.';
+    jBase = $('jtext').value; jFile = $('jfile').value;     // the box now matches the file: a reload below is not a drop
     if (r.changed) { overlay.select(null); forceJson = true; refresh(); }
-    jBase = $('jtext').value;
   });
   $('picfile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f && !$('picname').value) $('picname').value = suggestName(f.name); });
   $('fntfile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f && !$('fntname').value) $('fntname').value = suggestName(f.name); });
@@ -294,12 +335,18 @@ async function boot() {
     $('restored').hidden = true;
     guard(async (current) => { const m = await fetchBuiltin(new URL('../builtin/', import.meta.url).href); if (current()) show(m, []); });
   });
+  $('prevsave').addEventListener('click', async () => {
+    const p = await autosave.previous();
+    if (!p) { saveStatus(); return; }
+    guard(async (current) => { if (current()) show(p.files, []); });
+  });
   const saved = await autosave.restore();
   if (saved) {
+    show(saved.files, []);                           // show() hides the banner, so it is raised after
     $('restoredtext').textContent = `Restored your work from ${new Date(saved.savedAt).toLocaleString()}.`;
     $('restored').hidden = false;
-    show(saved.files, []);
   } else verdict('Choose a theme above.');
+  saveStatus();
 }
 
 boot().catch((e) => verdict(`The preview engine did not start: ${e.message}`, 'bad'));
