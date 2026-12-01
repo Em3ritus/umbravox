@@ -122,3 +122,10 @@ test('duplicateScreen copies blocks under the new id', () => {
   assert.ok(unreachable(ed, 'b'));
   ed.undo(); assert.ok(!ed.files().has('screens/b.json'));
 });
+test('renameScreen: a still-unreachable screen can be renamed (stays flagged)', () => {
+  const ed = fresh(), a = ed.addScreen('screen1').screen, before = snap(ed);
+  const r = ed.renameScreen(a, 'about'); assert.equal(r.ok, true, r.reason);
+  assert.ok(ed.files().has('screens/about.json') && !ed.files().has('screens/screen1.json'));
+  assert.ok(unreachable(ed, 'about'));
+  ed.undo(); assert.deepEqual(snap(ed), before);
+});

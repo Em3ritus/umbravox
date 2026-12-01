@@ -283,7 +283,7 @@ export function createEditor(entries, v2) {
     if (m.start === old) m.start = id;
     if (m.menu === old) m.menu = id;
     list.push({ path: 'theme.json', after: fmt(m) });
-    return trialMulti(list, true);
+    return trialMulti(list, true, result.problems.some(unlinked(old)) ? unlinked(id) : undefined);   // an unlinked screen stays unlinked under its new name
   }
 
   function deleteScreen(screen) {
