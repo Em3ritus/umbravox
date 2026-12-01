@@ -121,12 +121,12 @@ export function createEditor(entries, v2) {
     if (p.err) return p.err;
     return apply(p.path, (o) => {
       const t = locate(o, p.b), copy = JSON.parse(JSON.stringify(t.arr[t.idx]));
-      if (Array.isArray(copy.rect)) { copy.rect[0] += DUP_OFFSET; copy.rect[1] += DUP_OFFSET; }
+      if (Array.isArray(copy.rect)) for (const i of [0, 1]) copy.rect[i] = Math.round((copy.rect[i] + DUP_OFFSET) / 4) * 4;   // offset, then onto the 4 px grid
       t.arr.splice(t.idx + 1, 0, copy);
     });
   }
 
-  function beginDrag() { drag = { path: null, before: null }; }
+  function beginDrag() { drag = { path: null, before: null, redo: redoStack.slice() }; }   // redo is kept if the drag is cancelled
   function endDrag() {
     const d = drag; drag = null;
     if (!d || !d.path) return;
@@ -138,6 +138,7 @@ export function createEditor(entries, v2) {
     if (!d || !d.path) return;
     setText(d.path, d.before);
     reload();
+    redoStack.splice(0, redoStack.length, ...d.redo);
   }
 
   function undo() {

@@ -71,6 +71,7 @@ export function attach(host, canvas, ed, hooks) {
   const point = (e) => clientToLogical(e.clientX, e.clientY, canvas.getBoundingClientRect());
 
   on(overlay, 'pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0 || drag) return;     // only the first finger / left button starts or owns a drag
     const box = e.target.closest && e.target.closest('.box');
     if (!box) { select(null); return; }
     const k = +box.dataset.i, b = blocks()[k];
@@ -102,6 +103,7 @@ export function attach(host, canvas, ed, hooks) {
   }
   on(overlay, 'pointerup', () => finish(false));
   on(overlay, 'pointercancel', () => finish(true));
+  on(overlay, 'lostpointercapture', () => finish(true));    // after pointerup this is a no-op (drag already null)
 
   function act(name) {
     if (sel === null) return;

@@ -127,7 +127,8 @@ test('remove and duplicate edit the array; undo restores', () => {
   assert.equal(d.ok, true, d.reason);
   let f = jsonOf(ed.files(), p);
   assert.equal(f.blocks.length, n + 1);
-  assert.deepEqual(f.blocks[item + 1].rect, [file.blocks[item].rect[0] + 8, file.blocks[item].rect[1] + 8, file.blocks[item].rect[2], file.blocks[item].rect[3]]);
+  const snap = (v) => Math.round((v + 8) / 4) * 4;
+  assert.deepEqual(f.blocks[item + 1].rect, [snap(file.blocks[item].rect[0]), snap(file.blocks[item].rect[1]), file.blocks[item].rect[2], file.blocks[item].rect[3]]);
   ed.undo();
   assert.equal(text(ed, p), before);
   const r = ed.remove(screen, k);
@@ -323,4 +324,31 @@ test('a label from hostile theme text is one short plain line', () => {
   const scan = screenIndex(ed, 'scan');
   const b = ed.blocks(scan).find((x) => x.item === f.blocks.length - 1);
   if (b) { assert.ok(!/[\u0000-\u001f]/.test(b.label), 'no control characters'); assert.ok(b.label.length <= 60); assert.match(b.label, /^text/); }
+});
+
+test('a duplicate of an off-grid block lands on the 4 px grid', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, k, b } = plain(ed, 'text');
+  const p = `screens/${ed.result.screens[screen].id}.json`;
+  assert.equal(ed.setRect(screen, k, [b.x + 1, b.y + 3, b.w, b.h]).ok, true);
+  const item = ed.blocks(screen)[k].item;
+  assert.equal(ed.duplicate(screen, k).ok, true);
+  const r = jsonOf(ed.files(), p).blocks[item + 1].rect;
+  assert.equal(r[0] % 4, 0, `x ${r[0]} is on the grid`);
+  assert.equal(r[1] % 4, 0, `y ${r[1]} is on the grid`);
+  assert.ok(r[0] > b.x + 1 && r[1] > b.y + 3, 'the copy is still offset down and right');
+});
+
+test('an aborted drag keeps the redo stack', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, k, b } = plain(ed, 'text');
+  assert.equal(ed.setRect(screen, k, [b.x + 4, b.y, b.w, b.h]).ok, true);
+  ed.undo();
+  assert.equal(ed.canRedo, true);
+  ed.beginDrag();
+  assert.equal(ed.setRect(screen, k, [b.x + 2, b.y, b.w, b.h]).ok, true);
+  ed.abortDrag();
+  assert.equal(ed.canRedo, true, 'redo survives a cancelled drag');
+  assert.equal(ed.redo(), true);
+  assert.equal(ed.blocks(screen)[k].x, b.x + 4);
 });
