@@ -173,7 +173,8 @@ function widget(f, id, text, model, sugg, onPick) {
     root.append(sw, pick); inputs.push(pick);
     root.append(input);
   } else root.append(input);
-  return { root, input, get: () => input.value, put: (t) => { input.value = t; }, inputs };
+  // A number box with half-typed text ("-", "1e") reads as '' (= remove the key): answer '?' so it is refused instead.
+  return { root, input, get: () => (input.validity && input.validity.badInput ? '?' : input.value), put: (t) => { input.value = t; }, inputs };
 }
 
 function buildField(f, id, model, set, wantFocus, rebuild) {
