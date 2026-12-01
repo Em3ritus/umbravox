@@ -92,8 +92,9 @@ those keys (the props-vs-doc test follows the doc).
   theme cannot be downloaded until it is reached (download already follows the verdict; stage (d) collects it).
 - Rename rewrites the file name, the manifest's `screens`, `start`/`menu` if they named it, and every `go:<old>`
   action in screens and sets, as one undoable edit.
-- Delete: one undoable edit that removes the file and the manifest entry and clears every tap that pointed at it.
-  The panel lists what was cleared. If the theme then fails (an unreachable screen), the loader's reason shows as
+- Delete: one undoable edit that removes the file and the manifest entry and turns every tap that pointed at it into
+  `back` (a button needs a tap, so removing the key would make the loader refuse the delete). Deleting the start or
+  menu screen is refused until another screen takes that role. The panel lists what was changed. If the theme then fails (an unreachable screen), the loader's reason shows as
   usual; the author can undo. (Builder's call how the cleared taps are shown.)
 - Any screen: set as start, set as menu, background colour (`bg`).
 
@@ -157,6 +158,6 @@ those keys (the props-vs-doc test follows the doc).
 ## Author's calls (flag any that are wrong)
 
 - Scan does not include `bar` (it has MENU, not BACK); every other screen does.
-- Rename rewrites references; delete clears taps to the deleted screen (undoable) rather than refusing.
+- Rename rewrites references; delete turns taps to the deleted screen into `back` (undoable) rather than refusing.
 - Palette and picker grey out or hide what the loader refuses, found by trial loads.
 - Blocks from a set become editable in (c2); until then they stay locked as today.
