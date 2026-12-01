@@ -23,10 +23,14 @@
       <label class="btn">Open folder <input type="file" id="folder" webkitdirectory hidden></label>
       <label class="btn">Open zip <input type="file" id="zip" accept=".zip,application/zip" hidden></label>
     </div>
-    <p id="verdict" class="verdict" role="status">Loading the preview engine...</p>
-    <h3 id="problemhead" class="problemhead" hidden></h3>
-    <ul id="problems" class="problems" hidden></ul>
-    <p id="problemmore" class="msg tiny" hidden>and more (the list stops at 64).</p>
+    <div class="vrow">
+      <p id="verdict" class="verdict" role="status">Loading the preview engine...</p>
+      <details class="probbox" id="probbox">
+        <summary id="problemhead" class="problemhead" hidden></summary>
+        <ul id="problems" class="problems" hidden></ul>
+        <p id="problemmore" class="msg tiny" hidden>and more (the list stops at 64).</p>
+      </details>
+    </div>
     <p id="ignored" class="msg tiny"></p>
     <p id="restored" class="msg" role="status" hidden><span id="restoredtext"></span> <button type="button" class="btn small" id="startover">Start over</button></p>
     <p id="savebar" class="msg" role="status"><span id="savestatus"></span> <button type="button" class="btn small" id="prevsave" hidden>Bring back the previous save</button></p>
@@ -34,10 +38,15 @@
 
   <section class="card" id="stage" hidden>
     <h2 id="themehead" class="themehead"></h2>
-    <div class="v2grid">
-      <div>
-        <h3>Screens</h3>
-        <ul id="screens" class="screenlist"></ul>
+    <div class="ws">
+      <div class="wscol wsleft">
+        <div class="tabs" role="tablist" aria-label="Screens and blocks" id="tabs-left">
+          <button type="button" role="tab" class="tab" id="tab-screens" data-tab="screens" aria-selected="true" aria-controls="tp-screens">Screens</button>
+          <button type="button" role="tab" class="tab" id="tab-blocks" data-tab="blocks" aria-selected="false" aria-controls="tp-blocks">Blocks</button>
+          <button type="button" role="tab" class="tab" id="tab-add" data-tab="add" aria-selected="false" aria-controls="tp-add">Add a block</button>
+        </div>
+        <div class="tabpanel" id="tp-screens" role="tabpanel" aria-labelledby="tab-screens">
+          <ul id="screens" class="screenlist"></ul>
         <div class="scrtools" role="group" aria-label="Add and change screens">
           <label class="mini">Name <input id="scrname" type="text" maxlength="15" spellcheck="false" autocomplete="off" placeholder="a-z, 0-9, _"></label>
           <div class="row">
@@ -55,15 +64,18 @@
           <button type="button" class="btn small" id="scrbgset">Set background</button>
           <p id="scrmsg" class="msg tiny" role="status"></p>
         </div>
-        <h3 class="blockhead">Blocks on this screen</h3>
-        <p class="msg tiny">Click a name to select that block, or click it on the picture. Dashed ones come from a set and cannot be moved here.</p>
-        <ul id="blocklist" class="screenlist blocklist" aria-label="Blocks on the selected screen"></ul>
-        <h3 class="blockhead">Add a block</h3>
-        <p class="msg tiny">A grey one does not fit this screen: point at it to see why. The device loader decides.</p>
-        <div id="palette-add" class="row addblocks" role="group" aria-label="Add a block to the selected screen"></div>
-        <p id="addmsg" class="msg tiny" role="status"></p>
+        </div>
+        <div class="tabpanel" id="tp-blocks" role="tabpanel" aria-labelledby="tab-blocks" hidden>
+          <p class="msg tiny">Click a name to select that block, or click it on the picture. Dashed ones come from a set and cannot be moved here.</p>
+          <ul id="blocklist" class="screenlist blocklist" aria-label="Blocks on the selected screen"></ul>
+        </div>
+        <div class="tabpanel" id="tp-add" role="tabpanel" aria-labelledby="tab-add" hidden>
+          <p class="msg tiny">A grey one does not fit this screen: point at it to see why. The device loader decides.</p>
+          <div id="palette-add" class="row addblocks" role="group" aria-label="Add a block to the selected screen"></div>
+          <p id="addmsg" class="msg tiny" role="status"></p>
+        </div>
       </div>
-      <div>
+      <div class="wsmid">
         <div class="cardhead"><h3 id="shown">Screen</h3>
           <label class="mini">Palette <select id="palette"></select></label></div>
         <div class="row tools" role="toolbar" aria-label="Edit the selected block">
@@ -75,27 +87,34 @@
           <button type="button" class="btn small" id="del" disabled title="Delete (Delete key)">Delete</button>
           <button type="button" class="btn small go" id="download" disabled>Download zip</button>
         </div>
-        <div class="v2work">
         <div class="v2host" id="host">
           <canvas id="view" class="v2view" width="480" height="320" aria-label="The selected screen as the device draws it"></canvas>
           <div class="v2overlay" id="overlay"></div>
         </div>
-        <div class="panel" id="panel" aria-label="Properties of the selected block"></div>
-        </div>
         <p id="editstatus" class="msg" role="status"></p>
         <p id="dlnote" class="msg tiny"></p>
-        <table class="meter" aria-label="Speed meter for the selected screen">
-          <thead><tr><th></th><th>Cost</th><th>Budget</th></tr></thead>
-          <tbody>
-            <tr><th>Entry</th><td id="m-entry"></td><td id="m-bentry"></td></tr>
-            <tr><th>Slow</th><td id="m-slow"></td><td id="m-bslow"></td></tr>
-          </tbody>
-        </table>
-        <p id="m-status" class="msg"></p>
+        <div class="meterrow">
+          <table class="meter" aria-label="Speed meter for the selected screen">
+            <thead><tr><th></th><th>Cost</th><th>Budget</th></tr></thead>
+            <tbody>
+              <tr><th>Entry</th><td id="m-entry"></td><td id="m-bentry"></td></tr>
+              <tr><th>Slow</th><td id="m-slow"></td><td id="m-bslow"></td></tr>
+            </tbody>
+          </table>
+          <p id="m-status" class="msg"></p>
+        </div>
       </div>
-    </div>
+      <div class="wscol wsright">
+        <div class="tabs" role="tablist" aria-label="Properties, pictures and JSON" id="tabs-right">
+          <button type="button" role="tab" class="tab" id="tab-props" data-tab="props" aria-selected="true" aria-controls="tp-props">Properties</button>
+          <button type="button" role="tab" class="tab" id="tab-assets" data-tab="assets" aria-selected="false" aria-controls="tp-assets">Pictures &amp; fonts</button>
+          <button type="button" role="tab" class="tab" id="tab-json" data-tab="json" aria-selected="false" aria-controls="tp-json">JSON</button>
+        </div>
+        <div class="tabpanel" id="tp-props" role="tabpanel" aria-labelledby="tab-props">
+          <div class="panel" id="panel" aria-label="Properties of the selected block"></div>
+        </div>
+        <div class="tabpanel" id="tp-assets" role="tabpanel" aria-labelledby="tab-assets" hidden>
     <div class="assets">
-      <h3>Pictures and fonts</h3>
       <div id="assetlist"></div>
       <div class="row assetform">
         <label class="mini">Picture (PNG or GIF) <input type="file" id="picfile" accept=".png,.gif,image/png,image/gif"></label>
@@ -112,8 +131,9 @@
       </div>
       <p id="assetstatus" class="msg" role="status"></p>
     </div>
+        </div>
+        <div class="tabpanel" id="tp-json" role="tabpanel" aria-labelledby="tab-json" hidden>
     <div class="jsonview">
-      <h3>JSON</h3>
       <p class="msg tiny">The theme's own files. Apply asks the loader; if it refuses, the reason shows here and your text stays.</p>
       <div class="row">
         <label class="mini">File <select id="jfile"></select></label>
@@ -122,7 +142,9 @@
       <textarea id="jtext" class="jtext" spellcheck="false" aria-label="The file's JSON" rows="14"></textarea>
       <p id="jstatus" class="msg" role="status"></p>
     </div>
-  </section>
+        </div>
+      </div>
+    </div>
 </main>
 <script type="module" src="./js/viewer.js"></script>
 </body>

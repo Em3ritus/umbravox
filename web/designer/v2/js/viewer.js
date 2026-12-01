@@ -7,11 +7,13 @@ import { fieldsFor, itemOf, listed, renderPanel, flushPanel } from './panel.js';
 import { createAutosave, idbStore, memoryStore } from './autosave.js';
 import { screenRows } from './screens.js';
 import { PROPS } from './props.js';
+import { initTabs } from './tabs.js';
 import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
 
 const $ = (id) => document.getElementById(id);
 const LABEL = { green: 'fast enough', amber: 'near the limit', red: 'too slow' };
 let autosave = null;                                 // set in boot(): IndexedDB, or memory when the browser has none
+let showLeft = () => {}, showRight = () => {}, lastSelK = null;
 let v2 = null, theme = null, sel = 0, ed = null, overlay = null, focusKey = null;
 
 const verdict = (text, cls) => { const e = $('verdict'); e.textContent = text; e.className = 'verdict ' + (cls || ''); };
@@ -134,7 +136,7 @@ function buildAddBlocks() {                          // one button per block typ
       flushPanel();
       const r = ed.addBlock(sel, type);
       if (!r.ok) { $('addmsg').textContent = r.reason; return; }
-      $('addmsg').textContent = '';
+      $('addmsg').textContent = ''; showLeft('blocks');
       $('editstatus').textContent = `Added a ${type} block.`;
       if (overlay) overlay.select(null);
       forceJson = true; refresh();
@@ -300,7 +302,7 @@ const hooks = {
   frame: () => drawFrame(),
   refresh: () => refresh(),
   status: (t) => { $('editstatus').textContent = t; },
-  changed: () => updateTools(),
+  changed: () => { const s = overlay && overlay.selected(), k = s ? s.k : null; if (k !== null && k !== lastSelK) showRight('props'); lastSelK = k; updateTools(); },
   beforeSelect: () => flushPanel(),
 };
 
@@ -365,6 +367,7 @@ function download() {
 }
 
 async function boot() {
+  showLeft = initTabs($('tabs-left').parentElement); showRight = initTabs($('tabs-right').parentElement);
   const opts = { onWrite: () => saveStatus() };
   try { autosave = typeof indexedDB === 'undefined' ? createAutosave(memoryStore(), { ...opts, prev: memoryStore() })
     : createAutosave(idbStore('umbravox-designer-v2'), { ...opts, prev: idbStore('umbravox-designer-v2', 'previous') }); } catch { autosave = createAutosave(memoryStore(), { ...opts, prev: memoryStore() }); }
