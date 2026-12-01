@@ -418,6 +418,15 @@ same rules in the same order but lists every problem (up to 64) instead of stopp
 that breaks a block or engine rule (a tap or navigation problem is listed and the block kept), and still draws the screens. The first problem it lists is the device's reason word for word. The
 device never uses draft mode (it is not compiled into the firmware): a theme is accepted, and can be installed, only when the strict loader takes it.
 
+The designer (`web/designer/v2/`) edits a theme's blocks on the drawn screen: click a block, drag it or its handles to
+move or resize (4 px snap, guides to the other blocks' edges and centres), arrow keys nudge 1 px (Shift: 4 px), Page
+Up and Page Down change the draw order, Delete removes, and Undo and Redo walk back through the edits. The page
+changes only the block's `rect` (a group child's rect stays relative to its group), its place in the `blocks` list, or
+the list itself, and asks the loader after every change: a change that makes the theme worse is undone and the loader's
+own reason is shown. A block that comes from an `include` is shown dashed and locked; edit it in its set. "Download zip"
+is offered only when the device's loader accepts the theme and the meter calls no screen too slow; the zip unpacks to a
+folder `tools/sdput.py put` takes. Nothing is saved in the browser yet.
+
 ## The way out
 
 Hold a still finger anywhere on the screen for 3 seconds: the device switches to the built-in theme's menu for the

@@ -1,6 +1,6 @@
 # Designer 2.0: build a whole format-2 theme in the browser
 
-Status: approved (2026-11-25). Stage (a) viewer merged; stage (b1) loader draft mode + viewer problem list built on branch `designer2-b1` (hardware gate passed); stage (b2) canvas editor next. Parent spec: `2026-11-19-v2-theme-engine-design.md` (its
+Status: approved (2026-11-25). Stage (a) viewer merged; stage (b1) loader draft mode + viewer problem list built on branch `designer2-b1` (hardware gate passed); stage (b2) is split: (b2a) canvas editor (select, move, resize, reorder, delete, duplicate, undo, zip) built on branch `designer2-b2a`, then (b2b) property panel, raw JSON tab, pictures and fonts, autosave. Parent spec: `2026-11-19-v2-theme-engine-design.md` (its
 "The designer (2.0)" section is the brief; this document is the how). Format reference: `docs/v2/format.md`.
 
 ## Intent

@@ -2,7 +2,10 @@
 // (through the wasm bridge), and an edit that makes the theme worse is undone with the loader's reason.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { ROOT } from './_util.mjs';
 import { createV2 } from '../v2/js/bridge.js';
 import { createEditor } from '../v2/js/editor.js';
@@ -216,3 +219,43 @@ for (const [name, dir] of [['built-in', BUILTIN], ['blocks-demo', DEMO]]) {
     }
   });
 }
+
+// The zip, unpacked into a folder named `name`, run through tools/sdput.py's own checks (its `transcript` command builds
+// every upload step and refuses a name the device would not accept). Returns {status, out}.
+async function sdput(zip, name, extra = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uv2-zip-'));
+  try {
+    const dir = path.join(tmp, name);
+    const { entries: back } = await readZip(zip);
+    for (const [p, e] of [...back, ...Object.entries(extra)]) {
+      const f = path.join(dir, p);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, e.bytes || e);
+    }
+    const r = spawnSync('python3', ['-I', path.join(ROOT, 'tools/sdput.py'), 'transcript', dir], { encoding: 'utf8' });
+    return { status: r.status, out: r.stdout + r.stderr };
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+test('an edited theme\'s zip passes tools/sdput.py and loads to the same pictures as the page showed', async () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const { screen, k, b } = plain(ed, 'text');
+  assert.equal(ed.setRect(screen, k, [b.x + 4, b.y, b.w, b.h]).ok, true);
+  const zip = ed.toZip();
+  const r = await sdput(zip, 'edited');
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /\/themes\/edited\/theme\.json/);
+  const hash = (img) => { let h = 2166136261; for (const v of img.data) h = Math.imul(h ^ v, 16777619) >>> 0; return h; };
+  const shown = ed.result.screens.map((_, i) => hash(v2.render(i, 0)));
+  const { entries: back } = await readZip(zip);
+  const again = v2.load(back);
+  assert.equal(again.ok, true, again.why);
+  assert.deepEqual(again.screens.map((_, i) => hash(v2.render(i, 0))), shown);
+});
+
+test('the sdput check can fail: a picture name the device refuses is caught', async () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const r = await sdput(ed.toZip(), 'control', { 'art/Bad Name.art': new Uint8Array([1, 2, 3]) });
+  assert.notEqual(r.status, 0);
+  assert.match(r.out, /not a name the device accepts/);
+});
