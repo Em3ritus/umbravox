@@ -190,6 +190,7 @@ function buildPanelNow() {
     palette: v2.roleColours(palette()),              // the roles as the preview palette paints them (the swatches follow the picker)
     ctx: { screens: theme.screens.map((x) => x.id), engine: (({ engine }) => (typeof engine === 'string' ? engine : undefined))(parsed(b.path) || {}) } };
   const k = s.k, scr = sel, want = focusKey; focusKey = null;
+  model.tapOptions = (key) => ed.tapOptions(scr, k, key);
   renderPanel(host, model, (key, value) => {
     const r = ed.setKey(scr, k, key, value);
     if (r.ok && r.changed) { $('editstatus').textContent = ''; refresh(); }

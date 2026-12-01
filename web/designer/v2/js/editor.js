@@ -5,6 +5,7 @@ import { problemLine } from './bridge.js';
 import { makeZip } from '../../js/zip.js';
 import { CAP } from './files.js';
 import { NEW_BLOCK, sourcesFor, freeSpot } from './newblock.js';
+import { SUGGEST } from './props.js';
 
 const UNDO_DEPTH = 100, DUP_OFFSET = 8;
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -27,6 +28,7 @@ export function createEditor(entries, v2) {
   const files = new Map(entries);                    // path -> {bytes, size}; replaced entry by entry, never mutated
   let result = v2.load(files);
   const undoStack = [], redoStack = [];              // {changes: [{path, before, after}]}: the files' bytes before and after one edit (null = absent)
+  const tapCache = new Map();                        // `${screen}:${k}:${key}` -> options; cleared by any edit, undo or redo
   let drag = null;                                   // {path, before} while a drag is open
 
   const textOf = (p) => dec.decode(files.get(p).bytes);
@@ -89,7 +91,7 @@ export function createEditor(entries, v2) {
     }
     if (rec && !drag) record(list.map((c, i) => ({ path: c.path, before: j.befores[i], after: bytesOf(c.path) })));
     else if (drag && !drag.path) drag.path = list[0].path, drag.before = j.befores[0];
-    redoStack.length = 0;
+    redoStack.length = 0; tapCache.clear();
     return { ok: true, reason: '', changed: true };
   }
 
@@ -156,6 +158,34 @@ export function createEditor(entries, v2) {
       if (Array.isArray(copy.rect)) for (const i of [0, 1]) copy.rect[i] = Math.round((copy.rect[i] + DUP_OFFSET) / 4) * 4;   // offset, then onto the 4 px grid
       t.arr.splice(t.idx + 1, 0, copy);
     });
+  }
+
+  // What a block's on_tap / on_hold may be set to: every candidate (go:<screen>, back, menu, the rest of SUGGEST.action) is
+  // applied the way setKey applies it, to a parsed copy, and judged by probe; only what the loader takes is returned.
+  // [{action, group: 'go'|'move'|'screen'}], in that order. A locked or missing block answers []. Cached until the next edit.
+  function tapOptions(screen, k, key) {
+    const ck = `${screen}:${k}:${key}`;
+    if (tapCache.has(ck)) return tapCache.get(ck);
+    const p = pick(screen, k);
+    let out = [];
+    if (!p.err) {
+      let base = null;
+      try { base = JSON.parse(textOf(p.path)); } catch { /* pick checked it */ }
+      if (base && Array.isArray(base.blocks)) {
+        const cands = [
+          ...result.screens.filter((s) => s.id !== 'detail').map((s) => ({ action: `go:${s.id}`, group: 'go' })),
+          { action: 'back', group: 'move' }, { action: 'menu', group: 'move' },
+          ...SUGGEST.action.filter((a) => a !== 'back' && a !== 'menu').map((a) => ({ action: a, group: 'screen' })),
+        ];
+        out = cands.filter((c) => {
+          const o = JSON.parse(JSON.stringify(base));
+          try { const t = locate(o, p.b); t.arr[t.idx][key] = c.action; } catch { return false; }
+          return probe([{ path: p.path, after: fmt(o) }]).ok;
+        });
+      }
+    }
+    tapCache.set(ck, out);
+    return out;
   }
 
   function setKey(screen, k, key, value) {
@@ -405,7 +435,7 @@ export function createEditor(entries, v2) {
     const d = drag; drag = null;
     if (!d || !d.path) return;
     setBytes(d.path, d.before);
-    reload();
+    reload(); tapCache.clear();
     redoStack.splice(0, redoStack.length, ...d.redo);
   }
 
@@ -413,14 +443,14 @@ export function createEditor(entries, v2) {
     const e = undoStack.pop();
     if (!e) return false;
     for (const c of [...e.changes].reverse()) setBytes(c.path, c.before);
-    reload(); redoStack.push(e);
+    reload(); tapCache.clear(); redoStack.push(e);
     return true;
   }
   function redo() {
     const e = redoStack.pop();
     if (!e) return false;
     for (const c of e.changes) setBytes(c.path, c.after);
-    reload(); undoStack.push(e);
+    reload(); tapCache.clear(); undoStack.push(e);
     return true;
   }
 
@@ -429,7 +459,7 @@ export function createEditor(entries, v2) {
     get canUndo() { return undoStack.length > 0; },
     get canRedo() { return redoStack.length > 0; },
     files: () => files,
-    blocks, probe, canAdd, addBlock, setRect, setKey, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
+    blocks, probe, tapOptions, canAdd, addBlock, setRect, setKey, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
     toZip: () => makeZip([...files].map(([path, e]) => ({ path, data: e.bytes }))),
   };
 }

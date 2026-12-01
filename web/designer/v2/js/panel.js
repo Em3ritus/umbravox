@@ -118,6 +118,19 @@ export function listed(themeJson, kind) {
   return Array.isArray(a) ? a.filter((x) => typeof x === 'string') : [];
 }
 
+// The picker's option list for on_tap / on_hold: [{label, items: [value]}] from tapOptions' [{action, group}]. A current value
+// the loader would not offer (hand-written) comes first as its own entry, shown as "(current)".
+const GROUP_LABEL = { go: 'Go to', move: 'Move', screen: 'This screen' };
+export function tapGroups(options, current) {
+  const out = [];
+  if (current && !options.some((o) => o.action === current)) out.push({ label: null, items: [current] });
+  for (const g of ['go', 'move', 'screen']) {
+    const items = options.filter((o) => o.group === g).map((o) => o.action);
+    if (items.length) out.push({ label: GROUP_LABEL[g], items });
+  }
+  return out;
+}
+
 // ---- DOM (untested) ----
 
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -177,6 +190,32 @@ function widget(f, id, text, model, sugg, onPick) {
   return { root, input, get: () => (input.validity && input.validity.badInput ? '?' : input.value), put: (t) => { input.value = t; }, inputs };
 }
 
+// The tap / hold picker: a select of what the loader takes here, plus "(none)" and "Type it..." (today's text box). Same
+// interface as widget(). Theme text only ever goes in as .value or textContent.
+const TYPE_IT = '\u0001type';
+function tapPicker(f, id, text, options, onPick) {
+  const select = mk('select'), input = mk('input'), root = mk('div', 'pw');
+  select.id = id;
+  const none = mk('option', '', '(none)'); none.value = ''; select.append(none);
+  for (const g of tapGroups(options, text)) {
+    const opt = (v, label) => { const o = mk('option', '', label); o.value = v; return o; };
+    if (g.label === null) { select.insertBefore(opt(g.items[0], `${g.items[0]} (current)`), select.firstChild); continue; }
+    const og = mk('optgroup'); og.label = g.label;
+    for (const v of g.items) og.append(opt(v, v));
+    select.append(og);
+  }
+  const typeIt = mk('option', '', 'Type it...'); typeIt.value = TYPE_IT; select.append(typeIt);
+  select.value = text;
+  input.type = 'text'; input.value = text; input.spellcheck = false; input.autocomplete = 'off'; input.hidden = true; input.setAttribute('aria-label', f.label || f.key);
+  let typing = false;
+  select.addEventListener('change', () => {
+    if (select.value === TYPE_IT) { typing = true; input.hidden = false; input.focus(); return; }
+    onPick();
+  });
+  root.append(select, input);
+  return { root, input: select, get: () => (typing ? input.value : select.value), put: (t) => { select.value = t; input.value = t; }, inputs: [select, input] };
+}
+
 function buildField(f, id, model, set, wantFocus, rebuild) {
   const wrap = mk('div', 'pfield'), label = mk('label', '', f.label || f.key), key = mk('small', 'pfkey', f.key);
   label.append(' ', key);
@@ -199,7 +238,7 @@ function buildField(f, id, model, set, wantFocus, rebuild) {
     read = () => formFromTexts(spec, Object.fromEntries(Object.entries(subs).map(([k, w]) => [k, w.get()])));
     sig = () => spec.map((sf) => subs[sf.k].get()).join('\u0001');
   } else {
-    const w = widget(f, id, f.text, model, sugg, commitSoon);
+    const w = (f.key === 'on_tap' || f.key === 'on_hold') && model.tapOptions ? tapPicker(f, id, f.text, model.tapOptions(f.key), commitSoon) : widget(f, id, f.text, model, sugg, commitSoon);
     body = w.root; first = w.input; inputs = w.inputs;
     read = () => parseField(f, w.get()); sig = () => w.get();
     label.htmlFor = id;
