@@ -92,6 +92,12 @@ export function createEditor(entries, v2) {
     });
   }
 
+  // The `engine` the screen's file names (a set file has none): what the panel's suggestions depend on.
+  function screenEngine(screen) {
+    const p = screenPath(screen), o = p ? readJson(p) : null;
+    return o && typeof o.engine === 'string' ? o.engine : undefined;
+  }
+
   // The block's JSON object, its array and index, and the group holding it (JSON rects of a child are relative to its group).
   function locate(o, b) {
     const top = o.blocks[b.item];
@@ -626,7 +632,7 @@ export function createEditor(entries, v2) {
     get canUndo() { return undoStack.length > 0; },
     get canRedo() { return redoStack.length > 0; },
     files: () => files,
-    blocks, setIds, setUsers, makeSet, includeSet, detach, probe, tapOptions, canAdd, addBlock, setRect, setKey, rowOf, setCellRect, setCellKey, moveCell, removeCell, duplicateCell, canAddCell, addCell, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
+    blocks, screenEngine, setIds, setUsers, makeSet, includeSet, detach, probe, tapOptions, canAdd, addBlock, setRect, setKey, rowOf, setCellRect, setCellKey, moveCell, removeCell, duplicateCell, canAddCell, addCell, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
     toZip: () => makeZip([...files].map(([path, e]) => ({ path, data: e.bytes }))),
   };
 }

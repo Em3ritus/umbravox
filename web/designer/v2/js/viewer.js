@@ -276,7 +276,7 @@ function buildPanelNow() {
   const model = { title: b.label, note: 'Blank removes the key (the device default). Enter or leaving the field applies it.', locked: false,
     fields: fieldsFor(item.type, item), art: listed(parsed('theme.json'), 'art'), fonts: listed(parsed('theme.json'), 'fonts'),
     palette: v2.roleColours(palette()),              // the roles as the preview palette paints them (the swatches follow the picker)
-    ctx: { screens: theme.screens.map((x) => x.id), modes: v2.modes(sel), engine: (({ engine }) => (typeof engine === 'string' ? engine : undefined))(parsed(at.path) || {}) } };
+    ctx: { screens: theme.screens.map((x) => x.id), modes: v2.modes(sel), engine: ed.screenEngine(sel) } };
   const k = s.k, scr = sel, want = focusKey; focusKey = null;
   model.tapOptions = (key) => ed.tapOptions(scr, k, key);
   renderPanel(host, model, (key, value) => {

@@ -89,16 +89,19 @@ test('every suggested action is accepted on a fitting screen (a tap on a button,
   assert.ok(acts.includes('open') && acts.includes('select'));
 });
 
-test('every suggested mode (and its "!" form) is accepted by `when` on its engine screen', () => {
-  for (const [engine, modes] of Object.entries(SUGGEST.mode)) {
-    assert.ok(SCREENS.includes(engine) && modes.length > 0, engine);
-    for (const m of modes) for (const w of [m, '!' + m])
-      assert.deepEqual(onScreen(engine, { type: 'text', rect: [4, 60, 40, 20], text: 'X', when: w }), [], `${engine} ${w}`);
-  }
+test('every mode the loader lists for a screen (and its "!" form) is accepted by `when` there', () => {
+  const r = v2.load(baseFiles());
+  let seen = 0;
+  r.screens.forEach((sc, i) => {
+    if (!SCREENS.includes(sc.id)) return;
+    for (const m of v2.modes(i)) { seen++; for (const w of [m, '!' + m])
+      assert.deepEqual(onScreen(sc.id, { type: 'text', rect: [4, 60, 40, 20], text: 'X', when: w }), [], `${sc.id} ${w}`); }
+  });
+  assert.ok(seen > 0);
 });
 
 test('suggestions(): by entry, screen list and engine', () => {
-  const ctx = { screens: ['scan', 'menu'], engine: 'omens' };
+  const ctx = { screens: ['scan', 'menu'], engine: 'omens', modes: ['omens.detail'] };
   const e = (type, key) => PROPS[type].find((x) => x.key === key);
   assert.deepEqual(suggestions('value', e('value', 'source'), ctx), SUGGEST.source.value);
   const act = suggestions('button', e('button', 'on_tap'), ctx);
@@ -106,7 +109,8 @@ test('suggestions(): by entry, screen list and engine', () => {
   assert.ok(!suggestions('button', e('button', 'on_tap'), ctx).includes('open'), 'open and select are for lists');
   assert.ok(suggestions('list', e('list', 'on_tap'), ctx).includes('open'));
   assert.ok(suggestions('text', e('text', 'when'), ctx).includes('!omens.detail'));
-  assert.deepEqual(suggestions('text', e('text', 'when'), { screens: [] }), []);
+  assert.deepEqual(suggestions('text', e('text', 'when'), { screens: [] }), [], 'no modes from the loader: none suggested');
+  assert.deepEqual(suggestions('text', e('text', 'when'), { engine: 'omens' }), [], 'no JS mode table to fall back on');
   assert.deepEqual(suggestions('text', e('text', 'text'), ctx), []);
 });
 

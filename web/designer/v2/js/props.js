@@ -128,17 +128,9 @@ export const SUGGEST = {
     'mesh:prev', 'mesh:next', 'mesh:scanning', 'mesh:connection', 'mesh:network', 'mesh:enroll', 'mesh:reset', 'range:-', 'range:+',
     ...nums(5).map((k) => `settings:tab=${k}`), ...nums(4).map((k) => `settings:card=${k}`), 'settings:minus', 'settings:plus', 'settings:default', 'settings:done',
     ...nums(3).map((k) => `display:tab=${k}`), ...nums(4).map((k) => `display:card=${k}`), 'display:minus', 'display:plus', 'display:default', 'display:done'],
-  mode: {
-    omens: ['omens.detail'], files: ['files.confirm'], domain: ['domain.empty'], menu: ['labels.brand', 'labels.plain'],
-    mesh: ['mesh.handheld', 'mesh.node', 'mesh.node_ok', 'mesh.node_stale', 'mesh.network', 'mesh.scanning', 'mesh.connection', 'mesh.pairing'],
-    detail: ['detail.gone', 'detail.page0', 'detail.page1', 'detail.page2', 'detail.ble', 'detail.located', 'detail.clients.unavailable', 'detail.clients.none',
-      'detail.clients.drops', 'detail.clients.prev', 'detail.clients.next', 'detail.client0', 'detail.client1'],
-    attune: ['attune.cards', 'attune.editor', ...nums(4).flatMap((k) => [`attune.card${k}.on`, `attune.card${k}.live`])],
-    aspect: ['aspect.cards', 'aspect.editor', 'aspect.pad', ...nums(4).flatMap((k) => [`aspect.card${k}.enabled`, `aspect.card${k}.tap`])],
-  },
 };
 
-// The suggestions for one entry of a `type` block. ctx: {screens: [ids in the theme], engine: this screen's engine name or undefined}.
+// The suggestions for one entry of a `type` block. ctx: {screens: [ids in the theme], engine: this screen's engine name or undefined, modes: the screen's modes from the loader}.
 export function suggestions(type, entry, ctx = {}) {
   if (type === 'cell') {                             // a row cell: the list's own fields (ctx.rowFields), from the loader
     const f = ctx.rowFields || [];
@@ -152,7 +144,7 @@ export function suggestions(type, entry, ctx = {}) {
     return [...SUGGEST.action.filter((a) => a !== 'open' && a !== 'select'), ...(ctx.screens || []).filter((s) => s !== 'detail').map((s) => `go:${s}`)];
   }
   if (entry.key === 'ink' && entry.kind === 'colour') return ctx.engine === 'detail' ? ['band'] : [];   // band: only on the detail screen
-  if (entry.key === 'when') return (ctx.modes || SUGGEST.mode[ctx.engine] || []).flatMap((m) => [m, '!' + m]);
+  if (entry.key === 'when') return (ctx.modes || []).flatMap((m) => [m, '!' + m]);
   return [];
 }
 
@@ -161,7 +153,7 @@ export function suggestions(type, entry, ctx = {}) {
 export const CELL_PROPS = [
   e('field', 'text', 'The row field this cell shows (text and meter cells; required).', { sample: 'name' }),
   e('when', 'text', 'Draw only when this row field is non-empty / true ("!field": empty / false).', { sample: '!hidden' }),
-  e('skip_first', 'enum', 'true: not on the first row (for dividers).', { values: ['true', 'false'], sample: 'true' }),
+  e('skip_first', 'enum', 'true: not on the first row (for dividers).', { values: ['true', 'false'], bool: true, sample: 'true' }),
   e('ink', 'colour', 'The cell\'s colour (a role, #rrggbb, mix:, or band / conf where the source has them).', { sample: 'bright' }),
   e('off', 'colour', 'A meter\'s unlit bars (default edge).', { sample: 'edge' }),
   e('scale', 'int', 'Text size multiplier, 1 to 4.', { min: 1, max: 4, sample: 2 }),

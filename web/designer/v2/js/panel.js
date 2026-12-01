@@ -17,7 +17,7 @@ export function parseField(entry, str) {
       return { value: n };
     }
     case 'enum':
-      return (entry.values || []).includes(s) ? { value: s } : { error: `one of: ${(entry.values || []).join(', ')}` };
+      return (entry.values || []).includes(s) ? { value: entry.bool ? s === 'true' : s } : { error: `one of: ${(entry.values || []).join(', ')}` };
     case 'json':
       try { return { value: JSON.parse(s) }; } catch (e) { return { error: `not valid JSON: ${e.message}` }; }
     default:                                          // colour, text, art, font, source

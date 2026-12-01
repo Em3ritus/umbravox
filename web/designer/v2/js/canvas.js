@@ -17,6 +17,13 @@ export function overlayModel(blocks, selected, shown = []) {
 // The block to select after an edit that moved or copied an item by d places: the block now at item (or child) + d, or the
 // current one when there is none (a move past either end changes nothing).
 export function nextSelection(blocks, b, d, current) {
+  const a = b.setAt;
+  // A set copy: the screen's item/child are the include's, so look in the set's own order (same include item, same set).
+  if (a) {
+    const k = blocks.findIndex((c) => c.setAt && c.item === b.item && c.set === b.set
+      && (a.child >= 0 ? c.setAt.item === a.item && c.setAt.child === a.child + d : c.setAt.item === a.item + d && c.setAt.child === -1));
+    return k >= 0 ? k : current;
+  }
   const k = blocks.findIndex((c) => (b.child >= 0
     ? c.item === b.item && c.child === b.child + d && c.group === b.group
     : c.item === b.item + d && c.child === b.child));

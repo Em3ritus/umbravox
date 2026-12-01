@@ -63,8 +63,8 @@ import { createV2 } from '../v2/js/bridge.js';
 import { createEditor } from '../v2/js/editor.js';
 import { loadModule, walk } from './_v2wasm.mjs';
 import { rowAdapter } from '../v2/js/canvas.js';
-import { cellFields } from '../v2/js/panel.js';
-import { suggestions } from '../v2/js/props.js';
+import { cellFields, parseField } from '../v2/js/panel.js';
+import { suggestions, CELL_PROPS } from '../v2/js/props.js';
 
 let v2;
 before(async () => { v2 = createV2(await loadModule()); });
@@ -114,4 +114,57 @@ test('task 7: shown[i] === false marks a row hidden; selectable still', () => {
   assert.deepEqual(m.map((b) => b.hidden), [false, true]);
   assert.equal(m[1].handles, true);
   assert.ok(overlayModel([B(0)], null).every((b) => b.hidden === false));
+});
+
+// ---- fix wave: I1, I2, M5 ----
+test('I1: Back/Forward/Duplicate on a set copy keep the set block selected', () => {
+  const ed = mkEd(), s = ed.result.screens.findIndex((x) => x.id === 'domain');
+  const rows = () => ed.blocks(s);
+  const k = rows().findIndex((b) => b.set === 'bar' && b.setAt.item === 0 && b.setAt.child === -1);
+  assert.equal(k, 0);
+  const b = rows()[k];
+  assert.equal(ed.move(s, k, 1).ok, true);
+  const next = nextSelection(rows(), b, 1, k), nb = rows()[next];
+  assert.equal(nb.set, 'bar');
+  assert.deepEqual(nb.setAt, { item: 1, child: -1 });
+  // back again: the group returns to the set's first place
+  const b2 = rows()[next];
+  assert.equal(ed.move(s, next, -1).ok, true);
+  const n2 = nextSelection(rows(), b2, -1, next);
+  assert.deepEqual(rows()[n2].setAt, { item: 0, child: -1 });
+  // duplicate (the button, set item 1) selects the copy at the next place, still a set block
+  const kb = rows().findIndex((c) => c.set === 'bar' && c.setAt.item === 1), b3 = rows()[kb];
+  assert.equal(ed.setRect(s, kb, [300, 0, 64, 44]).ok, true);   // room for the copy's offset
+  const dup = ed.duplicate(s, kb);
+  assert.equal(dup.ok, true, dup.reason);
+  const n3 = nextSelection(rows(), b3, 1, kb);
+  assert.equal(rows()[n3].set, 'bar');
+  assert.deepEqual(rows()[n3].setAt, { item: 2, child: -1 });
+});
+
+test('I2: every CELL_PROPS sample, as the panel would send it, is taken by the loader', () => {
+  for (const entry of CELL_PROPS) {
+    const ed = mkEd(), [s, k] = codexList(ed);
+    const fields = ed.rowOf(s, k).fields;
+    // field-name keys take one of the list's own fields (the sample names a field this list may not have)
+    const text = entry.key === 'before' ? fields.find((f) => f !== 'name') || fields[0] : String(entry.sample);
+    const sent = parseField(entry, text);
+    assert.equal(sent.error, undefined, entry.key);
+    const r = ed.setCellKey(s, k, 0, entry.key, sent.value);
+    assert.equal(r.ok, true, `${entry.key}: ${r.reason}`);
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(ed.files().get('screens/codex.json').bytes)).blocks.find((b) => b.type === 'list').rows[0][entry.key], sent.value, entry.key);
+  }
+});
+
+test('I2: skip_first sends a boolean, both ways', () => {
+  const e = CELL_PROPS.find((x) => x.key === 'skip_first');
+  assert.equal(parseField(e, 'true').value, true);
+  assert.equal(parseField(e, 'false').value, false);
+});
+
+test('M5: the panel engine is the screen\'s own, for a set copy too', () => {
+  const ed = mkEd(), s = ed.result.screens.findIndex((x) => x.id === 'detail');
+  assert.equal(ed.blocks(s).some((b) => b.set === 'bar'), true);
+  assert.equal(ed.screenEngine(s), 'detail');
+  assert.equal(ed.screenEngine(99), undefined);
 });
