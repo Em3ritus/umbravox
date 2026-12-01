@@ -30,13 +30,28 @@ export function downloadGate(result, statuses) {
   return { ok: true, why: '' };
 }
 
-// hooks: screen() the shown screen's index; frame() redraw the picture only; refresh() redraw everything (lists, meter,
+// The editor's block calls over one list's row template: its cells as blocks (item = the cell's place, so nextSelection works),
+// so attach() drags, nudges, reorders and deletes cells with the code it uses for blocks. The screen argument is ignored.
+export function rowAdapter(ed, screen, k) {
+  const row = () => ed.rowOf(screen, k);
+  return {
+    blocks: () => { const r = row(); return r.err ? [] : r.cells.map((c) => ({ x: c.rect[0], y: c.rect[1], w: c.rect[2], h: c.rect[3], label: c.label, group: -1, locked: false, item: c.c, child: -1 })); },
+    setRect: (_, c, rect) => ed.setCellRect(screen, k, c, rect),
+    move: (_, c, d) => ed.moveCell(screen, k, c, d),
+    remove: (_, c) => ed.removeCell(screen, k, c),
+    duplicate: (_, c) => ed.duplicateCell(screen, k, c),
+    beginDrag: () => ed.beginDrag(), endDrag: () => ed.endDrag(), abortDrag: () => ed.abortDrag(),
+  };
+}
+
+// hooks: screen() the shown screen's index; size() optional {w, h} of the picture (default 480x320); frame() redraw the picture only; refresh() redraw everything (lists, meter,
 // problems); status(text); changed() the selection or the edit state changed.
 export function attach(host, canvas, ed, hooks) {
   const overlay = host.querySelector('.v2overlay');
   const ctl = new AbortController(), on = (t, ev, fn) => t.addEventListener(ev, fn, { signal: ctl.signal });
   let sel = null, drag = null;
 
+  const size = () => (hooks.size ? hooks.size() : { w: W, h: H });
   const pct = (v, n) => `${(v / n) * 100}%`;
   const blocks = () => ed.blocks(hooks.screen());
   const mk = (cls) => { const e = document.createElement('div'); e.className = cls; return e; };
@@ -47,8 +62,9 @@ export function attach(host, canvas, ed, hooks) {
     if (sel !== null && !bl[sel]) sel = null;
     for (const m of overlayModel(bl, sel)) {
       const e = mk('box' + (m.selected ? ' sel' : '') + (m.set ? ' fromset' : '') + (m.locked ? ' locked' : ''));
-      e.style.left = pct(m.rect[0], W); e.style.top = pct(m.rect[1], H);
-      e.style.width = pct(m.rect[2], W); e.style.height = pct(m.rect[3], H);
+      const z = size();
+      e.style.left = pct(m.rect[0], z.w); e.style.top = pct(m.rect[1], z.h);
+      e.style.width = pct(m.rect[2], z.w); e.style.height = pct(m.rect[3], z.h);
       e.tabIndex = 0; e.dataset.i = m.i;
       e.setAttribute('role', 'button');
       const why = m.why || 'this block cannot be edited here';
@@ -58,8 +74,8 @@ export function attach(host, canvas, ed, hooks) {
       if (m.handles) for (const h of HANDLES) { const d = mk('handle ' + h); d.dataset.h = h; e.append(d); }
       overlay.append(e);
     }
-    for (const x of (guides && guides.x) || []) { const g = mk('guide gx'); g.style.left = pct(x, W); overlay.append(g); }
-    for (const y of (guides && guides.y) || []) { const g = mk('guide gy'); g.style.top = pct(y, H); overlay.append(g); }
+    for (const x of (guides && guides.x) || []) { const g = mk('guide gx'); g.style.left = pct(x, size().w); overlay.append(g); }
+    for (const y of (guides && guides.y) || []) { const g = mk('guide gy'); g.style.top = pct(y, size().h); overlay.append(g); }
   }
 
   function select(k) {

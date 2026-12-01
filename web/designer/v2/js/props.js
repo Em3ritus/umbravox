@@ -140,6 +140,12 @@ export const SUGGEST = {
 
 // The suggestions for one entry of a `type` block. ctx: {screens: [ids in the theme], engine: this screen's engine name or undefined}.
 export function suggestions(type, entry, ctx = {}) {
+  if (type === 'cell') {                             // a row cell: the list's own fields (ctx.rowFields), from the loader
+    const f = ctx.rowFields || [];
+    if (entry.key === 'field' || entry.key === 'before') return f;
+    if (entry.key === 'when') return f.flatMap((x) => [x, '!' + x]);
+    return [];
+  }
   if (entry.kind === 'source') return SUGGEST.source[type] || [];
   if (entry.key === 'on_tap' || entry.key === 'on_hold') {
     if (type === 'list') return ['open', 'select'];

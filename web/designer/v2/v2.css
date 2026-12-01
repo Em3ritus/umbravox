@@ -128,3 +128,9 @@
   .tabs{position:static}
   .jtext{height:auto; resize:vertical}
 }
+
+/* the row template editor: the list's first row, shown at 2x */
+.rowcard{margin:12px 0; padding:8px; border:1px solid var(--edge, #444); border-radius:6px}
+.rowcard[hidden], #rowedit[hidden]{display:none}
+.rowhost{margin:8px 0}
+.rowhost .v2view{width:100%; aspect-ratio:auto; height:auto}

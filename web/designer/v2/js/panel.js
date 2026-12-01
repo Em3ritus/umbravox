@@ -1,7 +1,7 @@
 // Designer 2.0 (b2b): the property panel. The first half is pure (node-tested): parse a typed field, format a value,
 // list a block's fields. The second half (createPanel) is thin DOM. The loader still judges every value; the panel only
 // turns text into a JSON value. Theme text goes into the page with textContent / .value only, never innerHTML.
-import { PROPS, suggestions } from './props.js';
+import { PROPS, CELL_PROPS, suggestions } from './props.js';
 
 const STRUCTURAL = new Set(['type', 'rect']);        // never fields (the type is fixed, the rect moves on the canvas)
 
@@ -38,6 +38,15 @@ export function fieldsFor(type, item) {
   return (PROPS[type] || []).filter((e) => !STRUCTURAL.has(e.key) && !(type === 'group' && e.key === 'blocks')).map((e) => {
     const v = item && typeof item === 'object' ? item[e.key] : undefined;
     return { key: e.key, kind: e.kind, help: e.help, min: e.min, max: e.max, values: e.values, label: e.label, group: e.group, form: e.form, type, entry: e,
+      value: v, present: v !== undefined, text: formatValue(e, v) };
+  });
+}
+
+// A row cell's fields (CELL_PROPS) with the cell's current values; kind and rect are not editable here.
+export function cellFields(cell) {
+  return CELL_PROPS.map((e) => {
+    const v = cell && typeof cell === 'object' ? cell[e.key] : undefined;
+    return { key: e.key, kind: e.kind, help: e.help, min: e.min, max: e.max, values: e.values, label: e.label || e.key, group: 'main', form: e.form, type: 'cell', entry: e,
       value: v, present: v !== undefined, text: formatValue(e, v) };
   });
 }
@@ -138,14 +147,15 @@ const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // host: the container element. model: {title, note, locked, fields (fieldsFor), art: [names], fonts: [names], palette: roleColours()
 // of the preview palette, ctx: {screens, engine} for the suggestions} or null, set(key, value) -> {ok, reason} (the editor's Edit).
 // focusKey: put the focus in that field after this build; wantFocus(key) is called when a commit asks for the focus back.
-let fields = [];                                     // the live fields: {inputs, commit, dirty()}
+let fields = [];                                     // the fields of the panel being built: {inputs, commit, dirty()}
+const live = new Map();                              // host element -> its fields (the block panel and the cell panel are both live)
 let moreOpen = false;                                // "More settings" stays as the user left it across rebuilds
 const rawKeys = new Set();                           // form fields the user switched to the raw JSON box
 // Commit the focused field if its text differs from what was last applied (a click on the canvas is about to change the
 // selection and rebuild the panel). The commit goes to the block the field was built for, never the newly selected one.
 export function flushPanel() {
   const a = typeof document !== 'undefined' ? document.activeElement : null;
-  for (const f of fields) if (f.inputs.includes(a) && f.dirty()) f.commit(false);
+  for (const list of live.values()) for (const f of list) if (f.inputs.includes(a) && f.dirty()) f.commit(false);
 }
 
 // One input for a value of `kind`: {root, input (the first focusable), get(), put(text), onPick(fn)} (onPick: a swatch, a colour
@@ -272,14 +282,14 @@ function buildField(f, id, model, set, wantFocus, rebuild) {
 }
 
 export function renderPanel(host, model, set, focusKey, wantFocus, rebuild) {
-  fields = [];
+  fields = []; live.set(host, fields);
   host.replaceChildren();
   if (!model) { host.append(mk('p', 'msg tiny', 'Select a block to see its properties.')); return; }
   host.append(mk('h3', 'panelhead', model.title));
   if (model.note) host.append(mk('p', 'msg tiny', model.note));
   const { main, more } = splitGroups(model.fields);
   let n = 0;
-  const add = (parent, f) => parent.append(buildField(f, `pf-${n++}`, model, set, wantFocus, rebuild));
+  const add = (parent, f) => parent.append(buildField(f, `${model.idp || 'pf'}-${n++}`, model, set, wantFocus, rebuild));
   main.forEach((f) => add(host, f));
   if (more.length) {
     const d = mk('details', 'pmore'); d.append(mk('summary', '', 'More settings'));

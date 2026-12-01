@@ -2,8 +2,8 @@
 import { createV2, problemLine } from './bridge.js';
 import { themeFiles, readZip, readSelected, fetchBuiltin, CAP } from './files.js';
 import { createEditor } from './editor.js';
-import { attach, downloadGate } from './canvas.js';
-import { fieldsFor, itemOf, listed, renderPanel, flushPanel } from './panel.js';
+import { attach, downloadGate, rowAdapter } from './canvas.js';
+import { fieldsFor, cellFields, itemOf, listed, renderPanel, flushPanel } from './panel.js';
 import { createAutosave, idbStore, memoryStore } from './autosave.js';
 import { screenRows } from './screens.js';
 import { PROPS } from './props.js';
@@ -15,6 +15,7 @@ const LABEL = { green: 'fast enough', amber: 'near the limit', red: 'too slow' }
 let autosave = null;                                 // set in boot(): IndexedDB, or memory when the browser has none
 let showLeft = () => {}, showRight = () => {}, lastSelK = null;
 let v2 = null, theme = null, sel = 0, ed = null, overlay = null, focusKey = null;
+let rowOverlay = null, rowKey = '', rowSize = { w: 480, h: 44 }, rowFocus = null;   // the row template editor (a list's first row)
 
 const verdict = (text, cls) => { const e = $('verdict'); e.textContent = text; e.className = 'verdict ' + (cls || ''); };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -29,6 +30,7 @@ function drawFrame() {                               // the picture only (cheap 
   const img = v2.render(sel, palette());
   const g = $('view').getContext('2d');
   if (img) g.putImageData(img, 0, 0); else g.clearRect(0, 0, 480, 320);
+  drawRow();
 }
 
 function drawSelected() {
@@ -258,6 +260,91 @@ function buildPanelNow() {
   }, want, (key) => { focusKey = key; }, () => buildPanel());
 }
 
+// ---- the row template editor: a selected list's first row, its cells as boxes ----
+function dropRow() {
+  if (rowOverlay) { rowOverlay.destroy(); rowOverlay = null; }
+  rowKey = ''; $('rowcard').hidden = true; $('rowpanel').replaceChildren();
+}
+function drawRow() {                                 // the list's first row, cropped from the screen's picture
+  if (!rowOverlay || !v2) return;
+  const s = overlay && overlay.selected(), b = s && ed ? ed.blocks(sel)[s.k] : null;
+  if (!b) return;
+  const c = $('rowview'), g = c.getContext('2d'), img = v2.render(sel, palette());
+  if (c.width !== rowSize.w || c.height !== rowSize.h) { c.width = rowSize.w; c.height = rowSize.h; }
+  if (img) g.putImageData(img, -b.x, -b.y, b.x, b.y, rowSize.w, rowSize.h); else g.clearRect(0, 0, c.width, c.height);
+}
+function updateRow() {
+  const s = overlay && ed ? overlay.selected() : null;
+  const r = s && !s.locked ? ed.rowOf(sel, s.k) : null;
+  if (!r || r.err === 'not a list') { dropRow(); return; }
+  $('rowcard').hidden = false;
+  $('rowedit').hidden = !!r.err;
+  $('rowmsg').textContent = r.err ? r.err : '';
+  if (r.err) { if (rowOverlay) { rowOverlay.destroy(); rowOverlay = null; } rowKey = ''; return; }
+  rowSize = { w: r.w, h: r.h };
+  const key = `${theme.screens[sel].id}|${s.k}`;
+  const host = $('rowhost');
+  host.style.width = `${Math.min(r.w * 2, 960)}px`;
+  if (key !== rowKey || !rowOverlay) {
+    if (rowOverlay) rowOverlay.destroy();
+    rowKey = key; rowFocus = null;
+    const k = s.k;
+    rowOverlay = attach(host, $('rowview'), rowAdapter(ed, sel, k), {
+      screen: () => sel, size: () => rowSize, frame: () => drawFrame(), refresh: () => refresh(),
+      status: (t) => { $('editstatus').textContent = t; },
+      changed: () => { updateRowTools(); buildRowPanel(); },
+      beforeSelect: () => flushPanel(),
+    });
+  } else rowOverlay.render();
+  drawRow(); buildRowAdd(); updateRowTools(); buildRowPanel();
+}
+function updateRowTools() {
+  const c = rowOverlay && rowOverlay.selected();
+  $('rowdup').disabled = !c; $('rowdel').disabled = !c;
+}
+function buildRowAdd() {                             // the loader says which cell kinds fit (one probe set per kind)
+  const host = $('rowadd'), s = overlay && overlay.selected();
+  host.replaceChildren();
+  if (!s) return;
+  for (const kind of ['text', 'box', 'frame', 'meter']) {
+    const b = el('button', 'btn small', kind); b.type = 'button';
+    const ok = ed.canAddCell(sel, s.k, kind);
+    b.disabled = !ok; b.title = ok ? `Add a ${kind} cell` : `A ${kind} cell does not fit this row`;
+    b.addEventListener('click', () => {
+      flushPanel();
+      const r = ed.addCell(sel, s.k, kind);
+      if (!r.ok) { $('rowmsg').textContent = r.reason; return; }
+      $('rowmsg').textContent = ''; $('editstatus').textContent = `Added a ${kind} cell.`;
+      forceJson = true; refresh();
+      if (rowOverlay) rowOverlay.select(r.c);
+    });
+    host.append(b);
+  }
+}
+let buildingRow = false;
+function buildRowPanel() {
+  if (buildingRow) return;
+  flushPanel();
+  buildingRow = true;
+  try { buildRowPanelNow(); } finally { buildingRow = false; }
+}
+function buildRowPanelNow() {
+  const host = $('rowpanel'), s = overlay && overlay.selected(), c = rowOverlay && rowOverlay.selected();
+  if (!s || !c || !ed) { renderPanel(host, null); host.replaceChildren(el('p', 'msg tiny', 'Select a cell to see its properties.')); return; }
+  const b = ed.blocks(sel)[s.k], row = ed.rowOf(sel, s.k), cell = row.cells && row.cells[c.k];
+  const at = b && cell ? srcOf(b) : null, item = at ? itemOf(parsed(at.path), at.b) : null, raw = item && Array.isArray(item.rows) ? item.rows[c.k] : null;
+  if (!cell || !raw || typeof raw !== 'object') { renderPanel(host, { title: 'Cell', note: 'This cell cannot be read.', locked: true, fields: [] }, null); return; }
+  const model = { title: cell.label, idp: 'cf', note: 'Blank removes the key (the device default). Enter or leaving the field applies it.', locked: false,
+    fields: cellFields(raw), art: [], fonts: [], palette: v2.roleColours(palette()),
+    ctx: { rowFields: row.fields, screens: theme.screens.map((x) => x.id) } };
+  const k = s.k, scr = sel, ci = c.k, want = rowFocus; rowFocus = null;
+  renderPanel(host, model, (key, value) => {
+    const r = ed.setCellKey(scr, k, ci, key, value);
+    if (r.ok && r.changed) { $('editstatus').textContent = ''; refresh(); }
+    return r;
+  }, want, (key) => { rowFocus = key; }, () => buildRowPanel());
+}
+
 const JSON_FILES = /^(theme\.json|(screens|sets)\/[^/]+\.json)$/;
 let jBase = '', jFile = '';                          // the text and file the box was last loaded with (dirty = the box differs)
 const jsonDirty = () => !!ed && $('jtext').value !== jBase;
@@ -287,7 +374,7 @@ function updateTools() {
   for (const id of ['forward', 'back', 'dup', 'del']) $(id).disabled = !can;
   const g = downloadGate(ed.result, statuses());
   $('download').disabled = !g.ok; $('dlnote').textContent = g.why;
-  buildBlocks(); buildPanel(); buildAssets();
+  buildBlocks(); buildPanel(); buildAssets(); updateRow();
 }
 
 // ---- pictures and fonts ----
@@ -366,6 +453,7 @@ const hooks = {
 };
 
 function stopEditing() {
+  dropRow();
   if (overlay) { overlay.destroy(); overlay = null; }
   ed = null; $('editstatus').textContent = '';
 }
@@ -447,6 +535,8 @@ async function boot() {
   $('redo').addEventListener('click', () => { const keep = theme && theme.screens[sel] ? theme.screens[sel].id : null; if (ed && ed.redo()) { overlay.select(null); theme = ed.result; const at = theme.screens.findIndex((x) => x.id === keep); sel = at >= 0 ? at : Math.max(0, theme.start); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
   for (const [id, act] of [['forward', 'forward'], ['back', 'back'], ['dup', 'dup'], ['del', 'del']]) $(id).addEventListener('click', () => overlay && overlay.act(act));
   $('download').addEventListener('click', download);
+  $('rowdup').addEventListener('click', () => rowOverlay && rowOverlay.act('dup'));
+  $('rowdel').addEventListener('click', () => rowOverlay && rowOverlay.act('del'));
   $('jfile').addEventListener('change', () => {
     if (ed && jsonDirty()) {
       if (!confirm('The JSON box has text you have not applied. Drop it and open the other file?')) { $('jfile').value = jFile; return; }

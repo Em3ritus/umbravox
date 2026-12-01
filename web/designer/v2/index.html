@@ -99,6 +99,23 @@
           <canvas id="view" class="v2view" width="480" height="320" aria-label="The selected screen as the device draws it"></canvas>
           <div class="v2overlay" id="overlay"></div>
         </div>
+        <section class="rowcard" id="rowcard" hidden aria-label="Row template of the selected list">
+          <div class="cardhead"><h3>Row template</h3></div>
+          <p id="rowmsg" class="msg tiny" role="status"></p>
+          <div id="rowedit">
+            <p class="msg tiny">The list's first row, drawn by the device. Drag a cell to move it or its handles to resize it. A grey button does not fit: point at it to see why.</p>
+            <div class="row addblocks" id="rowadd" role="group" aria-label="Add a cell to the row"></div>
+            <div class="row tools">
+              <button type="button" class="btn small" id="rowdup" disabled>Duplicate cell</button>
+              <button type="button" class="btn small" id="rowdel" disabled>Delete cell</button>
+            </div>
+            <div class="v2host rowhost" id="rowhost">
+              <canvas id="rowview" class="v2view" width="480" height="44" aria-label="The list's first row as the device draws it"></canvas>
+              <div class="v2overlay"></div>
+            </div>
+            <div class="panel" id="rowpanel" aria-label="Properties of the selected cell"></div>
+          </div>
+        </section>
         <p id="editstatus" class="msg" role="status"></p>
         <p id="setnote" class="msg tiny" role="note"></p>
         <p id="dlnote" class="msg tiny"></p>
