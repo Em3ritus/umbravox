@@ -104,20 +104,26 @@ export const buildPutLines = (path, bytes) => putSteps(path, bytes).map((s) => s
 
 // One device line -> a reply object, or null when it is not a reply (a log
 // line, the status line, banner text, anything malformed).
-const R_PUT = new RegExp('^OK put (' + PATH + ') (' + DEC + ')$');
+// makeReplyParser(pathSource, pathOk): the same parser for another set of files
+// (Designer 2.0's format-2 paths): `OK put <path>` matches only pathSource (a
+// RegExp source, no anchors) whose path also passes pathOk.
 const R_OK = new RegExp('^OK (' + DEC + ')$');
 const R_DONE = new RegExp('^DONE (' + DEC + ') ([0-9a-f]{8})$');
 const R_ERR = /^ERR ([\x21-\x7e][\x20-\x7e]*)$/;
-export function parseReply(line) {
-  if (typeof line !== 'string' || line.length > DEVICE_LINE_CAP) return null;
-  let m;
-  if ((m = R_PUT.exec(line)) && folderOk(m[1].split('/')[2])) return { kind: 'put', path: m[1], size: Number(m[2]) };
-  if ((m = R_OK.exec(line))) return { kind: 'ok', offset: Number(m[1]) };
-  if ((m = R_DONE.exec(line))) return { kind: 'done', size: Number(m[1]), crc: m[2] };
-  if (line === 'OK aborted') return { kind: 'aborted' };
-  if ((m = R_ERR.exec(line))) return { kind: 'err', reason: m[1] };
-  return null;
+export function makeReplyParser(pathSource, pathOk) {
+  const R_PUT = new RegExp('^OK put (' + pathSource + ') (' + DEC + ')$');
+  return function parse(line) {
+    if (typeof line !== 'string' || line.length > DEVICE_LINE_CAP) return null;
+    let m;
+    if ((m = R_PUT.exec(line)) && pathOk(m[1])) return { kind: 'put', path: m[1], size: Number(m[2]) };
+    if ((m = R_OK.exec(line))) return { kind: 'ok', offset: Number(m[1]) };
+    if ((m = R_DONE.exec(line))) return { kind: 'done', size: Number(m[1]), crc: m[2] };
+    if (line === 'OK aborted') return { kind: 'aborted' };
+    if ((m = R_ERR.exec(line))) return { kind: 'err', reason: m[1] };
+    return null;
+  };
 }
+export const parseReply = makeReplyParser(PATH, (p) => folderOk(p.split('/')[2]));
 
 // SDLS output (device/sdlog.cpp list()) -> {ok, dir, missing, dirs, files, error}.
 // Lines outside "=== SDLS <dir> ===" .. "=== SDLS END ===" and lines inside
@@ -248,8 +254,17 @@ const STATUS = /^f[0-9]+ +\[/;               // the main loop's status line: the
 // and may be line noise, so the chunk is resent.
 const FATAL = /^(no upload|upload timed out|write failed|no card|read-back failed)/;
 
-class Session {
-  constructor(port, opts) {
+// What one kind of install may send and which `OK put` paths it takes (v1: pack files).
+const V1_POLICY = { allow: isAllowedCommand, parse: parseReply };
+// One conversation with the device. Designer 2.0 (v2/js/v2install.js) gives its own policy: its allow list and
+// reply parser; the drain, settle, listing and per-file upload are shared.
+export class Session {
+  constructor(port, opts = {}, policy = V1_POLICY) {
+    this.allow = policy.allow;
+    this.parse = policy.parse;
+    this.inUpload = false;              // an SDPUT is open on the device: a failure sends ABORT
+    this.fileState = 'untouched';       // the file being sent: 'untouched' | 'unknown' (END sent, no DONE)
+    this.failReason = null;             // the device's ERR text at END, if any
     this.port = port;
     this.reader = readerFor(port);
     this.t = { ...TIMEOUTS, ...(opts.timeouts || {}) };
@@ -258,7 +273,7 @@ class Session {
     this.totalEnd = Infinity;
   }
   async send(line) {
-    if (!isAllowedCommand(line)) throw new Error('refusing to send a command this page may not send');
+    if (!this.allow(line)) throw new Error('refusing to send a command this page may not send');
     await this.port.write(enc.encode(line + '\n'));
   }
   deadline(ms) { return Math.min(this.now() + ms, this.totalEnd); }
@@ -272,7 +287,7 @@ class Session {
         if (this.now() >= this.totalEnd) throw new Error('the upload took longer than ' + Math.round(this.t.total / 1000) + ' s');
         return null;
       }
-      const r = parseReply(l);
+      const r = this.parse(l);
       if (r && ((errs && r.kind === 'err') || match(r))) return r;
     }
   }
@@ -336,6 +351,73 @@ class Session {
     }
     return { ok: false, error: 'The device did not answer (no listing came back for SDLS /themes). Check the cable, that the board is on and running UMBRAVOX firmware with USB install, and that no serial monitor has the port open.' };
   }
+  // Send one file: SDPUT, the D lines (each retried), END. Returns once the
+  // device confirmed it with DONE and this page's size and CRC; throws an
+  // Error naming the path otherwise. onChunk(n) after each confirmed chunk.
+  // inUpload, fileState and failReason say what the device holds on a throw.
+  async putFile(path, data, onChunk) {
+    this.fileState = 'untouched'; this.failReason = null;
+    const steps = putSteps(path, data);
+    await this.send(steps[0].line);
+    this.inUpload = true;
+    let r = await this.expect((x) => x.kind === 'put' && x.path === path && x.size === data.length, this.t.put);
+    if (!r) throw new Error(path + ': no reply to SDPUT');
+    // An ERR here may be a stale line, with the device's OK put still to
+    // come: inUpload stays set, so the ABORT goes out either way.
+    if (r.kind === 'err') throw new Error(path + ': the device refused it: ERR ' + r.reason);
+    for (const st of steps.slice(1, -1)) {
+      let okd = false, lastErr = null;
+      for (let attempt = 0; attempt <= RETRIES && !okd; attempt++) {
+        await this.send(st.line);
+        r = await this.expect((x) => x.kind === 'ok' && x.offset === st.offset, this.t.chunk);
+        if (r && r.kind === 'ok') okd = true;
+        else if (r && FATAL.test(r.reason)) throw new Error(path + ': chunk at ' + st.offset + ': ERR ' + r.reason);
+        else if (r) lastErr = r.reason;
+      }
+      if (!okd) {
+        throw new Error(path + ': chunk at ' + st.offset + ': ' +
+          (lastErr ? 'the device answered "ERR ' + lastErr + '"' : 'no reply') + ' after ' + (1 + RETRIES) + ' tries');
+      }
+      if (onChunk) onChunk(st.n);
+    }
+    await this.send('END');
+    this.fileState = 'unknown';         // from here the device may swap the file in
+    r = await this.expect((x) => x.kind === 'done', this.t.end);
+    if (!r) throw new Error(path + ': no reply to END');
+    if (r.kind === 'err') {
+      // The device answers END once. An ERR just before it may be stale
+      // (an unsolicited timeout line), so give a late DONE a moment: a DONE
+      // with this page's size and CRC means the file is on the card.
+      const late = await this.expect((x) => x.kind === 'done', this.t.lateDone, this.signal, false);
+      if (late) r = late;
+    }
+    if (r.kind === 'err') {
+      this.inUpload = false;
+      this.failReason = r.reason;
+      this.fileState = /old file left as/.test(r.reason) ? 'unknown' : 'untouched';
+      throw new Error(path + ': ' + r.reason);
+    }
+    this.inUpload = false;
+    if (r.size !== data.length || r.crc !== crc32hex(data)) throw new Error(path + ': the device confirmed different bytes (' + r.size + ' bytes, crc ' + r.crc + ')');
+  }
+  // The answer of fn() (a question to the user). The question may still be
+  // open when the user cancels: the signal wins (Cancelled).
+  async ask(fn) {
+    const choice = await new Promise((resolve, reject) => {
+      const onAbort = () => reject(new Cancelled());
+      if (this.signal) this.signal.addEventListener('abort', onAbort, { once: true });
+      Promise.resolve().then(fn).then(resolve, reject)
+        .finally(() => { if (this.signal) this.signal.removeEventListener('abort', onAbort); });
+    });
+    if (this.signal && this.signal.aborted) throw new Cancelled();
+    return choice;
+  }
+  // After a failure or a cancel with an upload open: tell the device at once,
+  // rather than leave the console locked for its 10 s idle timeout. Never throws.
+  async abortUpload() {
+    if (!this.inUpload) return;
+    try { await this.send('ABORT'); await this.expect((x) => x.kind === 'aborted', this.t.abort, null); } catch (e2) { /* the first error is the one to report */ }
+  }
 }
 
 const MSG_UNTOUCHED = 'Nothing on the card was changed.';
@@ -373,7 +455,7 @@ export async function installOverSerial(port, files, opts = {}) {
   let sent = 0;
   const progress = (phase, file) => { if (opts.onProgress) { try { opts.onProgress({ phase, file, sent, total }); } catch (e) { /* the caller's problem */ } } };
   const s = new Session(port, opts);
-  let inUpload = false, failed = null, failedState = 'untouched', failedReason = null;
+  let failed = null;
   try {
     if (s.signal && s.signal.aborted) throw new Cancelled();
     progress('connect', null);
@@ -385,14 +467,7 @@ export async function installOverSerial(port, files, opts = {}) {
     res.plan = plan;
     if (plan.collision) {
       if (typeof opts.decide !== 'function') throw new Error('/themes/' + plan.collision.folder + ' is already on the card, and nothing was asked about replacing it.');
-      // The question may still be open when the user cancels: the signal wins.
-      const choice = await new Promise((resolve, reject) => {
-        const onAbort = () => reject(new Cancelled());
-        if (s.signal) s.signal.addEventListener('abort', onAbort, { once: true });
-        Promise.resolve().then(() => opts.decide(plan)).then(resolve, reject)
-          .finally(() => { if (s.signal) s.signal.removeEventListener('abort', onAbort); });
-      });
-      if (s.signal && s.signal.aborted) throw new Cancelled();
+      const choice = await s.ask(() => opts.decide(plan));
       if (choice === 'alternative' && plan.alternative) {
         const re = checkFiles(retargetFiles(files, plan.alternative));
         if (!re.ok) throw new Error(re.error);
@@ -401,51 +476,9 @@ export async function installOverSerial(port, files, opts = {}) {
     }
     s.totalEnd = s.now() + uploadBudgetMs(ordered, s.t.total);
     for (const f of ordered) {
-      failed = f.devicePath; failedState = 'untouched'; failedReason = null;
+      failed = f.devicePath;
       progress('upload', f.devicePath);
-      const steps = putSteps(f.devicePath, f.data);
-      await s.send(steps[0].line);
-      inUpload = true;
-      let r = await s.expect((x) => x.kind === 'put' && x.path === f.devicePath && x.size === f.data.length, s.t.put);
-      if (!r) throw new Error(f.devicePath + ': no reply to SDPUT');
-      // An ERR here may be a stale line, with the device's OK put still to
-      // come: inUpload stays set, so the ABORT goes out either way.
-      if (r.kind === 'err') throw new Error(f.devicePath + ': the device refused it: ERR ' + r.reason);
-      for (const st of steps.slice(1, -1)) {
-        let okd = false, lastErr = null;
-        for (let attempt = 0; attempt <= RETRIES && !okd; attempt++) {
-          await s.send(st.line);
-          r = await s.expect((x) => x.kind === 'ok' && x.offset === st.offset, s.t.chunk);
-          if (r && r.kind === 'ok') okd = true;
-          else if (r && FATAL.test(r.reason)) throw new Error(f.devicePath + ': chunk at ' + st.offset + ': ERR ' + r.reason);
-          else if (r) lastErr = r.reason;
-        }
-        if (!okd) {
-          throw new Error(f.devicePath + ': chunk at ' + st.offset + ': ' +
-            (lastErr ? 'the device answered "ERR ' + lastErr + '"' : 'no reply') + ' after ' + (1 + RETRIES) + ' tries');
-        }
-        sent += st.n;
-        progress('upload', f.devicePath);
-      }
-      await s.send('END');
-      failedState = 'unknown';          // from here the device may swap the file in
-      r = await s.expect((x) => x.kind === 'done', s.t.end);
-      if (!r) throw new Error(f.devicePath + ': no reply to END');
-      if (r.kind === 'err') {
-        // The device answers END once. An ERR just before it may be stale
-        // (an unsolicited timeout line), so give a late DONE a moment: a DONE
-        // with this page's size and CRC means the file is on the card.
-        const late = await s.expect((x) => x.kind === 'done', s.t.lateDone, s.signal, false);
-        if (late) r = late;
-      }
-      if (r.kind === 'err') {
-        inUpload = false;
-        failedReason = r.reason;
-        failedState = /old file left as/.test(r.reason) ? 'unknown' : 'untouched';
-        throw new Error(f.devicePath + ': ' + r.reason);
-      }
-      inUpload = false;
-      if (r.size !== f.data.length || r.crc !== crc32hex(f.data)) throw new Error(f.devicePath + ': the device confirmed different bytes (' + r.size + ' bytes, crc ' + r.crc + ')');
+      await s.putFile(f.devicePath, f.data, (n) => { sent += n; progress('upload', f.devicePath); });
       res.wrote.push(f.devicePath);
       failed = null;
     }
@@ -456,13 +489,9 @@ export async function installOverSerial(port, files, opts = {}) {
   } catch (e) {
     res.cancelled = e instanceof Cancelled;
     res.error = res.cancelled ? 'cancelled' : (e && e.message) || String(e);
-    if (inUpload) {
-      // Tell the device at once, rather than leave the console locked for its
-      // 10 s idle timeout. The ABORT is sent even when cancelled.
-      try { await s.send('ABORT'); await s.expect((x) => x.kind === 'aborted', s.t.abort, null); } catch (e2) { /* the first error is the one to report */ }
-    }
-    res.folderState = failed && failedState === 'unknown' ? 'unknown' : res.wrote.length ? 'mixed' : 'untouched';
-    res.message = stateMessage(res.folderState, res.folder, failed, failedReason);
+    await s.abortUpload();              // sent even when cancelled
+    res.folderState = failed && s.fileState === 'unknown' ? 'unknown' : res.wrote.length ? 'mixed' : 'untouched';
+    res.message = stateMessage(res.folderState, res.folder, failed, s.failReason);
     return res;
   }
 }

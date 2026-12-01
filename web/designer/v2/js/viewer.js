@@ -12,6 +12,8 @@ import { layoutMap, drawMap } from './map.js';
 import { createTryIt } from './tryit.js';
 import { checksTable } from './checks.js';
 import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
+import { installV2, canInstall, defaultFolder } from './v2install.js';
+import { wrapWebSerial, usbSupported, folderOk, Cancelled, ESP_NATIVE_USB, BAUD } from '../../js/usbinstall.js';
 
 const $ = (id) => document.getElementById(id);
 const LABEL = { green: 'fast enough', amber: 'near the limit', red: 'too slow' };
@@ -430,6 +432,7 @@ function updateTools() {
   for (const id of ['forward', 'back', 'dup', 'del']) $(id).disabled = !can;
   const g = downloadGate(ed.result, statuses());
   $('download').disabled = !g.ok; $('dlnote').textContent = g.why;
+  updateInstall();
   buildBlocks(); buildPanel(); buildAssets(); updateRow();
 }
 
@@ -573,6 +576,95 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// Install over USB (v2install.js): the exact files the strict loader accepted, to /themes/<folder>/, then /themes/v2.txt.
+// DESIGN RULE (security review): the page sends only what v2install.js isAllowedV2 lets through (a listing, SDPUT of
+// theme files and v2.txt, D, END, ABORT). The device's delete, remove-folder and restart commands are never sent.
+// Device output is untrusted text: it reaches the page through textContent only.
+const inst = { port: null, link: null, busy: false, ac: null, answer: null, declined: false, unplugged: false };
+const NO_SERIAL = 'Install over USB needs desktop Chrome or Edge (Web Serial). This browser has none (Firefox, Safari and phones do not): download the zip and copy it to the card instead.';
+const instSay = (t) => { $('inststatus').textContent = t; };
+function updateInstall() {
+  const serial = usbSupported();
+  $('install').disabled = inst.busy || !ed || !canInstall(ed.result, serial, statuses());
+  $('instnote').textContent = serial ? '' : NO_SERIAL;
+  $('instgo').disabled = inst.busy; $('instfolder').disabled = inst.busy;
+  $('instcancel').hidden = !inst.busy;
+  $('instrelease').hidden = !inst.link || inst.busy;
+}
+async function releasePort(why) {
+  const link = inst.link;
+  inst.link = null; inst.port = null;
+  if (link) { try { await link.close(); } catch { /* closed already */ } }
+  if (why) instSay(why);
+  updateInstall();
+}
+function askOverwrite(q) {                           // -> Promise<boolean>; the Cancel button aborts the install instead
+  $('instasktext').textContent = `/themes/${q.folder} is already on the card. Installing writes this theme's files over it. Old files the new theme does not use stay on the card (this page cannot delete) and are ignored: the board reads only what theme.json lists. Replace it, or pick another folder name?`;
+  $('instask').hidden = false;
+  return new Promise((resolve) => { inst.answer = (yes) => { inst.answer = null; $('instask').hidden = true; resolve(yes); }; });
+}
+function openInstall() {
+  if (!ed || !canInstall(ed.result, usbSupported(), statuses())) return;
+  const box = $('instbox');
+  box.hidden = !box.hidden;
+  if (!box.hidden && !$('instfolder').value) $('instfolder').value = defaultFolder(theme && theme.name);
+}
+async function runInstall() {
+  if (inst.busy || !ed) return;
+  leaveTry(); flushPanel();
+  if (!canInstall(ed.result, usbSupported(), statuses())) { instSay('The theme is not ready to install: see the checks.'); return; }
+  const folder = $('instfolder').value.trim();
+  if (!folderOk(folder)) { instSay('The folder name must be 1-31 letters, digits, - or _, and not a DOS device name (CON, NUL, COM1...).'); $('instfolder').focus(); return; }
+  const files = new Map(ed.files());                 // the exact bytes the strict loader accepted; later edits do not reach this install
+  inst.busy = true; inst.ac = new AbortController(); inst.declined = false; inst.unplugged = false; updateInstall();
+  try {
+    const fresh = !inst.link;                        // opening the port restarts the board (docs/lessons.md #8): the first install waits out its boot
+    if (fresh) {
+      let port;
+      try { port = await navigator.serial.requestPort({ filters: [ESP_NATIVE_USB] }); } catch (e) {
+        instSay(e && e.name === 'NotFoundError' ? 'No port chosen.' : `Could not choose a port: ${(e && e.message) || e}`); return;
+      }
+      try { await port.open({ baudRate: BAUD, dataBits: 8, stopBits: 1, parity: 'none', flowControl: 'none' }); } catch (e) {
+        instSay(e && e.name === 'NetworkError' ? 'Could not open the port: another program (a serial monitor?) has it open. Close it and try again.' : `Could not open the port: ${(e && e.message) || e}`); return;
+      }
+      try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch { /* the board may reset; the install waits for it */ }
+      inst.port = port; inst.link = wrapWebSerial(port);
+    }
+    instSay('Waiting for the board to be ready (opening the port may restart it)...');
+    await installV2(inst.link, files, {
+      folder, signal: inst.ac.signal, decide: askOverwrite, timeouts: fresh ? { settle: 12000 } : undefined,
+      onProgress: (p) => {
+        if (p.phase === 'list') instSay('Reading the folder list of /themes on the card...');
+        else if (p.phase === 'upload') instSay(`File ${p.n} of ${p.of}: ${p.file} (${p.fileSent} of ${p.fileSize} bytes; ${p.sent} of ${p.total} in all)`);
+      },
+    });
+    instSay('Installed. Restart the board (reset button or unplug) to use it.');
+  } catch (e) {
+    if (inst.declined) { instSay('Not installed. Type another folder name and press Install.'); $('instfolder').focus(); }
+    else if (inst.unplugged) instSay('The board was unplugged or restarted during the install; the port is closed. The theme was not selected: press Install again.');
+    else if (e instanceof Cancelled) instSay('Cancelled. Files already sent stay on the card; the theme was not selected.');
+    else instSay(`Not installed: ${(e && e.message) || e}. The theme was not selected.`);
+  } finally {
+    if (inst.answer) inst.answer(false);
+    inst.busy = false; inst.ac = null; updateInstall();
+  }
+}
+function setupInstall() {
+  $('install').addEventListener('click', openInstall);
+  $('instgo').addEventListener('click', runInstall);
+  $('instfolder').addEventListener('keydown', (e) => { if (e.key === 'Enter') runInstall(); });
+  $('instcancel').addEventListener('click', () => { if (inst.ac) inst.ac.abort(); if (inst.answer) inst.answer(false); });
+  $('instyes').addEventListener('click', () => { if (inst.answer) inst.answer(true); });
+  $('instno').addEventListener('click', () => { if (inst.answer) { inst.declined = true; inst.answer(false); } });
+  $('instrelease').addEventListener('click', () => { if (!inst.busy) releasePort('Port released.'); });
+  if (usbSupported()) {
+    navigator.serial.addEventListener('disconnect', (e) => {
+      if (inst.port && e.target === inst.port) { inst.unplugged = inst.busy; if (inst.ac) inst.ac.abort(); releasePort('The board was unplugged or restarted; the port is closed.'); }
+    });
+  }
+  updateInstall();
+}
+
 // Edit / Try it. Try it runs the device's own touch loop on the loaded theme; editing is switched off meanwhile.
 let tryImg = null;
 function drawTryFrame(f) {                           // RGB565 -> the canvas
@@ -602,7 +694,7 @@ function tryState(s) {
 }
 function leaveTry() { if (tryMode) tryMode.stop(); }
 function enterTry() {
-  if (!tryMode || !theme || !ed || tryMode.running()) return;
+  if (!tryMode || !theme || !ed || tryMode.running() || inst.busy) return;
   flushPanel(); if (mapShown) showView(false);
   if (overlay) overlay.select(null);
   if (!tryMode.start(palette())) $('editstatus').textContent = 'Try it could not start: the theme is not complete enough to run.';
@@ -628,7 +720,7 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autosave.flushNow(); });
   const factory = (await import(new URL('../../wasm/uv_preview.js', import.meta.url).href)).default;
   v2 = createV2(await factory());
-  setupTry();
+  setupTry(); setupInstall();
   const sel_ = $('palette');
   v2.palettes().forEach((n, i) => { const o = el('option', '', n); o.value = i; sel_.append(o); });
   $('mode').addEventListener('change', () => { if (theme) { drawFrame(); if (overlay) overlay.render(); } });

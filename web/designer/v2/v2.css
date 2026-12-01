@@ -160,6 +160,12 @@
 /* Edit / Try it: the switch above the canvas, the strip under it; while trying, editing is switched off */
 .modebar{display:inline-flex; gap:4px; margin:0 0 6px}
 .modebar button[aria-pressed=true]{border-color:var(--violet); background:#2a1650; color:#fff}
+.instbox{display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin:0 0 8px; font-size:13px}
+.instbox[hidden], .instask[hidden]{display:none}
+.instbox .instask{flex:1 1 100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px}
+.instbox .instask p{flex:1 1 100%; margin:0}
+.instbox #inststatus{flex:1 1 100%; margin:0}
+.instbox #inststatus:empty, #instnote:empty{display:none}
 .trystrip{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0; font-size:13px}
 .trystrip[hidden]{display:none}
 .trystrip .trynote{flex:1 1 100%; color:var(--muted)}

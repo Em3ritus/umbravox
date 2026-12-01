@@ -99,16 +99,25 @@ export class FakeDevice {
   put(t) {
     if (this.up) this.drop();
     if (t.length !== 4) return this.reply('ERR usage: SDPUT <path> <size> <crc32hex>');
-    const m = /^\/themes\/([A-Za-z0-9_-]{1,31})\/(theme\.json|emblem\.bin|radar\.vid)$/i.exec(t[1]);
-    if (!m || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(m[1])) return this.reply('ERR path not allowed');
+    // v1 pack files, the format-2 files and /themes/v2.txt (device/sdcmd.h path policy and maxSize). The subfolder
+    // and extension compare in any case; a format-2 <id>/<name> must already be lower case (the loader compares exactly).
+    const v2txt = /^\/themes\/v2\.txt$/i.test(t[1]);
+    const m = v2txt ? null : /^\/themes\/([A-Za-z0-9_-]{1,31})\/(?:(theme\.json|emblem\.bin|radar\.vid)|(screens|sets)\/([a-z0-9_]{1,15})\.json|(art|fonts)\/([a-z0-9_-]{1,19})\.(art|fnt))$/i.exec(t[1]);
+    const dos = (x) => /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(x);
+    const name = m && (m[4] || m[6]);
+    if (!v2txt && (!m || dos(m[1]) || (name && (name !== name.toLowerCase() || dos(name))) ||
+        (m[5] && m[5].toLowerCase().slice(0, 1) !== m[7].toLowerCase().slice(0, 1)))) return this.reply('ERR path not allowed');
     if (!/^(0|[1-9][0-9]{0,9})$/.test(t[2])) return this.reply('ERR bad size');
     if (!/^[0-9a-fA-F]{8}$/.test(t[3])) return this.reply('ERR bad crc32 (8 hex digits)');
-    const size = Number(t[2]), file = m[2].toLowerCase();
+    const sub = v2txt ? 'v2.txt' : m[2] ? m[2].toLowerCase() : (m[3] || m[5]).toLowerCase();
+    const file = v2txt ? 'v2.txt' : m[2] ? sub : sub + '/' + name + (m[3] ? '.json' : '.' + m[7].toLowerCase());
+    const size = Number(t[2]);
     if (size === 0) return this.reply('ERR empty file');
-    if (size > (file === 'theme.json' ? 4096 : file === 'radar.vid' ? 780312 : 9728)) return this.reply('ERR too large');
-    const dir = '/themes/' + m[1];
+    const cap = { 'theme.json': 8192, 'radar.vid': 780312, 'emblem.bin': 9728, 'v2.txt': 64, screens: 16384, sets: 16384, art: 196608, fonts: 12800 }[sub];
+    if (size > cap) return this.reply('ERR too large');
+    const dir = v2txt ? '/themes' : '/themes/' + m[1];
     const hadDir = this.dirs.has(dir.toLowerCase());
-    this.mkdir(dir);
+    this.mkdir(file.includes('/') ? dir + '/' + sub : dir);
     this.up = { target: dir + '/' + file, size, crc: parseInt(t[3], 16) >>> 0, data: [], dir, newDir: !hadDir };
     this.reply('OK put ' + this.up.target + ' ' + size);
   }
