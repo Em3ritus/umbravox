@@ -189,3 +189,70 @@ test('a set with a group maps its children in the loader order', () => {
   assert.equal(ed.setRect(scan, kid, [kb.x + 4, kb.y, kb.w, kb.h]).ok, true);
   assert.deepEqual(JSON.parse(text(ed, 'sets/grp.json')).blocks[0].blocks[0].rect, [8, 4, 40, 20]);   // relative to its group
 });
+
+// ---- fix wave M7: the gaps the final review named ----
+test('the same set included twice on one screen: each copy maps to its own place in the set', () => {
+  const ed = mk();
+  assert.equal(ed.addScreen('twice').ok, true);
+  const s = idx(ed, 'twice');
+  assert.equal(ed.includeSet(s, 'bar').ok, true);
+  const rows = ed.blocks(s).filter((b) => b.set === 'bar');
+  assert.deepEqual(rows.map((b) => b.setAt), [{ item: 0, child: -1 }, { item: 1, child: -1 }, { item: 0, child: -1 }, { item: 1, child: -1 }]);
+  assert.equal(new Set(rows.map((b) => b.item)).size, 2);
+  const k = ed.blocks(s).findIndex((b, i, all) => b.set === 'bar' && b.setAt.item === 1 && all.slice(0, i).filter((c) => c.set === 'bar').length === 3);   // the second copy's BACK
+  const b = ed.blocks(s)[k];
+  const before = JSON.parse(text(ed, 'sets/bar.json'));
+  assert.equal(ed.setRect(s, k, [b.x - 8, b.y, b.w, b.h]).ok, true);
+  const after = JSON.parse(text(ed, 'sets/bar.json'));
+  assert.deepEqual(after.blocks[0], before.blocks[0]);
+  assert.equal(after.blocks[1].rect[0], before.blocks[1].rect[0] - 8);
+  assert.equal(JSON.parse(text(ed, 'screens/twice.json')).blocks.filter((x) => x.include).length, 2);
+});
+
+test('redo of makeSet writes the same bytes as the first time', () => {
+  const ed = mk(), { scan, box, menu } = scanWithTitleBetween(ed);
+  assert.equal(ed.makeSet(scan, [menu, box], 'top').ok, true);
+  const done = snap(ed);
+  assert.equal(ed.undo(), true);
+  assert.equal(ed.redo(), true);
+  assert.deepEqual([...snap(ed)], [...done]);
+});
+
+test('undo of includeSet and of detach restores the screen byte for byte', () => {
+  const ed = mk();
+  assert.equal(ed.addScreen('fresh').ok, true);
+  const fresh = idx(ed, 'fresh'), start = snap(ed);
+  assert.equal(ed.includeSet(fresh, 'bar').ok, true);
+  const included = snap(ed);
+  assert.equal(ed.undo(), true);
+  assert.deepEqual([...snap(ed)], [...start]);
+  assert.equal(ed.redo(), true);
+  assert.deepEqual([...snap(ed)], [...included]);
+  assert.equal(ed.detach(fresh, ed.blocks(fresh).findIndex((b) => b.set === 'bar')).ok, true);
+  assert.notDeepEqual([...snap(ed)], [...included]);
+  assert.equal(ed.undo(), true);
+  assert.deepEqual([...snap(ed)], [...included]);
+});
+
+test('a cell edit on a list inside a set goes to the set file', () => {
+  const ed = mk(), codex = idx(ed, 'codex');
+  const k = ed.blocks(codex).findIndex((b) => b.h >= 200 && b.set === null);
+  assert.ok(k >= 0);
+  const made = ed.makeSet(codex, [k], 'lst');
+  assert.equal(made.ok, true, made.reason);
+  const kk = ed.blocks(codex).findIndex((b) => b.set === 'lst');
+  assert.ok(kk >= 0);
+  const screenBefore = text(ed, 'screens/codex.json'), setBefore = text(ed, 'sets/lst.json');
+  const row = ed.rowOf(codex, kk);
+  assert.equal(row.err, undefined);
+  const r = ed.setCellRect(codex, kk, 0, [20, 4, 200, 30]);
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(text(ed, 'screens/codex.json'), screenBefore);
+  assert.notEqual(text(ed, 'sets/lst.json'), setBefore);
+  assert.deepEqual(JSON.parse(text(ed, 'sets/lst.json')).blocks[0].rows[0].rect, [20, 4, 200, 30]);
+  const s2 = ed.setCellKey(codex, kk, 0, 'skip_first', true);
+  assert.equal(s2.ok, true, s2.reason);
+  assert.equal(JSON.parse(text(ed, 'sets/lst.json')).blocks[0].rows[0].skip_first, true);
+  assert.equal(ed.undo(), true);
+  assert.equal(JSON.parse(text(ed, 'sets/lst.json')).blocks[0].rows[0].skip_first, undefined);
+});

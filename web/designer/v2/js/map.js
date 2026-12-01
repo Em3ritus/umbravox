@@ -1,6 +1,6 @@
 // Designer 2.0: the navigation map. layoutMap is pure (tested without a browser); drawMap builds the SVG.
 // The loader decides which taps open which screen (bridge nav()); nothing here knows what a tap does.
-const BOX_W = 112, BOX_H = 36, PITCH_X = 160, PITCH_Y = 52, ORIGIN = 8, LABEL_MAX = 24;
+const BOX_W = 112, BOX_H = 36, PITCH_X = 160, PITCH_Y = 52, ORIGIN = 8, LABEL_MAX = 24, PAIR_GAP = 7;
 const NS = 'http://www.w3.org/2000/svg';
 
 export function layoutMap(screens, nav, start, labelOf) {
@@ -35,7 +35,22 @@ export function layoutMap(screens, nav, start, labelOf) {
     a.hold = a.blocks.every((b) => b.hold);
     delete a.blocks;
   }
+  const has = new Set(arrows.map((a) => a.from + ':' + a.to));
+  for (const a of arrows) Object.assign(a, arrowGeometry(boxes[a.from], boxes[a.to], has.has(a.to + ':' + a.from)));
   return { boxes, arrows };
+}
+
+// Where one arrow and its label go. A pair (A->B and B->A) is drawn apart: the arrow from the lower-numbered screen
+// sits PAIR_GAP to one side of the centre line, the return PAIR_GAP to the other, and the labels go on the outer sides.
+function arrowGeometry(f, t, paired) {
+  const right = t.x > f.x, left = t.x < f.x, horiz = right || left;
+  const side = paired ? (f.i < t.i ? -1 : 1) : 0, o = side * PAIR_GAP;
+  let x1 = right ? f.x + f.w : left ? f.x : f.x + f.w / 2, y1 = horiz ? f.y + f.h / 2 : t.y > f.y ? f.y + f.h : f.y;
+  let x2 = right ? t.x : left ? t.x + t.w : t.x + t.w / 2, y2 = horiz ? t.y + t.h / 2 : t.y > f.y ? t.y : t.y + t.h;
+  if (horiz) { y1 += o; y2 += o; } else { x1 += o; x2 += o; }
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+  const label = horiz ? { x: mx, y: side > 0 ? my + 11 : my - 3, anchor: 'middle' } : { x: mx + (side >= 0 ? 4 : -4), y: my, anchor: side >= 0 ? 'start' : 'end' };
+  return { line: { x1, y1, x2, y2 }, label };
 }
 
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
@@ -49,12 +64,10 @@ export function drawMap(svg, map, onPick) {
   const defs = mk('defs', {}), m = mk('marker', { id: 'maparrow', markerWidth: 8, markerHeight: 8, refX: 7, refY: 4, orient: 'auto' });
   m.append(mk('path', { d: 'M0,0 L8,4 L0,8 z', class: 'maphead' })); defs.append(m); svg.append(defs);
   for (const a of map.arrows) {
-    const f = map.boxes[a.from], t = map.boxes[a.to], right = t.x > f.x, left = t.x < f.x;
-    const x1 = right ? f.x + f.w : left ? f.x : f.x + f.w / 2, y1 = right || left ? f.y + f.h / 2 : t.y > f.y ? f.y + f.h : f.y;
-    const x2 = right ? t.x : left ? t.x + t.w : t.x + t.w / 2, y2 = right || left ? t.y + t.h / 2 : t.y > f.y ? t.y : t.y + t.h;
+    const { x1, y1, x2, y2 } = a.line;
     svg.append(mk('line', { x1, y1, x2, y2, class: 'mapline' + (a.hold ? ' hold' : ''), 'marker-end': 'url(#maparrow)' }));
     const label = clip(a.labels.filter((s) => s).join(', '), LABEL_MAX);
-    if (label) svg.append(mk('text', { x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 3, class: 'maplabel', 'text-anchor': 'middle' }, label));
+    if (label) svg.append(mk('text', { x: a.label.x, y: a.label.y, class: 'maplabel', 'text-anchor': a.label.anchor }, label));
   }
   for (const b of map.boxes) {
     const g = mk('g', { class: 'mapbox' + (b.red ? ' red' : '') + (b.start ? ' start' : ''), tabindex: 0, role: 'button', 'data-i': b.i });

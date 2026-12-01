@@ -69,3 +69,24 @@ test('merge: two buttons scan to menu give one arrow with two labels; holds only
   const m2 = layoutMap(screens, { edges: [nav.edges[0]], reachable: [true, true] }, 0, () => 'x');
   assert.equal(m2.arrows[0].hold, true);
 });
+
+test('M6: an A->B and a B->A arrow lie on different segments and their labels do not overlap', () => {
+  const screens = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const nav = { edges: [{ from: 0, to: 1, block: 0, hold: false }, { from: 1, to: 0, block: 0, hold: false },
+    { from: 0, to: 2, block: 1, hold: false }, { from: 2, to: 0, block: 0, hold: false }], reachable: [true, true, true] };
+  const m = layoutMap(screens, nav, 0, (f, b) => `${f}-${b}`);
+  assert.equal(m.arrows.length, 4);
+  for (const [p, q] of [[0, 1], [0, 2]]) {
+    const f = m.arrows.find((a) => a.from === p && a.to === q), r = m.arrows.find((a) => a.from === q && a.to === p);
+    assert.ok(f.line && r.line && f.label && r.label);
+    const near = (u, v) => Math.abs(u - v) < 4;
+    const same = near(f.line.x1, r.line.x2) && near(f.line.y1, r.line.y2) && near(f.line.x2, r.line.x1) && near(f.line.y2, r.line.y1);
+    assert.ok(!same, 'same segment');
+    assert.ok(Math.abs(f.label.y - r.label.y) >= 10 || Math.abs(f.label.x - r.label.x) >= 40, 'labels overlap');
+  }
+  // a one-way edge is unchanged: the box edges' midpoints
+  const one = layoutMap(screens, { edges: [nav.edges[0]], reachable: [true, true, true] }, 0, () => 'x').arrows[0];
+  const b = m.boxes;
+  assert.equal(one.line.y1, b[0].y + b[0].h / 2);
+  assert.equal(one.line.y2, b[1].y + b[1].h / 2);
+});
