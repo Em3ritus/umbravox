@@ -259,3 +259,41 @@ test('the sdput check can fail: a picture name the device refuses is caught', as
   assert.notEqual(r.status, 0);
   assert.match(r.out, /not a name the device accepts/);
 });
+
+test('an edit reports whether it changed anything (a move past either end changes nothing)', () => {
+  const ed = createEditor(entries(BUILTIN), v2);
+  const screen = screenIndex(ed, 'scan');
+  const k0 = find(ed, screen, (b) => b.item === 0);
+  assert.equal(ed.move(screen, k0, -1).changed, false);
+  assert.equal(ed.move(screen, k0, 1).changed, true);
+  const b = ed.blocks(screen).find((x) => x.item === 1);
+  const k = ed.blocks(screen).findIndex((x) => x.item === 1);
+  assert.equal(ed.setRect(screen, k, [b.x, b.y, b.w, b.h]).changed, false);
+});
+
+test('an edit that swaps one problem for another is undone (a count is not the rule)', () => {
+  // A scripted loader: block 0's x decides the problems (0: P1, 5: P2, 10: none), so only the revert rule is under test.
+  const P = (reason) => ({ file: 'screens/a.json', screen: 0, item: 0, child: -1, key: '', reason });
+  const stub = {
+    load(files) {
+      const x = JSON.parse(dec.decode(files.get('screens/a.json').bytes)).blocks[0].rect[0];
+      const problems = x === 0 ? [P('first')] : x === 5 ? [P('second')] : [];
+      return { ok: problems.length === 0, why: problems.length ? problems[0].reason : '', drawable: true, problems, more: false,
+        name: 'n', author: 'a', screens: [{ id: 'a', engine: -1 }], start: 0 };
+    },
+    blocks: () => [{ type: 0, x: 0, y: 0, w: 10, h: 10, group: -1, item: 0, child: -1 }],
+  };
+  const e = new Map();
+  put(e, 'screens/a.json', { blocks: [{ type: 'text', rect: [0, 0, 10, 10] }] });
+  const ed = createEditor(e, stub);
+  assert.equal(ed.result.problems[0].reason, 'first');
+  const before = text(ed, 'screens/a.json');
+  const swap = ed.setRect(0, 0, [5, 0, 10, 10]);                 // P1 gone, P2 new: the count is still 1
+  assert.equal(swap.ok, false);
+  assert.equal(swap.reason, 'screens/a.json \u00b7 item 0: second');
+  assert.equal(text(ed, 'screens/a.json'), before);
+  assert.equal(ed.result.problems[0].reason, 'first');
+  const fix = ed.setRect(0, 0, [10, 0, 10, 10]);                 // no problems at all
+  assert.equal(fix.ok, true, fix.reason);
+  assert.equal(ed.result.ok, true);
+});

@@ -1,7 +1,7 @@
 // Designer 2.0 stage (b2a), task 4: the parts of the canvas overlay that need no DOM.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overlayModel, downloadGate } from '../v2/js/canvas.js';
+import { overlayModel, downloadGate, nextSelection } from '../v2/js/canvas.js';
 
 const B = (x, locked = false) => ({ type: 1, x, y: 10, w: 20, h: 8, group: -1, item: 0, child: -1, locked });
 
@@ -30,4 +30,14 @@ test('download is offered only when the device would accept the theme and no scr
   const slow = downloadGate({ ok: true }, ['green', 'red']);
   assert.equal(slow.ok, false);
   assert.match(slow.why, /too slow/);
+});
+
+test('after forward, back or duplicate the selection follows the block; with no such block it stays put', () => {
+  const bl = [{ item: 0, child: -1, group: -1 }, { item: 1, child: -1, group: -1 }, { item: 2, child: -1, group: -1 }];
+  assert.equal(nextSelection(bl, bl[0], 1, 0), 1);
+  assert.equal(nextSelection(bl, bl[2], 1, 2), 2, 'past the end: stay');
+  assert.equal(nextSelection(bl, bl[0], -1, 0), 0, 'before the start: stay');
+  const kids = [{ item: 0, child: -1, group: -1 }, { item: 0, child: 0, group: 0 }, { item: 0, child: 1, group: 0 }];
+  assert.equal(nextSelection(kids, kids[1], 1, 1), 2);
+  assert.equal(nextSelection(kids, kids[2], 1, 2), 2);
 });

@@ -41,27 +41,28 @@ export function createEditor(entries, v2) {
   function apply(path, mutate, record = true) {
     const before = textOf(path);
     let o;
-    try { o = JSON.parse(before); } catch { return { ok: false, reason: `${path} is not valid JSON` }; }
-    if (!o || !Array.isArray(o.blocks)) return { ok: false, reason: `${path} has no blocks list` };
+    try { o = JSON.parse(before); } catch { return { ok: false, reason: `${path} is not valid JSON`, changed: false }; }
+    if (!o || !Array.isArray(o.blocks)) return { ok: false, reason: `${path} has no blocks list`, changed: false };
     const prev = result, prevLines = new Set(prev.problems.map(problemLine)), sig = JSON.stringify(o);
-    try { mutate(o); } catch (e) { return { ok: false, reason: e.message }; }
-    if (JSON.stringify(o) === sig) return { ok: true, reason: '' };       // nothing changed in meaning: no edit, no undo step
+    try { mutate(o); } catch (e) { return { ok: false, reason: e.message, changed: false }; }
+    if (JSON.stringify(o) === sig) return { ok: true, reason: '', changed: false };       // nothing changed in meaning: no edit, no undo step
     const after = JSON.stringify(o, null, 2) + '\n';
     setText(path, after);
     reload();
-    const worse = !result.drawable || (prev.ok && !result.ok)
-      || (!prev.ok && (result.problems.length > prev.problems.length || (result.more && !prev.more)));
+    // Worse = the loader now lists a problem it did not list before (a swap of one problem for another counts), or the
+    // theme is no longer drawable or accepted. When the list is capped (more) an added problem past the cap is not visible.
+    const fresh = result.problems.find((p) => !prevLines.has(problemLine(p)));
+    const worse = !result.drawable || (prev.ok && !result.ok) || (!prev.ok && (!!fresh || (result.more && !prev.more)));
     if (worse) {
-      const fresh = result.problems.find((p) => !prevLines.has(problemLine(p))) || result.problems[result.problems.length - 1];
       const reason = fresh ? problemLine(fresh) : result.why;
       setText(path, before);
       reload();
-      return { ok: false, reason };
+      return { ok: false, reason, changed: false };
     }
     if (record && !drag) { undoStack.push({ path, before, after }); if (undoStack.length > UNDO_DEPTH) undoStack.shift(); }
     else if (drag && !drag.path) drag.path = path, drag.before = before;
     redoStack.length = 0;
-    return { ok: true, reason: '' };
+    return { ok: true, reason: '', changed: true };
   }
 
   // Resolve (screen, k) to its block; locked or missing blocks answer with an error Edit instead.

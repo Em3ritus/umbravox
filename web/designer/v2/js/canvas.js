@@ -14,6 +14,15 @@ export function overlayModel(blocks, selected) {
   }));
 }
 
+// The block to select after an edit that moved or copied an item by d places: the block now at item (or child) + d, or the
+// current one when there is none (a move past either end changes nothing).
+export function nextSelection(blocks, b, d, current) {
+  const k = blocks.findIndex((c) => (b.child >= 0
+    ? c.item === b.item && c.child === b.child + d && c.group === b.group
+    : c.item === b.item + d && c.child === b.child));
+  return k >= 0 ? k : current;
+}
+
 // Whether "Download zip" is on: the device's loader accepts the theme and the meter calls no screen too slow.
 export function downloadGate(result, statuses) {
   if (!result.ok) return { ok: false, why: 'The device would refuse this theme. Fix the problems listed first.' };
@@ -93,25 +102,25 @@ export function attach(host, canvas, ed, hooks) {
   on(overlay, 'pointerup', () => finish(false));
   on(overlay, 'pointercancel', () => finish(true));
 
-  // The block at the same place in its file after an edit that moved or copied an item (item or child shifted by d).
-  const follow = (b, d) => blocks().findIndex((c) => (b.child >= 0 ? c.item === b.item && c.child === b.child + d && c.group === b.group : c.item === b.item + d && c.child === b.child));
-
   function act(name) {
     if (sel === null) return;
     const b = blocks()[sel], s = hooks.screen();
     if (!b) return;
     let r, next = sel;
     if (name === 'del') { r = ed.remove(s, sel); next = null; }
-    else if (name === 'forward') { r = ed.move(s, sel, 1); if (r.ok) next = Math.max(0, follow(b, 1)); }
-    else if (name === 'back') { r = ed.move(s, sel, -1); if (r.ok) next = Math.max(0, follow(b, -1)); }
-    else if (name === 'dup') { r = ed.duplicate(s, sel); if (r.ok) next = Math.max(0, follow(b, 1)); }
+    else if (name === 'forward') { r = ed.move(s, sel, 1); if (r.ok) next = nextSelection(blocks(), b, 1, sel); }
+    else if (name === 'back') { r = ed.move(s, sel, -1); if (r.ok) next = nextSelection(blocks(), b, -1, sel); }
+    else if (name === 'dup') { r = ed.duplicate(s, sel); if (r.ok) next = nextSelection(blocks(), b, 1, sel); }
     else return;
     hooks.status(r.ok ? '' : r.reason);
-    if (r.ok) { sel = next; hooks.refresh(); select(next); }
+    if (r.ok && r.changed) { sel = next; hooks.refresh(); select(next); }
   }
 
+  // render() rebuilds the boxes on every drag step, so focus leaves them: Escape must be heard on the document.
+  on(document, 'keydown', (e) => { if (drag && e.key === 'Escape') { finish(true); e.preventDefault(); } });
+
   on(overlay, 'keydown', (e) => {
-    if (e.key === 'Escape') { if (drag) finish(true); else select(null); e.preventDefault(); return; }
+    if (e.key === 'Escape') { if (!drag) select(null); e.preventDefault(); return; }
     const box = e.target.closest && e.target.closest('.box');
     if (!box) return;
     const k = +box.dataset.i;
