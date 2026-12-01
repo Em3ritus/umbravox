@@ -24,6 +24,7 @@ struct VFile { std::string path; std::vector<char> bytes; long size; bool unread
 
 std::vector<VFile> g_files;
 v2theme::Theme g_theme, g_builtin;      // big: static, never on the wasm stack
+v2theme::Theme g_originTheme;           // the draft pass after an accepted load: only g_draft.origin is kept from it
 v2assets::Loaded g_assets;
 v2theme::Draft g_draft;                 // big: static. Filled when strict load refused (n = 0 after an accepted load)
 bool g_drawable = false;                // screens can be rendered: accepted, or the draft is drawable
@@ -129,7 +130,13 @@ EMSCRIPTEN_KEEPALIVE int uv2_load() {
     }
     g_loaded = ok;
     g_drawable = ok;
-    if (ok) return 1;
+    if (ok) {
+        // The editor needs each block's place in its file. The loader records that only in draft mode (draft and strict agree
+        // on an accepted theme, the parity invariant), so run it once more and keep just the origins. Nothing here changes the verdict.
+        memset(&g_draft, 0, sizeof g_draft);
+        v2theme::loadDraft(src, g_originTheme, g_scratch, sizeof g_scratch, g_draft);
+        return 1;
+    }
     // Refused: list every problem and draw what can be drawn. Nothing here changes the verdict above.
     releaseAssets();
     memset(&g_assets, 0, sizeof g_assets);
@@ -186,6 +193,22 @@ EMSCRIPTEN_KEEPALIVE const char* uv2_problem(int i) {
 EMSCRIPTEN_KEEPALIVE int uv2_screen_count() { return g_drawable ? g_theme.nScreens : 0; }
 EMSCRIPTEN_KEEPALIVE const char* uv2_screen_id(int i) { return screenOk(i) ? g_theme.screens[i].id : ""; }
 EMSCRIPTEN_KEEPALIVE int uv2_screen_engine(int i) { return screenOk(i) ? g_theme.wraps(i) : -1; }
+// The blocks of a screen, for the canvas editor: n rows of 8 int32: type, x, y, w, h (absolute), group (index inside this
+// screen, -1 none), item, child (the block's place in its screen file, -1 none). Static: valid until the next call.
+EMSCRIPTEN_KEEPALIVE int uv2_block_count(int s) { return screenOk(s) ? g_theme.screens[s].n : 0; }
+EMSCRIPTEN_KEEPALIVE const int32_t* uv2_blocks(int s) {
+    static int32_t out[v2lim::MAX_BLOCKS * 8];
+    if (!screenOk(s)) return nullptr;
+    const v2theme::Screen& sc = g_theme.screens[s];
+    for (int k = 0; k < sc.n; ++k) {
+        const v2theme::Block& b = g_theme.blocks[sc.first + k];
+        const v2theme::Origin& o = g_draft.origin[sc.first + k];
+        int32_t* r = out + k * 8;
+        r[0] = (int32_t)b.type; r[1] = b.r.x; r[2] = b.r.y; r[3] = b.r.w; r[4] = b.r.h;
+        r[5] = b.group < 0 ? -1 : b.group - sc.first; r[6] = o.item; r[7] = o.child;
+    }
+    return out;
+}
 EMSCRIPTEN_KEEPALIVE int uv2_start() { return g_drawable ? g_theme.start : -1; }
 EMSCRIPTEN_KEEPALIVE const char* uv2_name() { return g_drawable ? g_theme.name : ""; }
 EMSCRIPTEN_KEEPALIVE const char* uv2_author() { return g_drawable ? g_theme.author : ""; }

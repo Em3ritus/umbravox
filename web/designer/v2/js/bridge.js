@@ -60,5 +60,18 @@ export function createV2(M) {
     return Array.from({ length: M._uv2_palette_count() }, (_, i) => str(M._uv2_palette_name(i)));
   }
 
-  return { load, render, meter, palettes };
+  // The blocks of screen i in draw order (later = on top): the loader's absolute rect, the group holding it (index in this
+  // list, -1 none) and its place in the screen file (item in "blocks", child inside a group, -1 none).
+  function blocks(i) {
+    const n = M._uv2_block_count(i), p = n > 0 ? M._uv2_blocks(i) : 0;
+    if (!p) return [];
+    const a = new Int32Array(M.HEAPU8.buffer, p, n * 8), out = [];
+    for (let k = 0; k < n; k++) {
+      const [type, x, y, w, h, group, item, child] = a.subarray(k * 8, k * 8 + 8);
+      out.push({ type, x, y, w, h, group, item, child });
+    }
+    return out;
+  }
+
+  return { load, render, meter, palettes, blocks };
 }
