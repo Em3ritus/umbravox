@@ -9,6 +9,8 @@
 #include "../../../ui/v2/builtin.h"
 #include "../../../ui/v2/limits.h"
 #include "../../../ui/v2/view.h"
+#include "../../../ui/v2/nav.h"
+#include "../../../sim/v2_mode_samples.h"
 #include "../../../ui/v2/meter.h"
 #include "../../../ui/palette.h"
 #include <emscripten/emscripten.h>
@@ -40,6 +42,7 @@ int g_setPal = -1;
 v2meter::Budget g_budget[v2theme::C_N + 1];
 bool g_haveBudget[v2theme::C_N + 1];
 int g_budgetPal = -1;
+int g_edgeN = 0;
 v2meter::Cost g_cost{0, 0};
 v2meter::Budget g_lastBudget{0, 0};
 
@@ -208,6 +211,97 @@ EMSCRIPTEN_KEEPALIVE const int32_t* uv2_blocks(int s) {
         r[5] = b.group < 0 ? -1 : b.group - sc.first; r[6] = o.item; r[7] = o.child;
     }
     return out;
+}
+// The navigation map: rows of 4 int32 (from, to, block, hold) for every block whose tap (hold 0) or hold (hold 1) opens a screen
+// (v2nav::target, the device's own rule). block = index in that screen's list (as uv2_blocks). Self-edges included.
+EMSCRIPTEN_KEEPALIVE const int32_t* uv2_edges() {
+    static int32_t out[v2lim::MAX_SCREENS * v2lim::MAX_BLOCKS * 2 * 4 + 4];
+    int n = 0;
+    if (g_drawable) {
+        for (int s = 0; s < g_theme.nScreens; ++s) {
+            const v2theme::Screen& sc = g_theme.screens[s];
+            for (int k = 0; k < sc.n; ++k) {
+                const v2theme::Block& b = g_theme.blocks[sc.first + k];
+                for (int h = 0; h < 2; ++h) {
+                    const int to = v2nav::target(g_theme, s, h ? b.hold : b.tap);
+                    if (to < 0) continue;
+                    int32_t* r = out + n++ * 4;
+                    r[0] = s; r[1] = to; r[2] = k; r[3] = h;
+                }
+            }
+        }
+    }
+    g_edgeN = n;
+    return out;
+}
+EMSCRIPTEN_KEEPALIVE int uv2_edge_count() { uv2_edges(); return g_edgeN; }
+EMSCRIPTEN_KEEPALIVE int uv2_reachable(int s) {
+    if (!screenOk(s) || g_theme.start < 0 || g_theme.start >= g_theme.nScreens) return 0;
+    bool seen[v2lim::MAX_SCREENS];
+    v2nav::reachable(g_theme, seen);
+    return seen[s] ? 1 : 0;
+}
+
+// The screen modes screen s can be put in (its engine's), as a JSON array of names in enum order; "[]" for a plain screen.
+EMSCRIPTEN_KEEPALIVE const char* uv2_screen_modes(int s) {
+    static std::string out;
+    out = "[";
+    const int e = screenOk(s) ? g_theme.wraps(s) : -1;
+    bool first = true;
+    if (e >= 0)
+        for (int m = v2data::M_NONE + 1; m < v2data::M_N; ++m)
+            if ((int)v2data::engineOf((v2data::Mode)m) == e) { out += (first ? "\"" : ",\"") + std::string(v2data::modeName((v2data::Mode)m)) + "\""; first = false; }
+    out += "]";
+    return out.c_str();
+}
+
+namespace {
+// The sample set at `palette` with `mode` on ("" = as is) for screen s; false: bad arguments, unknown mode or another engine's.
+bool forced(int s, int palette, const char* mode, v2sample::Set& out) {
+    if (!screenOk(s) || !palOk(palette) || !mode || !builtin()) return false;
+    out = sample(palette);
+    if (!*mode) return true;
+    v2data::Mode m;
+    if (!v2data::modeFrom(mode, m) || (int)v2data::engineOf(m) != g_theme.wraps(s)) return false;
+    return v2sample::withMode(out, m);
+}
+}  // namespace
+
+// uv2_render with a screen mode forced on in the sample scene; null for an unknown mode or one of another engine.
+EMSCRIPTEN_KEEPALIVE const uint16_t* uv2_render_mode(int screen, int palette, const char* mode) {
+    std::unique_ptr<v2sample::Set> set(new v2sample::Set(sample(palette < 0 ? 0 : palette)));
+    if (!forced(screen, palette, mode, *set)) return nullptr;
+    pal::setTheme((uint8_t)palette);
+    if (!v2view::draw(g_theme, g_builtin, screen, *set, g_fb, &g_assets.view)) return nullptr;
+    return g_fb;
+}
+
+// One byte per block of screen s: 1 when the block (and every group holding it) shows under the forced sample's modes.
+EMSCRIPTEN_KEEPALIVE const uint8_t* uv2_shown(int s, int palette, const char* mode) {
+    static uint8_t out[v2lim::MAX_BLOCKS];
+    std::unique_ptr<v2sample::Set> set(new v2sample::Set(sample(palette < 0 ? 0 : palette)));
+    if (!forced(s, palette, mode, *set)) return nullptr;
+    pal::setTheme((uint8_t)palette);
+    const uint64_t bits = v2draw::modeBits(v2sample::ctx(*set, g_theme.wraps(s)));
+    const v2theme::Screen& sc = g_theme.screens[s];
+    for (int k = 0; k < sc.n; ++k) out[k] = v2draw::shownUnder(g_theme, sc.first + k, bits) ? 1 : 0;
+    return out;
+}
+
+// The field names of list block k's source on screen s, as JSON; "[]" when it is not a list or the source has no spec.
+EMSCRIPTEN_KEEPALIVE const char* uv2_list_fields(int s, int k) {
+    static std::string out;
+    out = "[";
+    if (screenOk(s) && k >= 0 && k < g_theme.screens[s].n) {
+        const v2theme::Block& b = g_theme.blocks[g_theme.screens[s].first + k];
+        if (b.type == v2theme::B_LIST) {
+            const v2data::Src src = (v2data::Src)b.source;
+            if (const v2list::Spec* p = v2list::spec(src))
+                for (int f = 0; f < p->nFields; ++f) out += (f ? ",\"" : "\"") + std::string(v2data::fieldName(src, (uint8_t)f)) + "\"";
+        }
+    }
+    out += "]";
+    return out.c_str();
 }
 EMSCRIPTEN_KEEPALIVE int uv2_start() { return g_drawable ? g_theme.start : -1; }
 EMSCRIPTEN_KEEPALIVE const char* uv2_name() { return g_drawable ? g_theme.name : ""; }

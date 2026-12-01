@@ -38,8 +38,9 @@ export function createV2(M) {
     return { ok, why, drawable, problems, more, name: str(M._uv2_name()), author: str(M._uv2_author()), screens, start: M._uv2_start() };
   }
 
-  function render(i, palette) {
-    const p = M._uv2_render(i, palette);
+  function render(i, palette) { return pixels(M._uv2_render(i, palette)); }
+
+  function pixels(p) {
     if (!p) return null;
     const src = new Uint16Array(M.HEAPU8.buffer, p, W * H);
     const data = new Uint8ClampedArray(W * H * 4);
@@ -74,6 +75,35 @@ export function createV2(M) {
     return out;
   }
 
+  // The navigation map as the device's rule sees it: every tap / hold that opens a screen, and which screens the start reaches.
+  function nav() {
+    const n = M._uv2_edge_count(), p = n > 0 ? M._uv2_edges() : 0, edges = [], reachable = [];
+    if (p) {
+      const a = new Int32Array(M.HEAPU8.buffer, p, n * 4);
+      for (let k = 0; k < n; k++) edges.push({ from: a[k * 4], to: a[k * 4 + 1], block: a[k * 4 + 2], hold: a[k * 4 + 3] === 1 });
+    }
+    for (let i = 0; i < M._uv2_screen_count(); i++) reachable.push(M._uv2_reachable(i) === 1);
+    return { edges, reachable };
+  }
+
+  const json = (p) => { try { return JSON.parse(str(p)); } catch { return []; } };
+  const modes = (i) => json(M._uv2_screen_modes(i));
+  const listFields = (i, k) => json(M._uv2_list_fields(i, k));
+
+  function renderMode(i, palette, mode) {
+    const mp = cstr(mode ?? '');
+    try { return pixels(M._uv2_render_mode(i, palette, mp)); } finally { M._free(mp); }
+  }
+
+  // One bool per block of screen i: shown with `mode` forced on in the sample scene ('' = as is). [] for a bad mode.
+  function shown(i, palette, mode) {
+    const mp = cstr(mode ?? '');
+    try {
+      const n = M._uv2_block_count(i), p = n > 0 ? M._uv2_shown(i, palette, mp) : 0;
+      return p ? Array.from(M.HEAPU8.subarray(p, p + n), (v) => v === 1) : [];
+    } finally { M._free(mp); }
+  }
+
   // The 20 colour roles at palette p, in ROLES order: {role, rgb565, css '#rrggbb'} (the device's own values); [] for a bad palette.
   function roleColours(p) {
     const out = [];
@@ -86,5 +116,5 @@ export function createV2(M) {
     return out;
   }
 
-  return { load, render, meter, palettes, blocks, roleColours };
+  return { load, render, meter, palettes, blocks, roleColours, nav, modes, renderMode, shown, listFields };
 }

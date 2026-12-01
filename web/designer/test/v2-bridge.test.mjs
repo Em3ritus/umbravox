@@ -231,3 +231,80 @@ test('draft_asset_refusal: an art problem is problems[0] and the screens draw wi
   assert.ok(v2.render(0, 0));
   assert.equal(v2.load(toEntries(walk(path.join(ROOT, 'ui/v2/builtin')), { size: {}, fail: new Set() })).problems.length, 0);
 });
+
+// Stage (c2) task 2: nav edges, reachability, screen modes, mode renders, shown-in-mode and list fields.
+const loadDir = (rel, extra = {}) => {
+  const v2 = createV2(M);
+  const files = { ...walk(path.join(ROOT, rel)), ...extra };
+  const r = v2.load(toEntries(files, { size: {}, fail: new Set() }));
+  return { v2, r, files };
+};
+const idx = (r, id) => r.screens.findIndex((s) => s.id === id);
+
+test('nav edges match the blank theme', () => {
+  const { v2, r } = loadDir('docs/v2/examples/blank');
+  assert.equal(r.ok, true, r.why);
+  const n = v2.nav(), id = (i) => r.screens[i].id;
+  assert.ok(n.edges.some((e) => id(e.from) === 'scan' && id(e.to) === 'menu' && e.hold === false));
+  const fromMenu = new Set(n.edges.filter((e) => id(e.from) === 'menu').map((e) => id(e.to)));
+  for (const t of ['codex', 'domain', 'mesh', 'omens', 'echoes', 'attune', 'aspect', 'files']) assert.ok(fromMenu.has(t), t);
+  for (const s of ['codex', 'domain']) {
+    const e = n.edges.find((x) => id(x.from) === s && id(x.to) === 'detail');
+    assert.ok(e, s);
+    assert.ok(v2.listFields(idx(r, s), e.block).length > 0, s + ' open-row block is a list');
+  }
+  assert.equal(n.reachable.length, r.screens.length);
+  assert.ok(n.reachable.every((x) => x === true));
+});
+
+test('an unlinked screen is unreachable', () => {
+  const base = walk(path.join(ROOT, 'docs/v2/examples/blank'));
+  const theme = JSON.parse(base['theme.json'].toString());
+  theme.screens.push('extra');
+  const extra = { 'theme.json': Buffer.from(JSON.stringify(theme)),
+    'screens/extra.json': Buffer.from(JSON.stringify({ bg: 'void', blocks: [{ include: 'bar' }] })) };
+  const { v2, r } = loadDir('docs/v2/examples/blank', extra);
+  assert.equal(r.ok, false);                       // strict load refuses an unreachable screen; the draft still draws
+  assert.equal(r.drawable, true);
+  const e = idx(r, 'extra'), n = v2.nav();
+  assert.equal(n.reachable[e], false);
+  assert.ok(!n.edges.some((x) => x.to === e));
+});
+
+test('modes: omens lists omens.detail, a plain screen none', () => {
+  const { v2, r } = loadDir('ui/v2/builtin');
+  assert.ok(v2.modes(idx(r, 'omens')).includes('omens.detail'));
+  assert.deepEqual(v2.modes(idx(r, 'scan')), []);
+  assert.deepEqual(v2.modes(999), []);
+});
+
+test('renderMode: a mode changes the picture, "" is the sample, a foreign mode is null', () => {
+  const { v2, r } = loadDir('ui/v2/builtin');
+  const o = idx(r, 'omens');
+  const a = v2.render(o, 0), b = v2.renderMode(o, 0, 'omens.detail'), c = v2.renderMode(o, 0, '');
+  assert.ok(b);
+  assert.ok(a.data.some((v, k) => v !== b.data[k]), 'omens.detail differs');
+  assert.deepEqual(Array.from(c.data), Array.from(a.data));
+  assert.equal(v2.renderMode(o, 0, 'files.confirm'), null);
+  assert.equal(v2.renderMode(o, 0, 'nonsense'), null);
+});
+
+test('shown: an omens.detail block is hidden without the mode, shown with it', () => {
+  const { v2, r } = loadDir('ui/v2/builtin');
+  const o = idx(r, 'omens'), src = JSON.parse(fs.readFileSync(path.join(ROOT, 'ui/v2/builtin/screens/omens.json'), 'utf8'));
+  const flat = v2.blocks(o);
+  const k = flat.findIndex((b, i) => b.item >= 0 && b.child < 0 && src.blocks[b.item].when === 'omens.detail');
+  assert.ok(k >= 0);
+  assert.equal(v2.shown(o, 0, '')[k], false);
+  assert.equal(v2.shown(o, 0, 'omens.detail')[k], true);
+  assert.equal(v2.shown(o, 0, 'files.confirm').length, 0);
+});
+
+test('listFields: the codex list names the Codex fields; a non-list block has none', () => {
+  const { v2, r } = loadDir('docs/v2/examples/blank');
+  const c = idx(r, 'codex'), bl = v2.blocks(c);
+  const li = bl.findIndex((b) => b.h >= 200);
+  assert.deepEqual(v2.listFields(c, li), ['name', 'hidden', 'chan', 'rssi', 'band', 'threat']);
+  assert.deepEqual(v2.listFields(c, 0), []);
+  assert.deepEqual(v2.listFields(c, 9999), []);
+});
