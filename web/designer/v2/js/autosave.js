@@ -29,18 +29,21 @@ export function idbStore(name) {
 
 export function createAutosave(store, { delay = 1000, now = () => Date.now() } = {}) {
   let timer = null, pending = null, writing = Promise.resolve();
+  const write = () => {
+    timer = null;
+    const value = { savedAt: now(), files: pending }; pending = null;
+    writing = writing.then(() => store.set(value)).then(() => { self.lastError = ''; }, (e) => { self.lastError = String((e && e.message) || e); });
+  };
   const self = {
     lastError: '',
     // Remember `files` (a Map path -> {bytes, size}) and write them once `delay` ms pass without another call.
     schedule(files) {
       pending = [...files].map(([p, e]) => [p, e.bytes.slice(), e.size]);
       if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = null;
-        const value = { savedAt: now(), files: pending }; pending = null;
-        writing = writing.then(() => store.set(value)).then(() => { self.lastError = ''; }, (e) => { self.lastError = String((e && e.message) || e); });
-      }, delay);
+      timer = setTimeout(write, delay);
     },
+    // Write a waiting save now instead of after the delay (the page is being hidden or closed).
+    flushNow() { if (timer !== null) { clearTimeout(timer); write(); } },
     // Resolves when every write started so far has finished.
     flushed: () => writing,
     // The saved work, {savedAt, files: Map path -> {bytes, size}}, or null.

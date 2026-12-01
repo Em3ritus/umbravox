@@ -49,3 +49,19 @@ test('a store that fails does not throw out of schedule', async () => {
     assert.match(a.lastError || '', /quota/);
   } finally { mock.timers.reset(); }
 });
+
+test('flushNow writes a waiting save at once (the tab is closing) and does nothing when none waits', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const store = memoryStore(); let writes = 0; const set = store.set; store.set = async (...a) => { writes++; return set(...a); };
+    const a = createAutosave(store, { delay: 1000, now: () => 7 });
+    a.flushNow(); await a.flushed();
+    assert.equal(writes, 0);
+    a.schedule(files(3)); mock.timers.tick(100);
+    a.flushNow(); await a.flushed();
+    assert.equal(writes, 1);
+    assert.deepEqual([...(await a.restore()).files.get('art/a.art').bytes], [9, 3]);
+    mock.timers.tick(2000); await a.flushed();
+    assert.equal(writes, 1, 'the cancelled timer does not write again');
+  } finally { mock.timers.reset(); }
+});

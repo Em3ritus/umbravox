@@ -260,6 +260,9 @@ function download() {
 
 async function boot() {
   try { autosave = createAutosave(typeof indexedDB === 'undefined' ? memoryStore() : idbStore('umbravox-designer-v2')); } catch { autosave = createAutosave(memoryStore()); }
+  // A save still waiting for its delay is written when the tab is hidden or closed, so the last second of work is kept.
+  addEventListener('pagehide', () => autosave.flushNow());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autosave.flushNow(); });
   const factory = (await import(new URL('../../wasm/uv_preview.js', import.meta.url).href)).default;
   v2 = createV2(await factory());
   const sel_ = $('palette');
