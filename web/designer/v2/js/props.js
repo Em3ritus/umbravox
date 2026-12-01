@@ -71,7 +71,7 @@ const RAW = {
     e('ink', 'colour', 'Colour of the empty-list words.', { sample: 'dim' }),
     e('ink2', 'colour', 'Colour of the second empty-list line (default ink).', { sample: 'dim' }),
     e('scrollbar', 'json', 'A bar when there are more rows than shown: {"x", "w", "track", "thumb"}.', { sample: { x: -6, w: 4 } })],
-  // A para takes no on_tap, on_hold, valign, text_y or underline (the loader refuses them; the doc is silent on that).
+  // A para takes no on_tap, on_hold, valign, text_y or underline (the loader refuses them; docs/v2/format.md says so too).
   para: [...pick('bg', 'frame', 'when'), SOURCE('The firmware text this block draws (e.g. omens.detail).', 'omens.detail'),
     e('line_h', 'int', 'Pixels from one line\'s top to the next, 8 to 64.', { min: 8, max: 64, sample: 12 }),
     e('lines', 'int', 'Lines per page, 1 to 16.', { min: 1, max: 16, sample: 8 }),

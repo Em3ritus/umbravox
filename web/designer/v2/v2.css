@@ -41,6 +41,8 @@
 
 .blockhead{margin-top:18px}
 .blocklist{max-height:340px; overflow-y:auto}
+.addblocks{flex-wrap:wrap}
+.addblocks button:disabled{opacity:.45; cursor:not-allowed}
 .blocklist .id{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .blocklist .id.child{padding-left:14px}
 .blocklist .id.child::before{content:"\21B3  "; color:var(--muted)}

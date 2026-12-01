@@ -1,0 +1,29 @@
+// Designer 2.0 stage (c1): what a new block starts as, and where it goes. No DOM, no rule of the format: the editor
+// tries each candidate and the device loader says whether it fits (editor.js addBlock / canAdd).
+import { SUGGEST } from './props.js';
+
+// The smallest keys per type that the loader takes, with the size (w, h) the block starts at. The rect's place is freeSpot's.
+export const NEW_BLOCK = {
+  text: { w: 100, h: 50, text: 'X' }, value: { w: 100, h: 50, source: 'mesh.nodes' },
+  picture: { w: 60, h: 50, art: 'a.art' }, button: { w: 100, h: 50, on_tap: 'back' }, group: { w: 100, h: 50 },
+  count: { w: 100, h: 60, source: 'wifi.count' }, badge: { w: 62, h: 62 }, channel: { w: 100, h: 44 },
+  radar: { w: 100, h: 100 }, spectrum: { w: 100, h: 44 },
+  list: { w: 300, h: 200, source: 'codex.filtered', row_h: 44 }, para: { w: 300, h: 100, source: 'omens.detail', line_h: 12, lines: 8 },
+  map: { w: 224, h: 168 }, chart: { w: 300, h: 40 }, touchpad: { w: 304, h: 128 },
+};
+
+export const sourcesFor = (type) => SUGGEST.source[type] || [];
+
+const PANEL_W = 480, PANEL_H = 320, TOP = 48, STEP = 4;
+
+// The first point on the 4 px grid (rows from y = 48 down, left to right) where a w x h rect fits the panel and overlaps
+// none of `taken` ({x, y, w, h}); [8, 48] when there is none. `from` [x, y] moves the first point (the body of an engine
+// screen starts at 8, 52: the editor tries that second when the loader refuses the first).
+export function freeSpot(w, h, taken, from = [0, TOP]) {
+  for (let y = from[1]; y + h <= PANEL_H; y += STEP) {
+    for (let x = from[0]; x + w <= PANEL_W; x += STEP) {
+      if (!taken.some((t) => x < t.x + t.w && t.x < x + w && y < t.y + t.h && t.y < y + h)) return [x, y];
+    }
+  }
+  return [8, 48];
+}

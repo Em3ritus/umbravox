@@ -4,6 +4,7 @@
 import { problemLine } from './bridge.js';
 import { makeZip } from '../../js/zip.js';
 import { CAP } from './files.js';
+import { NEW_BLOCK, sourcesFor, freeSpot } from './newblock.js';
 
 const UNDO_DEPTH = 100, DUP_OFFSET = 8;
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -64,7 +65,9 @@ export function createEditor(entries, v2) {
 
   // The same for several files at once (a picture and the theme.json list that names it): one judgement, one undo step.
   // `allow(problem)` true marks a problem that does not count as new (a screen not yet linked from anywhere).
-  function trialMulti(list, rec, allow) {
+  // The judgement, shared by trialMulti and probe: store the changes, reload, and say whether the loader finds the theme worse.
+  // Leaves the new files in place; the caller commits (records) or restores. Returns {worse, reason, befores}.
+  function judge(list, allow) {
     const befores = list.map((c) => bytesOf(c.path));
     const prev = result, prevLines = new Set(prev.problems.map(problemLine));
     list.forEach((c) => setBytes(c.path, c.after));
@@ -74,16 +77,28 @@ export function createEditor(entries, v2) {
     const fresh = result.problems.find((p) => !prevLines.has(problemLine(p)) && !(allow && allow(p)));
     const okNow = result.ok || (!!allow && result.drawable && !result.more && result.problems.length > 0 && result.problems.every(allow));
     const worse = !result.drawable || (prev.ok && !okNow) || (!prev.ok && (!!fresh || (result.more && !prev.more)));
-    if (worse) {
-      const reason = fresh ? problemLine(fresh) : result.why;
-      list.forEach((c, i) => setBytes(c.path, befores[i]));
-      reload();
-      return { ok: false, reason, changed: false };
+    return { worse, reason: worse ? (fresh ? problemLine(fresh) : result.why) : '', befores };
+  }
+  const restore = (list, befores) => { list.forEach((c, i) => setBytes(c.path, befores[i])); reload(); };
+
+  function trialMulti(list, rec, allow) {
+    const j = judge(list, allow);
+    if (j.worse) {
+      restore(list, j.befores);
+      return { ok: false, reason: j.reason, changed: false };
     }
-    if (rec && !drag) record(list.map((c, i) => ({ path: c.path, before: befores[i], after: bytesOf(c.path) })));
-    else if (drag && !drag.path) drag.path = list[0].path, drag.before = befores[0];
+    if (rec && !drag) record(list.map((c, i) => ({ path: c.path, before: j.befores[i], after: bytesOf(c.path) })));
+    else if (drag && !drag.path) drag.path = list[0].path, drag.before = j.befores[0];
     redoStack.length = 0;
     return { ok: true, reason: '', changed: true };
+  }
+
+  // The same judgement as trialMulti, then always put everything back: files, the loaded result, no undo step, redo and
+  // an open drag untouched. {ok, reason}: would the loader take these changes?
+  function probe(list, allow) {
+    const j = judge(list, allow);
+    restore(list, j.befores);
+    return { ok: !j.worse, reason: j.reason };
   }
 
   // Apply one edit to the screen file `path` (mutate gets the parsed object). Returns {ok, reason, changed}. A refused
@@ -322,6 +337,62 @@ export function createEditor(entries, v2) {
     return apply(p, (o) => { if (colour === undefined) delete o.bg; else o.bg = colour; });
   }
 
+  // ---- the block palette: a new block of `type` at a free spot; the loader decides if it fits ----
+  const artSize = (name) => {                        // the picture's own size from its header, else the default
+    const e = files.get(`art/${name}`);
+    return e && e.bytes.length >= 10 ? [e.bytes[6] | (e.bytes[7] << 8), e.bytes[8] | (e.bytes[9] << 8)] : null;
+  };
+  // The candidates to try for a new block: [{block: the JSON object, w, h}]; or {err} when it cannot even be tried.
+  function candidates(screen, type) {
+    const base = NEW_BLOCK[type], p = screenPath(screen);
+    if (!base || !p || !files.has(p)) return { err: 'no such screen or block type' };
+    const { w, h, ...keys } = base;
+    let cw = w, ch = h;
+    let list = [keys];
+    if (type === 'picture') {
+      const m = manifest(), name = m && Array.isArray(m.art) ? m.art.find((x) => typeof x === 'string') : undefined;
+      if (name === undefined) return { err: 'import a picture first' };
+      const sz = artSize(name);
+      if (sz && sz[0] > 0 && sz[1] > 0) [cw, ch] = sz;
+      list = [{ art: name }];
+    } else if (sourcesFor(type).length) {
+      list = sourcesFor(type).map((source) => ({ ...keys, source }));
+    }
+    return { p, w: cw, h: ch, list };
+  }
+  // Try the candidates through `run(path, blockObject)` -> {ok, reason}; the first accepted wins, else the first reason.
+  function tryCandidates(screen, type, run) {
+    const c = candidates(screen, type);
+    if (c.err) return { ok: false, reason: c.err };
+    const o = readJson(c.p);
+    if (!o || !Array.isArray(o.blocks)) return { ok: false, reason: `${c.p} is not a usable screen file` };
+    const taken = blocks(screen).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }));
+    // The free spot first; an engine screen's body starts at 8, 52, so a block the loader refuses there is tried from that corner.
+    const spots = [freeSpot(c.w, c.h, taken), freeSpot(c.w, c.h, taken, [8, 52])];
+    if (spots[1][0] === spots[0][0] && spots[1][1] === spots[0][1]) spots.pop();
+    let first = null;
+    for (const keys of c.list) {
+      for (const at of spots) {
+        const o2 = JSON.parse(JSON.stringify(o));
+        o2.blocks.push({ type, rect: [at[0], at[1], c.w, c.h], ...keys });
+        const r = run(c.p, o2);
+        if (r.ok) return { ...r, item: o.blocks.length };
+        if (first === null) first = r.reason;
+      }
+    }
+    return { ok: false, reason: first === null ? 'nothing to try' : first };
+  }
+  function canAdd(screen, type) {
+    const r = tryCandidates(screen, type, (p, o) => probe([{ path: p, after: fmt(o) }]));
+    return { ok: r.ok, reason: r.ok ? '' : r.reason };
+  }
+  function addBlock(screen, type) {
+    const r = tryCandidates(screen, type, (p, o) => trialMulti([{ path: p, after: fmt(o) }], true));
+    if (!r.ok) return { ok: false, reason: r.reason, changed: false };
+    const k = blocks(screen).findIndex((b) => b.item === r.item && b.child < 0 && !(b.group >= 0));
+    return { ok: true, reason: '', changed: true, k };
+  }
+
   function beginDrag() { drag = { path: null, before: null, redo: redoStack.slice() }; }   // redo is kept if the drag is cancelled
   function endDrag() {
     const d = drag; drag = null;
@@ -358,7 +429,7 @@ export function createEditor(entries, v2) {
     get canUndo() { return undoStack.length > 0; },
     get canRedo() { return redoStack.length > 0; },
     files: () => files,
-    blocks, setRect, setKey, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
+    blocks, probe, canAdd, addBlock, setRect, setKey, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
     toZip: () => makeZip([...files].map(([path, e]) => ({ path, data: e.bytes }))),
   };
 }

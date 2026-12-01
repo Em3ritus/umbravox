@@ -60,7 +60,7 @@ middle, nine-slice), `on_tap`, `on_hold` (actions), `when` (a screen mode, see E
 | `group` | `blocks` | children's rects are relative to the group and inside it; no group in a group |
 | `count` `badge` `channel` `radar` `spectrum` | see Scan blocks | the scan engine screen only |
 | `list` | `source`, `row_h`, `rows`, `empty_y`, `empty_y2`, `ink`, `ink2`, `scrollbar` | see Lists; an engine screen with a list source |
-| `para` | `source`, `line_h`, `lines`, `align` + text keys | firmware multi-line text (see Para blocks); the omens or files engine screen |
+| `para` | `source`, `line_h`, `lines`, `align`, `text_x`, `scale`, `fit`, `ink`, `font` | firmware multi-line text (see Para blocks); takes no tap or hold and no `valign`, `text_y` or `underline`; the omens, files or mesh engine screen |
 | `map` | `inks` | see The map block; the domain engine screen only |
 | `chart` | `inks`, `when` | see The chart block; the detail engine screen only |
 
@@ -213,7 +213,7 @@ Keys: `line_h` (8-64: px from one line's top to the next), `lines` (1-16: lines 
 inside the rect on both sides), `scale`, `fit`, `ink`, `bg`. A para's `fit` is `true` or `false` (default `false`; every other block's `fit` is a number 1-4): with `true`, each line is drawn at the largest scale up to `scale` that fits the width (as v1's Mesh does), so a long line is smaller instead of broken. The column count is `(w - 2 x text_x) / (6 x scale)`; one column
 must fit. Text wraps by v1's rules (long words are broken, every character is kept). `omens.detail` pages: with more
 lines than `lines`, `page:prev` and `page:next` turn the pages and `omens.detail_page` shows `1 / 2`.
-Lines never draw outside the rect.
+Lines never draw outside the rect. A para takes no `on_tap` or `on_hold` (the loader refuses them), and `valign`, `text_y` and `underline` do not apply to it (the lines run from the top of the rect); to make something tappable, put a button next to it.
 
 ```json
 {"type": "para", "rect": [8, 74, 464, 150], "source": "omens.detail", "text_x": 8, "line_h": 12, "lines": 12, "when": "omens.detail"}

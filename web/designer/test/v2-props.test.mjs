@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ROOT } from './_util.mjs';
 import { createV2 } from '../v2/js/bridge.js';
 import { COMMON, TEXT_KEYS, PROPS } from '../v2/js/props.js';
+import { NEW_BLOCK } from '../v2/js/newblock.js';
 import { loadModule, walk } from './_v2wasm.mjs';
 
 const DOC = fs.readFileSync(path.join(ROOT, 'docs/v2/format.md'), 'utf8');
@@ -78,7 +79,11 @@ function docKeys(type) {
     keys = [...docCommon, ...keysIn(r.keys.replace(/\+ text keys/, '')), ...(r.text ? docText : [])];
     if (type === 'value') keys.push(...keysIn(between('- `value`:', '- `button`:')).filter((k) => k === 'clip'));   // the bullet adds clip
     if (type === 'button') keys.push(...keysIn(between('- `button`:', 'Colours:')).filter((k) => ['edge', 'disabled', 'icon', 'pressed', 'selected'].includes(k)));
-    if (type === 'para') keys.push(...keysIn(between('Keys: `line_h`', 'A para\'s `fit`').replace(/^/, '`line_h`')));
+    if (type === 'para') {   // "a para takes no `on_tap` or `on_hold`": the Para blocks section takes them back from the common keys
+      assert.match(between('Lines never draw outside the rect.', '```json'), /A para takes no `on_tap` or `on_hold`/);
+      keys = keys.filter((k) => k !== 'on_tap' && k !== 'on_hold');
+      keys.push(...keysIn(between('Keys: `line_h`', 'A para\'s `fit`').replace(/^/, '`line_h`')));
+    }
     if (type === 'list') {   // "a list has no `on_hold`": the Lists section takes it back from the common keys
       assert.match(between('### Lists (stages 4 and 4b)', '| source | fields |'), /a list has no `on_hold`/);
       keys = keys.filter((k) => k !== 'on_hold');
@@ -93,15 +98,10 @@ test('the doc names the common and text keys the table has', () => {
   assert.deepEqual(names(TEXT_KEYS), docText);
 });
 
-// Where the doc and the loader disagree, the loader wins; the table follows it and the gap is pinned here, so the
-// day the doc is fixed (or the loader changes) this test says so. See private/agent/notes/b2b/task2.md.
-const DOC_ONLY = { para: ['on_tap', 'on_hold', 'text_y', 'underline', 'valign'] };   // doc: "+ text keys" and every block takes the common keys; loader (kAllowed): a para takes neither
-
 for (const type of TYPES) {
   test(`doc check: ${type} keys equal the table's (both directions)`, () => {
     const doc = docKeys(type), table = names(list(type));
-    const expectedDocOnly = DOC_ONLY[type] || [];
-    assert.deepEqual(doc.filter((k) => !table.includes(k)), [...expectedDocOnly].sort(), `${type}: named in the doc, missing from the table`);
+    assert.deepEqual(doc.filter((k) => !table.includes(k)), [], `${type}: named in the doc, missing from the table`);
     assert.deepEqual(table.filter((k) => !doc.includes(k)), [], `${type}: in the table, not named in the doc`);
   });
 }
@@ -140,14 +140,12 @@ const WHEN = { menu: 'labels.brand', scan: 'labels.brand', codex: 'labels.brand'
 const SAMPLE = { 'list.on_tap': 'open' };   // a list's tap must be open (or select on Files)
 const SCAN = ['count', 'badge', 'channel', 'radar', 'spectrum'];
 const ONE = ['radar', 'list', 'para', 'map', 'chart', 'touchpad'];
-const BASEBLOCK = {
-  text: { rect: [0, 60, 100, 50], text: 'X' }, value: { rect: [0, 60, 100, 50], source: 'mesh.nodes' },
-  picture: { rect: [0, 60, 60, 50], art: 'a.art' }, button: { rect: [0, 60, 100, 50], on_tap: 'mark_poi' }, group: { rect: [0, 60, 100, 50] },
-  count: { rect: [0, 60, 100, 60], source: 'wifi.count' }, badge: { rect: [0, 60, 62, 62] }, channel: { rect: [0, 60, 100, 44] },
-  radar: { rect: [0, 60, 100, 100] }, spectrum: { rect: [0, 60, 100, 44] },
-  list: { rect: [8, 52, 300, 200], source: 'codex.filtered', row_h: 44 }, para: { rect: [8, 60, 300, 100], source: 'omens.detail', line_h: 12, lines: 8 },
-  map: { rect: [8, 52, 224, 168] }, chart: { rect: [8, 52, 300, 40] }, touchpad: { rect: [88, 84, 304, 128] },
+// Where each type's base block sits (its size and keys are newblock.js's).
+const POS = {
+  text: [0, 60], value: [0, 60], picture: [0, 60], button: [0, 60], group: [0, 60], count: [0, 60], badge: [0, 60], channel: [0, 60],
+  radar: [0, 60], spectrum: [0, 60], list: [8, 52], para: [8, 60], map: [8, 52], chart: [8, 52], touchpad: [88, 84],
 };
+const BASEBLOCK = Object.fromEntries(Object.entries(NEW_BLOCK).map(([t, { w, h, ...keys }]) => [t, { rect: [...POS[t], w, h], ...keys }]));
 // Load the demo theme with one block of `type` carrying `extra`; the loader's problems naming that block (or an unknown key).
 function trial(type, extra) {
   const files = baseFiles();

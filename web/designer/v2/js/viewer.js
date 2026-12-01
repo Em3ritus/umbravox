@@ -6,6 +6,7 @@ import { attach, downloadGate } from './canvas.js';
 import { fieldsFor, itemOf, listed, renderPanel, flushPanel } from './panel.js';
 import { createAutosave, idbStore, memoryStore } from './autosave.js';
 import { screenRows } from './screens.js';
+import { PROPS } from './props.js';
 import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,7 +39,7 @@ function drawSelected() {
   $('m-status').textContent = m ? `${m.status}: ${LABEL[m.status]}` : 'No meter for this screen.';
   for (const b of $('screens').querySelectorAll('button')) b.setAttribute('aria-current', String(+b.dataset.i === sel));
   if (overlay) overlay.render();
-  buildBlocks(); updateScreenTools();
+  buildBlocks(); buildAddBlocks(); updateScreenTools();
 }
 
 function buildList() {
@@ -120,6 +121,27 @@ function buildBlocks() {                             // the selected screen's bl
     btn.addEventListener('click', () => overlay.select(k));
     const li = el('li', b.locked ? 'locked' : ''); li.append(btn); ul.append(li);
   });
+}
+
+function buildAddBlocks() {                          // one button per block type; the loader says which fit (15 probes, once per edit or screen)
+  const host = $('palette-add'); host.replaceChildren();
+  if (!ed || !theme || !theme.screens[sel]) return;
+  for (const type of Object.keys(PROPS)) {
+    const c = ed.canAdd(sel, type);
+    const b = el('button', 'btn small', type); b.type = 'button';
+    b.disabled = !c.ok; b.title = c.ok ? `Add a ${type} block` : c.reason;
+    b.addEventListener('click', () => {
+      flushPanel();
+      const r = ed.addBlock(sel, type);
+      if (!r.ok) { $('addmsg').textContent = r.reason; return; }
+      $('addmsg').textContent = '';
+      $('editstatus').textContent = `Added a ${type} block.`;
+      if (overlay) overlay.select(null);
+      forceJson = true; refresh();
+      if (overlay) overlay.select(r.k);
+    });
+    host.append(b);
+  }
 }
 
 function showProblems(r) {                           // every line from the theme goes in with textContent
