@@ -7,6 +7,7 @@
 #include "../ui/v2/assets.h"
 #include "artfix.h"
 #include "v2_min_fixture.h"
+#include "v2_mode_samples.h"
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -219,6 +220,33 @@ int main() {
         const std::unique_ptr<v2sample::Set> s(new v2sample::Set(v2sample::demo(0)));
         for (int i = 0; ok && i < T.nScreens; ++i) if (v2view::draw(T, builtin, i, *s, a.data(), nullptr)) ++drawn;
         expect(ok && T.nScreens > 0 && drawn == T.nScreens, "draft_renders_every_screen: all " + std::to_string(T.nScreens) + " screens draw (" + std::to_string(drawn) + ")");
+    }
+
+    // A sample scene for every mode: withMode turns it on from the plain demo; M_NONE and out-of-range refuse and leave s alone.
+    {
+        using namespace v2data;
+        int bad = 0, n = 0;
+        std::string first;
+        for (int m = M_NONE + 1; m < M_N; ++m) {
+            std::unique_ptr<v2sample::Set> s(new v2sample::Set(v2sample::demo(0)));
+            const bool a = v2sample::withMode(*s, (Mode)m);
+            const bool b = a && modeOn((Mode)m, v2sample::ctx(*s, engineOf((Mode)m)));
+            ++n;
+            if (!b && !bad++) first = modeName((Mode)m);
+        }
+        expect(bad == 0, "every_mode_has_a_sample: " + std::to_string(n) + " modes" + (bad ? " (first off: " + first + ")" : ""));
+        std::unique_ptr<v2sample::Set> s(new v2sample::Set(v2sample::demo(0)));
+        expect(!v2sample::withMode(*s, M_NONE) && !v2sample::withMode(*s, M_N) && !v2sample::withMode(*s, (Mode)200),
+               "every_mode_has_a_sample: M_NONE and out of range are refused");
+        const Mode differs[] = {M_OMENS_DETAIL, M_FILES_CONFIRM, M_MESH_PAIRING, M_ATTUNE_EDITOR, M_DETAIL_PAGE2};
+        int ok = 0;
+        for (Mode m : differs) {
+            std::unique_ptr<v2sample::Set> p(new v2sample::Set(v2sample::demo(0)));
+            const bool off = !modeOn(m, v2sample::ctx(*p, engineOf(m)));
+            const bool set = v2sample::withMode(*p, m) && modeOn(m, v2sample::ctx(*p, engineOf(m)));
+            if (off && set) ++ok;
+        }
+        expect(ok == 5, "mode_sample_differs: 5 modes off in demo(0), on after withMode (" + std::to_string(ok) + ")");
     }
 
     printf("%d checks, %d failed\n", checks, fails);
