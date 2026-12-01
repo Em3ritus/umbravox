@@ -63,15 +63,17 @@ export function createEditor(entries, v2) {
   function trial(path, after, rec) { return trialMulti([{ path, after }], rec); }
 
   // The same for several files at once (a picture and the theme.json list that names it): one judgement, one undo step.
-  function trialMulti(list, rec) {
+  // `allow(problem)` true marks a problem that does not count as new (a screen not yet linked from anywhere).
+  function trialMulti(list, rec, allow) {
     const befores = list.map((c) => bytesOf(c.path));
     const prev = result, prevLines = new Set(prev.problems.map(problemLine));
     list.forEach((c) => setBytes(c.path, c.after));
     reload();
     // Worse = the loader now lists a problem it did not list before (a swap of one problem for another counts), or the
     // theme is no longer drawable or accepted. When the list is capped (more) an added problem past the cap is not visible.
-    const fresh = result.problems.find((p) => !prevLines.has(problemLine(p)));
-    const worse = !result.drawable || (prev.ok && !result.ok) || (!prev.ok && (!!fresh || (result.more && !prev.more)));
+    const fresh = result.problems.find((p) => !prevLines.has(problemLine(p)) && !(allow && allow(p)));
+    const okNow = result.ok || (!!allow && result.drawable && !result.more && result.problems.length > 0 && result.problems.every(allow));
+    const worse = !result.drawable || (prev.ok && !okNow) || (!prev.ok && (!!fresh || (result.more && !prev.more)));
     if (worse) {
       const reason = fresh ? problemLine(fresh) : result.why;
       list.forEach((c, i) => setBytes(c.path, befores[i]));
@@ -204,6 +206,122 @@ export function createEditor(entries, v2) {
     return assetChange(path, null, false);
   }
 
+  // ---- screens: whole files in the manifest (docs/v2/format.md) ----
+  const MAX_OWN = 21, ID_OK = /^[a-z0-9_]{1,15}$/;
+  const fmt = (o) => enc.encode(JSON.stringify(o, null, 2) + '\n');
+  const fail = (reason) => ({ ok: false, reason, changed: false });
+  const readJson = (p) => { try { return JSON.parse(textOf(p)); } catch { return null; } };
+  const ids = () => result.screens.map((s) => s.id);
+  const plainCount = () => ids().filter((id) => { const o = files.has(`screens/${id}.json`) && readJson(`screens/${id}.json`); return o && o.engine === undefined; }).length;
+  const isPlain = (screen) => { const p = screenPath(screen); const o = p && files.has(p) ? readJson(p) : null; return !!o && typeof o === 'object' && o.engine === undefined; };
+  const unlinked = (id) => (p) => p.file === `screens/${id}.json` && /cannot be reached/.test(p.reason);
+  const idProblem = (id, taken) => {
+    if (typeof id !== 'string' || !ID_OK.test(id)) return 'a screen name is 1 to 15 characters: a-z, 0-9 and _';
+    if (taken.includes(id)) return `there is already a screen "${id}"`;
+    return null;
+  };
+  function manifest() { const m = readJson('theme.json'); return m && typeof m === 'object' && !Array.isArray(m) && Array.isArray(m.screens) ? m : null; }
+  function guardPlain(screen, verb) {
+    const s = result.screens[screen];
+    if (!s) return 'no such screen';
+    if (!isPlain(screen)) return `${s.id} is a device screen: it can be rebuilt, not ${verb}`;
+    return null;
+  }
+  function addFile(id, content) {
+    const m = manifest();
+    if (!m) return fail('theme.json is not a usable manifest');
+    const bad = idProblem(id, m.screens);
+    if (bad) return fail(bad);
+    if (plainCount() >= MAX_OWN) return fail(`at most ${MAX_OWN} screens of your own`);
+    m.screens = [...m.screens, id];
+    const r = trialMulti([{ path: `screens/${id}.json`, after: fmt(content) }, { path: 'theme.json', after: fmt(m) }], true, unlinked(id));
+    return r.ok ? { ...r, screen: ids().indexOf(id) } : r;
+  }
+  function addScreen(id) {
+    const m = manifest();
+    const title = { type: 'text', rect: [8, 0, 388, 44], text: String(id).toUpperCase().slice(0, 31) };
+    const withBar = !!m && Array.isArray(m.sets) && m.sets.includes('bar');
+    return addFile(id, { blocks: withBar ? [{ include: 'bar' }, title] : [title] });
+  }
+  function duplicateScreen(screen, id) {
+    const g = guardPlain(screen, 'duplicated');
+    if (g) return fail(g);
+    const o = readJson(screenPath(screen));
+    if (!o) return fail(`${screenPath(screen)} is not valid JSON`);
+    return addFile(id, o);
+  }
+
+  // Every on_tap / on_hold equal to `from` anywhere in a parsed file: replaced with `to`; returns [top-level block index].
+  function retarget(o, from, to) {
+    const hits = [];
+    const walkNode = (n, top) => {
+      if (Array.isArray(n)) { n.forEach((x, i) => walkNode(x, top === null && n === o.blocks ? i : top)); return; }
+      if (!n || typeof n !== 'object') return;
+      for (const k of ['on_tap', 'on_hold']) if (n[k] === from) { n[k] = to; hits.push(top === null ? -1 : top); }
+      for (const v of Object.values(n)) walkNode(v, top);
+    };
+    walkNode(o, null);
+    return hits;
+  }
+  const themeJsonFiles = () => [...files.keys()].filter((p) => /^(screens|sets)\/[^/]+\.json$/.test(p));
+
+  function renameScreen(screen, id) {
+    const g = guardPlain(screen, 'renamed');
+    if (g) return fail(g);
+    const m = manifest(), old = result.screens[screen].id;
+    if (!m) return fail('theme.json is not a usable manifest');
+    const bad = idProblem(id, m.screens);
+    if (bad) return fail(bad);
+    const list = [];
+    for (const p of themeJsonFiles()) {
+      const o = readJson(p);
+      if (!o) continue;
+      const hits = retarget(o, `go:${old}`, `go:${id}`);
+      if (p === `screens/${old}.json`) { list.push({ path: p, after: null }, { path: `screens/${id}.json`, after: fmt(o) }); } else if (hits.length) list.push({ path: p, after: fmt(o) });
+    }
+    m.screens = m.screens.map((x) => (x === old ? id : x));
+    if (m.start === old) m.start = id;
+    if (m.menu === old) m.menu = id;
+    list.push({ path: 'theme.json', after: fmt(m) });
+    return trialMulti(list, true);
+  }
+
+  function deleteScreen(screen) {
+    const g = guardPlain(screen, 'deleted');
+    if (g) return { ...fail(g), retargeted: [] };
+    const m = manifest(), old = result.screens[screen].id;
+    if (!m) return { ...fail('theme.json is not a usable manifest'), retargeted: [] };
+    if (m.start === old) return { ...fail('make another screen the start screen first'), retargeted: [] };
+    if (m.menu === old) return { ...fail('make another screen the menu screen first'), retargeted: [] };
+    const list = [{ path: `screens/${old}.json`, after: null }], retargeted = [];
+    for (const p of themeJsonFiles()) {
+      if (p === `screens/${old}.json`) continue;
+      const o = readJson(p);
+      if (!o) continue;
+      const hits = [...retarget(o, `go:${old}`, 'back')];
+      if (hits.length) { list.push({ path: p, after: fmt(o) }); for (const item of hits) retargeted.push({ path: p, item }); }
+    }
+    m.screens = m.screens.filter((x) => x !== old);
+    list.push({ path: 'theme.json', after: fmt(m) });
+    return { ...trialMulti(list, true), retargeted };
+  }
+
+  function setManifestKey(screen, key) {
+    const s = result.screens[screen], m = manifest();
+    if (!s) return fail('no such screen');
+    if (!m) return fail('theme.json is not a usable manifest');
+    if (m[key] === s.id) return { ok: true, reason: '', changed: false };
+    m[key] = s.id;
+    return trialMulti([{ path: 'theme.json', after: fmt(m) }], true);
+  }
+  const setStart = (screen) => setManifestKey(screen, 'start');
+  const setMenu = (screen) => setManifestKey(screen, 'menu');
+  function setScreenBg(screen, colour) {
+    const p = screenPath(screen);
+    if (!p || !files.has(p)) return fail('no such screen');
+    return apply(p, (o) => { if (colour === undefined) delete o.bg; else o.bg = colour; });
+  }
+
   function beginDrag() { drag = { path: null, before: null, redo: redoStack.slice() }; }   // redo is kept if the drag is cancelled
   function endDrag() {
     const d = drag; drag = null;
@@ -240,7 +358,7 @@ export function createEditor(entries, v2) {
     get canUndo() { return undoStack.length > 0; },
     get canRedo() { return redoStack.length > 0; },
     files: () => files,
-    blocks, setRect, setKey, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, beginDrag, endDrag, abortDrag, undo, redo,
+    blocks, setRect, setKey, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
     toZip: () => makeZip([...files].map(([path, e]) => ({ path, data: e.bytes }))),
   };
 }
