@@ -108,13 +108,18 @@ static void tap_follows_theme() {
     expect(all && n >= 6, "tap_follows_theme: every menu go: block reaches its screen (" + std::to_string(n) + ")");
 }
 
+// Menu, then THEMES (a block screen with a back block): back() returns to the menu.
 static void back_returns() {
     Rig r;
-    const int mb = blockWith(B, B.start, v2nav::ACT_MENU);
-    r.tap(centre(blk(B, B.start, mb).r));
-    const bool moved = r.d->screen() == B.screenFor(v2theme::C_MENU);
+    const int menu = B.screenFor(v2theme::C_MENU);
+    int themes = -1;
+    for (int i = 0; i < B.nScreens; ++i) if (!strcmp(B.screens[i].id, "themes")) themes = i;
+    r.tap(centre(blk(B, B.start, blockWith(B, B.start, v2nav::ACT_MENU)).r));
+    const int go = blockWith(B, menu, v2nav::ACT_GO, themes);
+    if (go >= 0) r.tap(centre(blk(B, menu, go).r));
+    const bool moved = r.d->screen() == themes && r.d->canBack();
     r.d->back();
-    expect(moved && r.d->screen() == B.start, "back_returns: back() after a move returns to the previous screen");
+    expect(moved && r.d->screen() == menu, "back_returns: back() on THEMES (its back block) returns to the menu");
 }
 
 // To the built-in Codex by the bars' go:codex block.
@@ -171,19 +176,89 @@ static void hold_ring_then_way_out() {
            std::string("hold_ring_then_way_out: at 3000 ms the way out moves to the built-in menu (") + (haveEx ? "from the example theme" : "built-in") + ")");
 }
 
+// A still hold on a blank point keeps the ring through 4 px of drift and hides it on the lift. Then on a Codex row, where a
+// lift within v2touch::SLOP_PX taps the row: 4 px of drift still taps it (Detail), 8 px sideways is no tap (no drag either,
+// so the way out stays armed and the ring shows).
 static void hold_drift_no_tap() {
-    Rig r;
-    const Pt p = blank(B, B.start);
-    const int start = r.d->screen();
-    bool calm = true, ringMid = false;
-    for (uint32_t ms = 0; ms <= 2000; ms += 20) {
-        const int dx = (ms / 20) % 2 ? 4 : 0, dy = (ms / 40) % 2 ? 4 : 0;
-        calm &= r.d->step(r.now + ms, true, p.x + dx, p.y + dy) == v2try::R_NONE;
-        if (ms == 1500) ringMid = r.d->ringShown();
+    {   Rig r;
+        const Pt p = blank(B, B.start);
+        const int start = r.d->screen();
+        bool calm = true, ringMid = false;
+        for (uint32_t ms = 0; ms <= 2000; ms += 20) {
+            const int dx = (ms / 20) % 2 ? 4 : 0, dy = (ms / 40) % 2 ? 4 : 0;
+            calm &= r.d->step(r.now + ms, true, p.x + dx, p.y + dy) == v2try::R_NONE;
+            if (ms == 1500) ringMid = r.d->ringShown();
+        }
+        calm &= r.d->step(r.now + 2020, false, -1, -1) == v2try::R_NONE;
+        expect(p.x >= 0 && calm && ringMid && !r.d->ringShown() && r.d->screen() == start,
+               "hold_drift_no_tap: a 2 s hold with 4 px drift on a blank point: no move, the ring hidden after the lift");
     }
-    calm &= r.d->step(r.now + 2020, false, -1, -1) == v2try::R_NONE;
-    expect(p.x >= 0 && calm && ringMid && !r.d->ringShown() && r.d->screen() == start,
-           "hold_drift_no_tap: a 2 s hold with 4 px drift: no move, no device action, the ring hidden after the lift");
+    for (int drift : {4, 8}) {
+        Rig r;
+        const bool there = toCodex(r);
+        const v2theme::Block* l = listOf(B, r.d->screen());
+        const int x = l ? l->r.x + 100 : 0, y = l ? l->r.y + l->rowH / 2 : 0;
+        bool calm = true, ringMid = false;
+        for (uint32_t ms = 0; ms <= 2000; ms += 20) {
+            calm &= r.d->step(r.now + ms, true, x + ((ms / 20) % 2 ? drift : 0), y) == v2try::R_NONE;
+            if (ms == 1500) ringMid = r.d->ringShown();
+        }
+        const Result lift = r.d->step(r.now + 2020, false, -1, -1);
+        if (drift == 4)
+            expect(there && l && calm && lift == v2try::R_MOVED && B.wraps(r.d->screen()) == v2theme::C_DETAIL,
+                   "hold_drift_no_tap: a 2 s hold on a Codex row with 4 px drift is a row tap on the lift (within the slop)");
+        else
+            expect(there && l && calm && ringMid && lift == v2try::R_NONE && !r.d->ringShown() && r.d->screen() == B.screenFor(v2theme::C_CODEX),
+                   "hold_drift_no_tap: 8 px sideways drift on a Codex row: no tap on the lift, the ring shown then hidden");
+    }
+}
+
+// Paging Try it carries out (the list offset) is not a device action: R_NONE, the first row moves by a page.
+static void paging_is_not_device() {
+    Rig r;
+    const bool there = toCodex(r);
+    const int cx = r.d->screen(), first = r.d->firstRow();
+    int nb = -1;
+    for (int i = 0; i < B.screens[cx].n; ++i) if (blk(B, cx, i).tap.kind == v2nav::ACT_PAGE && blk(B, cx, i).tap.arg) nb = i;
+    const Result res = nb >= 0 ? r.tap(centre(blk(B, cx, nb).r)) : v2try::R_DEVICE;
+    expect(there && res == v2try::R_NONE && r.d->firstRow() > first && r.d->screen() == cx,
+           "paging_is_not_device: Codex page:next pages the list (" + std::to_string(first) + " -> " + std::to_string(r.d->firstRow()) + ") and is R_NONE");
+}
+
+// back() is the screen's back block: none on the built-in Scan (canBack false, back() does nothing); the example's About
+// returns to the menu; Detail's BACK is v1's Back (the router returns to Codex with its list offset).
+static void back_block_only() {
+    {   Rig r;
+        const int s = r.d->screen();
+        const bool can = r.d->canBack();
+        r.d->back();
+        expect(!can && r.d->screen() == s, "back_block_only: the built-in Scan has no back block: canBack false, back() stays");
+    }
+    if (haveEx) {
+        Rig r(&EX, &EXA.view);
+        int about = -1;
+        for (int i = 0; i < EX.nScreens; ++i) if (!strcmp(EX.screens[i].id, "about")) about = i;
+        const int menu = EX.screenFor(v2theme::C_MENU);
+        r.tap(centre(blk(EX, EX.start, blockWith(EX, EX.start, v2nav::ACT_MENU)).r));
+        r.tap(centre(blk(EX, menu, blockWith(EX, menu, v2nav::ACT_GO, about)).r));
+        const bool at = r.d->screen() == about, can = r.d->canBack();
+        r.d->back();
+        expect(at && can && r.d->screen() == menu, "back_block_only: the example's About back block returns to the menu");
+    } else expect(false, "back_block_only: blocks-demo loads");
+    {   Rig r;
+        const bool there = toCodex(r);
+        const int cx = r.d->screen();
+        int nb = -1;
+        for (int i = 0; i < B.screens[cx].n; ++i) if (blk(B, cx, i).tap.kind == v2nav::ACT_PAGE && blk(B, cx, i).tap.arg) nb = i;
+        if (nb >= 0) r.tap(centre(blk(B, cx, nb).r));
+        const int paged = r.d->firstRow();
+        const v2theme::Block* l = listOf(B, cx);
+        if (l) r.tap(l->r.x + 100, l->r.y + l->rowH / 2);
+        const bool detail = B.wraps(r.d->screen()) == v2theme::C_DETAIL, can = r.d->canBack();
+        r.d->back();
+        expect(there && paged > 0 && detail && can && r.d->screen() == cx && r.d->firstRow() == paged,
+               "back_block_only: Detail's back returns to Codex at the same list offset (" + std::to_string(paged) + ")");
+    }
 }
 
 static void device_action_announced() {
@@ -321,6 +396,8 @@ int main(int, char** argv) {
     row_tap_opens_detail();
     hold_ring_then_way_out();
     hold_drift_no_tap();
+    paging_is_not_device();
+    back_block_only();
     device_action_announced();
     no_press_carries_over();
     bridge_chip_tap_and_hold();

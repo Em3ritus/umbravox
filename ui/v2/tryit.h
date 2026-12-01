@@ -90,6 +90,7 @@ inline const char* noteFor(const uieng::Hit& h) {
         "close this alert",                            // AlertClose
         "dismiss the alert",                           // AlertDismiss
     };
+    // AlertDismiss must stay uieng::Action's last value for this to cover a new one (layout_engine.h is firmware: no sentinel).
     static_assert(sizeof kAction / sizeof kAction[0] == (size_t)uieng::Action::AlertDismiss + 1, "one note per uieng::Action");
     const int a = (int)h.action;
     if (a >= 0 && a < (int)(sizeof kAction / sizeof kAction[0])) return kAction[a];
@@ -170,20 +171,37 @@ public:
         return 0;
     }
 
-    // A back block's tap: v1's Back on Detail (the router returns to the list it came from), else the runner's history.
+    // The current screen has a shown back block (the board has no other way back; the page offers Back only then).
+    bool canBack() const { int p; return backPayload(p); }
+    // That back block's tap, as the board runs it: tapHit (the runner's history, or v1's Back on Detail), its v1 hit
+    // through the router and the adapter's cases (a v1 Nav to Files resets the list offset), then a loop pass to follow.
+    // Nothing without a back block.
     void back() {
-        if (r_->theme().wraps(r_->screen()) == v2theme::C_DETAIL) {
-            router_.setScreen(nav_);
-            router_.dispatch(uieng::Hit{"v2-back", {}, uieng::Action::Back, 0, nullptr, "v2 action"});
-            nav_ = router_.screen();
-        } else {
-            r_->back();
-        }
-        pending_.cancel(); q_.navigate();   // as the adapter after a "v2" tap that moved
+        int payload;
+        if (!backPayload(payload)) return;
+        pal::setTheme(palette_);
+        const v2theme::Theme* t = &r_->theme();
+        const int s = r_->screen();
+        uieng::Hit out{};
+        const bool have = r_->tapHit(payload, ctx(), out);
+        if (r_->screen() != s || &r_->theme() != t) { pending_.cancel(); q_.navigate(); }   // as dispatch after a "v2" move
+        if (have) apply(out);
         pass(lastNow_, false, -1, -1);
     }
 
 private:
+    // The runner's hit-list payload of the current screen's shown back block (topmost first, as a tap would find it).
+    bool backPayload(int& payload) const {
+        uieng::HitList h;
+        h.count = 0;
+        r_->hits(h, false);
+        const v2theme::Screen& sc = r_->theme().screens[r_->screen()];
+        for (int i = 0; i < h.count; ++i) {
+            const int b = h.items[i].payload & 0xFF;
+            if (b < sc.n && r_->theme().blocks[sc.first + b].tap.kind == v2nav::ACT_BACK) { payload = h.items[i].payload; return true; }
+        }
+        return false;
+    }
     static constexpr uieng::Hit kNoHit{"", {0, 0, 0, 0}, uieng::Action::OrientToggle, 0, nullptr, ""};
 
     // device/v2dev.cpp Live::ctx(): the chrome, the current engine screen's scene only, omenOffset; the runner adds its own
@@ -319,7 +337,8 @@ private:
         const uinav::Screen before = nav_;
         nav_ = router_.screen();
         using A = uieng::Action;
-        auto page = [&](int total, int per) { if (per > 0) scroll_ = uiproj::pageOffset(total, scroll_ + (hit.payload < 0 ? -per : per), per); };
+        bool done = false;   // carried out here (the list offset): not a device action
+        auto page = [&](int total, int per) { done = true; if (per > 0) scroll_ = uiproj::pageOffset(total, scroll_ + (hit.payload < 0 ? -per : per), per); };
         const int per = r_->listRows();
         switch (hit.action) {
         case A::Nav: if (nav_ == uinav::Screen::Files) scroll_ = 0; break;   // ui::filesEnter (R_DEVICE: the card is not listed)
@@ -338,7 +357,7 @@ private:
         }
         lastHit_ = hit;
         if (hit.key) { snprintf(lastKey_, sizeof lastKey_, "%s", hit.key); lastHit_.key = lastKey_; }
-        if (nav_ == before) device_ = true;   // nothing moved by the router: the board does the rest
+        if (nav_ == before && !done) device_ = true;   // nothing moved by the router and nothing done here: the board does the rest
     }
 
     const v2theme::Theme* t_ = nullptr;
