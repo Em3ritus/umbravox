@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>UMBRAVOX theme viewer (Waveshare 2.0)</title>
+<title>UMBRAVOX theme editor (Waveshare 2.0)</title>
 <link rel="stylesheet" href="../designer.css">
 <link rel="stylesheet" href="./v2.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><a href="../../" class="logo">UMBRAVOX</a><span class="tag">theme viewer, Waveshare 2.0 themes</span></div>
+  <div class="brand"><a href="../../" class="logo">UMBRAVOX</a><span class="tag">theme editor, Waveshare 2.0 themes</span></div>
   <nav class="steps"><a class="step" href="../">Back to the designer</a></nav>
 </header>
 <main>
-  <h1>Look at a theme</h1>
-  <p class="lede">Open a theme folder or a zip, or start from the built-in. The page asks the device's own loader whether it accepts the theme, then draws every screen with the device's own code. Nothing here edits or saves.</p>
+  <h1>Edit a theme</h1>
+  <p class="lede">Open a theme folder or a zip, or start from the built-in. The page asks the device's own loader whether it accepts the theme and draws every screen with the device's own code. Click a block to move or resize it; the loader judges each change and a change that makes the theme worse is undone. Nothing is saved in the browser yet: download the zip to keep your work.</p>
 
   <section class="card">
     <div class="row">
@@ -39,7 +39,21 @@
       <div>
         <div class="cardhead"><h3 id="shown">Screen</h3>
           <label class="mini">Palette <select id="palette"></select></label></div>
-        <canvas id="view" class="v2view" width="480" height="320" aria-label="The selected screen as the device draws it"></canvas>
+        <div class="row tools" role="toolbar" aria-label="Edit the selected block">
+          <button type="button" class="btn small" id="undo" disabled>Undo</button>
+          <button type="button" class="btn small" id="redo" disabled>Redo</button>
+          <button type="button" class="btn small" id="forward" disabled title="Bring forward (Page Up)">Forward</button>
+          <button type="button" class="btn small" id="back" disabled title="Send back (Page Down)">Back</button>
+          <button type="button" class="btn small" id="dup" disabled>Duplicate</button>
+          <button type="button" class="btn small" id="del" disabled title="Delete (Delete key)">Delete</button>
+          <button type="button" class="btn small go" id="download" disabled>Download zip</button>
+        </div>
+        <div class="v2host" id="host">
+          <canvas id="view" class="v2view" width="480" height="320" aria-label="The selected screen as the device draws it"></canvas>
+          <div class="v2overlay" id="overlay"></div>
+        </div>
+        <p id="editstatus" class="msg" role="status"></p>
+        <p id="dlnote" class="msg tiny"></p>
         <table class="meter" aria-label="Speed meter for the selected screen">
           <thead><tr><th></th><th>Cost</th><th>Budget</th></tr></thead>
           <tbody>

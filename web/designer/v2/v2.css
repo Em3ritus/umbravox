@@ -1,4 +1,4 @@
-/* The v2 viewer: only what designer.css does not already give. */
+/* The v2 editor: only what designer.css does not already give. */
 .card .btn input{display:none}
 .verdict{margin:12px 0 0; font-size:15px; color:var(--violet-hi)}
 .verdict.ok{color:var(--green)} .verdict.bad{color:var(--red)}
@@ -21,3 +21,20 @@
 .themehead{margin:0 0 12px; font-size:20px; color:var(--violet-hi); overflow-wrap:anywhere}
 .problemhead{margin:12px 0 4px; font-size:15px; color:var(--red)}
 .problems{margin:0; padding:0 0 0 18px; font:13px/1.5 ui-monospace,monospace; overflow-wrap:anywhere}
+
+.tools{margin:0 0 10px}
+.v2host{position:relative; width:960px; max-width:100%}
+.v2host .v2view{width:100%}
+.v2overlay{position:absolute; inset:0; touch-action:none}
+.v2overlay .box{position:absolute; border:1px solid transparent; cursor:move}
+.v2overlay .box:hover{border-color:rgba(214,188,255,.6)}
+.v2overlay .box.sel{border-color:var(--green); box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+.v2overlay .box.locked{cursor:not-allowed; border-style:dashed}
+.v2overlay .box:focus-visible{outline:2px solid var(--violet-hi); outline-offset:1px}
+.v2overlay .handle{position:absolute; width:9px; height:9px; margin:-5px 0 0 -5px; background:var(--green); border:1px solid #000}
+.v2overlay .handle.nw{left:0; top:0; cursor:nwse-resize} .v2overlay .handle.n{left:50%; top:0; cursor:ns-resize}
+.v2overlay .handle.ne{left:100%; top:0; cursor:nesw-resize} .v2overlay .handle.e{left:100%; top:50%; cursor:ew-resize}
+.v2overlay .handle.se{left:100%; top:100%; cursor:nwse-resize} .v2overlay .handle.s{left:50%; top:100%; cursor:ns-resize}
+.v2overlay .handle.sw{left:0; top:100%; cursor:nesw-resize} .v2overlay .handle.w{left:0; top:50%; cursor:ew-resize}
+.v2overlay .guide{position:absolute; background:var(--amber); pointer-events:none}
+.v2overlay .guide.gx{top:0; bottom:0; width:1px} .v2overlay .guide.gy{left:0; right:0; height:1px}

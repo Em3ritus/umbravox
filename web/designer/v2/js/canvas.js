@@ -1,0 +1,145 @@
+// Designer 2.0 stage (b2a): the canvas overlay. The device's code paints the screen; one page element per block sits on top
+// (positioned in percent of the 480x320 picture, so it follows any size the canvas is shown at). Text from the theme is
+// never put in the page except through textContent.
+import { dragRect, clientToLogical, nudge } from './snap.js';
+
+const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+const W = 480, H = 320;
+
+// What the overlay draws: one box per block, in block order (later = on top).
+export function overlayModel(blocks, selected) {
+  return blocks.map((b, i) => ({
+    i, rect: [b.x, b.y, b.w, b.h], locked: !!b.locked, selected: i === selected,
+    handles: i === selected && !b.locked, label: `block ${i + 1}`,
+  }));
+}
+
+// Whether "Download zip" is on: the device's loader accepts the theme and the meter calls no screen too slow.
+export function downloadGate(result, statuses) {
+  if (!result.ok) return { ok: false, why: 'The device would refuse this theme. Fix the problems listed first.' };
+  if (statuses.includes('red')) return { ok: false, why: 'A screen is too slow for the device (see the meter).' };
+  return { ok: true, why: '' };
+}
+
+// hooks: screen() the shown screen's index; frame() redraw the picture only; refresh() redraw everything (lists, meter,
+// problems); status(text); changed() the selection or the edit state changed.
+export function attach(host, canvas, ed, hooks) {
+  const overlay = host.querySelector('.v2overlay');
+  const ctl = new AbortController(), on = (t, ev, fn) => t.addEventListener(ev, fn, { signal: ctl.signal });
+  let sel = null, drag = null;
+
+  const pct = (v, n) => `${(v / n) * 100}%`;
+  const blocks = () => ed.blocks(hooks.screen());
+  const mk = (cls) => { const e = document.createElement('div'); e.className = cls; return e; };
+
+  function render(guides) {
+    overlay.replaceChildren();
+    const bl = blocks();
+    if (sel !== null && !bl[sel]) sel = null;
+    for (const m of overlayModel(bl, sel)) {
+      const e = mk('box' + (m.selected ? ' sel' : '') + (m.locked ? ' locked' : ''));
+      e.style.left = pct(m.rect[0], W); e.style.top = pct(m.rect[1], H);
+      e.style.width = pct(m.rect[2], W); e.style.height = pct(m.rect[3], H);
+      e.tabIndex = 0; e.dataset.i = m.i;
+      e.setAttribute('role', 'button');
+      e.setAttribute('aria-label', m.locked ? `${m.label}, from a set: edit it in the set` : m.label);
+      e.title = m.locked ? 'From a set: edit it in the set.' : m.label;
+      if (m.handles) for (const h of HANDLES) { const d = mk('handle ' + h); d.dataset.h = h; e.append(d); }
+      overlay.append(e);
+    }
+    for (const x of (guides && guides.x) || []) { const g = mk('guide gx'); g.style.left = pct(x, W); overlay.append(g); }
+    for (const y of (guides && guides.y) || []) { const g = mk('guide gy'); g.style.top = pct(y, H); overlay.append(g); }
+  }
+
+  function select(k) {
+    sel = k;
+    render();
+    if (k !== null) { const e = overlay.querySelector(`.box[data-i="${k}"]`); if (e) e.focus({ preventScroll: true }); }
+    hooks.changed();
+  }
+
+  const point = (e) => clientToLogical(e.clientX, e.clientY, canvas.getBoundingClientRect());
+
+  on(overlay, 'pointerdown', (e) => {
+    const box = e.target.closest && e.target.closest('.box');
+    if (!box) { select(null); return; }
+    const k = +box.dataset.i, b = blocks()[k];
+    if (sel !== k) select(k);
+    if (!b || b.locked) { hooks.status(b && b.locked ? 'This block comes from a set: edit it in the set.' : ''); return; }
+    const h = e.target.dataset && e.target.dataset.h;
+    drag = { k, mode: h || 'move', start: [b.x, b.y, b.w, b.h], pt: point(e) };
+    ed.beginDrag();
+    overlay.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+
+  on(overlay, 'pointermove', (e) => {
+    if (!drag) return;
+    const p = point(e), bl = blocks();
+    const others = bl.filter((_, i) => i !== drag.k).map((b) => [b.x, b.y, b.w, b.h]);
+    const r = dragRect(drag.start, drag.mode, p[0] - drag.pt[0], p[1] - drag.pt[1], others);
+    const res = ed.setRect(hooks.screen(), drag.k, r.rect);
+    hooks.status(res.ok ? '' : res.reason);
+    hooks.frame();
+    render(r.guides);
+  });
+
+  function finish(abort) {
+    if (!drag) return;
+    drag = null;
+    if (abort) ed.abortDrag(); else ed.endDrag();
+    hooks.refresh();
+  }
+  on(overlay, 'pointerup', () => finish(false));
+  on(overlay, 'pointercancel', () => finish(true));
+
+  // The block at the same place in its file after an edit that moved or copied an item (item or child shifted by d).
+  const follow = (b, d) => blocks().findIndex((c) => (b.child >= 0 ? c.item === b.item && c.child === b.child + d && c.group === b.group : c.item === b.item + d && c.child === b.child));
+
+  function act(name) {
+    if (sel === null) return;
+    const b = blocks()[sel], s = hooks.screen();
+    if (!b) return;
+    let r, next = sel;
+    if (name === 'del') { r = ed.remove(s, sel); next = null; }
+    else if (name === 'forward') { r = ed.move(s, sel, 1); if (r.ok) next = Math.max(0, follow(b, 1)); }
+    else if (name === 'back') { r = ed.move(s, sel, -1); if (r.ok) next = Math.max(0, follow(b, -1)); }
+    else if (name === 'dup') { r = ed.duplicate(s, sel); if (r.ok) next = Math.max(0, follow(b, 1)); }
+    else return;
+    hooks.status(r.ok ? '' : r.reason);
+    if (r.ok) { sel = next; hooks.refresh(); select(next); }
+  }
+
+  on(overlay, 'keydown', (e) => {
+    if (e.key === 'Escape') { if (drag) finish(true); else select(null); e.preventDefault(); return; }
+    const box = e.target.closest && e.target.closest('.box');
+    if (!box) return;
+    const k = +box.dataset.i;
+    if (sel !== k) { sel = k; render(); }
+    const b = blocks()[k];
+    const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (arrows) {
+      e.preventDefault();
+      if (!b || b.locked) { hooks.status('This block comes from a set: edit it in the set.'); return; }
+      const step = e.shiftKey ? 4 : 1;
+      const r = ed.setRect(hooks.screen(), k, nudge([b.x, b.y, b.w, b.h], arrows[0] * step, arrows[1] * step));
+      hooks.status(r.ok ? '' : r.reason);
+      hooks.refresh(); select(k);
+    } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); act('del'); }
+    else if (e.key === 'PageUp') { e.preventDefault(); act('forward'); }
+    else if (e.key === 'PageDown') { e.preventDefault(); act('back'); }
+  });
+  on(overlay, 'focusin', (e) => {
+    const box = e.target.closest && e.target.closest('.box');
+    if (box && sel !== +box.dataset.i) { sel = +box.dataset.i; render(); const f = overlay.querySelector(`.box[data-i="${sel}"]`); if (f) f.focus({ preventScroll: true }); hooks.changed(); }
+  });
+
+  render();
+  return {
+    render: () => render(),
+    select,
+    act,
+    selected: () => { const b = sel === null ? null : blocks()[sel]; return b ? { k: sel, locked: !!b.locked } : null; },
+    destroy: () => { ctl.abort(); overlay.replaceChildren(); },
+  };
+}
