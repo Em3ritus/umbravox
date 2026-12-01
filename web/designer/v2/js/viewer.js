@@ -21,13 +21,24 @@ const verdict = (text, cls) => { const e = $('verdict'); e.textContent = text; e
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const heading = (text) => { $('themehead').textContent = text || ''; };
 const palette = () => +$('palette').value || 0;
+const mode = () => ($('modewrap').hidden ? '' : $('mode').value);
+let modeFor = null;                                  // the screen id the mode box was built for
+function syncMode() {                                // the box lists the screen's modes; a different screen resets it to As sampled
+  const ms = v2 && theme && theme.screens[sel] ? v2.modes(sel) : [], id = theme && theme.screens[sel] ? theme.screens[sel].id : null;
+  const box = $('mode'), keep = id === modeFor ? box.value : '';
+  box.replaceChildren();
+  const o0 = el('option', '', 'As sampled'); o0.value = ''; box.append(o0);
+  for (const m of ms) { const o = el('option', '', m); o.value = m; box.append(o); }
+  box.value = ms.includes(keep) ? keep : '';
+  modeFor = id; $('modewrap').hidden = ms.length === 0;
+}
 
 function showIgnored(list) {
   $('ignored').textContent = list.length ? `Ignored (not part of a theme): ${list.join(', ')}` : '';
 }
 
 function drawFrame() {                               // the picture only (cheap enough for every drag step)
-  const img = v2.render(sel, palette());
+  const img = v2.renderMode(sel, palette(), mode());
   const g = $('view').getContext('2d');
   if (img) g.putImageData(img, 0, 0); else g.clearRect(0, 0, 480, 320);
   drawRow();
@@ -35,6 +46,7 @@ function drawFrame() {                               // the picture only (cheap 
 
 function drawSelected() {
   const pal = palette(), s = theme.screens[sel];
+  syncMode();
   $('shown').textContent = s.id;
   drawFrame();
   const m = v2.meter(sel, pal);
@@ -250,7 +262,7 @@ function buildPanelNow() {
   const model = { title: b.label, note: 'Blank removes the key (the device default). Enter or leaving the field applies it.', locked: false,
     fields: fieldsFor(item.type, item), art: listed(parsed('theme.json'), 'art'), fonts: listed(parsed('theme.json'), 'fonts'),
     palette: v2.roleColours(palette()),              // the roles as the preview palette paints them (the swatches follow the picker)
-    ctx: { screens: theme.screens.map((x) => x.id), engine: (({ engine }) => (typeof engine === 'string' ? engine : undefined))(parsed(at.path) || {}) } };
+    ctx: { screens: theme.screens.map((x) => x.id), modes: v2.modes(sel), engine: (({ engine }) => (typeof engine === 'string' ? engine : undefined))(parsed(at.path) || {}) } };
   const k = s.k, scr = sel, want = focusKey; focusKey = null;
   model.tapOptions = (key) => ed.tapOptions(scr, k, key);
   renderPanel(host, model, (key, value) => {
@@ -269,7 +281,7 @@ function drawRow() {                                 // the list's first row, cr
   if (!rowOverlay || !v2) return;
   const s = overlay && overlay.selected(), b = s && ed ? ed.blocks(sel)[s.k] : null;
   if (!b) return;
-  const c = $('rowview'), g = c.getContext('2d'), img = v2.render(sel, palette());
+  const c = $('rowview'), g = c.getContext('2d'), img = v2.renderMode(sel, palette(), mode());
   if (c.width !== rowSize.w || c.height !== rowSize.h) { c.width = rowSize.w; c.height = rowSize.h; }
   if (img) g.putImageData(img, -b.x, -b.y, b.x, b.y, rowSize.w, rowSize.h); else g.clearRect(0, 0, c.width, c.height);
 }
@@ -445,6 +457,7 @@ let forceJson = false;
 
 const hooks = {
   screen: () => sel,
+  shown: () => (mode() && v2 ? v2.shown(sel, palette(), mode()) : []),
   frame: () => drawFrame(),
   refresh: () => refresh(),
   status: (t) => { $('editstatus').textContent = t; },
@@ -525,6 +538,7 @@ async function boot() {
   v2 = createV2(await factory());
   const sel_ = $('palette');
   v2.palettes().forEach((n, i) => { const o = el('option', '', n); o.value = i; sel_.append(o); });
+  $('mode').addEventListener('change', () => { if (theme) { drawFrame(); if (overlay) overlay.render(); } });
   sel_.addEventListener('change', () => { if (theme) { buildList(); drawSelected(); updateTools(); } });
   $('builtin').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../builtin/', import.meta.url).href); if (current()) show(m, []); }));
   $('blank').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../blank/', import.meta.url).href); if (current()) show(m, []); }));

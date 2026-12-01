@@ -108,3 +108,10 @@ test('cell panel: fields from CELL_PROPS; field, when and before suggest the lis
   assert.deepEqual(sug('when'), ['name', '!name', 'hidden', '!hidden']);
   assert.deepEqual(sug('ink'), []);
 });
+
+test('task 7: shown[i] === false marks a row hidden; selectable still', () => {
+  const m = overlayModel([B(0), B(30)], 1, [true, false]);
+  assert.deepEqual(m.map((b) => b.hidden), [false, true]);
+  assert.equal(m[1].handles, true);
+  assert.ok(overlayModel([B(0)], null).every((b) => b.hidden === false));
+});

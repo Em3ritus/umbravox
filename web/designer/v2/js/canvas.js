@@ -7,9 +7,9 @@ const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const W = 480, H = 320;
 
 // What the overlay draws: one box per block, in block order (later = on top).
-export function overlayModel(blocks, selected) {
+export function overlayModel(blocks, selected, shown = []) {
   return blocks.map((b, i) => ({
-    i, rect: [b.x, b.y, b.w, b.h], locked: !!b.locked, set: typeof b.set === 'string' ? b.set : null, why: b.lockReason || '', selected: i === selected,
+    i, rect: [b.x, b.y, b.w, b.h], locked: !!b.locked, set: typeof b.set === 'string' ? b.set : null, why: b.lockReason || '', selected: i === selected, hidden: shown[i] === false,
     handles: i === selected && !b.locked, label: b.label || `block ${i + 1}`,
   }));
 }
@@ -60,8 +60,8 @@ export function attach(host, canvas, ed, hooks) {
     overlay.replaceChildren();
     const bl = blocks();
     if (sel !== null && !bl[sel]) sel = null;
-    for (const m of overlayModel(bl, sel)) {
-      const e = mk('box' + (m.selected ? ' sel' : '') + (m.set ? ' fromset' : '') + (m.locked ? ' locked' : ''));
+    for (const m of overlayModel(bl, sel, hooks.shown ? hooks.shown() : [])) {
+      const e = mk('box' + (m.selected ? ' sel' : '') + (m.set ? ' fromset' : '') + (m.locked ? ' locked' : '') + (m.hidden ? ' hidden' : ''));
       const z = size();
       e.style.left = pct(m.rect[0], z.w); e.style.top = pct(m.rect[1], z.h);
       e.style.width = pct(m.rect[2], z.w); e.style.height = pct(m.rect[3], z.h);

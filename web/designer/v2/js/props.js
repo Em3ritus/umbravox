@@ -152,7 +152,7 @@ export function suggestions(type, entry, ctx = {}) {
     return [...SUGGEST.action.filter((a) => a !== 'open' && a !== 'select'), ...(ctx.screens || []).filter((s) => s !== 'detail').map((s) => `go:${s}`)];
   }
   if (entry.key === 'ink' && entry.kind === 'colour') return ctx.engine === 'detail' ? ['band'] : [];   // band: only on the detail screen
-  if (entry.key === 'when') return (SUGGEST.mode[ctx.engine] || []).flatMap((m) => [m, '!' + m]);
+  if (entry.key === 'when') return (ctx.modes || SUGGEST.mode[ctx.engine] || []).flatMap((m) => [m, '!' + m]);
   return [];
 }
 

@@ -134,3 +134,5 @@
 .rowcard[hidden], #rowedit[hidden]{display:none}
 .rowhost{margin:8px 0}
 .rowhost .v2view{width:100%; aspect-ratio:auto; height:auto}
+.v2overlay .box.hidden{opacity:.35}
+#modewrap[hidden]{display:none}

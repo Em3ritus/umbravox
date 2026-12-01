@@ -213,3 +213,11 @@ test('CELL_PROPS: the keys docs/v2/format.md names for a row cell, in the entry 
   assert.deepEqual(names(CELL_PROPS), 'field when skip_first ink off scale fit wrap align before gap'.split(' ').sort());
   assert.equal(new Set(names(CELL_PROPS)).size, CELL_PROPS.length);
 });
+
+// ---- task 7: modes ----
+import { suggestions as sugg7 } from '../v2/js/props.js';
+test('when suggestions come from the screen\'s modes (ctx.modes), each with its ! form', () => {
+  const when = PROPS.text.find((x) => x.key === 'when');
+  assert.deepEqual(sugg7('text', when, { modes: ['omens.detail'] }), ['omens.detail', '!omens.detail']);
+  assert.deepEqual(sugg7('text', when, { modes: [], engine: 'omens' }), []);
+});
