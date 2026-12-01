@@ -1,0 +1,22 @@
+{
+  "engine": "aspect",
+  "bg": "void",
+  "blocks": [
+    {
+      "include": "bar"
+    },
+    {
+      "type": "text",
+      "rect": [
+        8,
+        0,
+        300,
+        44
+      ],
+      "text": "ASPECT",
+      "fit": 2,
+      "align": "left",
+      "ink": "bright"
+    }
+  ]
+}

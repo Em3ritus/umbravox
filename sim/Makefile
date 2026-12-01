@@ -143,7 +143,7 @@ test_v2_assets: test_v2_assets.cpp v2_min_fixture.h artfix.h fontfix.h ../ui/v2/
 
 V2_FRAME_DEPS = v2_frames.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/v2/compose.h ../ui/v2/draw.h $(V2_SRC) ../ui/v2/assets.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/themelayout.cpp $(PAL_DEPS)
 V2_FRAME_SRC = $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS)
-test_v2_example: test_v2_example.cpp $(V2_FRAME_DEPS) $(wildcard ../docs/v2/examples/blocks-demo/*.json ../docs/v2/examples/blocks-demo/*/*.json)
+test_v2_example: test_v2_example.cpp $(V2_FRAME_DEPS) $(wildcard ../docs/v2/examples/blocks-demo/*.json ../docs/v2/examples/blocks-demo/*/*.json ../docs/v2/examples/blank/*.json ../docs/v2/examples/blank/*/*.json)
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_example.cpp $(V2_FRAME_SRC) -lm
 
 # Owner previews (not a test): ./v2_png <themeDir> <screenId> <out.png> [--theme N]

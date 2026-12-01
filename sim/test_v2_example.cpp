@@ -154,6 +154,28 @@ int main(int, char** argv) {
         every &= f.size() == 480u * 320u && lit > 0;
     }
     expect(every, "example_every_screen_renders");
+    // Designer 2.0 stage (c1): the plain blank theme loads strictly, every screen reachable, eight distinct Menu buttons.
+    {   v2frames::Dir bdir{(slash == std::string::npos ? std::string(".") : self.substr(0, slash)) + "/../docs/v2/examples/blank"};
+        Theme B;
+        char bwhy[96] = "";
+        const bool bok = load(v2frames::dirSource(bdir), B, scratch.data(), scratch.size(), bwhy, sizeof bwhy);
+        expect(bok, std::string("blank_loads: strict (") + bwhy + ")");
+        if (bok) {
+            expect(!strcmp(B.name, "BLANK") && v2nav::unreachable(B) == -1, "blank_loads: name, every screen reachable");
+            expect(B.nScreens == 11 && B.start == B.screenFor(C_SCAN) && B.menu == B.screenFor(C_MENU), "blank_shape: 11 engine screens, start scan, menu menu");
+            int seen[16], n = 0; bool distinct = true;
+            const int m = B.menu;
+            for (int i = 0; i < B.screens[m].n; ++i) {
+                const Block& b = B.blocks[B.screens[m].first + i];
+                if (b.type != B_BUTTON || b.tap.kind != v2nav::ACT_GO) continue;   // the bar's BACK is not a go: button
+                const int t = v2nav::target(B, m, b.tap);
+                for (int k = 0; k < n; ++k) distinct &= seen[k] != t;
+                distinct &= t >= 0 && t != m && b.r.w >= 44 && b.r.h >= 44;
+                if (n < 16) seen[n++] = t;
+            }
+            expect(n == 8 && distinct, "blank_menu: eight buttons, each leads to a different screen, each at least 44x44");
+        }
+    }
     v2assets::release(L, &free);
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

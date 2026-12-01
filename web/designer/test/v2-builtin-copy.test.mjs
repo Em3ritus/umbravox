@@ -35,3 +35,13 @@ test('site copy loads and renders to the goldens\' builtin FNVs', () => {
     assert.equal(fnv(fb(i, g.palette)), g.themes.builtin[id].fnv, id);
   }
 });
+
+test('site copy has the blank theme (designer/v2/blank/) beside the built-in, and the page wires its button', () => {
+  const copy = walk(path.join(tmp, 'designer/v2/blank'));
+  const src = walk(path.join(ROOT, 'docs/v2/examples/blank'));
+  assert.ok(copy['theme.json'], 'theme.json');
+  assert.deepEqual(Object.keys(copy), Object.keys(src));
+  assert.equal(loadFiles(copy).ok, 1);
+  assert.match(fs.readFileSync(path.join(ROOT, 'web/designer/v2/index.html'), 'utf8'), /id="blank"/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'web/designer/v2/js/viewer.js'), 'utf8'), /\$\('blank'\)[\s\S]{0,200}\.\.\/blank\//);
+});

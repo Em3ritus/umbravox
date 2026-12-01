@@ -1,0 +1,22 @@
+{
+  "engine": "mesh",
+  "bg": "void",
+  "blocks": [
+    {
+      "include": "bar"
+    },
+    {
+      "type": "text",
+      "rect": [
+        8,
+        0,
+        300,
+        44
+      ],
+      "text": "MESH",
+      "fit": 2,
+      "align": "left",
+      "ink": "bright"
+    }
+  ]
+}

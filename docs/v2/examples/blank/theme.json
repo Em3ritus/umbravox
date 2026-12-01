@@ -1,0 +1,24 @@
+{
+  "format": 2,
+  "board": "waveshare35",
+  "name": "BLANK",
+  "author": "UMBRAVOX",
+  "start": "scan",
+  "menu": "menu",
+  "sets": [
+    "bar"
+  ],
+  "screens": [
+    "scan",
+    "domain",
+    "codex",
+    "menu",
+    "mesh",
+    "omens",
+    "echoes",
+    "attune",
+    "aspect",
+    "detail",
+    "files"
+  ]
+}

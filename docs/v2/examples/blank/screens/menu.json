@@ -1,0 +1,158 @@
+{
+  "engine": "menu",
+  "bg": "void",
+  "blocks": [
+    {
+      "include": "bar"
+    },
+    {
+      "type": "text",
+      "rect": [
+        8,
+        0,
+        300,
+        44
+      ],
+      "text": "MENU",
+      "fit": 2,
+      "align": "left",
+      "ink": "bright"
+    },
+    {
+      "type": "button",
+      "rect": [
+        8,
+        60,
+        108,
+        92
+      ],
+      "label": "CODEX",
+      "bg": "panel",
+      "edge": "edgeLit",
+      "ink": "bright",
+      "pressed": {
+        "bg": "edge"
+      },
+      "on_tap": "go:codex"
+    },
+    {
+      "type": "button",
+      "rect": [
+        126,
+        60,
+        108,
+        92
+      ],
+      "label": "DOMAIN",
+      "bg": "panel",
+      "edge": "edgeLit",
+      "ink": "bright",
+      "pressed": {
+        "bg": "edge"
+      },
+      "on_tap": "go:domain"
+    },
+    {
+      "type": "button",
+      "rect": [
+        244,
+        60,
+        108,
+        92
+      ],
+      "label": "MESH",
+      "bg": "panel",
+      "edge": "edgeLit",
+      "ink": "bright",
+      "pressed": {
+        "bg": "edge"
+      },
+      "on_tap": "go:mesh"
+    },
+    {
+      "type": "button",
+      "rect": [
+        362,
+        60,
+        108,
+        92
+      ],
+      "label": "OMENS",
+      "bg": "panel",
+      "edge": "edgeLit",
+      "ink": "bright",
+      "pressed": {
+        "bg": "edge"
+      },
+      "on_tap": "go:omens"
+    },
+    {
+      "type": "button",
+      "rect": [
+        8,
+        164,
+        108,
+        92
+      ],
+      "label": "ECHOES",
+      "bg": "panel",
+      "edge": "edgeLit",
+      "ink": "bright",
+      "pressed": {
+        "bg": "edge"
+      },
+      "on_tap": "go:echoes"
+    },
+    {
+      "type": "button",
+      "rect": [
+        126,
+        164,
+        108,
+        92
+      ],
+      "label": "ATTUNE",
+      "bg": "panel",
+      "edge": "edgeLit",
+      "ink": "bright",
+      "pressed": {
+        "bg": "edge"
+      },
+      "on_tap": "go:attune"
+    },
+    {
+      "type": "button",
+      "rect": [
+        244,
+        164,
+        108,
+        92
+      ],
+      "label": "ASPECT",
+      "bg": "panel",
+      "edge": "edgeLit",
+      "ink": "bright",
+      "pressed": {
+        "bg": "edge"
+      },
+      "on_tap": "go:aspect"
+    },
+    {
+      "type": "button",
+      "rect": [
+        362,
+        164,
+        108,
+        92
+      ],
+      "label": "FILES",
+      "bg": "panel",
+      "edge": "edgeLit",
+      "ink": "bright",
+      "pressed": {
+        "bg": "edge"
+      },
+      "on_tap": "go:files"
+    }
+  ]
+}

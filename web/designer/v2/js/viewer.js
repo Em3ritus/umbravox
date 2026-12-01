@@ -301,6 +301,7 @@ async function boot() {
   v2.palettes().forEach((n, i) => { const o = el('option', '', n); o.value = i; sel_.append(o); });
   sel_.addEventListener('change', () => { if (theme) { buildList(); drawSelected(); updateTools(); } });
   $('builtin').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../builtin/', import.meta.url).href); if (current()) show(m, []); }));
+  $('blank').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../blank/', import.meta.url).href); if (current()) show(m, []); }));
   $('folder').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; guard((c) => fromFolder(l, c)); });
   $('zip').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) guard((c) => fromZip(f, c)); });
   $('undo').addEventListener('click', () => { if (ed && ed.undo()) { overlay.select(null); forceJson = true; refresh(); $('editstatus').textContent = ''; } });

@@ -1,0 +1,31 @@
+{
+  "blocks": [
+    {
+      "type": "group",
+      "rect": [
+        0,
+        0,
+        480,
+        44
+      ],
+      "bg": "panel"
+    },
+    {
+      "type": "button",
+      "rect": [
+        412,
+        0,
+        64,
+        44
+      ],
+      "label": "BACK",
+      "bg": "panel",
+      "edge": "edgeLit",
+      "ink": "bright",
+      "pressed": {
+        "bg": "edge"
+      },
+      "on_tap": "back"
+    }
+  ]
+}

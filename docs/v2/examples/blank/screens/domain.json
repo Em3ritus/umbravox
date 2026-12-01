@@ -1,0 +1,46 @@
+{
+  "engine": "domain",
+  "bg": "void",
+  "blocks": [
+    {
+      "include": "bar"
+    },
+    {
+      "type": "text",
+      "rect": [
+        8,
+        0,
+        300,
+        44
+      ],
+      "text": "DOMAIN",
+      "fit": 2,
+      "align": "left",
+      "ink": "bright"
+    },
+    {
+      "type": "list",
+      "rect": [
+        8,
+        52,
+        464,
+        132
+      ],
+      "source": "domain.rows",
+      "row_h": 44,
+      "on_tap": "open",
+      "rows": [
+        {
+          "kind": "text",
+          "rect": [
+            10,
+            6,
+            300,
+            30
+          ],
+          "field": "label"
+        }
+      ]
+    }
+  ]
+}
