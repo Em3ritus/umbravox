@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Time the v2 calibration themes on a board (docs/superpowers/specs/2026-12-01-v2-meter-calibration-design.md).
+
+    python3 tools/v2calib.py OUT
+    ~/.platformio/penv/bin/python tools/meterprobe_v2.py --port /dev/ttyACM0 --themes OUT --runs 3 --seconds 15 --out cal.csv
+    ~/.platformio/penv/bin/python tools/meterprobe_v2.py --port /dev/ttyACM0 --themes OUT --validate --out val.csv
+
+Needs the v2 runner build on the Waveshare (env ws-c5-35-v2): FRAMELOG prints "[fv2] s <screen> d <drawn> c <compose us>"
+for every v2-owned frame and V2REDRAW makes every frame a full repaint. Per theme and run the probe installs the folder
+(tools/sdput.py's protocol), selects it (/themes/v2.txt), reboots, turns FRAMELOG and V2REDRAW on, drops 2 s, collects
+--seconds of [fv2] rows, turns both off, selects the built-in theme again and deletes the folder. Rows go to --out:
+
+    theme,run,screen,drawn,compose_us
+
+A run is KEPT only when the board really ran that theme: every frame's screen is the theme's start screen (an
+uinav::Screen number, read from the theme folder and ui/router.h) and, under V2REDRAW, the frames cover at least 90% of
+the 480x320 panel. Otherwise the board refused the theme and fell back to the built-in one: the run is reported and
+SKIPPED, never recorded under the theme's name, and the exit code is 1.
+
+--validate: no V2REDRAW, --seconds 60 unless given, themes = built-in (selection removed), example (docs/v2/examples/
+blocks-demo) and standin (from --themes); prints the mean compose time per frame and the percentage of the built-in's.
+Opening the port resets the board: close serial monitors first.
+"""
+import argparse
+import csv
+import importlib.util
+import json
+import re
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PANEL_PX = 480 * 320
+MIN_COVER = 0.9
+_FV2 = re.compile(r"^\[fv2\] s (-?\d+) d (\d+) c (\d+)$")
+
+
+def parse_fv2(text):
+    """The complete [fv2] rows in a console transcript (a last line with no newline may be cut off: dropped)."""
+    lines = text.split("\n")
+    if not text.endswith("\n"):
+        lines = lines[:-1]
+    rows = []
+    for line in lines:
+        m = _FV2.match(line.rstrip("\r"))
+        if m:
+            s, d, c = (int(x) for x in m.groups())
+            rows.append({"screen": s, "drawn": d, "compose_us": c})
+    return rows
+
+
+def judge(frames, expect_screen, redraw):
+    """(True, "") when the frames show the board ran the theme; else (False, reason). A board that refused the theme runs the
+    built-in one (Scan, screen 0): a frame on any other screen than the expected one is a fallback."""
+    if not frames:
+        return False, "no frames"
+    wrong = sorted({f["screen"] for f in frames if f["screen"] != expect_screen})
+    if wrong:
+        return False, "fallback: frames on screen %s, expected %d (the board refused the theme?)" % (
+            ",".join(str(w) for w in wrong), expect_screen)
+    if redraw:
+        ds = sorted(f["drawn"] for f in frames)
+        med = ds[len(ds) // 2]       # the median: one stray partial frame does not waste a run
+        if med < MIN_COVER * PANEL_PX:
+            return False, "V2REDRAW frames cover only %d of %d px (needs %d%%)" % (med, PANEL_PX, int(MIN_COVER * 100))
+    return True, ""
+
+
+def csv_rows(theme, run, frames):
+    return [[theme, run, f["screen"], f["drawn"], f["compose_us"]] for f in frames]
+
+
+def record(out, theme, run, frames, expect_screen, redraw):
+    """(out + the run's rows when it is good, [message for a skipped run]). A bad run is never recorded."""
+    ok, why = judge(frames, expect_screen, redraw)
+    if not ok:
+        return out, ["%s run %d: skipped: %s" % (theme, run, why)]
+    return out + csv_rows(theme, run, frames), []
+
+
+def router_screens(router_h=None):
+    """{"scan": 0, "domain": 1, ...}: ui/router.h's `enum class Screen`, the firmware's screen numbers (FrameLog's s)."""
+    text = (router_h or ROOT / "ui" / "router.h").read_text()
+    m = re.search(r"enum class Screen\s*:\s*int\s*\{([^}]*)\}", text)
+    if not m:
+        raise SystemExit("ui/router.h: no enum class Screen")
+    return {n.strip().lower(): i for i, n in enumerate(m.group(1).split(","))}
+
+
+def expected_screen(folder):
+    """The firmware screen number of a theme folder's start screen (its engine), the `s` its frames must show."""
+    folder = Path(folder)
+    start = json.loads((folder / "theme.json").read_text())["start"]
+    engine = json.loads((folder / "screens" / (start + ".json")).read_text()).get("engine")
+    nums = router_screens()
+    if engine not in nums:
+        raise SystemExit("%s: start screen %r is not an engine screen: no expected screen number" % (folder, start))
+    return nums[engine]
+
+
+def summarise(by_theme, base="builtin"):
+    """{theme: (mean compose us, percent of the base theme's mean)}."""
+    means = {k: sum(f["compose_us"] for f in v) / len(v) for k, v in by_theme.items() if v}
+    b = means.get(base)
+    return {k: (m, 100.0 * m / b if b else float("nan")) for k, m in means.items()}
+
+
+# --- the serial parts: thin ---
+def _sdput():
+    spec = importlib.util.spec_from_file_location("sdput", Path(__file__).resolve().parent / "sdput.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def reopen(sd, port, old):
+    old.close()
+    time.sleep(10.0)                 # the reboot and its banner
+    link = sd.Link(port)
+    if not link.wait_ready(timeout=90.0):
+        raise SystemExit("the board did not come back after the reboot")
+    return link
+
+
+def command(link, line, prefix, timeout=3.0):
+    link.send(line)
+    for r in link.lines(timeout):
+        if r.startswith(prefix):
+            return True
+    return False
+
+
+def collect(link, seconds):
+    return parse_fv2("".join(l + "\n" for l in link.lines(seconds)))
+
+
+def select(sd, link, folder):
+    """/themes/v2.txt: the installed folder, or None for the built-in theme."""
+    if folder is None:
+        link.send("SDDEL /themes/v2.txt")
+        return link.expect("OK", 5.0) in ("OK", "ERR no such file")
+    return sd.put_all(link, [sd.select_file(folder)])
+
+
+def remove(sd, link, folder, files):
+    for path, _ in files:
+        link.send("SDDEL " + path)
+        link.expect("OK", 5.0)
+    for sub in ("art", "fonts", "screens", "sets"):
+        link.send("SDRMDIR /themes/%s/%s" % (folder, sub))
+        link.expect("OK", 5.0)
+    link.send("SDRMDIR /themes/" + folder)
+    link.expect("OK", 5.0)
+
+
+def measure(sd, port, link, folder_path, seconds, redraw):
+    """Install (folder_path None: the built-in theme), select, reboot and time one run. Returns (link, frames)."""
+    folder, files = (None, [])
+    if folder_path is not None:
+        folder, files = sd.pack_files(str(folder_path))
+        if not sd.put_all(link, files):
+            raise SystemExit("could not install %s" % folder_path)
+    if not select(sd, link, folder):
+        raise SystemExit("could not write /themes/v2.txt")
+    link.send("REBOOT")
+    link = reopen(sd, port, link)
+    if not command(link, "FRAMELOG 1", "framelog: on"):
+        raise SystemExit("FRAMELOG did not turn on: is this the v2 runner build (ws-c5-35-v2)?")
+    if redraw and not command(link, "V2REDRAW 1", "v2redraw: on"):
+        raise SystemExit("V2REDRAW did not turn on: is this the v2 runner build (ws-c5-35-v2)?")
+    for _ in link.lines(2.0):        # settle: the theme switch's first repaints
+        pass
+    frames = collect(link, seconds)
+    if redraw:
+        command(link, "V2REDRAW 0", "v2redraw: off")
+    command(link, "FRAMELOG 0", "framelog: off")
+    select(sd, link, None)
+    if folder is not None:
+        remove(sd, link, folder, files)
+    return link, frames
+
+
+def save(path, rows):
+    """Written after every run, so a failure later keeps what was measured."""
+    with open(path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["theme", "run", "screen", "drawn", "compose_us"])
+        w.writerows(rows)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--port", required=True)
+    ap.add_argument("--themes", required=True, help="folder written by tools/v2calib.py")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--runs", type=int, default=3)
+    ap.add_argument("--seconds", type=float, default=None, help="default 15 (60 with --validate)")
+    ap.add_argument("--validate", action="store_true")
+    ap.add_argument("--example", default=str(ROOT / "docs" / "v2" / "examples" / "blocks-demo"))
+    ap.add_argument("--only", nargs="*", help="theme folder names to measure (default: all cal-* and standin)")
+    a = ap.parse_args(argv)
+    seconds = a.seconds if a.seconds is not None else (60.0 if a.validate else 15.0)
+    themes = Path(a.themes)
+    if a.validate:
+        plan = [("builtin", None, expected_screen(ROOT / "ui" / "v2" / "builtin")),
+                ("example", Path(a.example), expected_screen(a.example)),
+                ("standin", themes / "standin", expected_screen(themes / "standin"))]
+        runs, redraw = 1, False
+    else:
+        names = a.only or sorted(p.name for p in themes.iterdir() if (p / "theme.json").is_file() and p.name != "standin")
+        plan = [(n, themes / n, expected_screen(themes / n)) for n in names]
+        runs, redraw = a.runs, True
+    sd = _sdput()
+    link = sd.Link(a.port)
+    if not link.wait_ready():
+        sys.exit("the board did not answer on %s" % a.port)
+    out, skipped, by_theme = [], [], {}
+    try:
+        for name, path, expect in plan:
+            for run in range(1, runs + 1):
+                link, frames = measure(sd, a.port, link, path, seconds, redraw)
+                out, bad = record(out, name, run, frames, expect, redraw)
+                skipped += bad
+                by_theme.setdefault(name, [])
+                if not bad:
+                    by_theme[name] += frames
+                print("%s run %d: %d frames%s" % (name, run, len(frames), "  " + bad[0] if bad else ""))
+                save(a.out, out)
+        link.send("REBOOT")              # leave the board on the built-in theme
+    finally:
+        link.close()
+    save(a.out, out)
+    if a.validate:
+        for k, (m, pct) in summarise(by_theme).items():
+            print("%-8s mean compose %8.0f us per frame  %6.1f%% of built-in" % (k, m, pct))
+    for s in skipped:
+        print("SKIPPED " + s, file=sys.stderr)
+    print("wrote %d frames to %s" % (len(out), Path(a.out).resolve()))
+    return 1 if skipped else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
