@@ -130,17 +130,28 @@ int main() {
             }
         expect(vb >= 0, "ink_not_box: the built-in has a text value block to copy");
         if (vb >= 0) {
+            uint64_t pass = 0;
             auto cost = [&](int h, bool bg) {
                 std::unique_ptr<Theme> h2(new Theme(builtin));
                 Block& b = h2->blocks[vb];
                 b.r.h = (int16_t)h; b.r.y = 100; b.valign = VA_TOP; b.textY = 0xFF; b.bg = Color{bg ? (uint8_t)1 : (uint8_t)0, 0};
                 b.align = AL_LEFT; b.textX = 0xFF; b.fit = 0; b.scale = 1;
-                return v2meter::run(*h2, builtin, vs, 0).entry;
+                std::vector<v2loop::Shape> shp;
+                const uint32_t e = v2meter::run(*h2, builtin, vs, 0, nullptr, &shp).entry;
+                // the entry frame's pass term for this box (the pass cost is whole meter units, so it adds exactly to the floored pixel cost)
+                pass = v2meter::detail::passCost(shp[0], *h2, vs);
+                return e;
             };
-            const uint32_t ref = cost(12, false), tall = cost(120, false), tallBg = cost(120, true);
-            printf("  ink: ref %u tall %u tall+bg %u\n", ref, tall, tallBg);
-            expect(ref == tall, "ink_not_box: a tall box costs the same as a snug one (the ink is unchanged)");
-            expect(tallBg > tall && tallBg - tall >= (uint32_t)(builtin.blocks[vb].r.w * 120ull * v2meter::kWeightBg / 1000) - 2,
+            uint64_t pRef = 0, pTall = 0, pBg = 0;
+            pass = 0; const uint32_t ref = cost(12, false); pRef = pass;
+            pass = 0; const uint32_t tall = cost(120, false); pTall = pass;
+            pass = 0; const uint32_t tallBg = cost(120, true); pBg = pass;
+            printf("  ink: ref %u tall %u tall+bg %u (pass %llu %llu %llu)\n", ref, tall, tallBg,
+                   (unsigned long long)pRef, (unsigned long long)pTall, (unsigned long long)pBg);
+            // A taller box touches more strips and so pays more pass cost (the touch is on the box); the pixel charge follows the ink,
+            // so it is the same, and the whole difference is the pass term.
+            expect(pTall >= pRef && ref + (pTall - pRef) == tall, "ink_not_box: a tall box costs the snug one's cost plus exactly its extra pass cost (the ink is unchanged)");
+            expect(tallBg > tall && pBg == pTall && tallBg - tall >= (uint32_t)(builtin.blocks[vb].r.w * 120ull * v2meter::kWeightBg / 1000) - 2,
                    "ink_not_box: a bg also pays the box at the bg-fill weight");
         }
     }
@@ -221,16 +232,27 @@ int main() {
         const uint32_t pf = v2meter::detail::passes(full, tt, sc0, touch.data());
         expect(pf == 20 && touch[0] == 20, "passes_rows_full_screen: 0..320 rows is 20 passes; a full-screen block touches 20");
         expect(v2meter::detail::passes(v2loop::Shape(), builtin, 0, nullptr) == 0, "passes: an empty shape is 0 passes");
-        // pass_weights_zero_keep_costs: the figures before the pass term (dump() at HEAD).
-        struct Want { uint32_t entry, slow, avg; };
-        static const Want w[12] = {{173422, 52167, 28019}, {291230, 0, 0}, {80768, 0, 0}, {98018, 0, 0}, {144201, 0, 0}, {95471, 0, 0},
-                                   {75737, 0, 0}, {114757, 0, 0}, {105024, 0, 0}, {111768, 0, 0}, {108833, 0, 0}, {82789, 0, 0}};
-        bool same = builtin.nScreens == 12;
-        for (int s = 0; same && s < 12; ++s) {
-            const v2meter::Cost c = v2meter::run(builtin, builtin, s, 0);
-            if (c.entry != w[s].entry || c.slow != w[s].slow || c.avg != w[s].avg) { same = false; printf("  screen %d: %u/%u/%u\n", s, c.entry, c.slow, c.avg); }
+        // pass_cost_decomposition: with real weights, a frame's cost is its pixel part plus the pass term, which is
+        // kWeightPass * calls + sum kPass[type] * touch (the pass term is whole meter units, so it adds exactly after the /1000).
+        bool dec = true, anyPass = false;
+        for (int s = 0; s < builtin.nScreens; ++s) {
+            std::vector<v2loop::Shape> shp;
+            v2meter::run(builtin, builtin, s, 0, nullptr, &shp);
+            for (size_t i = 0; i < shp.size(); ++i) {
+                std::vector<uint32_t> tc(builtin.screens[s].n + 1, 0);
+                const uint32_t calls = v2meter::detail::passes(shp[i], builtin, s, tc.data());
+                uint64_t pass = (uint64_t)v2meter::kWeightPass * calls;
+                for (int k = 0; k < builtin.screens[s].n; ++k) pass += (uint64_t)v2meter::kPass[builtin.blocks[builtin.screens[s].first + k].type] * tc[k];
+                const uint64_t want = v2meter::detail::pixelCost(shp[i], builtin, s) / 1000 + pass;
+                const uint32_t got = v2meter::detail::frameCost(shp[i], builtin, s);
+                if (pass) anyPass = true;
+                if (pass != v2meter::detail::passCost(shp[i], builtin, s) || got != want) {
+                    dec = false; printf("  screen %d shape %zu: frameCost %u want %llu\n", s, i, got, (unsigned long long)want);
+                }
+            }
         }
-        expect(same, "pass_weights_zero_keep_costs: zero pass weights leave every built-in figure as before");
+        expect(dec, "pass_cost_decomposition: frameCost == pixel part + kWeightPass*calls + sum kPass*touch for every built-in shape");
+        expect(anyPass, "pass_cost_decomposition: the built-in shapes pay a nonzero pass term");
     }
 
     printf("%d checks, %d failed\n", checks, fails);

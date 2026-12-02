@@ -72,7 +72,19 @@ inline uint32_t passes(const v2loop::Shape& sh, const v2theme::Theme& t, int scr
     return calls;
 }
 
-inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen, const v2theme::Rect16* ink = nullptr) {
+// The pass term of a frame in meter units (microseconds): kWeightPass per compose call plus kPass[type] per block per call
+// that touches it.
+inline uint64_t passCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen) {
+    const v2theme::Screen& sc = t.screens[screen];
+    uint32_t touch[v2lim::MAX_BLOCKS_PER_SCREEN] = {};   // a screen has at most this many blocks (the loader's limit)
+    const uint32_t calls = passes(sh, t, screen, touch);
+    uint64_t pass = (uint64_t)kWeightPass * calls;
+    for (int k = 0; k < sc.n; ++k) pass += (uint64_t)kPass[t.blocks[sc.first + k].type] * touch[k];
+    return pass;
+}
+
+// The pixel part of a frame (everything but the pass term), in thousandths of a meter unit (frameCost divides by 1000).
+inline uint64_t pixelCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen, const v2theme::Rect16* ink = nullptr) {
     uieng::Rect rows{0, sh.y0, v2loop::W, sh.y1 - sh.y0};
     const uieng::Rect* rg = sh.n ? sh.r : &rows;
     const int n = sh.n ? sh.n : (sh.y1 > sh.y0 ? 1 : 0);
@@ -91,11 +103,11 @@ inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int 
         }
     }
     if (n > 0) sum += (uint64_t)kWeightFrame * 1000;   // once per frame that composed anything (0 until validation says partial frames need it)
-    uint32_t touch[v2lim::MAX_BLOCKS_PER_SCREEN] = {};   // a screen has at most this many blocks (the loader's limit)
-    const uint32_t calls = passes(sh, t, screen, touch);
-    uint64_t pass = (uint64_t)kWeightPass * calls;
-    for (int k = 0; k < sc.n; ++k) pass += (uint64_t)kPass[t.blocks[sc.first + k].type] * touch[k];
-    sum += pass * 1000;   // meter units per pass, like kWeightFrame (0 until the board fit)
+    return sum;
+}
+
+inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen, const v2theme::Rect16* ink = nullptr) {
+    uint64_t sum = pixelCost(sh, t, screen, ink) + passCost(sh, t, screen) * 1000;   // pass cost is in meter units, like kWeightFrame
     sum /= 1000;
     return sum > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)sum;
 }
