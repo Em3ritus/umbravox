@@ -142,7 +142,11 @@ public:
     // Bench (V2REDRAW 1 y0 y1 x0 x1): repaint one rect; a narrow one composes as a column region over the strips it meets.
     // Held for the next present: marked now (the board calls it as a frame finishes) it would meet the last present's
     // pending flag and fall back to full-width rows.
-    void invalidateRect(int x, int y, int w, int h) { benchRect_ = uieng::Rect{x, y, w, h}; force_ = true; }
+    void invalidateRect(int x, int y, int w, int h, int parts = 1) {
+        benchRect_ = uieng::Rect{x, y, w, h};
+        benchParts_ = parts < 1 ? 1 : parts > MAX_REGIONS ? MAX_REGIONS : parts;
+        force_ = true;
+    }
     void invalidateAll() { sched_.invalidateAll(); regionsOk_ = false; force_ = true; }
     // The idle period (ms; 0: present every pass, the default). With one set, present() skips a pass that has nothing new to
     // answer: no finger down or just lifted, no list press still tracked, the touch-down count unchanged, not entered or invalidated since the last full
@@ -203,7 +207,13 @@ public:
         const scanr::ChromeState& c = d.chrome ? *d.chrome : kNoChrome;
         presentPending_ = sched_.pending();
         if (!presentPending_) { nreg_ = 0; regionsOk_ = true; }
-        if (benchRect_.w > 0) { markRect(benchRect_); benchRect_ = uieng::Rect{}; }
+        if (benchRect_.w > 0) {   // n equal column parts, each its own region (same pixels, n compose passes)
+            for (int i = 0; i < benchParts_; ++i) {
+                const int a = benchRect_.x + benchRect_.w * i / benchParts_, b = benchRect_.x + benchRect_.w * (i + 1) / benchParts_;
+                markRect(uieng::Rect{a, benchRect_.y, b - a, benchRect_.h});
+            }
+            benchRect_ = uieng::Rect{}; benchParts_ = 1;
+        }
         fresh_ = false;
         if (v1Chrome != lastV1_) { lastV1_ = v1Chrome; invalidateAll(); }
         // A palette change repaints the screen: block signatures do not include the palette (stage 6b, plan decision 1).
@@ -674,6 +684,7 @@ private:
     scanpres::StripScheduler sched_;
     uieng::Rect reg_[MAX_REGIONS] = {};
     int nreg_ = 0;
+    int benchParts_ = 1;
     uieng::Rect benchRect_{};   // invalidateRect's rect, marked by the next present
     bool regionsOk_ = false, presentPending_ = false;
     uint32_t idleMs_ = 0, lastFullAt_ = 0, lastDowns_ = 0;   // the idle period (setIdlePeriod)
