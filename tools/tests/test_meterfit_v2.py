@@ -291,10 +291,13 @@ class Fit(unittest.TestCase):
         w2 = list(w); w2[2] = 7
         self.assertIn("kWeightX2[B_TOUCHPAD + 1] = {%s};" % ", ".join(map(str, w2)), mod.render(w, 5, "2026-01-01", wx2=w2))
 
-    def test_checked_in_file_is_what_render_writes_with_x2_equal_to_x1(self):
+    def test_checked_in_file_has_a_full_x2_line(self):     # the scale-2 weights are measured now, so they may differ from kWeight
         real = (ROOT / "ui" / "v2" / "meter_weights.inc").read_text()
         w = [int(x) for x in re.search(r"kWeight\[B_TOUCHPAD \+ 1\] = \{([^}]*)\}", real).group(1).split(",")]
-        self.assertEqual(self.x2_of(real), w)
+        x2 = self.x2_of(real)
+        self.assertEqual(len(x2), len(w))
+        self.assertEqual(x2[0], 0)
+        self.assertTrue(all(v > 0 for v in x2[1:]))
 
     def test_same_shape_as_checked_in_file(self):
         with tempfile.TemporaryDirectory() as d:
