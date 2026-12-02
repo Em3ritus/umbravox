@@ -234,9 +234,13 @@ struct ScanStage {
 
 // FRAMELOG's accumulators live in PSRAM just past the end of the back frame (begin() allocates them with it), so
 // they cost no internal RAM: the ws-c5-35-engine .dram0.bss is at its cap. Null when there is no PSRAM frame.
-struct FrameLogState { bool on; uint32_t drawn, us, lastAt; bool have; FrameRec rec; uint32_t cus; bool redraw; int16_t band0, band1; };
+struct FrameLogState { bool on; uint32_t drawn, us, lastAt; bool have; FrameRec rec; uint32_t cus; bool redraw; int16_t band0, band1, bandx0, bandx1; };
 static_assert(alignof(alertrepeat::Table) <= alignof(FrameLogState), "the repeat table sits right after FRAMELOG's state");
 FrameLogState* flogState() { return buffered_ ? reinterpret_cast<FrameLogState*>(frame_.rows(H_)) : nullptr; }
+#if defined(UMBRAVOX_V2)
+// V2REDRAW's band (or rect: bandx0..bandx1-1 of its rows) marked again for the next frame.
+void v2RedrawRect(const FrameLogState& f) { v2_->invalidateRect(f.bandx0, f.band0, f.bandx1, f.band1); }
+#endif
 
 void renderScan(int y0, int y1) {
     if(y0<stagedY0_)stagedY0_=y0;
@@ -653,7 +657,7 @@ bool service(int budgetStrips) {
             fl->drawn = fl->us = fl->cus = 0;
 #if defined(UMBRAVOX_V2)
             if (fl->redraw && v2Frame && v2_) {   // bench: the next frame is a full (or band) repaint, one per main-loop pass
-                if (fl->band1 > fl->band0 && v2_->invalidateRows) v2_->invalidateRows(fl->band0, fl->band1);
+                if (fl->band1 > fl->band0 && v2_->invalidateRect) v2RedrawRect(*fl);
                 else if (v2_->invalidate) v2_->invalidate();
             }
 #endif
@@ -928,17 +932,19 @@ void serviceSettings(){
 
 void sampleCapture(uint32_t frames, uint32_t uniques, uint32_t ble) { metrics_.capture(frames,uniques,ble); }
 void frameLog(bool on) {
-    if (FrameLogState* f = flogState()) { const bool rd = f->redraw; const int16_t b0 = f->band0, b1 = f->band1; *f = FrameLogState{}; f->on = on; f->redraw = rd; f->band0 = b0; f->band1 = b1; }
+    if (FrameLogState* f = flogState()) { const bool rd = f->redraw; const FrameLogState was = *f; *f = FrameLogState{}; f->on = on; f->redraw = rd; f->band0 = was.band0; f->band1 = was.band1; f->bandx0 = was.bandx0; f->bandx1 = was.bandx1; }
 }
-void v2Redraw(bool on, int y0, int y1) {
+void v2Redraw(bool on, int y0, int y1, int x0, int x1) {
     FrameLogState* f = flogState();
     if (!f) return;
     f->redraw = on;
     f->band0 = on && y1 > y0 ? (int16_t)y0 : 0;
     f->band1 = on && y1 > y0 ? (int16_t)y1 : 0;
+    f->bandx0 = on && y1 > y0 && x1 > x0 ? (int16_t)x0 : 0;
+    f->bandx1 = on && y1 > y0 && x1 > x0 ? (int16_t)x1 : (int16_t)W_;
 #if defined(UMBRAVOX_V2)
     if (on && v2_) {   // kick: a static screen never finishes a frame to start the loop
-        if (f->band1 > f->band0 && v2_->invalidateRows) v2_->invalidateRows(f->band0, f->band1);
+        if (f->band1 > f->band0 && v2_->invalidateRect) v2RedrawRect(*f);
         else if (v2_->invalidate) v2_->invalidate();
     }
 #endif

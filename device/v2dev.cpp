@@ -116,13 +116,13 @@ bool hookTap(int payload, uieng::Hit& out, bool& moved) {
 }
 bool hookHold(bool v1Chrome, uieng::Hit& out) { return live_->runner.hold(live_->ctx(), v1Chrome, out); }
 void hookInvalidate() { live_->runner.invalidateAll(); }
-void hookInvalidateRows(int y0, int y1) { live_->runner.invalidateRows(y0, y1); }
+void hookInvalidateRect(int x0, int y0, int x1, int y1) { live_->runner.invalidateRect(x0, y0, x1 - x0, y1 - y0); }
 // Aspect's touch-test rect (plan decision 8): the touchpad block's when the runner owns the screen (by the last snapshot's
 // v1Chrome), a zero rect when it has none; false (the v1 Aspect, the fallback) leaves the adapter's l.pad.
 bool hookPadRect(uieng::Rect& out) { return v2run::padRectFor(&live_->runner, live_->v1Chrome, out); }
 const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold,
                                        &hookEngine, &hookRegions, &hookCompose, &hookListPress, &hookTakeScroll, &hookTakeListTap,
-                                       &hookListRows, &hookEntryShown, &hookParaLines, &hookParaCols, &hookMapRadius, &hookInvalidate, &hookPadRect, &hookInvalidateRows};
+                                       &hookListRows, &hookEntryShown, &hookParaLines, &hookParaCols, &hookMapRadius, &hookInvalidate, &hookPadRect, &hookInvalidateRect};
 
 // --- the theme picker (MENU > THEMES): list the card, write the choice ---
 struct Listing { char (*names)[v2pick::NAME]; int n, cap; };

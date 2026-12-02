@@ -1155,15 +1155,19 @@ bool pollConsole() {
                 Serial.printf("omensdemo: %d fake rows\n", alertlog::pushDemo(millis(), want));
             } else if (!strncmp(line, "V2REDRAW", 8)) {            // bench only: repaint the v2 screen flat out (with FRAMELOG 1 it streams [fv2]); never saved
                 // V2REDRAW 0 | V2REDRAW 1 (whole screen) | V2REDRAW 1 <y0> <y1> (rows y0..y1 inclusive, full width)
-                int on = 0, y0 = 0, y1 = 0;
-                const int got = sscanf(line + 8, "%d %d %d", &on, &y0, &y1);
-                if (on && got == 2) {                                 // "V2REDRAW 1 120": a typo'd band, not a full repaint
-                    Serial.println("v2redraw: bad band (V2REDRAW 1 y0 y1: both rows, or none for the whole screen)");
+                // | V2REDRAW 1 <y0> <y1> <x0> <x1> (that rect, columns x0..x1 inclusive: one column region)
+                int on = 0, y0 = 0, y1 = 0, x0 = 0, x1 = 0;
+                const int got = sscanf(line + 8, "%d %d %d %d %d", &on, &y0, &y1, &x0, &x1);
+                if (on && (got == 2 || got == 4)) {                   // "V2REDRAW 1 120": a typo'd band, not a full repaint
+                    Serial.println("v2redraw: bad band (V2REDRAW 1 y0 y1 [x0 x1]: both rows, both columns, or none)");
                 } else if (got >= 3 && on && !(y0 >= 0 && y0 <= y1 && y1 <= PANEL_H - 1)) {
                     Serial.printf("v2redraw: bad band (V2REDRAW 1 y0 y1, 0 <= y0 <= y1 <= %d)\n", PANEL_H - 1);
+                } else if (got >= 5 && on && !(x0 >= 0 && x0 <= x1 && x1 <= PANEL_W - 1)) {
+                    Serial.printf("v2redraw: bad rect (V2REDRAW 1 y0 y1 x0 x1, 0 <= x0 <= x1 <= %d)\n", PANEL_W - 1);
                 } else {
-                    engineadapter::v2Redraw(on != 0, y0, got >= 3 ? y1 + 1 : 0);
-                    if (engineadapter::v2RedrawOn() && got >= 3) Serial.printf("v2redraw: on %d %d\n", y0, y1);
+                    engineadapter::v2Redraw(on != 0, y0, got >= 3 ? y1 + 1 : 0, x0, got >= 5 ? x1 + 1 : 0);
+                    if (engineadapter::v2RedrawOn() && got >= 5) Serial.printf("v2redraw: on %d %d %d %d\n", y0, y1, x0, x1);
+                    else if (engineadapter::v2RedrawOn() && got >= 3) Serial.printf("v2redraw: on %d %d\n", y0, y1);
                     else Serial.printf("v2redraw: %s\n", engineadapter::v2RedrawOn() ? "on" : on ? "off (no PSRAM)" : "off");
                 }
             } else if (!strncmp(line, "MESHDEMO", 8)) {           // bench only: fake mesh nodes to page (no RF, never logged)

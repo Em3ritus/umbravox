@@ -248,6 +248,26 @@ static void invalidate_rows_composes_only_the_band() {
     expect(!h.r.pending() && sl.y0 == 112 && sl.y1 == 208, ("invalidate_rows: composes only strips 112..208 (" + std::to_string(sl.y0) + ".." + std::to_string(sl.y1) + ")").c_str());
 }
 
+// Bench rect (V2REDRAW 1 y0 y1 x0 x1): invalidateRect marks one column region; the frame composes it as that region
+// (not the full-width rows) over the strips it meets.
+static void invalidate_rect_composes_one_region() {
+    Harness h; h.r.begin(&builtin, &builtin);
+    v2esc::Detector esc;
+    h.r.present(h.c(), 5000, false, -1, -1, false, esc);
+    h.drain();
+    h.r.present(h.c(), 5016, false, -1, -1, false, esc);
+    expect(!h.r.pending(), "invalidate_rect: settled, nothing pending");
+    h.r.invalidateRect(100, 120, 60, 80);
+    h.r.present(h.c(), 5032, false, -1, -1, false, esc);
+    expect(h.r.pending(), "invalidate_rect: the rect makes a frame pending");
+    uieng::Rect rg[v2run::Runner::MAX_REGIONS];
+    const int n = h.r.regions(rg, v2run::Runner::MAX_REGIONS);
+    expect(n == 1 && rg[0].x == 100 && rg[0].y == 120 && rg[0].w == 60 && rg[0].h == 80,
+           ("invalidate_rect: one region 100,120 60x80 (n " + std::to_string(n) + ")").c_str());
+    const auto sl = h.r.nextSlice(100);
+    expect(!h.r.pending() && sl.y0 == 112 && sl.y1 == 208, ("invalidate_rect: strips 112..208 (" + std::to_string(sl.y0) + ".." + std::to_string(sl.y1) + ")").c_str());
+}
+
 static void incremental_equals_full() {
     Harness h; h.r.begin(&builtin, &builtin);
     v2esc::Detector esc;
@@ -2632,7 +2652,7 @@ int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     runner_tests(); escape_tests(); boot_choice_tests();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
-    present_marks_changed_rows(); invalidate_rows_composes_only_the_band(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_fallback_untouched();
+    present_marks_changed_rows(); invalidate_rows_composes_only_the_band(); invalidate_rect_composes_one_region(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_fallback_untouched();
     hits_block_taps_only(); v1_screen_stays_on_plain_screen(); hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
     if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }
     incremental_equals_full_builtin(); incremental_equals_full_moved(); sweep_only_marks_wedge(); counts_mark_tile(); regions_cap();

@@ -314,6 +314,21 @@ class CleanupTests(unittest.TestCase):
         self.assertIn("V2REDRAW 1 120 199", log)
         self.assertNotIn("V2REDRAW 1", log)
 
+    def test_rect_redraw_command_format(self):    # (y0, y1, x0, x1): one column region, echoed with all four
+        log = []
+        class Link(FakeLink):
+            def lines(self, timeout):
+                last = self.log[-1] if self.log else ""
+                r = {"FRAMELOG 1": "framelog: on (x)", "OMENSDEMO": "omensdemo: 9 fake rows", "MESHDEMO": "meshdemo: 3 fake nodes",
+                     "V2REDRAW 1 32 287 100 159": "v2redraw: on 32 287 100 159", "V2REDRAW 0": "v2redraw: off", "FRAMELOG 0": "framelog: off"}.get(last)
+                return iter([r] if r else [])
+        sd = FakeSd(log)
+        sd.pack_files = lambda p: ("cal-x", [("/themes/cal-x/theme.json", b"")])
+        with mock.patch.object(mod, "reopen", lambda sd_, port, old: old), mock.patch.object(mod, "collect", lambda l, s: []), \
+                mock.patch.object(mod, "diag", lambda l: ""):
+            mod.measure(sd, "/dev/null", mod.Session(Link(log)), "cal-x", 0, True, band=(32, 287, 100, 159))
+        self.assertIn("V2REDRAW 1 32 287 100 159", log)
+
     def test_band_run_refused_when_the_reply_does_not_echo_the_band(self):    # old firmware: "v2redraw: on" for any V2REDRAW 1 line
         log = []
         class Link(FakeLink):

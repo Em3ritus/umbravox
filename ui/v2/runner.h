@@ -138,7 +138,9 @@ public:
     }
 
     // Bench only (V2REDRAW 1 y0 y1): repaint rows y0..y1-1 (full width) through the runner's own marking path.
-    void invalidateRows(int y0, int y1) { markRect(uieng::Rect{0, y0, v2lim::PANEL_W, y1 - y0}); force_ = true; }
+    void invalidateRows(int y0, int y1) { invalidateRect(0, y0, v2lim::PANEL_W, y1 - y0); }
+    // Bench (V2REDRAW 1 y0 y1 x0 x1): repaint one rect; a narrow one composes as a column region over the strips it meets.
+    void invalidateRect(int x, int y, int w, int h) { markRect(uieng::Rect{x, y, w, h}); force_ = true; }
     void invalidateAll() { sched_.invalidateAll(); regionsOk_ = false; force_ = true; }
     // The idle period (ms; 0: present every pass, the default). With one set, present() skips a pass that has nothing new to
     // answer: no finger down or just lifted, no list press still tracked, the touch-down count unchanged, not entered or invalidated since the last full

@@ -285,7 +285,7 @@ def cleanup(sd, port, sess, folder, files, state):
 
 def measure(sd, port, sess, folder_path, seconds, redraw, band=None):
     """Install (folder_path None: the built-in theme), select, reboot and time one run. band: None (full repaints,
-    "V2REDRAW 1") or (y0, y1): "V2REDRAW 1 y0 y1", rows y0..y1 inclusive. Returns (frames, diag text, folder).
+    "V2REDRAW 1"), (y0, y1): "V2REDRAW 1 y0 y1", rows y0..y1 inclusive, or (y0, y1, x0, x1): that rect, columns inclusive. Returns (frames, diag text, folder).
     On any exit, error included, the cleanup runs."""
     folder, files = (None, [])
     state = {}
@@ -310,8 +310,8 @@ def measure(sd, port, sess, folder_path, seconds, redraw, band=None):
                 raise SystemExit("%s got no reply: is this the v2 runner build (ws-c5-35-v2)?" % cmd)
         if redraw:
             state["redraw"] = True             # set first: a half-applied command is switched off again
-            cmd = "V2REDRAW 1" if not band else "V2REDRAW 1 %d %d" % (band[0], band[1])
-            echo = "v2redraw: on" if not band else "v2redraw: on %d %d" % (band[0], band[1])     # older firmware replies a bare "on" and repaints everything
+            args = "" if not band else " " + " ".join("%d" % v for v in band)    # (y0, y1) rows, or (y0, y1, x0, x1) a rect
+            cmd, echo = "V2REDRAW 1" + args, "v2redraw: on" + args     # older firmware replies a bare "on" and repaints everything
             if not command(sess.link, cmd, echo):
                 raise SystemExit("V2REDRAW did not turn on%s: is this the v2 runner build (ws-c5-35-v2)?" % ("" if not band else " at that band (no echo of it)"))
         for _ in sess.link.lines(2.0):        # settle: the theme switch's first repaints
