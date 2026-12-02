@@ -255,8 +255,9 @@ static void invalidate_rect_composes_one_region() {
     v2esc::Detector esc;
     h.r.present(h.c(), 5000, false, -1, -1, false, esc);
     h.drain();
-    h.r.present(h.c(), 5016, false, -1, -1, false, esc);
-    expect(!h.r.pending(), "invalidate_rect: settled, nothing pending");
+    expect(!h.r.pending(), "invalidate_rect: drained, nothing pending");
+    // As the board's V2REDRAW does it: marked the moment the frame finishes, before the next present (the runner still
+    // remembers the last present as pending then).
     h.r.invalidateRect(100, 120, 60, 80);
     h.r.present(h.c(), 5032, false, -1, -1, false, esc);
     expect(h.r.pending(), "invalidate_rect: the rect makes a frame pending");
