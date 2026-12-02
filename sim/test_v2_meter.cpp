@@ -22,7 +22,7 @@ int main() {
     bool det = true, nonzero = true;
     for (int s = 0; s < builtin.nScreens; ++s) {
         const v2meter::Cost a = v2meter::run(builtin, builtin, s, 0), b = v2meter::run(builtin, builtin, s, 0);
-        if (a.entry != b.entry || a.slow != b.slow || a.avg != b.avg) { det = false; printf("  screen %d: %u/%u vs %u/%u\n", s, a.entry, a.slow, b.entry, b.slow); }
+        if (a.entry != b.entry || a.slow != b.slow || a.avg != b.avg) { det = false; printf("  screen %d: %u/%u/%u vs %u/%u/%u\n", s, a.entry, a.slow, a.avg, b.entry, b.slow, b.avg); }
         if (a.entry == 0) nonzero = false;
     }
     expect(det, "meter_deterministic: two runs equal on every built-in screen");
@@ -101,7 +101,6 @@ int main() {
         std::unique_ptr<Theme> h(new Theme(builtin));
         h->screens[0].n = 0;
         const v2meter::Cost z = v2meter::run(*h, builtin, 0, 0);
-        printf("  static %u/%u/%u\n", z.entry, z.slow, z.avg);
         expect(z.avg == 0, "meter_static_avg_zero: a screen with no blocks and no animation has avg 0");
         expect(v2meter::judge(z, p) == v2meter::GREEN, "meter_static_avg_zero: judged on entry only (GREEN)");
 
