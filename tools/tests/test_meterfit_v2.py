@@ -1,0 +1,125 @@
+"""tools/meterfit_v2.py: fit the v2 meter weights from calibration timings (synthetic CSVs of known weights)."""
+import csv
+import importlib.util
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("meterfit_v2", ROOT / "tools" / "meterfit_v2.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+cal = importlib.util.spec_from_file_location("v2calib", ROOT / "tools" / "v2calib.py")
+v2calib = importlib.util.module_from_spec(cal)
+cal.loader.exec_module(v2calib)
+
+TYPES = v2calib.TYPES
+TRUE = {t: 400 + 350 * i for i, t in enumerate(TYPES)}
+TRUE["text"] = 1000
+TRUE_BG = 160
+
+
+def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None):
+    """A themes dir (the real generator) and a CSV whose timings follow the model for the true weights (ns/px)."""
+    themes = Path(dirpath) / "themes"
+    v2calib.generate(str(themes))
+    areas = mod.read_areas(themes)
+    rows = []
+    for name in ["cal-empty"] + ["cal-" + t for t in TYPES]:
+        t = name[4:]
+        us = TRUE_BG * 480 * 320 / 1000.0
+        if t != "empty":
+            if t in skip:
+                continue
+            us += true[t] * areas[t] / 1000.0
+        for run in range(runs if name != drop_run_of else 1):
+            f = 1 + jitter * run
+            for k in range(5):
+                rows.append([name, run, 0, 153600, round(us * f)])
+    csvp = Path(dirpath) / "cal.csv"
+    with open(csvp, "w", newline="") as fh:
+        csv.writer(fh).writerows([["theme", "run", "screen", "drawn", "compose_us"]] + rows)
+    return themes, csvp
+
+
+def run(themes, csvp, out):
+    return mod.main([str(csvp), "--areas", str(themes), "--out", str(out)])
+
+
+def parse(text):
+    w = [int(x) for x in re.search(r"kWeight\[B_TOUCHPAD \+ 1\] = \{([^}]*)\}", text).group(1).split(",")]
+    return w, int(re.search(r"kWeightBg = (\d+);", text).group(1)), int(re.search(r"kWeightFrame = (\d+);", text).group(1))
+
+
+class Fit(unittest.TestCase):
+    def test_round_trip_within_2_percent(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d)
+            out = Path(d) / "w.inc"
+            self.assertEqual(run(themes, csvp, out), 0)
+            w, bg, frame = parse(out.read_text())
+            self.assertEqual(w[0], 0)
+            self.assertEqual(frame, 0)
+            for i, t in enumerate(TYPES, 1):
+                self.assertLess(abs(w[i] - TRUE[t]) / TRUE[t], 0.02, t)
+            self.assertLess(abs(bg - TRUE_BG) / TRUE_BG, 0.02)
+            self.assertIn("measured on the Waveshare", out.read_text())
+            self.assertIn("tools/meterfit_v2.py", out.read_text())
+
+    def test_same_shape_as_checked_in_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d)
+            out = Path(d) / "w.inc"
+            run(themes, csvp, out)
+            real = (ROOT / "ui" / "v2" / "meter_weights.inc").read_text()
+            shape = lambda s: [re.sub(r"\{[^}]*\}|= \d+;", "= N;", l) for l in s.splitlines() if not l.startswith("//")]
+            self.assertEqual(shape(out.read_text()), shape(real))
+            snippet = Path(d) / "s.cpp"
+            snippet.write_text("#include <cstdint>\nenum { B_TOUCHPAD = 15 };\n" + out.read_text() + "int main(){return 0;}\n")
+            r = subprocess.run(["g++", "-fsyntax-only", str(snippet)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_unmeasurable_type_gets_largest(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d)
+            import shutil
+            shutil.rmtree(themes / "cal-touchpad")
+            out = Path(d) / "w.inc"
+            self.assertEqual(run(themes, csvp, out), 0)
+            w, _, _ = parse(out.read_text())
+            self.assertEqual(w[-1], max(w[1:-1]))
+
+    def refuses(self, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, **kw)
+            out = Path(d) / "w.inc"
+            self.assertEqual(run(themes, csvp, out), 2)
+            self.assertFalse(out.exists())
+
+    def test_refuses_spread(self):
+        self.refuses(jitter=0.15)
+
+    def test_refuses_missing_type(self):
+        self.refuses(skip=("radar",))
+
+    def test_refuses_one_run(self):
+        self.refuses(runs=1)
+
+    def test_refuses_negative_weight(self):
+        bad = dict(TRUE)
+        bad["chart"] = -300
+        self.refuses(true=bad)
+
+    def test_refusal_leaves_existing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, jitter=0.15)
+            out = Path(d) / "w.inc"
+            out.write_text("keep")
+            self.assertEqual(run(themes, csvp, out), 2)
+            self.assertEqual(out.read_text(), "keep")
+
+
+if __name__ == "__main__":
+    unittest.main()
