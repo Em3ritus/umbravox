@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { read } from './_util.mjs';
 import { FakeDevice } from './_fakedevice.mjs';
 import { Cancelled, putSteps, parseReply, Session } from '../js/usbinstall.js';
-import { isAllowedV2, planV2Install, installV2, canInstall, totalMsFor, defaultFolder, parseReplyV2 } from '../v2/js/v2install.js';
+import { isAllowedV2, planV2Install, installV2, canInstall, installGate, installFailNote, totalMsFor, defaultFolder, parseReplyV2 } from '../v2/js/v2install.js';
 
 const FAST = { settle: 40, boot: 600, probe: 300, put: 400, chunk: 150, end: 400, abort: 150 };
 const bytes = (n, seed) => Uint8Array.from({ length: n }, (_, i) => (i * 37 + seed) & 255);
@@ -245,4 +245,37 @@ test('refuses_not_ok', () => {
   assert.equal(canInstall(ok, false), false, 'no Web Serial');
   assert.equal(canInstall(ok, true, ['green', 'red']), false, 'a screen too slow, as Download');
   assert.equal(canInstall(null, true), false);
+});
+
+// ------------------------------------------------------------- final review fixes
+test('gate_refuses_what_the_plan_refuses', () => {
+  const ok = { ok: true, drawable: true, problems: [] };
+  assert.equal(canInstall(ok, true, [], THEME()), true);
+  const stray = THEME(); stray.set('notes.txt', ent(bytes(10, 9)));
+  assert.equal(canInstall(ok, true, [], stray), false, 'a file outside the format-2 set');
+  const g = installGate(ok, true, [], stray);
+  assert.equal(g.ok, false);
+  assert.match(g.reason, /notes\.txt/);
+  assert.equal(installGate(ok, true, [], THEME()).reason, '');
+  assert.equal(installGate(ok, false, [], THEME()).ok, false);
+});
+
+test('failed_overwrite_note', () => {
+  const plain = installFailNote(new Error('x: timed out'), { existed: false, started: true });
+  assert.match(plain, /Not installed: x: timed out/);
+  assert.match(plain, /not selected/);
+  const mixed = installFailNote(Object.assign(new Error('boom'), { existed: true, started: true }), { folder: 'demo' });
+  assert.match(mixed, /\/themes\/demo/);
+  assert.match(mixed, /old selection|already selects|may be mixed/i);
+  assert.match(mixed, /install again/i);
+  assert.doesNotMatch(mixed, /was not selected/);
+  const early = installFailNote(Object.assign(new Error('boom'), { existed: true, started: false }), { folder: 'demo' });
+  assert.match(early, /not selected/, 'nothing was written, so nothing is mixed');
+});
+
+test('install_error_says_what_was_written', async () => {
+  const dev = new FakeDevice({ dirs: ['/themes/demo'], corrupt: (target, off, d) => (target.endsWith('/screens/b.json') ? [...d, ...new Array(300).fill(0)] : d) });
+  await assert.rejects(installV2(dev.port(), THEME(), { folder: 'demo', timeouts: FAST, decide: () => true }), (e) => {
+    assert.equal(e.existed, true); assert.equal(e.started, true); return true;
+  });
 });

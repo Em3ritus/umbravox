@@ -105,8 +105,29 @@ export function defaultFolder(name) {
 
 // The page's gate: the strict loader accepts these exact files and no screen is too slow (as Download), and the
 // browser has Web Serial.
-export function canInstall(result, serialOk, statuses = []) {
-  return serialOk === true && !!result && downloadGate(result, statuses).ok;
+// With `files` (the Map the install would send) the plan must also pass: a file outside the format-2 set or over a cap
+// disables the button, and `reason` says why. Without `files` only the gate above is checked.
+export function installGate(result, serialOk, statuses = [], files = null) {
+  if (serialOk !== true) return { ok: false, reason: '' };
+  if (!result || !downloadGate(result, statuses).ok) return { ok: false, reason: '' };
+  if (files) {
+    try { planV2Install('theme', files); } catch (e) { return { ok: false, reason: (e && e.message) || String(e) }; }
+  }
+  return { ok: true, reason: '' };
+}
+export function canInstall(result, serialOk, statuses = [], files = null) {
+  return installGate(result, serialOk, statuses, files).ok;
+}
+
+// What the page says when an install failed (not cancelled, not unplugged). e.existed / e.started come from installV2:
+// the folder was already on the card, and at least one file upload began. Then the files written so far sit beside the
+// old ones, and if /themes/v2.txt already names that folder the board would load that mixture.
+export function installFailNote(e, { folder = '' } = {}) {
+  const msg = (e && e.message) || String(e);
+  if (e && e.existed && e.started) {
+    return `Not installed: ${msg}. /themes/${folder} was on the card and some of its files are now new beside the old ones. If /themes/v2.txt already selects that folder, the old selection still points at it and its files may be mixed: install again before restarting the board.`;
+  }
+  return `Not installed: ${msg}. The theme was not selected.`;
 }
 
 // Install and select. opts: {folder, decide({folder}) -> true|'overwrite' to replace a folder already on the card
@@ -118,7 +139,7 @@ export async function installV2(port, files, opts = {}) {
   const plan = planV2Install(folder, files);                // refused before the port is touched
   const s = new Session(port, { signal: opts.signal, timeouts: opts.timeouts }, POLICY);
   const total = plan.steps.reduce((t, x) => t + x.bytes.length, 0), of = plan.steps.length;
-  let sent = 0, n = 0, file = null, fileSent = 0, fileSize = 0;
+  let sent = 0, n = 0, file = null, fileSent = 0, fileSize = 0, hit;
   const progress = (phase) => {
     if (opts.onProgress) { try { opts.onProgress({ phase, file, n, of, sent, total, fileSent, fileSize }); } catch (e) { /* the caller's problem */ } }
   };
@@ -129,7 +150,7 @@ export async function installV2(port, files, opts = {}) {
     progress('list');
     const ls = await s.listThemes();
     if (!ls.ok) throw new Error(ls.error);
-    const hit = ls.dirs.find((d) => d.toLowerCase() === folder.toLowerCase());   // FAT matches any case
+    hit = ls.dirs.find((d) => d.toLowerCase() === folder.toLowerCase());   // FAT matches any case
     if (hit !== undefined) {
       if (typeof opts.decide !== 'function') throw new Error('/themes/' + hit + ' is already on the card, and nothing was asked about replacing it.');
       const yes = await s.ask(() => opts.decide({ folder: hit }));
@@ -149,8 +170,9 @@ export async function installV2(port, files, opts = {}) {
     return { folder };
   } catch (e) {
     await s.abortUpload();                                  // sent even when cancelled
-    if (e instanceof Cancelled) throw e;
+    const note = (x) => { x.existed = hit !== undefined; x.started = n > 0; return x; };
+    if (e instanceof Cancelled) throw note(e);
     const msg = (e && e.message) || String(e);
-    throw new Error(file && !msg.startsWith(file) ? file + ': ' + msg : msg);
+    throw note(new Error(file && !msg.startsWith(file) ? file + ': ' + msg : msg));
   }
 }

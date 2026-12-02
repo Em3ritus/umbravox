@@ -12,7 +12,7 @@ import { layoutMap, drawMap } from './map.js';
 import { createTryIt } from './tryit.js';
 import { checksTable } from './checks.js';
 import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
-import { installV2, canInstall, defaultFolder } from './v2install.js';
+import { installV2, installGate, canInstall, installFailNote, planV2Install, defaultFolder } from './v2install.js';
 import { wrapWebSerial, usbSupported, folderOk, Cancelled, ESP_NATIVE_USB, BAUD } from '../../js/usbinstall.js';
 
 const $ = (id) => document.getElementById(id);
@@ -585,8 +585,9 @@ const NO_SERIAL = 'Install over USB needs desktop Chrome or Edge (Web Serial). T
 const instSay = (t) => { $('inststatus').textContent = t; };
 function updateInstall() {
   const serial = usbSupported();
-  $('install').disabled = inst.busy || !ed || !canInstall(ed.result, serial, statuses());
-  $('instnote').textContent = serial ? '' : NO_SERIAL;
+  const g = ed ? installGate(ed.result, serial, statuses(), ed.files()) : { ok: false, reason: '' };
+  $('install').disabled = inst.busy || !g.ok;
+  $('instnote').textContent = serial ? (g.reason ? `Install is off: ${g.reason}` : '') : NO_SERIAL;
   $('instgo').disabled = inst.busy; $('instfolder').disabled = inst.busy;
   $('instcancel').hidden = !inst.busy;
   $('instrelease').hidden = !inst.link || inst.busy;
@@ -604,7 +605,7 @@ function askOverwrite(q) {                           // -> Promise<boolean>; the
   return new Promise((resolve) => { inst.answer = (yes) => { inst.answer = null; $('instask').hidden = true; resolve(yes); }; });
 }
 function openInstall() {
-  if (!ed || !canInstall(ed.result, usbSupported(), statuses())) return;
+  if (!ed || !canInstall(ed.result, usbSupported(), statuses(), ed.files())) return;
   const box = $('instbox');
   box.hidden = !box.hidden;
   if (!box.hidden && !$('instfolder').value) $('instfolder').value = defaultFolder(theme && theme.name);
@@ -612,10 +613,12 @@ function openInstall() {
 async function runInstall() {
   if (inst.busy || !ed) return;
   leaveTry(); flushPanel();
-  if (!canInstall(ed.result, usbSupported(), statuses())) { instSay('The theme is not ready to install: see the checks.'); return; }
+  const gate = installGate(ed.result, usbSupported(), statuses(), ed.files());
+  if (!gate.ok) { instSay(gate.reason ? `This theme cannot be installed: ${gate.reason}` : 'The theme is not ready to install: see the checks.'); return; }
   const folder = $('instfolder').value.trim();
   if (!folderOk(folder)) { instSay('The folder name must be 1-31 letters, digits, - or _, and not a DOS device name (CON, NUL, COM1...).'); $('instfolder').focus(); return; }
   const files = new Map(ed.files());                 // the exact bytes the strict loader accepted; later edits do not reach this install
+  try { planV2Install(folder, files); } catch (e) { instSay(`This theme cannot be installed: ${(e && e.message) || e}`); return; }   // before the board is touched
   inst.busy = true; inst.ac = new AbortController(); inst.declined = false; inst.unplugged = false; updateInstall();
   try {
     const fresh = !inst.link;                        // opening the port restarts the board (docs/lessons.md #8): the first install waits out its boot
@@ -643,7 +646,7 @@ async function runInstall() {
     if (inst.declined) { instSay('Not installed. Type another folder name and press Install.'); $('instfolder').focus(); }
     else if (inst.unplugged) instSay('The board was unplugged or restarted during the install; the port is closed. The theme was not selected: press Install again.');
     else if (e instanceof Cancelled) instSay('Cancelled. Files already sent stay on the card; the theme was not selected.');
-    else instSay(`Not installed: ${(e && e.message) || e}. The theme was not selected.`);
+    else instSay(installFailNote(e, { folder }));
   } finally {
     if (inst.answer) inst.answer(false);
     inst.busy = false; inst.ac = null; updateInstall();
@@ -666,7 +669,7 @@ function setupInstall() {
 }
 
 // Edit / Try it. Try it runs the device's own touch loop on the loaded theme; editing is switched off meanwhile.
-let tryImg = null;
+let tryImg = null, tryKept = null;
 function drawTryFrame(f) {                           // RGB565 -> the canvas
   const g = $('view').getContext('2d');
   if (!tryImg) tryImg = g.createImageData(480, 320);
@@ -690,22 +693,31 @@ function tryState(s) {
     $('tryback').hidden = !s.canBack;
     $('trypal').textContent = $('palette').selectedOptions[0] ? $('palette').selectedOptions[0].textContent : '';
     $('trynote').textContent = s.note ? `On the board this would: ${s.note}` : '';
-  } else if (theme && v2) drawFrame();               // back to the screen selected before Try it began
+  } else if (theme && v2) {                          // back to what was shown before Try it began
+    const k = tryKept; tryKept = null;
+    if (k && k.map) showView(true); else drawFrame();
+    if (k && k.ed === ed && k.sel === sel && k.k !== null && overlay && ed.blocks(sel)[k.k]) overlay.select(k.k);
+  }
 }
 function leaveTry() { if (tryMode) tryMode.stop(); }
 function enterTry() {
   if (!tryMode || !theme || !ed || tryMode.running() || inst.busy) return;
-  flushPanel(); if (mapShown) showView(false);
+  flushPanel();
+  const cur = overlay && overlay.selected();
+  tryKept = { map: mapShown, ed, sel, k: cur ? cur.k : null };
+  if (mapShown) showView(false);
   if (overlay) overlay.select(null);
-  if (!tryMode.start(palette())) $('editstatus').textContent = 'Try it could not start: the theme is not complete enough to run.';
+  if (!tryMode.start(palette())) { tryKept = null; $('editstatus').textContent = 'Try it could not start: the theme is not complete enough to run.'; }
 }
 function setupTry() {
   tryMode = createTryIt({ tryit: v2.tryit, draw: drawTryFrame, onState: tryState, raf: (f) => requestAnimationFrame(f), caf: (i) => cancelAnimationFrame(i), now: () => performance.now(), doc: document });
   const c = $('view');
-  const at = (e) => { const r = c.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * 480 / r.width), Math.round((e.clientY - r.top) * 320 / r.height)]; };
-  const send = (type) => (e) => { if (!tryMode.running()) return; e.preventDefault(); if (type === 'down') { try { c.setPointerCapture(e.pointerId); } catch {} } tryMode.pointer(type, ...at(e)); };
+  const at = (e) => { const r = c.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * 480 / r.width), Math.round((e.clientY - r.top) * 320 / r.height)]; };   // tryit.js clamps to the panel
+  const send = (type) => (e) => { if (!tryMode.running()) return; if (type === 'down' && e.button !== 0) return; e.preventDefault(); if (type === 'down') { try { c.setPointerCapture(e.pointerId); } catch {} } tryMode.pointer(type, ...at(e)); };
   c.addEventListener('pointerdown', send('down')); c.addEventListener('pointermove', send('move'));
   c.addEventListener('pointerup', send('up')); c.addEventListener('pointercancel', send('cancel'));
+  c.addEventListener('lostpointercapture', () => tryMode.pointer('release')); addEventListener('blur', () => tryMode.pointer('release'));
+  c.addEventListener('contextmenu', (e) => { if (tryMode.running()) e.preventDefault(); });
   $('modeedit').addEventListener('click', leaveTry); $('modetry').addEventListener('click', enterTry);
   $('tryback').addEventListener('click', () => tryMode.back()); $('tryrestart').addEventListener('click', () => tryMode.restart());
 }

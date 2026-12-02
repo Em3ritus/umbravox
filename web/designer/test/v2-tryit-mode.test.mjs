@@ -87,3 +87,59 @@ test('refused_begin_does_not_run', () => {
   const ti = createTryIt({ tryit: { begin: () => false, end() {} }, draw() {}, onState() {}, raf: () => 1, caf() {}, now: () => 0, doc: { addEventListener() {}, removeEventListener() {} } });
   assert.equal(ti.start(0), false); assert.equal(ti.running(), false);
 });
+
+// ------------------------------------------------------------- final review fixes
+test('tap_between_two_frames_is_kept', () => {
+  const r = rig();
+  r.ti.start(0); r.tick();
+  r.ti.pointer('down', 40, 50); r.ti.pointer('up', 40, 50);   // both inside one animation frame
+  r.tick(); r.tick();
+  const s = steps(r).slice(1);
+  assert.deepEqual(s.map((c) => c[2]), [1, 0, 0], 'the device sees the down edge, then the up');
+  assert.deepEqual([s[0][3], s[0][4]], [40, 50]);
+  assert.ok(s[0][1] < s[1][1], 'the clock moves between the two steps');
+});
+
+test('cancel_drops_the_latched_tap_but_release_keeps_it', () => {
+  const r = rig();
+  r.ti.start(0);
+  r.ti.pointer('down', 5, 5); r.ti.pointer('cancel', 5, 5); r.tick();
+  assert.deepEqual(steps(r).map((c) => c[2]), [0], 'a cancelled touch is not a tap');
+  r.ti.pointer('down', 5, 5); r.ti.pointer('up', 5, 5); r.ti.pointer('release'); r.tick();   // lostpointercapture follows pointerup
+  assert.deepEqual(steps(r).map((c) => c[2]), [0, 1, 0]);
+});
+
+test('release_ends_a_hold', () => {
+  const r = rig();
+  r.ti.start(0);
+  r.ti.pointer('down', 9, 9); r.tick();
+  r.ti.pointer('release'); r.tick();                             // window blur / lost capture mid-hold
+  assert.deepEqual(steps(r).map((c) => c[2]), [1, 0]);
+});
+
+test('coordinates_are_clamped_to_the_panel', () => {
+  const r = rig();
+  r.ti.start(0);
+  r.ti.pointer('down', -7, 900); r.tick();
+  r.ti.pointer('move', 5000, -1); r.tick();
+  const s = steps(r);
+  assert.deepEqual([s[0][3], s[0][4]], [0, 319]);
+  assert.deepEqual([s[1][3], s[1][4]], [479, 0]);
+});
+
+test('idle_frames_are_not_redrawn_every_tick', () => {
+  const r = rig();
+  r.ti.start(0);
+  const base = r.drawn.length;
+  for (let i = 0; i < 12; i++) r.tick();                         // 12 x 16 ms with nothing happening
+  assert.ok(r.drawn.length - base <= 3, `drew ${r.drawn.length - base} of 12`);
+  assert.ok(r.drawn.length - base >= 1, 'the radar still moves');
+});
+
+test('changes_are_drawn_at_once', () => {
+  const r = rig(['none', 'moved', 'none', 'device']);
+  r.ti.start(0);
+  const base = r.drawn.length;
+  r.tick(); r.tick(); r.tick(); r.tick();
+  assert.ok(r.drawn.length - base >= 2, 'moved and device results draw on their tick');
+});
