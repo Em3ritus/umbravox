@@ -73,22 +73,19 @@ _ELOG = re.compile(r"^(\d{10}) (?:INFO|WARN|ERR ) v2: (.*)$")
 
 
 def theme_loaded(diag, folder):
-    """(True, "") when the board's event log (the console's DIAG dump: "UUUUUUUUUU LVL tag: msg", uptime in ms, the file
-    keeps earlier boots) shows that THIS boot loaded theme folder `folder`: the last "v2" event of the current boot (the
-    trailing run of non-decreasing uptimes) is `<folder>: loaded "<name>"` (device/v2dev.cpp). A refusal line, no v2
-    event, or an event for another folder means the board is running the built-in theme (which also draws Scan, s 0,
-    full frames under V2REDRAW): the run must not be recorded."""
-    stamped = []
-    for line in diag.split("\n"):
-        m = re.match(r"^(\d{10}) ", line.rstrip("\r"))
-        if m:
-            stamped.append((int(m.group(1)), line.rstrip("\r")))
-    boot = []
-    for up, line in stamped:
-        if boot and up < boot[-1][0]:
-            boot = []                 # uptime went back: a new boot starts here
-        boot.append((up, line))
-    msgs = [m.group(2) for _, line in boot for m in [_ELOG.match(line)] if m]
+    """(True, "") when the board's event log (the console's DIAG dump, "UUUUUUUUUU LVL tag: msg", the file keeps earlier
+    boots) shows that THIS boot loaded theme folder `folder`. `diag` is None when the dump did not end (truncated: it
+    may lack the current boot and hold an older one's success): not proven. The current boot starts at the LAST
+    `boot: umbravox build` line (device/elog.cpp begin(), logged before v2dev::boot()); after it, the last `v2` event
+    must be `<folder>: loaded "<name>"` (device/v2dev.cpp). A refusal, no v2 event, no boot line or another folder
+    means the board runs the built-in theme (which also draws Scan, s 0, full frames under V2REDRAW)."""
+    if diag is None:
+        return False, "DIAG dump incomplete (no END marker): the theme load is not proven"
+    lines = [l.rstrip("\r") for l in diag.split("\n")]
+    boots = [i for i, l in enumerate(lines) if re.match(r"^\d{10} \w+ +boot: umbravox build ", l)]
+    if not boots:
+        return False, "no boot line in the DIAG dump: this boot's events are not shown"
+    msgs = [m.group(2) for l in lines[boots[-1]:] for m in [_ELOG.match(l)] if m]
     if not msgs:
         return False, "no v2 event in this boot's log (the theme was not loaded)"
     last = msgs[-1]
@@ -200,7 +197,7 @@ def cleanup(sd, port, sess, folder, files, state):
     def attempt(fn):
         try:
             fn()
-        except BaseException as e:      # KeyboardInterrupt included: keep cleaning, then the original error propagates
+        except Exception as e:          # keep cleaning; a second Ctrl-C (KeyboardInterrupt) is not caught: it aborts the cleanup
             print("cleanup: %s" % e, file=sys.stderr)
     if state.get("dead"):
         def reconnect():
@@ -251,18 +248,25 @@ def measure(sd, port, sess, folder_path, seconds, redraw):
         cleanup(sd, port, sess, folder, files, state)
 
 
+def diag_timeout(baud=115200):
+    """Seconds to wait for a full DIAG dump: the log rotates at 128 KiB (device/elog.cpp CAP), 10 bits a byte on the wire,
+    1.5x for the board's own pace plus 2 s: 1.5 * 131072 * 10 / 115200 + 2 = 19.1 s at 115200."""
+    return 1.5 * 131072 * 10 / baud + 2.0
+
+
 def diag(link):
-    """The board's event log (DIAG): the proof of what this boot loaded."""
+    """The board's event log (DIAG): the proof of what this boot loaded. None when the END marker did not arrive."""
     link.send("DIAG")
-    text, inside = [], False
-    for line in link.lines(8.0):
+    text, inside, done = [], False, False
+    for line in link.lines(diag_timeout(getattr(getattr(link, "s", None), "baudrate", 115200) or 115200)):
         if line.startswith("=== DIAG END"):
+            done = True
             break
         if line.startswith("=== DIAG BEGIN"):
             inside = True
         elif inside:
             text.append(line)
-    return "\n".join(text)
+    return "\n".join(text) if done else None
 
 
 def save(path, rows):

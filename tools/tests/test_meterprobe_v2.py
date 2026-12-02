@@ -102,10 +102,11 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(s["standin"], (11000.0, 110.0))
 
 
-OLD = '0000004100 INFO v2: cal-count: loaded "CAL COUNT"\n0000090000 INFO sd: ok\n'
-OK = OLD + '0000001200 INFO sd: ok\n0000001900 INFO v2: cal-count: loaded "CAL COUNT"\n0000050000 INFO mem: fine\n'
-REFUSED = OLD + '0000001200 INFO sd: ok\n0000001800 WARN v2: cal-count: screen "scan": block 3: taps need 44x44\n'
-STALE = OLD + '0000001200 INFO sd: ok\n'      # an earlier boot loaded it; this boot logged no v2 event at all
+BOOT = '0000000100 INFO boot: umbravox build Dec  2 2026 00:00:00, ESP32-C5 rev1\n'
+OLD = BOOT + '0000004100 INFO v2: cal-count: loaded "CAL COUNT"\n0000090000 INFO sd: ok\n'
+OK = OLD + BOOT + '0000001200 INFO sd: ok\n0000001900 INFO v2: cal-count: loaded "CAL COUNT"\n0000050000 INFO mem: fine\n'
+REFUSED = OLD + BOOT + '0000001200 INFO sd: ok\n0000001800 WARN v2: cal-count: screen "scan": block 3: taps need 44x44\n'
+STALE = OLD + BOOT + '0000001200 INFO sd: ok\n'      # an earlier boot loaded it; this boot logged no v2 event at all
 
 
 class LoadedTests(unittest.TestCase):
@@ -122,6 +123,27 @@ class LoadedTests(unittest.TestCase):
 
     def test_other_folder(self):
         self.assertFalse(mod.theme_loaded(OK, "cal-radar")[0])
+
+    def test_truncated_dump_is_not_proof(self):       # diag() gives None when END never came; the older boot holds a success
+        self.assertFalse(mod.theme_loaded(None, "cal-count")[0])
+
+    def test_last_segment_without_its_boot_line_is_not_proof(self):
+        cut = '0000090000 INFO sd: ok\n0000004100 INFO v2: cal-count: loaded "CAL COUNT"\n'   # the dump lost the boot line
+        self.assertFalse(mod.theme_loaded(cut, "cal-count")[0])
+
+    def test_success_before_the_boot_line_is_not_this_boots(self):
+        self.assertFalse(mod.theme_loaded(OLD + BOOT, "cal-count")[0])
+
+    def test_diag_waits_for_a_full_dump_and_reports_a_truncated_one(self):
+        class L:
+            def send(self, l): pass
+            def lines(self, t):
+                self.t = t
+                return iter(["=== DIAG BEGIN ===", "0000000100 INFO boot: umbravox build x"])
+        l = L()
+        self.assertIsNone(mod.diag(l))
+        self.assertGreater(l.t, 131072 * 10 / 115200)          # longer than the wire needs for 128 KiB
+        self.assertAlmostEqual(mod.diag_timeout(115200), 19.1, places=1)
 
     def test_empty(self):
         self.assertFalse(mod.theme_loaded("", "cal-count")[0])
