@@ -701,3 +701,85 @@ class EndToEnd(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def drift(rows, k):
+    """rows with every live compose_us scaled by k (a session whose board runs slower or faster)."""
+    return [dict(r, compose_us=r["compose_us"] * k) if r["live"] else r for r in rows]
+
+
+class Relative(unittest.TestCase):
+    def test_relative_rows_give_the_ratio_to_the_reference(self):
+        rows = [row(th, us, run, live=1) for th, us in (("builtin", 100), ("t", 150)) for run in range(2) for _ in range(3)]
+        fl = {"builtin": feat(theme="builtin", bg_px=1000), "t": feat(theme="t", bg_px=3000)}
+        rel = mod.relative_rows(rows, fl, 0.12)
+        self.assertEqual(len(rel), 1)
+        name, xt, xb, r = rel[0]
+        self.assertEqual(name, "t")
+        self.assertAlmostEqual(r, 1.5)
+        self.assertEqual(xt[mod.COLS.index("bg")], 3.0)
+        self.assertEqual(xb[mod.COLS.index("bg")], 1.0)
+
+    def test_relative_rows_refuse_without_the_reference(self):
+        rows = [row("t", 100, run, live=1) for run in range(2)]
+        with self.assertRaisesRegex(mod.Refused, "builtin"):
+            mod.relative_rows(rows, {"t": feat(theme="t", bg_px=1)}, 0.12)
+
+    def test_relative_fit_is_blind_to_session_drift(self):
+        rows, ffull, fband, flive = syn(n_live=4)
+        rows = drift(rows, 1.15)                              # the board ran 15% slower in the live session
+        cal = mod.cal_rows(rows, ffull, fband, 0.10)
+        rel = mod.relative_rows(rows, flive, 0.12, ref="live0")
+        self.assertEqual(len(rel), 3)
+        w, report = mod.e2e_fit(cal, [], TODAY, rel=rel)
+        for c, v in SYN_W.items():
+            self.assertLessEqual(abs(w[c] - v), 1, c)
+        self.assertTrue(any(line.startswith("rel group: mean abs error") for line in report))
+        self.assertTrue(any(line.startswith("rel live1: board ratio") for line in report))
+
+    def test_relative_rows_from_two_sessions_use_their_own_reference(self):
+        rows, ffull, fband, flive = syn(n_live=3)
+        a = mod.relative_rows(drift(rows, 1.0), flive, 0.12, ref="live0")
+        b = mod.relative_rows(drift(rows, 1.2), flive, 0.12, ref="live0")
+        self.assertEqual([round(x[3], 6) for x in a], [round(x[3], 6) for x in b])
+
+
+class RelativeCli(unittest.TestCase):
+    def test_relative_cli_takes_one_live_csv_per_session(self):
+        rows, ffull, fband, flive = syn(n_live=4)
+        flive = dict(flive)
+        flive["builtin"] = flive.pop("live0")
+        for r in rows:
+            if r["theme"] == "live0":
+                r["theme"] = "builtin"
+
+        def write(p, rr):
+            with open(p, "w", newline="") as fh:
+                wr = csv.DictWriter(fh, fieldnames=list(rr[0].keys()))
+                wr.writeheader()
+                wr.writerows([dict(r, compose_us=round(r["compose_us"])) if "compose_us" in r else r for r in rr])   # the board logs whole us
+
+        def wfeat(p, fs):
+            cols = list(next(iter(fs.values())).keys())
+            write(p, [dict(f, theme=n) for n, f in fs.items()]) if cols else None
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            cal = [r for r in rows if not r["live"]]
+            s1 = [r for r in rows if r["live"] and r["theme"] in ("builtin", "live1")]
+            s2 = drift([r for r in rows if r["live"] and r["theme"] in ("builtin", "live2", "live3")], 1.2)
+            write(d / "cal.csv", cal)
+            write(d / "s1.csv", s1)
+            write(d / "s2.csv", s2)
+            (d / "f").mkdir()
+            wfeat(d / "f" / "full.csv", ffull)
+            wfeat(d / "f" / "band.csv", fband)
+            wfeat(d / "f" / "live.csv", flive)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = mod.main([str(d / "cal.csv"), "--areas", str(d), "--e2e", "--relative", "--live", str(d / "s1.csv"),
+                               "--live", str(d / "s2.csv"), "--features", str(d / "f"), "--out", str(d / "w.inc")])
+            self.assertEqual(rc, 0, out.getvalue())
+            text = out.getvalue()
+            for th in ("live1", "live2", "live3"):
+                self.assertIn("rel %s: board ratio" % th, text)
+            self.assertNotIn("live builtin", text)

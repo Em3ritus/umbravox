@@ -6,6 +6,9 @@
     ... tools/meterprobe_v2.py ... --themes THEMES --out cal.csv
     python3 tools/meterfit_v2.py cal.csv --areas THEMES --out ui/v2/meter_weights.inc
     python3 tools/meterfit_v2.py cal.csv --areas THEMES --e2e --live LIVE.csv --features FEATS_DIR --out ui/v2/meter_weights.inc
+    python3 tools/meterfit_v2.py cal.csv --areas THEMES --e2e --relative --live S1.csv --live S2.csv --features FEATS_DIR --out ...
+      (--relative: each live theme is fitted as its ratio to the built-in timed in the same --live file, so drift between
+      board sessions cancels; absolute time comes from the cal rows only)
 
 Per theme the median compose_us of each run, then the median of those run medians. The model is the meter's own, additive:
 w_bg = us_empty / (W*H); w_t = (us_t - us_empty) / area_t, in ns per pixel, then scaled so text = 1000. The 44x44 tap-hook
@@ -356,6 +359,16 @@ def live_rows(rows, feats, max_spread=0.12):
     return out
 
 
+def relative_rows(rows, feats, max_spread=0.12, ref="builtin"):
+    """[(name, x_theme, x_ref, ratio)] per live theme other than ref: its board time over the same rows' ref time. Pass one
+    session's rows per call, so the board's drift between sessions cancels."""
+    live = {n: (x, t) for n, x, t in live_rows(rows, feats, max_spread)}
+    if ref not in live:
+        raise Refused("no live %s rows: the relative fit needs the reference theme timed in the same session" % ref)
+    xb, tb = live[ref]
+    return [(n, x, xb, t / tb) for n, (x, t) in live.items() if n != ref]
+
+
 def _limit(col):
     return 2 ** 32 - 1 if col == "pass" or col.startswith("kp_") else 65535
 
@@ -366,24 +379,35 @@ def zero_fits(cal, live, w, today):
             if today[c] > 0 and w[c] == 0 and any(x[i] != 0 for _, x, _ in list(cal) + list(live))]
 
 
-def e2e_fit(cal, live, today):
-    """(weights {col: int}, report [str]). One NNLS over the cal rows and the live rows, each row relative to its target, each
-    group carrying half the weight. Columns no row touches keep today[col]."""
+def e2e_fit(cal, live, today, rel=()):
+    """(weights {col: int}, report [str]). One NNLS over the cal rows, the live rows and the rel rows (relative_rows: the
+    predicted theme/reference ratio should equal the board's), each row relative to its target, each group carrying an
+    equal share of the weight. Columns no row touches keep today[col]."""
     import numpy as np
     from scipy.optimize import nnls
     rows = [("cal", n, x, t) for n, x, t in cal] + [("live", n, x, t) for n, x, t in live]
-    if not rows:
+    if not rows and not rel:
         raise Refused("no rows to fit")
     for g, n, x, t in rows:
         if not t > 0:
             raise Refused("%s: target %.1f units is not positive (noise or a wrong count)" % (n, t))
-    X = np.array([r[2] for r in rows], dtype=float)
-    y = np.array([r[3] for r in rows], dtype=float)
-    groups = [g for g in ("cal", "live") if any(r[0] == g for r in rows)]
-    scale = np.array([np.sqrt(1.0 / len(groups) / sum(1 for q in rows if q[0] == r[0])) for r in rows])
+    for n, xt, xb, r in rel:
+        if not r > 0:
+            raise Refused("%s: board ratio %.3f is not positive" % (n, r))
+    # rel row: (x_theme - r * x_ref) . w = 0, scaled by r * x_ref . today so its residual reads as a fraction of the ratio
+    tv = np.array([float(today[c]) for c in COLS])
+    eq = [(g, np.array(x, dtype=float), t, t) for g, n, x, t in rows]
+    for n, xt, xb, r in rel:
+        xb_ = np.array(xb, dtype=float)
+        eq.append(("rel", np.array(xt, dtype=float) - r * xb_, 0.0, max(r * float(np.dot(xb_, tv)), 1e-9)))
+    X = np.array([e[1] for e in eq])
+    y = np.array([e[2] for e in eq])
+    norm = np.array([e[3] for e in eq])
+    groups = [g for g in ("cal", "live", "rel") if any(e[0] == g for e in eq)]
+    scale = np.array([np.sqrt(1.0 / len(groups) / sum(1 for q in eq if q[0] == e[0])) for e in eq])
     used = [i for i in range(len(COLS)) if np.any(X[:, i] != 0)]
-    A = (X[:, used] / y[:, None]) * scale[:, None]
-    sol, _ = nnls(A, np.ones(len(rows)) * scale, maxiter=50 * len(COLS))
+    A = (X[:, used] / norm[:, None]) * scale[:, None]
+    sol, _ = nnls(A, (y / norm) * scale, maxiter=50 * len(COLS))
     w, report = {}, []
     for c in COLS:
         w[c] = int(today[c])
@@ -400,7 +424,13 @@ def e2e_fit(cal, live, today):
         e = 100.0 * (pred - t) / t
         err[g].append(abs(e))
         report.append("%s %s: measured %.0f us, predicted %.0f us (%+.1f%%)" % (g, n, t * US_PER_UNIT, pred * US_PER_UNIT, e))
-    z = zero_fits(cal, live, w, today)
+    for n, xt, xb, r in rel:
+        pb = float(np.dot(xb, wv))
+        pr = float(np.dot(xt, wv)) / pb if pb > 0 else float("inf")
+        e = 100.0 * (pr - r) / r
+        err["rel"].append(abs(e))
+        report.append("rel %s: board ratio %.3f, predicted %.3f (%+.1f%%)" % (n, r, pr, e))
+    z = zero_fits(list(cal) + [(n, xt, 0) for n, xt, xb, r in rel], live, w, today)
     if z:
         report.append("WARNING: fitted to 0 (was nonzero): " + ", ".join("%s (today %d)" % cv for cv in z))
     for g in groups:
@@ -452,12 +482,18 @@ def main_e2e(a):
     ffull, fband, flive = (read_features(fd / n) for n in ("full.csv", "band.csv", "live.csv"))
     today = read_inc(ROOT / "ui" / "v2" / "meter_weights.inc")
     cal = cal_rows(rows, ffull, fband, a.max_spread, areas.get("bg", PANEL_PX))
-    live = live_rows(load_rows(a.live), flive, a.max_spread if a.max_spread_set else 0.12)
-    w, report = e2e_fit(cal, live, today)
+    spread = a.max_spread if a.max_spread_set else 0.12
+    live, rel = [], []
+    for path in a.live:
+        if a.relative:
+            rel += relative_rows(load_rows(path), flive, spread)
+        else:
+            live += live_rows(load_rows(path), flive, spread)
+    w, report = e2e_fit(cal, live, today, rel=rel)
     for line in report:
         print(line)
     wx2 = [0] + [w["w2_" + t] for t in TYPES]
-    text = render([0] + [w["w1_" + t] for t in TYPES], w["bg"], datetime.date.today().isoformat(), {"floored": [], "filled": [], "big": 0, "zeroed": zero_fits(cal, live, w, today)}, w["frame"], w["pass"],
+    text = render([0] + [w["w1_" + t] for t in TYPES], w["bg"], datetime.date.today().isoformat(), {"floored": [], "filled": [], "big": 0, "zeroed": zero_fits(list(cal) + [(n, xt, 0) for n, xt, xb, r in rel], live, w, today)}, w["frame"], w["pass"],
                   [0] + [w["kp_" + t] for t in TYPES], wx2)
     tmp = Path(a.out).with_name(Path(a.out).name + ".tmp")
     tmp.write_text(text)
@@ -472,7 +508,8 @@ def main(argv):
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-spread", type=float, default=MAX_SPREAD, metavar="FRACTION", help="largest allowed spread of a theme's run medians, as a fraction of their median (default 0.10; raise it for live content such as the radar)")
     ap.add_argument("--e2e", action="store_true", help="end-to-end NNLS fit over the cal rows and the live rows (needs --live and --features)")
-    ap.add_argument("--live", help="the probe CSV of the live themes (--e2e)")
+    ap.add_argument("--live", action="append", help="the probe CSV of the live themes (--e2e); give it once per board session")
+    ap.add_argument("--relative", action="store_true", help="fit each live theme as its ratio to the same file's builtin (--e2e)")
     ap.add_argument("--features", help="folder with live.csv, full.csv and band.csv written by sim/v2_features (--e2e)")
     a = ap.parse_args(argv)
     a.max_spread_set = any(x == "--max-spread" or x.startswith("--max-spread=") for x in argv)
