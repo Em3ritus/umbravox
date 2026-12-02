@@ -10,7 +10,13 @@ for every v2-owned frame and V2REDRAW makes every frame a full repaint. Per them
 (tools/sdput.py's protocol), selects it (/themes/v2.txt), reboots, turns FRAMELOG on, sends OMENSDEMO and MESHDEMO (the bench rows every list screen shows; RAM only, gone at the next reboot) and turns V2REDRAW on, drops 2 s, collects
 --seconds of [fv2] rows, turns both off, selects the built-in theme again and deletes the folder. Rows go to --out:
 
-    theme,run,screen,drawn,compose_us
+    theme,run,screen,drawn,compose_us,band,ovl
+
+band is 0 for a full-screen row, else the rows of the band the run repainted (V2REDRAW 1 y0 y1: full width, y0..y1 inclusive);
+ovl is the calibrated block's pixels inside that band (0 for a full row and for cal-empty). Every cal theme is timed twice,
+full screen and at one band through the middle of its block (band_for: a quarter of the screen high, or half the block's
+height when the block is shorter than that, so the block still has rows outside it): the fit (tools/meterfit_v2.py)
+needs both to tell the per-frame cost F from the per-pixel weights. A CSV without the two columns is a full-only one.
 
 A run is KEPT only when the board really ran that theme: the console's DIAG event log shows this boot logged
 `v2: <folder>: loaded "<name>"` (device/v2dev.cpp; the screen number alone cannot tell, the built-in theme also starts
@@ -52,7 +58,7 @@ def parse_fv2(text):
     return rows
 
 
-def judge(frames, expect_screen, redraw):
+def judge(frames, expect_screen, redraw, min_px=None):
     """(True, "") when the frames show the board ran the theme; else (False, reason). A board that refused the theme runs the
     built-in one (Scan, screen 0): a frame on any other screen than the expected one is a fallback."""
     if not frames:
@@ -64,8 +70,9 @@ def judge(frames, expect_screen, redraw):
     if redraw:
         ds = sorted(f["drawn"] for f in frames)
         med = ds[len(ds) // 2]       # the median: one stray partial frame does not waste a run
-        if med < MIN_COVER * PANEL_PX:
-            return False, "V2REDRAW frames cover only %d of %d px (needs %d%%)" % (med, PANEL_PX, int(MIN_COVER * 100))
+        need = MIN_COVER * PANEL_PX if min_px is None else min_px
+        if med < need:
+            return False, "V2REDRAW frames cover only %d px (needs %d)" % (med, need)
     return True, ""
 
 
@@ -94,20 +101,49 @@ def theme_loaded(diag, folder):
     return False, "fallback: the board logged %r, not a load of %s (the theme was refused)" % (last, folder)
 
 
-def csv_rows(theme, run, frames):
-    return [[theme, run, f["screen"], f["drawn"], f["compose_us"]] for f in frames]
+def csv_rows(theme, run, frames, band=None):
+    """band: None (a full-screen run) or (rows of the band, the block's pixels inside it)."""
+    b = list(band) if band else [0, 0]
+    return [[theme, run, f["screen"], f["drawn"], f["compose_us"]] + b for f in frames]
 
 
-def record(out, theme, run, frames, expect_screen, redraw, loaded=(True, "")):
+PANEL_W, PANEL_H = 480, 320
+BAND_ROWS = 80          # a quarter of the panel's height
+
+
+def band_for(folder):
+    """(y0, y1 inclusive, rows, block px inside the band) for a cal theme: the band runs through the middle of the calibrated
+    block (the first block of the type named by the folder, cal-<type>; cal-empty: the middle of the panel, no block).
+    80 rows, or half the block's height when it is shorter (then the block still has rows outside the band: two sizes of it)."""
+    folder = Path(folder)
+    typ = folder.name[4:]
+    if typ == "empty":
+        y0 = (PANEL_H - BAND_ROWS) // 2
+        return y0, y0 + BAND_ROWS - 1, BAND_ROWS, 0
+    start = json.loads((folder / "theme.json").read_text())["start"]
+    blocks = json.loads((folder / "screens" / (start + ".json")).read_text())["blocks"]
+    blk = next((b for b in blocks if b.get("type") == typ), None)
+    if blk is None:
+        raise SystemExit("%s: no %s block on its start screen" % (folder, typ))
+    x, y, w, h = blk["rect"]
+    rows = min(BAND_ROWS, max(2, h // 2))
+    y0 = max(0, min(PANEL_H - rows, y + h // 2 - rows // 2))
+    y1 = y0 + rows - 1
+    rows_in = max(0, min(y + h, y1 + 1) - max(y, y0))
+    cols_in = max(0, min(x + w, PANEL_W) - max(x, 0))
+    return y0, y1, rows, rows_in * cols_in
+
+
+def record(out, theme, run, frames, expect_screen, redraw, loaded=(True, ""), band=None):
     """(out + the run's rows when it is good, [message for a skipped run]). A bad run is never recorded. `loaded` is
     theme_loaded()'s answer: the positive proof that the board ran this theme (the screen alone cannot show it: the
     built-in theme also starts on Scan)."""
-    ok, why = judge(frames, expect_screen, redraw)
+    ok, why = judge(frames, expect_screen, redraw, int(MIN_COVER * band[2] * PANEL_W) if band else None)
     if ok and not loaded[0]:
         ok, why = False, loaded[1]
     if not ok:
         return out, ["%s run %d: skipped: %s" % (theme, run, why)]
-    return out + csv_rows(theme, run, frames), []
+    return out + csv_rows(theme, run, frames, (band[2], band[3]) if band else None), []
 
 
 def router_screens(router_h=None):
@@ -223,8 +259,9 @@ def cleanup(sd, port, sess, folder, files, state):
         attempt(lambda: remove(sd, link, folder, files))
 
 
-def measure(sd, port, sess, folder_path, seconds, redraw):
-    """Install (folder_path None: the built-in theme), select, reboot and time one run. Returns (frames, diag text, folder).
+def measure(sd, port, sess, folder_path, seconds, redraw, band=None):
+    """Install (folder_path None: the built-in theme), select, reboot and time one run. band: None (full repaints,
+    "V2REDRAW 1") or (y0, y1): "V2REDRAW 1 y0 y1", rows y0..y1 inclusive. Returns (frames, diag text, folder).
     On any exit, error included, the cleanup runs."""
     folder, files = (None, [])
     state = {}
@@ -249,7 +286,8 @@ def measure(sd, port, sess, folder_path, seconds, redraw):
                 raise SystemExit("%s got no reply: is this the v2 runner build (ws-c5-35-v2)?" % cmd)
         if redraw:
             state["redraw"] = True             # set first: a half-applied command is switched off again
-            if not command(sess.link, "V2REDRAW 1", "v2redraw: on"):
+            cmd = "V2REDRAW 1" if not band else "V2REDRAW 1 %d %d" % (band[0], band[1])
+            if not command(sess.link, cmd, "v2redraw: on"):
                 raise SystemExit("V2REDRAW did not turn on: is this the v2 runner build (ws-c5-35-v2)?")
         for _ in sess.link.lines(2.0):        # settle: the theme switch's first repaints
             pass
@@ -284,7 +322,7 @@ def save(path, rows):
     """Written after every run, so a failure later keeps what was measured."""
     with open(path, "w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["theme", "run", "screen", "drawn", "compose_us"])
+        w.writerow(["theme", "run", "screen", "drawn", "compose_us", "band", "ovl"])
         w.writerows(rows)
 
 
@@ -305,10 +343,16 @@ def main(argv=None):
         plan = [("builtin", None, expected_screen(ROOT / "ui" / "v2" / "builtin")),
                 ("example", Path(a.example), expected_screen(a.example)),
                 ("standin", themes / "standin", expected_screen(themes / "standin"))]
+        plan = [p + (None,) for p in plan]
         runs, redraw = 1, False
     else:
         names = a.only or sorted(p.name for p in themes.iterdir() if (p / "theme.json").is_file() and p.name != "standin")
-        plan = [(n, themes / n, expected_screen(themes / n)) for n in names]
+        plan = []
+        for n in names:
+            e = expected_screen(themes / n)
+            plan.append((n, themes / n, e, None))
+            if n.startswith("cal-"):
+                plan.append((n, themes / n, e, band_for(themes / n)))      # the same theme at one band: the F / weight split
         runs, redraw = a.runs, True
     sd = _sdput()
     sess = Session(sd.Link(a.port))
@@ -316,22 +360,23 @@ def main(argv=None):
         sys.exit("the board did not answer on %s" % a.port)
     out, skipped, by_theme = [], [], {}
     try:
-        for name, path, expect in plan:
+        for name, path, expect, band in plan:
+            tag = name + (" band %d-%d" % (band[0], band[1]) if band else "")
             for run in range(1, runs + 1):
                 try:
-                    frames, log, folder = measure(sd, a.port, sess, path, seconds, redraw)
+                    frames, log, folder = measure(sd, a.port, sess, path, seconds, redraw, band[:2] if band else None)
                 except (SystemExit, OSError) as e:       # one failed run (cleanup has run) must not end the calibration
-                    msg = "%s run %d: skipped: %s" % (name, run, e)
+                    msg = "%s run %d: skipped: %s" % (tag, run, e)
                     skipped.append(msg)
                     print(msg)
                     continue
                 loaded = theme_loaded(log, folder) if folder else (True, "")     # the built-in theme names no folder
-                out, bad = record(out, name, run, frames, expect, redraw, loaded)
+                out, bad = record(out, name, run, frames, expect, redraw, loaded, band)
                 skipped += bad
                 by_theme.setdefault(name, [])
                 if not bad:
                     by_theme[name] += frames
-                print("%s run %d: %d frames%s" % (name, run, len(frames), "  " + bad[0] if bad else ""))
+                print("%s run %d: %d frames%s" % (tag, run, len(frames), "  " + bad[0] if bad else ""))
                 save(a.out, out)
         sess.link.send("REBOOT")              # leave the board on the built-in theme
     finally:

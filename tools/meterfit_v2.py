@@ -10,7 +10,12 @@ Per theme the median compose_us of each run, then the median of those run median
 w_bg = us_empty / (W*H); w_t = (us_t - us_empty) / area_t, in ns per pixel, then scaled so text = 1000. The 44x44 tap-hook
 group every theme carries is in cal-empty too, so it cancels; its area is not divided by (only blocks of the measured type
 count; cal-group has no hook, its group is the measured one). Under V2REDRAW every frame is full-screen, so a per-frame
-fixed cost cannot be told from w_bg: kWeightFrame is written as 0 (Task 8's validation decides if it is needed).
+fixed cost cannot be told from w_bg; the probe therefore also times every theme at one band of rows (V2REDRAW 1 y0 y1; CSV
+columns band = rows of the band, 0 for a full-screen row, and ovl = the block's pixels inside the band). cost = F + bg*px +
+w*block px: the empty theme's two sizes give bg and F; kWeightFrame = F in the meter's units (us * k, k = 1000 / text ns).
+A type's weight is still (full - empty) / area (F cancels). Each type's own intercept, from its two sizes, is reported; one
+that differs from F by over 1 ms is a per-block fixed cost the model does not have (listed in the notes and the .inc, not
+hidden). A CSV without band rows (an older one) fits with F = 0 and says so.
 
 A type with no cal-<type> folder under --areas cannot be measured and gets the largest measured weight. Exit 2, nothing
 written, when: fewer than 2 runs for a theme, a theme with no rows, run medians spreading over 10% of their median, a
@@ -65,15 +70,21 @@ def read_areas(themes):
     return out
 
 
-def run_medians(rows, theme, min_drawn=0):
-    runs = {}
+def run_medians(rows, theme, min_drawn=0, band=0, stats=None):
+    """Median of the run medians of a theme's rows of one kind (band 0: full screen; else that band's rows). stats, if given,
+    gets the median drawn px and ovl of the kept rows."""
+    runs, drawn, ovl = {}, [], []
     for r in rows:
-        if r["theme"] == theme:
+        if r["theme"] == theme and r["band"] == band:
             runs.setdefault(r["run"], [])
             if r["drawn"] >= min_drawn:
                 runs[r["run"]].append(r["compose_us"])
+                drawn.append(r["drawn"])
+                ovl.append(r["ovl"])
+    if stats is not None and drawn:
+        stats["drawn"], stats["ovl"] = statistics.median(drawn), statistics.median(ovl)
     if any(not v for v in runs.values()):
-        raise Refused("%s: a run has no full-screen frames (drawn >= %d px)" % (theme, min_drawn))
+        raise Refused("%s: a run has no %s frames (drawn >= %d px)" % (theme, "band" if band else "full-screen", min_drawn))
     if not runs:
         raise Refused("%s: no rows" % theme)
     if len(runs) < MIN_RUNS:
@@ -85,18 +96,46 @@ def run_medians(rows, theme, min_drawn=0):
     return m
 
 
+def has_band(rows, theme):
+    return any(r["theme"] == theme and r["band"] > 0 for r in rows)
+
+
 def fit(rows, areas):
-    """(weights[16], bg, notes) from CSV rows and {type: area, 'bg': px}; raises Refused. notes: floored, filled, big."""
+    """(weights[16], bg, notes, frame) from CSV rows and {type: area, 'bg': px}; raises Refused.
+    notes: floored, filled, big, F_us, nof (no band rows), intercepts [(type, us)], odd [(type, us)] (differ from F by > 1 ms)."""
     if "bg" not in areas:
         raise Refused("no bg area (no cal-<type> folder under --areas)")
     bgpx = areas["bg"]
     md = int(MIN_COVER * bgpx)
     empty = run_medians(rows, "cal-empty", md)
+    F, bg_us, nof, intercepts, odd = 0.0, None, True, [], []
+    if has_band(rows, "cal-empty"):
+        brows = max(r["band"] for r in rows if r["theme"] == "cal-empty")
+        st = {}
+        eb = run_medians(rows, "cal-empty", int(MIN_COVER * brows * 480), brows, st)
+        if bgpx - st["drawn"] > 0:
+            nof = False
+            bg_us = (empty - eb) / (bgpx - st["drawn"])
+            F = empty - bg_us * bgpx
+            if F < 0:
+                F = 0.0
     ns = {}
     for t in TYPES:
         if t not in areas:
             continue                                    # unmeasurable: the largest, below
-        ns[t] = (run_medians(rows, "cal-" + t, md) - empty) * 1000.0 / areas[t]
+        full = run_medians(rows, "cal-" + t, md)
+        ns[t] = (full - empty) * 1000.0 / areas[t]
+        if not nof and has_band(rows, "cal-" + t):
+            brows = max(r["band"] for r in rows if r["theme"] == "cal-" + t)
+            st = {}
+            bnd = run_medians(rows, "cal-" + t, int(MIN_COVER * brows * 480), brows, st)
+            if areas[t] > st["ovl"]:                   # two sizes of the block: a own intercept can be told from the weight
+                yf, yb = full - bg_us * bgpx, bnd - bg_us * st["drawn"]
+                w2 = (yf - yb) / (areas[t] - st["ovl"])
+                a = yf - w2 * areas[t]
+                intercepts.append((t, a))
+                if abs(a - F) > 1000:
+                    odd.append((t, a))
         if ns[t] < 0:
             raise Refused("%s: negative weight (%.3f ns/px)" % (t, ns[t]))
     if ns.get("text", 0) <= 0:
@@ -105,14 +144,18 @@ def fit(rows, areas):
     floored = [(t, v) for t, v in ns.items() if round(v * k) < 1]
     w = {t: min(65535, max(1, round(v * k))) for t, v in ns.items()}
     big = max(w.values())
-    wbg = min(65535, max(1, round(empty * 1000.0 / bgpx * k)))
+    wbg = min(65535, max(1, round((empty - F) * 1000.0 / bgpx * k)))
+    frame = min(65535, max(0, round(F * k)))
     filled = [t for t in TYPES if t not in w]
-    return [0] + [w.get(t, big) for t in TYPES], wbg, {"floored": floored, "filled": filled, "big": big}
+    return ([0] + [w.get(t, big) for t in TYPES], wbg, frame,
+            {"floored": floored, "filled": filled, "big": big, "F_us": F, "nof": nof, "intercepts": intercepts, "odd": odd})
 
 
-def render(w, wbg, today, notes=None):
+def render(w, wbg, today, notes=None, frame=0):
     notes = notes or {"floored": [], "filled": [], "big": 0}
     extra = ""
+    if notes.get("odd"):
+        extra += "// per-block fixed cost the model lacks: %s\n" % ", ".join("%s (%+.0f us vs F)" % (t, a - notes["F_us"]) for t, a in notes["odd"])
     if notes["floored"]:
         extra += "// floored to 1: %s\n" % ", ".join(t for t, _ in notes["floored"])
     if notes["filled"]:
@@ -122,8 +165,8 @@ def render(w, wbg, today, notes=None):
             "%s"
             "constexpr uint16_t kWeight[B_TOUCHPAD + 1] = {%s};\n"
             "constexpr uint16_t kWeightBg = %d;\n"
-            "constexpr uint16_t kWeightFrame = 0;   // per frame that composed anything; 0 until validation shows partial frames need it\n"
-            % (today, extra, ", ".join(str(x) for x in w), wbg))
+            "constexpr uint16_t kWeightFrame = %d;   // per frame that composed anything: the fixed cost F (band frames); 0 when not measured\n"
+            % (today, extra, ", ".join(str(x) for x in w), wbg, frame))
 
 
 def main(argv):
@@ -134,16 +177,23 @@ def main(argv):
     a = ap.parse_args(argv)
     try:
         with open(a.csv, newline="") as fh:
-            rows = [{"theme": r["theme"], "run": r["run"], "drawn": int(r["drawn"]), "compose_us": int(r["compose_us"])}
+            rows = [{"theme": r["theme"], "run": r["run"], "drawn": int(r["drawn"]), "compose_us": int(r["compose_us"]),
+                     "band": int(r.get("band") or 0), "ovl": int(r.get("ovl") or 0)}
                     for r in csv.DictReader(fh)]
         areas = read_areas(a.areas)
-        dropped = sum(1 for r in rows if r["theme"].startswith("cal-") and r["drawn"] < MIN_COVER * areas.get("bg", 0))
-        w, wbg, notes = fit(rows, areas)
+        dropped = sum(1 for r in rows if r["theme"].startswith("cal-") and r["band"] == 0 and r["drawn"] < MIN_COVER * areas.get("bg", 0))
+        w, wbg, frame, notes = fit(rows, areas)
     except (Refused, OSError, KeyError, TypeError, ValueError) as e:
         print("refused: %s" % e, file=sys.stderr)
         return 2
-    text = render(w, wbg, datetime.date.today().isoformat(), notes)
+    text = render(w, wbg, datetime.date.today().isoformat(), notes, frame)
     print("dropped %d partial-frame row(s) (drawn < %d%% of the panel)" % (dropped, MIN_COVER * 100))
+    if notes["nof"]:
+        print("no band rows: F = 0 (kWeightFrame 0; time the themes with the probe's band runs to measure it)")
+    else:
+        print("F = %.0f us per frame (kWeightFrame %d)" % (notes["F_us"], frame))
+        for t, ic in notes["intercepts"]:
+            print("%s: intercept %.0f us%s" % (t, ic, " differs from F by %+.0f us: a per-block fixed cost the model does not have" % (ic - notes["F_us"]) if (t, ic) in notes["odd"] else ""))
     for t, v in notes["floored"]:
         print("floored to 1: %s (raw %.4f ns/px)" % (t, v))
     if notes["filled"]:

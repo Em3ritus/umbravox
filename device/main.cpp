@@ -1154,8 +1154,16 @@ bool pollConsole() {
                 const int want = line[9] ? atoi(line + 9) : 9;
                 Serial.printf("omensdemo: %d fake rows\n", alertlog::pushDemo(millis(), want));
             } else if (!strncmp(line, "V2REDRAW", 8)) {            // bench only: repaint the v2 screen flat out (with FRAMELOG 1 it streams [fv2]); never saved
-                engineadapter::v2Redraw(atoi(line + 8) != 0);
-                Serial.printf("v2redraw: %s\n", engineadapter::v2RedrawOn() ? "on" : "off");
+                // V2REDRAW 0 | V2REDRAW 1 (whole screen) | V2REDRAW 1 <y0> <y1> (rows y0..y1 inclusive, full width)
+                int on = 0, y0 = 0, y1 = 0;
+                const int got = sscanf(line + 8, "%d %d %d", &on, &y0, &y1);
+                if (got >= 3 && on && !(y0 >= 0 && y0 <= y1 && y1 <= 319)) {
+                    Serial.println("v2redraw: bad band (V2REDRAW 1 y0 y1, 0 <= y0 <= y1 <= 319)");
+                } else {
+                    engineadapter::v2Redraw(on != 0, y0, got >= 3 ? y1 + 1 : 0);
+                    if (engineadapter::v2RedrawOn() && got >= 3) Serial.printf("v2redraw: on %d %d\n", y0, y1);
+                    else Serial.printf("v2redraw: %s\n", engineadapter::v2RedrawOn() ? "on" : "off");
+                }
             } else if (!strncmp(line, "MESHDEMO", 8)) {           // bench only: fake mesh nodes to page (no RF, never logged)
                 const int want = line[8] ? atoi(line + 8) : 3;
                 const int n = want < 0 ? 0 : want > ui::MAX_NODE_ROWS ? ui::MAX_NODE_ROWS : want;

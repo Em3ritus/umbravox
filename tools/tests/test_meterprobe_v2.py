@@ -73,7 +73,20 @@ class JudgeTests(unittest.TestCase):
 
 class CsvTests(unittest.TestCase):
     def test_rows(self):
-        self.assertEqual(mod.csv_rows("cal-text", 2, frames(3, 153600, 1)), [["cal-text", 2, 3, 153600, 40000]])
+        self.assertEqual(mod.csv_rows("cal-text", 2, frames(3, 153600, 1)), [["cal-text", 2, 3, 153600, 40000, 0, 0]])
+
+    def test_band_rows_say_so(self):
+        self.assertEqual(mod.csv_rows("cal-text", 2, frames(3, 19200, 1), band=(40, 296)), [["cal-text", 2, 3, 19200, 40000, 40, 296]])
+
+    def test_header_has_band_columns(self):
+        import tempfile, csv
+        with tempfile.TemporaryDirectory() as d:
+            mod.save(d + "/c.csv", [])
+            self.assertEqual(next(csv.reader(open(d + "/c.csv"))), ["theme", "run", "screen", "drawn", "compose_us", "band", "ovl"])
+
+    def test_band_run_is_judged_against_its_own_size(self):
+        self.assertTrue(mod.judge(frames(3, 19200), 3, True, min_px=int(0.9 * 19200))[0])
+        self.assertFalse(mod.judge(frames(3, 1000), 3, True, min_px=int(0.9 * 19200))[0])
 
     def test_only_accepted_runs_are_recorded(self):
         out, skipped = mod.record([], "cal-text", 1, frames(0, 153600), 3, True)
@@ -83,6 +96,42 @@ class CsvTests(unittest.TestCase):
         out, skipped = mod.record(out, "cal-text", 2, frames(3, 153600, 2), 3, True)
         self.assertEqual(len(out), 2)
         self.assertEqual(skipped, [])
+
+
+class BandTests(unittest.TestCase):
+    """band_for(folder): (y0, y1 inclusive, rows, block px inside the band) through the middle of the cal theme's block."""
+    def make(self, d, typ, rect):
+        import json
+        f = Path(d) / ("cal-" + typ)
+        (f / "screens").mkdir(parents=True)
+        (f / "theme.json").write_text(json.dumps({"start": "scan"}))
+        blocks = [{"type": typ, "rect": rect}, {"type": "group", "rect": [436, 276, 44, 44]}] if typ != "empty" else [{"type": "group", "rect": [436, 276, 44, 44]}]
+        (f / "screens" / "scan.json").write_text(json.dumps({"engine": "scan", "blocks": blocks}))
+        return f
+
+    def test_tall_block_gets_a_quarter_screen_band_through_its_middle(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(mod.band_for(self.make(d, "radar", [188, 56, 209, 209])), (120, 199, 80, 209 * 80))
+
+    def test_short_block_gets_half_its_height(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            # text 296x14 at y 57: 7 rows through its middle, so the block has more rows than the band (two sizes of it)
+            y0, y1, rows, ovl = mod.band_for(self.make(d, "text", [16, 57, 296, 14]))
+            self.assertEqual((rows, y1 - y0 + 1, ovl), (7, 7, 296 * 7))
+            self.assertTrue(57 <= y0 and y1 < 71)
+
+    def test_band_stays_on_the_panel(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            y0, y1, rows, ovl = mod.band_for(self.make(d, "chart", [8, 290, 464, 100]))
+            self.assertTrue(0 <= y0 <= y1 <= 319)
+
+    def test_empty_is_a_quarter_screen_band_with_no_block(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(mod.band_for(self.make(d, "empty", None)), (120, 199, 80, 0))
 
 
 class ExpectedScreenTests(unittest.TestCase):
@@ -230,6 +279,22 @@ class CleanupTests(unittest.TestCase):
             mod.measure(sd, "/dev/null", mod.Session(Link(log)), "cal-x", 0, True)
         i = [log.index(x) for x in ("FRAMELOG 1", "OMENSDEMO", "MESHDEMO", "V2REDRAW 1")]
         self.assertEqual(i, sorted(i))
+
+    def test_band_redraw_command_format(self):
+        log = []
+        class Link(FakeLink):
+            def lines(self, timeout):
+                last = self.log[-1] if self.log else ""
+                r = {"FRAMELOG 1": "framelog: on (x)", "OMENSDEMO": "omensdemo: 9 fake rows", "MESHDEMO": "meshdemo: 3 fake nodes",
+                     "V2REDRAW 1 120 199": "v2redraw: on 120 199", "V2REDRAW 0": "v2redraw: off", "FRAMELOG 0": "framelog: off"}.get(last)
+                return iter([r] if r else [])
+        sd = FakeSd(log)
+        sd.pack_files = lambda p: ("cal-x", [("/themes/cal-x/theme.json", b"")])
+        with mock.patch.object(mod, "reopen", lambda sd_, port, old: old), mock.patch.object(mod, "collect", lambda l, s: []), \
+                mock.patch.object(mod, "diag", lambda l: ""):
+            mod.measure(sd, "/dev/null", mod.Session(Link(log)), "cal-x", 0, True, band=(120, 199))
+        self.assertIn("V2REDRAW 1 120 199", log)
+        self.assertNotIn("V2REDRAW 1", log)
 
     def test_a_missing_demo_reply_raises_and_cleans_up(self):
         log = []

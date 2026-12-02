@@ -2,4 +2,4 @@
 // ns per block pixel, a text block = 1000. A type that could not be measured has the largest.
 constexpr uint16_t kWeight[B_TOUCHPAD + 1] = {0, 1000, 1500, 759, 159, 269, 1639, 12625, 1179, 2381, 1068, 112, 491, 15158, 91, 51};
 constexpr uint16_t kWeightBg = 309;
-constexpr uint16_t kWeightFrame = 0;   // per frame that composed anything; 0 until validation shows partial frames need it
+constexpr uint16_t kWeightFrame = 0;   // per frame that composed anything: the fixed cost F (band frames); 0 when not measured

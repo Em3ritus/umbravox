@@ -23,12 +23,16 @@ TRUE["text"] = 1000
 TRUE_BG = 160
 
 
-def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, partial=False):
+BAND_ROWS = 40          # a synthetic band: 40 of 320 rows, full width; the block's overlap is half its area
+
+
+def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, partial=False, F=None, extra=None):
     """A themes dir (the real generator) and a CSV whose timings follow the model for the true weights (ns/px)."""
     themes = Path(dirpath) / "themes"
     v2calib.generate(str(themes))
     areas = mod.read_areas(themes)
     rows = []
+    extra = extra or {}
     for name in ["cal-empty"] + ["cal-" + t for t in TYPES]:
         t = name[4:]
         us = TRUE_BG * 480 * 320 / 1000.0
@@ -39,12 +43,19 @@ def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, par
         for run in range(runs if name != drop_run_of else 1):
             f = 1 + jitter * run
             for k in range(5):
-                rows.append([name, run, 0, 153600, round(us * f)])
+                rows.append([name, run, 0, 153600, round((us + (F or 0) + extra.get(t, 0)) * f)] + ([0, 0] if F is not None else []))
+            if F is not None:    # the same theme at one band: F + bg*bandpx + w*overlap (+ the type's own extra)
+                bpx = BAND_ROWS * 480
+                ovl = 0 if t == "empty" else areas[t] // 2
+                bus = TRUE_BG * bpx / 1000.0 + (true[t] * ovl / 1000.0 if t != "empty" else 0) + F + extra.get(t, 0)
+                for k in range(5):
+                    rows.append([name, run, 0, bpx, round(bus * f), BAND_ROWS, ovl])
             if partial:
-                rows.append([name, run, 0, 1000, 1])   # a partial frame: must be dropped, not median-mixed
+                rows.append([name, run, 0, 1000, 1] + ([0, 0] if F is not None else []))   # a partial frame: must be dropped, not median-mixed
     csvp = Path(dirpath) / "cal.csv"
     with open(csvp, "w", newline="") as fh:
-        csv.writer(fh).writerows([["theme", "run", "screen", "drawn", "compose_us"]] + rows)
+        head = ["theme", "run", "screen", "drawn", "compose_us"] + (["band", "ovl"] if F is not None else [])
+        csv.writer(fh).writerows([head] + rows)
     return themes, csvp
 
 
@@ -71,6 +82,40 @@ class Fit(unittest.TestCase):
             self.assertLess(abs(bg - TRUE_BG) / TRUE_BG, 0.02)
             self.assertIn("measured on the Waveshare", out.read_text())
             self.assertIn("tools/meterfit_v2.py", out.read_text())
+
+    def test_band_rows_recover_F_and_weights(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900)                 # 900 us fixed per frame
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(run(themes, csvp, out), 0)
+            w, bg, frame = parse(out.read_text())
+            for i, t in enumerate(TYPES, 1):
+                self.assertLess(abs(w[i] - TRUE[t]) / TRUE[t], 0.02, t)
+            self.assertLess(abs(bg - TRUE_BG) / TRUE_BG, 0.02)
+            # kWeightFrame = F in the meter's units (text = 1000 ns/px scale: units of us * k, k = 1000 / text ns = 1)
+            self.assertLess(abs(frame - 900), 20)
+            self.assertNotIn("differs from F", buf.getvalue())
+
+    def test_band_type_intercept_differing_from_F_is_noted(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900, extra={"map": 3000})     # map has 3 ms of its own fixed cost
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(run(themes, csvp, out), 0)
+            so = buf.getvalue()
+            self.assertIn("map: intercept", so)
+            self.assertIn("differs from F", so)
+            self.assertNotIn("text: intercept 900 us differs", so)
+            self.assertIn("// per-block fixed cost the model lacks: map", out.read_text())
+
+    def test_full_only_csv_still_fits_with_F_zero_and_a_note(self):
+        rc, so, inc = self.go()
+        self.assertEqual(rc, 0)
+        self.assertEqual(parse(inc)[2], 0)
+        self.assertIn("no band rows: F = 0", so)
 
     def test_same_shape_as_checked_in_file(self):
         with tempfile.TemporaryDirectory() as d:
