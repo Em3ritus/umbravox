@@ -439,6 +439,51 @@ chosen pixel size), named by the rule above and listed in `theme.json` in the sa
 names is refused. Every change is one Undo step. The theme is saved in the browser (IndexedDB) a second after the last
 change and when the tab is hidden or closed, and offered back on the next visit; "Start over" forgets it.
 
+## The speed meter
+
+The loader refuses nothing for speed, but the designer's meter (`ui/v2/meter.h`) tells you before you copy a theme to the
+card. It runs each screen through the same runner the board uses and adds up a cost per block: the block's area times a
+weight for its type. A theme is red when a screen's entry frame (the first, full repaint) or its average frame (the mean
+of the frames that composed something, with the sweep animated) is over the built-in theme's plus 15%. Amber starts at
+90% of that. The slowest frame is shown as information and is not judged.
+
+The meter never converts to milliseconds. It compares costs: predicted % = the theme's average frame / the built-in's, on
+the same screen.
+
+The weights are in `ui/v2/meter_weights.inc`. They were measured on the Waveshare 3.5" on 2026-12-02 with
+`tools/meterfit_v2.py` (see the file header). `kWeightFrame` is 0: a fixed cost per frame cannot be told apart from the
+background weight when every calibration frame is a full screen.
+
+To measure again (firmware env `ws-c5-35-v2`, which defines `UMBRAVOX_V2`; not `ws-c5-35-engine`):
+
+```
+python3 tools/v2calib.py <dir>
+~/.platformio/penv/bin/python tools/meterprobe_v2.py --port /dev/ttyACM0 --themes <dir> --runs 3 --seconds 15 --out <csv> [--only cal-...]
+python3 tools/meterfit_v2.py <csv> --areas <dir> --out ui/v2/meter_weights.inc
+make -C sim v2-goldens
+make -C sim -j test
+~/.platformio/penv/bin/python tools/meterprobe_v2.py --port /dev/ttyACM0 --themes <dir> --validate --out <csv>
+```
+
+Calibration runs with `V2REDRAW 1` (steady full-screen frames). Validation runs with it off, on the live Scan screen,
+touching the screen. Close serial monitors first: opening the port resets the board.
+
+### Validation, 2026-12-02
+
+Waveshare, live Scan, 60 s per theme, mean compose time per frame as % of the built-in. The meter column is the Scan
+screen's average frame as % of the built-in's, from `ui/v2/meter_weights.inc` at the calibration commit.
+
+| theme | board % | meter avg % | diff (points) | within 5 |
+|---|---|---|---|---|
+| built-in | 100.0 | 100.0 | 0.0 | yes |
+| example (`docs/v2/examples/blocks-demo`) | 67.1 | 56.2 | -10.9 | no |
+| standin (`tools/v2calib.py` output) | 115.2 | 138.4 | +23.2 | no |
+
+Both misses are findings, not tuning targets. The meter errs in the same direction as a fixed per-frame cost would
+(it over-spreads the ratios: 56 vs 67 below the built-in, 138 vs 115 above). Live radar and spectrum data on the board,
+which the demo scenario does not reproduce, also differ. A later round may fit a non-zero `kWeightFrame` from partial
+frames.
+
 ## The way out
 
 Hold a still finger anywhere on the screen for 3 seconds: the device switches to the built-in theme's menu for the
