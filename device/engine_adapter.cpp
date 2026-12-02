@@ -652,7 +652,7 @@ bool service(int budgetStrips) {
             }
             fl->drawn = fl->us = fl->cus = 0;
 #if defined(UMBRAVOX_V2)
-            if (fl->redraw && v2Frame) v2_->invalidate();   // bench: the next frame is a full repaint, one per main-loop pass
+            if (fl->redraw && v2Frame && v2_ && v2_->invalidate) v2_->invalidate();   // bench: the next frame is a full repaint, one per main-loop pass
 #endif
         }
     }   // interaction repaint delivered; back to steady slices
@@ -927,7 +927,14 @@ void sampleCapture(uint32_t frames, uint32_t uniques, uint32_t ble) { metrics_.c
 void frameLog(bool on) {
     if (FrameLogState* f = flogState()) { const bool rd = f->redraw; *f = FrameLogState{}; f->on = on; f->redraw = rd; }
 }
-void v2Redraw(bool on) { if (FrameLogState* f = flogState()) f->redraw = on; }
+void v2Redraw(bool on) {
+    FrameLogState* f = flogState();
+    if (!f) return;
+    f->redraw = on;
+#if defined(UMBRAVOX_V2)
+    if (on && v2_ && v2_->invalidate) v2_->invalidate();   // kick: a static screen never finishes a frame to start the loop
+#endif
+}
 bool v2RedrawOn() { const FrameLogState* f = flogState(); return f && f->redraw; }
 bool frameLogOn() { const FrameLogState* f = flogState(); return f && f->on; }
 bool takeFrame(FrameRec& out) {
