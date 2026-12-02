@@ -10,7 +10,7 @@ for every v2-owned frame and V2REDRAW makes every frame a full repaint. Per them
 (tools/sdput.py's protocol), selects it (/themes/v2.txt), reboots, turns FRAMELOG on, sends OMENSDEMO and MESHDEMO (the bench rows every list screen shows; RAM only, gone at the next reboot) and turns V2REDRAW on, drops 2 s, collects
 --seconds of [fv2] rows, turns both off, selects the built-in theme again and deletes the folder. Rows go to --out:
 
-    theme,run,screen,drawn,compose_us,band,ovl,parts,passes,touch
+    theme,run,screen,drawn,compose_us,band,ovl,parts,passes,touch,live
 
 band is 0 for a full-screen row, else the rows of the band the run repainted (V2REDRAW 1 y0 y1: full width, y0..y1 inclusive);
 ovl is the calibrated block's pixels inside that band (0 for a full row and for cal-empty). Every cal theme is timed twice,
@@ -39,6 +39,12 @@ SKIPPED, never recorded under the theme's name, and the exit code is 1.
 
 --validate: no V2REDRAW, --seconds 60 unless given, themes = built-in (selection removed), example (docs/v2/examples/
 blocks-demo) and standin (from --themes); prints the mean compose time per frame and the percentage of the built-in's.
+--runs N applies (default 1).
+
+--live FOLDER...: the same live timing for any theme folders (no --themes needed): built-in first, then each folder under its
+folder name; --seconds 60, --runs default 2; prints the same mean and percentage. Every live row (--live and --validate) ends in
+live = 1, which the fit (tools/meterfit_v2.py) reads to keep live rows out of the cal rows; the column is 0 elsewhere and an
+older CSV without it reads as 0.
 Opening the port resets the board: close serial monitors first.
 """
 import argparse
@@ -118,14 +124,14 @@ def theme_loaded(diag, folder):
     return False, "fallback: the board logged %r, not a load of %s (the theme was refused)" % (last, folder)
 
 
-CSV_HEAD = ["theme", "run", "screen", "drawn", "compose_us", "band", "ovl", "parts", "passes", "touch"]
+CSV_HEAD = ["theme", "run", "screen", "drawn", "compose_us", "band", "ovl", "parts", "passes", "touch", "live"]
 
 
-def csv_rows(theme, run, frames, band=None, parts=0, counts=(0, 0)):
+def csv_rows(theme, run, frames, band=None, parts=0, counts=(0, 0), live=False):
     """band: None (a full-screen run) or (rows of the band, the block's pixels inside it); parts: 0, or the rect run's column
-    regions; counts: (passes, touch) per frame (pass_counts)."""
+    regions; counts: (passes, touch) per frame (pass_counts); live: the row is from a live run (no V2REDRAW), 1 in the last column."""
     b = list(band) if band else [0, 0]
-    return [[theme, run, f["screen"], f["drawn"], f["compose_us"]] + b + [parts, counts[0], counts[1]] for f in frames]
+    return [[theme, run, f["screen"], f["drawn"], f["compose_us"]] + b + [parts, counts[0], counts[1], int(live)] for f in frames]
 
 
 PANEL_W, PANEL_H = 480, 320
@@ -293,7 +299,7 @@ def annotate(rows, themes):
     return out
 
 
-def record(out, theme, run, frames, expect_screen, redraw, loaded=(True, ""), band=None, parts=0, counts=(0, 0), cols=PANEL_W):
+def record(out, theme, run, frames, expect_screen, redraw, loaded=(True, ""), band=None, parts=0, counts=(0, 0), cols=PANEL_W, live=False):
     """(out + the run's rows when it is good, [message for a skipped run]). A bad run is never recorded. `loaded` is
     theme_loaded()'s answer: the positive proof that the board ran this theme (the screen alone cannot show it: the
     built-in theme also starts on Scan)."""
@@ -306,7 +312,7 @@ def record(out, theme, run, frames, expect_screen, redraw, loaded=(True, ""), ba
         ok, why = False, loaded[1]
     if not ok:
         return out, ["%s run %d: skipped: %s" % (theme, run, why)]
-    return out + csv_rows(theme, run, frames, (band[2], band[3]) if band else None, parts, counts), []
+    return out + csv_rows(theme, run, frames, (band[2], band[3]) if band else None, parts, counts, live), []
 
 
 def router_screens(router_h=None):
@@ -500,7 +506,10 @@ def save(path, rows):
 
 def load_csv(path):
     with open(path, newline="") as fh:
-        return list(csv.DictReader(fh))
+        rows = list(csv.DictReader(fh))
+    for r in rows:
+        r["live"] = int(r.get("live") or 0)       # an older CSV has no live column
+    return rows
 
 
 def annotate_main(a):
@@ -510,9 +519,29 @@ def annotate_main(a):
         w = csv.writer(fh)
         w.writerow(CSV_HEAD)
         w.writerows([[r["theme"], r["run"], r["screen"], r["drawn"], r["compose_us"], r.get("band") or 0, r.get("ovl") or 0,
-                      r["parts"], r["passes"], r["touch"]] for r in rows])
+                      r["parts"], r["passes"], r["touch"], r.get("live", 0)] for r in rows])
     print("annotated %d rows to %s" % (len(rows), Path(a.out).resolve()))
     return 0
+
+
+def live_plan(folders):
+    """Live runs (no V2REDRAW) of any theme folders: the built-in theme (no folder) first, then each folder under its folder name."""
+    plan = [("builtin", None, expected_screen(ROOT / "ui" / "v2" / "builtin"), None, None, 0, (0, 0))]
+    return plan + [(Path(f).name, Path(f), expected_screen(f), None, None, 0, (0, 0)) for f in folders]
+
+
+def plan_for(a, runs):
+    """(plan, runs, redraw, live) for --validate (builtin, example, standin), --live (live_plan), else the cal runs. `runs` is
+    --runs, or None for the default of the mode (3; --live 2; --validate 1)."""
+    if a.live:
+        return live_plan(a.live), runs or 2, False, True
+    if a.validate:
+        themes = Path(a.themes)
+        plan = [("builtin", None, expected_screen(ROOT / "ui" / "v2" / "builtin")),
+                ("example", Path(a.example), expected_screen(a.example)),
+                ("standin", themes / "standin", expected_screen(themes / "standin"))]
+        return [p + (None, None, 0, (0, 0)) for p in plan], runs or 1, False, True
+    return None, runs or 3, True, False
 
 
 def cal_plan(themes, name, expect, rect_only):
@@ -534,13 +563,14 @@ def cal_plan(themes, name, expect, rect_only):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--port")
-    ap.add_argument("--themes", required=True, help="folder written by tools/v2calib.py")
+    ap.add_argument("--themes", help="folder written by tools/v2calib.py (not needed with --live)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--annotate", metavar="IN.csv", help="add the parts, passes and touch columns to an older CSV (no board; needs --themes, --out)")
     ap.add_argument("--rect-only", action="store_true", help="time only the rect pairs (parts 1 and 8) of the cal themes")
-    ap.add_argument("--runs", type=int, default=3)
-    ap.add_argument("--seconds", type=float, default=None, help="default 15 (60 with --validate)")
+    ap.add_argument("--runs", type=int, default=None, help="default 3 (2 with --live, 1 with --validate)")
+    ap.add_argument("--seconds", type=float, default=None, help="default 15 (60 with --validate or --live)")
     ap.add_argument("--validate", action="store_true")
+    ap.add_argument("--live", nargs="+", metavar="FOLDER", help="time these theme folders live (no V2REDRAW) after the built-in theme; rows get live 1")
     ap.add_argument("--example", default=str(ROOT / "docs" / "v2" / "examples" / "blocks-demo"))
     ap.add_argument("--only", nargs="*", help="theme folder names to measure (default: all cal-* and standin)")
     a = ap.parse_args(argv)
@@ -548,15 +578,13 @@ def main(argv=None):
         return annotate_main(a)
     if not a.port:
         ap.error("--port is required (except with --annotate)")
-    seconds = a.seconds if a.seconds is not None else (60.0 if a.validate else 15.0)
-    themes = Path(a.themes)
-    if a.validate:
-        plan = [("builtin", None, expected_screen(ROOT / "ui" / "v2" / "builtin")),
-                ("example", Path(a.example), expected_screen(a.example)),
-                ("standin", themes / "standin", expected_screen(themes / "standin"))]
-        plan = [p + (None, None, 0, (0, 0)) for p in plan]
-        runs, redraw = 1, False
-    else:
+    if not a.themes and not a.live:
+        ap.error("--themes is required (except with --live or --annotate)")
+    live_mode = a.validate or bool(a.live)
+    seconds = a.seconds if a.seconds is not None else (60.0 if live_mode else 15.0)
+    plan, runs, redraw, live = plan_for(a, a.runs)
+    if plan is None:
+        themes = Path(a.themes)
         names = a.only or sorted(p.name for p in themes.iterdir() if (p / "theme.json").is_file() and p.name != "standin")
         plan = []
         for n in names:
@@ -565,7 +593,6 @@ def main(argv=None):
                 plan += cal_plan(themes, n, e, a.rect_only)       # full, band (the F / weight split), rect at 1 and 8 parts (the pass split)
             elif not a.rect_only:
                 plan.append((n, themes / n, e, None, None, 0, (0, 0)))
-        runs, redraw = a.runs, True
     sd = _sdput()
     sess = Session(sd.Link(a.port))
     if not sess.link.wait_ready():
@@ -583,7 +610,7 @@ def main(argv=None):
                     print(msg)
                     continue
                 loaded = theme_loaded(log, folder) if folder else (True, "")     # the built-in theme names no folder
-                out, bad = record(out, name, run, frames, expect, redraw, loaded, band, parts, counts, rect[3] - rect[2] + 1 if rect else PANEL_W)
+                out, bad = record(out, name, run, frames, expect, redraw, loaded, band, parts, counts, rect[3] - rect[2] + 1 if rect else PANEL_W, live)
                 skipped += bad
                 by_theme.setdefault(name, [])
                 if not bad:
@@ -594,7 +621,7 @@ def main(argv=None):
     finally:
         sess.link.close()
     save(a.out, out)
-    if a.validate:
+    if live:
         for k, (m, pct) in summarise(by_theme).items():
             print("%-8s mean compose %8.0f us per frame  %6.1f%% of built-in" % (k, m, pct))
     for s in skipped:

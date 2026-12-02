@@ -73,20 +73,36 @@ class JudgeTests(unittest.TestCase):
 
 class CsvTests(unittest.TestCase):
     def test_rows(self):
-        self.assertEqual(mod.csv_rows("cal-text", 2, frames(3, 153600, 1)), [["cal-text", 2, 3, 153600, 40000, 0, 0, 0, 0, 0]])
+        self.assertEqual(mod.csv_rows("cal-text", 2, frames(3, 153600, 1)), [["cal-text", 2, 3, 153600, 40000, 0, 0, 0, 0, 0, 0]])
 
     def test_band_rows_say_so(self):
-        self.assertEqual(mod.csv_rows("cal-text", 2, frames(3, 19200, 1), band=(40, 296)), [["cal-text", 2, 3, 19200, 40000, 40, 296, 0, 0, 0]])
+        self.assertEqual(mod.csv_rows("cal-text", 2, frames(3, 19200, 1), band=(40, 296)), [["cal-text", 2, 3, 19200, 40000, 40, 296, 0, 0, 0, 0]])
 
     def test_rect_rows_carry_parts_passes_touch(self):
         self.assertEqual(mod.csv_rows("cal-text", 1, frames(3, 6000, 1), band=(16, 100), parts=8, counts=(128, 64)),
-                         [["cal-text", 1, 3, 6000, 40000, 16, 100, 8, 128, 64]])
+                         [["cal-text", 1, 3, 6000, 40000, 16, 100, 8, 128, 64, 0]])
+
+    def test_live_rows_marked(self):
+        self.assertEqual(mod.csv_rows("train-1", 1, frames(0, 5, 1), live=True)[0][-1], 1)
+        self.assertEqual(mod.csv_rows("train-1", 1, frames(0, 5, 1))[0][-1], 0)
+        self.assertIn("live", mod.CSV_HEAD)
+        out, _ = mod.record([], "train-1", 1, frames(3, 153600, 1), 3, False, live=True)
+        self.assertEqual(out[0][-1], 1)
+
+    def test_old_csv_reads_live_0(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "o.csv"
+            p.write_text("theme,run,screen,drawn,compose_us,band,ovl\ncal-text,1,3,5,6,0,0\n")
+            self.assertEqual(mod.load_csv(p)[0]["live"], 0)
+            mod.save(str(p), [["a", 1, 0, 5, 6, 0, 0, 0, 0, 0, 1]])
+            self.assertEqual(mod.load_csv(p)[0]["live"], 1)
 
     def test_header_has_band_columns(self):
         import tempfile, csv
         with tempfile.TemporaryDirectory() as d:
             mod.save(d + "/c.csv", [])
-            self.assertEqual(next(csv.reader(open(d + "/c.csv"))), ["theme", "run", "screen", "drawn", "compose_us", "band", "ovl", "parts", "passes", "touch"])
+            self.assertEqual(next(csv.reader(open(d + "/c.csv"))), ["theme", "run", "screen", "drawn", "compose_us", "band", "ovl", "parts", "passes", "touch", "live"])
 
     def test_band_run_is_judged_against_its_own_size(self):
         self.assertTrue(mod.judge(frames(3, 19200), 3, True, min_px=int(0.9 * 19200))[0])
@@ -173,7 +189,7 @@ class LostRectTests(unittest.TestCase):
     def test_the_rects_strip_rounded_area_is_accepted(self):
         out, skipped = self.rec(96 * 209)
         self.assertEqual((len(out), skipped), (5, []))
-        self.assertEqual(out[0][7:], [8, 48, 48])
+        self.assertEqual(out[0][7:], [8, 48, 48, 0])
 
     def test_a_band_run_is_not_judged_as_a_rect(self):
         out, skipped = mod.record([], "cal-radar", 1, frames(3, 80 * 480), 3, True, band=self.BAND)
@@ -371,6 +387,29 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(s["builtin"], (10000.0, 100.0))
         self.assertEqual(s["example"], (12000.0, 120.0))
         self.assertEqual(s["standin"], (11000.0, 110.0))
+
+
+class LivePlanTests(unittest.TestCase):
+    def setUp(self):
+        p = mock.patch.object(mod, "expected_screen", lambda f: 7)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_live_plan(self):
+        a, b = Path("/x/train-1"), Path("/x/train-2")
+        plan = mod.live_plan([a, b])
+        self.assertEqual([(n, p) for n, p, *_ in plan], [("builtin", None), ("train-1", a), ("train-2", b)])
+        self.assertEqual(plan[1][2:], (7, None, None, 0, (0, 0)))
+
+    def test_validate_runs(self):
+        import argparse
+        ns = argparse.Namespace(validate=True, live=None, runs=2, example="/e", themes="/t")
+        plan, runs, redraw, live = mod.plan_for(ns, 2)
+        self.assertEqual((runs, redraw, live), (2, False, True))
+        self.assertEqual([n for n, *_ in plan], ["builtin", "example", "standin"])
+        ns.live, ns.validate = ["/x/train-1"], False
+        plan, runs, redraw, live = mod.plan_for(ns, 2)
+        self.assertEqual((runs, redraw, live, [n for n, *_ in plan]), (2, False, True, ["builtin", "train-1"]))
 
 
 BOOT = '0000000100 INFO boot: umbravox build Dec  2 2026 00:00:00, ESP32-C5 rev1\n'
