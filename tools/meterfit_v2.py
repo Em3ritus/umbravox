@@ -161,7 +161,7 @@ def fit(rows, areas):
              "skipped": skipped, "clamped": clamped})
 
 
-def render(w, wbg, today, notes=None, frame=0):
+def render(w, wbg, today, notes=None, frame=0, wpass=0, kpass=None):
     notes = notes or {"floored": [], "filled": [], "big": 0}
     extra = ""
     if notes.get("odd"):
@@ -176,7 +176,9 @@ def render(w, wbg, today, notes=None, frame=0):
             "constexpr uint16_t kWeight[B_TOUCHPAD + 1] = {%s};\n"
             "constexpr uint16_t kWeightBg = %d;\n"
             "constexpr uint16_t kWeightFrame = %d;   // per frame that composed anything: the fixed cost F (band frames); 0 when not measured\n"
-            % (today, extra, ", ".join(str(x) for x in w), wbg, frame))
+            "constexpr uint32_t kWeightPass = %d;   // per compose call (one per strip or region the slice makes): meter units; 0 until fitted\n"
+            "constexpr uint32_t kPass[B_TOUCHPAD + 1] = {%s};   // per block per compose call that touches its box: meter units; 0 until fitted\n"
+            % (today, extra, ", ".join(str(x) for x in w), wbg, frame, wpass, ", ".join(str(x) for x in kpass) if kpass else "0"))
 
 
 def main(argv):
