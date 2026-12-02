@@ -460,7 +460,7 @@ To measure again (firmware env `ws-c5-35-v2`, which defines `UMBRAVOX_V2`; not `
 ```
 python3 tools/v2calib.py <dir>
 ~/.platformio/penv/bin/python tools/meterprobe_v2.py --port /dev/ttyACM0 --themes <dir> --runs 3 --seconds 15 --out <csv> [--only cal-...]
-python3 tools/meterfit_v2.py <csv> --areas <dir> --out ui/v2/meter_weights.inc
+python3 tools/meterfit_v2.py <cal csv> --areas <dir> --e2e --relative --live <session csv> [--live ...] --features <v2_features dir> --out ui/v2/meter_weights.inc
 make -C sim v2-goldens
 make -C sim -j test
 ~/.platformio/penv/bin/python tools/meterprobe_v2.py --port /dev/ttyACM0 --themes <dir> --validate --out <csv>
@@ -470,21 +470,26 @@ Calibration runs with `V2REDRAW 1` (steady full-screen frames) and again with `V
 full width; the probe refuses a board that does not echo the band, and band frames that come back full-size). Validation runs with it off, on the live Scan screen,
 touching the screen. Close serial monitors first: opening the port resets the board.
 
-### Validation, 2026-12-02
+### Accuracy
 
-Waveshare, live Scan, 60 s per theme, mean compose time per frame as % of the built-in. The meter column is the Scan
-screen's average frame as % of the built-in's, from `ui/v2/meter_weights.inc` at the calibration commit.
+The meter is an estimate. Validated against the board it is within about 10 points of the board's figure, and it errs
+high (calls a theme slower than it is) rather than low. The board itself drifts about 9% between sessions, so a tighter
+bar cannot be measured. The designer therefore rounds its percentages to the nearest 5 (`~65%`) and the green / amber /
+red verdict is what to act on.
 
-| theme | board % | meter avg % | diff (points) | within 5 |
-|---|---|---|---|---|
-| built-in | 100.0 | 100.0 | 0.0 | yes |
-| example (`docs/v2/examples/blocks-demo`) | 67.1 | 56.2 | -10.9 | no |
-| standin (`tools/v2calib.py` output) | 115.2 | 138.4 | +23.2 | no |
+Current weights: `tools/meterfit_v2.py --e2e --relative`, one `--live` CSV per board session, each live theme fitted as
+its ratio to the built-in timed in the same session (drift between sessions cancels). `w1_spectrum` and `w2_value`
+fitted to 0 there and were set back to their earlier values (618, 1627), so a theme heavy in spectrums or large values
+does not read low.
 
-Both misses are findings, not tuning targets. The meter errs in the same direction as a fixed per-frame cost would
-(it over-spreads the ratios: 56 vs 67 below the built-in, 138 vs 115 above). Live radar and spectrum data on the board,
-which the demo scenario does not reproduce, also differ. A later round may fit a non-zero `kWeightFrame` from partial
-frames.
+| theme | board % | meter avg % | diff (points) |
+|---|---|---|---|
+| example (`docs/v2/examples/blocks-demo`) | 63.9 | 65.8 | +1.9 |
+| standin (`tools/v2calib.py` output) | 110.4 | 119.1 | +8.7 |
+
+Board figures: live Scan, 3 runs per theme, mean compose time per frame as % of the built-in in the same session
+(2026-12-02). The first validation (absolute fit) missed by 11 and 23 points; the history is in Engram (`umbravox`,
+meter decisions of 2026-12-01 and 2026-12-02).
 
 ## The way out
 

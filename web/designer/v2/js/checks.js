@@ -1,6 +1,8 @@
 // Designer 2.0: the checks table (pure, no DOM). One row per screen plus a "Theme" row first when a problem names no screen.
 // result: the loader's verdict; meters[i]: bridge meter(i) or null (computed once per refresh); reachable[i]: bridge nav().reachable.
 const pct = (v, b) => (typeof v === 'number' && b > 0 ? Math.round((v * 100) / b) : null);
+// The meter is an estimate (within about 10 points of the board, docs/v2/format.md), so the table rounds to the nearest 5.
+export const meterText = (v) => (v === null || v === undefined ? '-' : `~${Math.round(v / 5) * 5}%`);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export function checksTable(result, meters, reachable) {
