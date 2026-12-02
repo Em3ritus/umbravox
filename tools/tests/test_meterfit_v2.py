@@ -1,5 +1,7 @@
 """tools/meterfit_v2.py: fit the v2 meter weights from calibration timings (synthetic CSVs of known weights)."""
+import contextlib
 import csv
+import io
 import importlib.util
 import re
 import subprocess
@@ -21,7 +23,7 @@ TRUE["text"] = 1000
 TRUE_BG = 160
 
 
-def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None):
+def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, partial=False):
     """A themes dir (the real generator) and a CSV whose timings follow the model for the true weights (ns/px)."""
     themes = Path(dirpath) / "themes"
     v2calib.generate(str(themes))
@@ -38,6 +40,8 @@ def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None):
             f = 1 + jitter * run
             for k in range(5):
                 rows.append([name, run, 0, 153600, round(us * f)])
+            if partial:
+                rows.append([name, run, 0, 1000, 1])   # a partial frame: must be dropped, not median-mixed
     csvp = Path(dirpath) / "cal.csv"
     with open(csvp, "w", newline="") as fh:
         csv.writer(fh).writerows([["theme", "run", "screen", "drawn", "compose_us"]] + rows)
@@ -119,6 +123,83 @@ class Fit(unittest.TestCase):
             out.write_text("keep")
             self.assertEqual(run(themes, csvp, out), 2)
             self.assertEqual(out.read_text(), "keep")
+
+    def go(self, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, **kw)
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = run(themes, csvp, out)
+            return rc, buf.getvalue(), out.read_text() if out.exists() else None
+
+    def test_floored_type_is_reported(self):
+        z = dict(TRUE)
+        z["badge"] = 0
+        rc, so, inc = self.go(true=z)
+        self.assertEqual(rc, 0)
+        self.assertIn("floored to 1: badge", so)
+        self.assertIn("// floored to 1: badge", inc)
+        self.assertEqual(parse(inc)[0][TYPES.index("badge") + 1], 1)
+
+    def test_filled_type_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d)
+            import shutil
+            shutil.rmtree(themes / "cal-touchpad")
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                run(themes, csvp, out)
+            mx = max(parse(out.read_text())[0])
+            self.assertIn("not measured, set to max %d: touchpad" % mx, buf.getvalue())
+            self.assertIn("// not measured, set to max %d: touchpad" % mx, out.read_text())
+
+    def test_partial_frames_dropped_and_counted(self):
+        rc, so, inc = self.go(partial=True)
+        self.assertEqual(rc, 0)
+        self.assertIn("dropped 48 partial-frame row(s)", so)
+        self.assertLess(abs(parse(inc)[0][2] - TRUE["value"]) / TRUE["value"], 0.02)
+
+    def test_refuses_run_with_only_partial_frames(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d)
+            lines = csvp.read_text().splitlines()
+            lines = [l.replace(",153600,", ",100,") if l.startswith("cal-text,1,") else l for l in lines]
+            csvp.write_text("\n".join(lines) + "\n")
+            out = Path(d) / "w.inc"
+            self.assertEqual(run(themes, csvp, out), 2)
+            self.assertFalse(out.exists())
+
+    def test_clean_refusal_missing_binary_and_bad_csv(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d)
+            out = Path(d) / "w.inc"
+            csvp.write_text("theme,run,screen\ncal-text,0,1\n")
+            self.assertEqual(run(themes, csvp, out), 2)
+            csvp.write_text("theme,run,screen,drawn,compose_us\ncal-text,0,1,153600,abc\n")
+            self.assertEqual(run(themes, csvp, out), 2)
+            self.assertEqual(run(themes, Path(d) / "nope.csv", out), 2)
+            self.assertFalse(out.exists())
+            themes2, csv2 = build(d)
+            old = mod.ROOT
+            mod.ROOT = Path(d)
+            try:
+                self.assertEqual(run(themes2, csv2, out), 2)
+            finally:
+                mod.ROOT = old
+            self.assertFalse(out.exists())
+
+    def test_refuses_no_bg_line_and_zero_area(self):
+        import unittest.mock as um
+        for stdout in ("screen x engine - s 0\ntype text area 10\n", "bg 153600\ntype text area 0\n"):
+            with tempfile.TemporaryDirectory() as d:
+                themes, csvp = build(d)
+                out = Path(d) / "w.inc"
+                fake = um.Mock(returncode=0, stdout=stdout, stderr="")
+                with um.patch.object(mod.subprocess, "run", return_value=fake):
+                    self.assertEqual(run(themes, csvp, out), 2)
+                self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":
