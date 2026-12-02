@@ -132,6 +132,15 @@ PANEL_W, PANEL_H = 480, 320
 BAND_ROWS = 80          # a quarter of the panel's height
 
 
+def cal_type(folder):
+    """The block type a cal folder measures: cal-<type> or cal-<type>-x2 (the scale-2 pass of that type) -> <type>; cal-empty -> empty."""
+    name = Path(folder).name
+    if not name.startswith("cal-"):
+        raise SystemExit("%s: not a cal-<type> folder" % name)
+    name = name[4:]
+    return name[:-3] if name.endswith("-x2") else name
+
+
 def parse_ink(text, typ):
     """(x, y, w, h) of the first `ink <typ> x y w h` line of v2_areas output (its text, value and button blocks), else None."""
     for line in text.splitlines():
@@ -147,7 +156,7 @@ def ink_rect(folder):
     r = subprocess.run([str(exe), str(folder)], capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit("%s: v2_areas failed: %s" % (folder, r.stderr.strip()))
-    return parse_ink(r.stdout, Path(folder).name[4:])
+    return parse_ink(r.stdout, cal_type(folder))
 
 
 def band_for(folder, ink=None):
@@ -157,7 +166,7 @@ def band_for(folder, ink=None):
     ink: the (x, y, w, h) the meter charges for a text, value or button block (ink_rect); the overlap is then the ink's, so
     it is in the same unit as the area the fit divides by (and so is the band: through the middle of the ink, half its height)."""
     folder = Path(folder)
-    typ = folder.name[4:]
+    typ = cal_type(folder)
     if typ == "empty":
         y0 = (PANEL_H - BAND_ROWS) // 2
         return y0, y0 + BAND_ROWS - 1, BAND_ROWS, 0
@@ -189,7 +198,7 @@ def _blocks(folder):
 
 def measured_box(folder):
     """(x, y, w, h) of the cal theme's calibrated block (the first of the type named by the folder), None for cal-empty."""
-    typ = Path(folder).name[4:]
+    typ = cal_type(folder)
     if typ == "empty":
         return None
     blk = next((b for b in _blocks(folder) if b.get("type") == typ), None)
@@ -215,7 +224,7 @@ def rect_for(folder, ink=None):
             raise SystemExit("%s: the block's box is only %d columns on the panel (a rect needs at least %d)" % (folder, max(0, hi - lo), RECT_MIN_W))
         x0 = lo + (hi - lo - w) // 2
         x1 = x0 + w - 1
-    typ = folder.name[4:]
+    typ = cal_type(folder)
     blocks = _blocks(folder)
     mine = next((b for b in blocks if b.get("type") == typ), None) if typ != "empty" else None
     for b in blocks:

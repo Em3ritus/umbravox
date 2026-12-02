@@ -50,12 +50,20 @@ class Refused(Exception):
     pass
 
 
+def cal_type(theme):
+    """The block type a cal theme name measures: cal-<type> or cal-<type>-x2 (the scale-2 folder of that type) -> <type>."""
+    name = theme[4:] if theme.startswith("cal-") else theme
+    return name[:-3] if name.endswith("-x2") else name
+
+
 def read_areas(themes):
-    """{type: block area, 'bg': panel px} for every cal-<type> folder under themes (via sim/v2_areas, the strict loader)."""
+    """{type: block area, 'bg': panel px} for every cal-<type> folder under themes (via sim/v2_areas, the strict loader);
+    a cal-<type>-x2 folder is keyed '<type>-x2'."""
     exe = ROOT / "sim" / "v2_areas"
     out = {}
-    for t in TYPES:
-        d = Path(themes) / ("cal-" + t)
+    for key in TYPES + [t + "-x2" for t in TYPES]:
+        t = cal_type(key)
+        d = Path(themes) / ("cal-" + key)
         if not d.is_dir():
             continue
         try:
@@ -75,7 +83,7 @@ def read_areas(themes):
             raise Refused("%s: v2_areas printed no bg line" % d.name)
         if area <= 0:
             raise Refused("%s: no block of type %s has an area" % (d.name, t))
-        out[t] = area
+        out[key] = area
     return out
 
 
@@ -158,7 +166,7 @@ def pass_fit(rows, max_spread=MAX_SPREAD):
 def fit(rows, areas, max_spread=MAX_SPREAD):
     """(weights[16], bg, frame, notes, wpass, kpass[16]) from CSV rows and {type: area, 'bg': px}; raises Refused.
     wpass, kpass: the per-pass costs in meter units (0 and all 0 when the CSV has no rect rows: notes["nopass"]).
-    notes: P0_us, pt {type: us}, pclamped [(type, us)], pfilled [type], nopass; floored, filled, big, F_us, nof (no band rows), intercepts [(type, us)], skipped [type] (no intercept check), clamped (F < 0), odd [(type, us)] (differ from F by > 1 ms)."""
+    notes: x2 [type] (a measured scale-2 weight), wx2 (kWeightX2 list); P0_us, pt {type: us}, pclamped [(type, us)], pfilled [type], nopass; floored, filled, big, F_us, nof (no band rows), intercepts [(type, us)], skipped [type] (no intercept check), clamped (F < 0), odd [(type, us)] (differ from F by > 1 ms)."""
     if "bg" not in areas:
         raise Refused("no bg area (no cal-<type> folder under --areas)")
     bgpx = areas["bg"]
@@ -171,7 +179,7 @@ def fit(rows, areas, max_spread=MAX_SPREAD):
         for r in rows:
             if r["parts"] == 0 and r["theme"].startswith("cal-") and r["passes"] <= 0:
                 raise Refused("%s: full/band rows without a passes count (annotate the CSV: meterprobe_v2.py --annotate)" % r["theme"])
-        rows = [dict(r, compose_us=r["compose_us"] - P0 * r["passes"] - pt.get(r["theme"][4:], 0.0) * r["touch"])
+        rows = [dict(r, compose_us=r["compose_us"] - P0 * r["passes"] - pt.get(cal_type(r["theme"]), 0.0) * r["touch"])
                 if r["parts"] == 0 and r["theme"].startswith("cal-") else r for r in rows]
     empty = run_medians(rows, "cal-empty", md, max_spread=max_spread)
     F, bg_us, nof, intercepts, odd, skipped, clamped = 0.0, None, True, [], [], [], False
@@ -190,29 +198,35 @@ def fit(rows, areas, max_spread=MAX_SPREAD):
         F = empty - bg_us * bgpx
         if F < 0:
             F, clamped = 0.0, True
-    ns = {}
-    for t in TYPES:
-        if t not in areas:
-            continue                                    # unmeasurable: the largest, below
-        full = run_medians(rows, "cal-" + t, md, max_spread=max_spread)
-        ns[t] = (full - empty) * 1000.0 / areas[t]
-        if not nof and not has_band(rows, "cal-" + t):
-            skipped.append(t)
-        if not nof and has_band(rows, "cal-" + t):
-            brows = max(r["band"] for r in rows if r["theme"] == "cal-" + t and r["parts"] == 0)
+    ns, ns2 = {}, {}
+    for key in TYPES + [t + "-x2" for t in TYPES]:
+        t = cal_type(key)
+        if key not in areas:
+            continue                                    # unmeasurable: the largest (a scale-2 weight: the scale-1 one), below
+        if key != t and not any(r["theme"] == "cal-" + key for r in rows):
+            continue                                    # a scale-2 folder that was not timed: kWeightX2 = kWeight for the type
+        # a cal-<type>-x2 folder is fitted like the type's own (same reduction by the type's kPass); its rect pair is never read:
+        # the type's kPass stays the scale-1 pair's
+        full = run_medians(rows, "cal-" + key, md, max_spread=max_spread)
+        v = (full - empty) * 1000.0 / areas[key]
+        (ns2 if key != t else ns)[t] = v
+        if not nof and not has_band(rows, "cal-" + key):
+            skipped.append(key)
+        if not nof and has_band(rows, "cal-" + key):
+            brows = max(r["band"] for r in rows if r["theme"] == "cal-" + key and r["parts"] == 0)
             st = {}
-            bnd = run_medians(rows, "cal-" + t, int(MIN_COVER * brows * 480), brows, st, max_spread=max_spread)
-            if areas[t] <= st["ovl"]:
-                skipped.append(t)
-            if areas[t] > st["ovl"]:                   # two sizes of the block: a own intercept can be told from the weight
+            bnd = run_medians(rows, "cal-" + key, int(MIN_COVER * brows * 480), brows, st, max_spread=max_spread)
+            if areas[key] <= st["ovl"]:
+                skipped.append(key)
+            if areas[key] > st["ovl"]:                   # two sizes of the block: a own intercept can be told from the weight
                 yf, yb = full - bg_us * bgpx, bnd - bg_us * st["drawn"]
-                w2 = (yf - yb) / (areas[t] - st["ovl"])
-                a = yf - w2 * areas[t]
-                intercepts.append((t, a))
+                w2 = (yf - yb) / (areas[key] - st["ovl"])
+                a = yf - w2 * areas[key]
+                intercepts.append((key, a))
                 if abs(a - F) > 1000:
-                    odd.append((t, a))
-        if ns[t] < 0:
-            raise Refused("%s: negative weight (%.3f ns/px)" % (t, ns[t]))
+                    odd.append((key, a))
+        if v < 0:
+            raise Refused("%s: negative weight (%.3f ns/px)" % (key, v))
     if ns.get("text", 0) <= 0:
         raise Refused("no usable text weight")
     k = 1000.0 / ns["text"]
@@ -224,16 +238,21 @@ def fit(rows, areas, max_spread=MAX_SPREAD):
     filled = [t for t in TYPES if t not in w]
     cap = lambda v: min(2 ** 32 - 1, max(0, round(v * k)))
     wpass, kpass = cap(P0), [0] + [cap(pt.get(t, 0.0)) for t in TYPES]
-    return ([0] + [w.get(t, big) for t in TYPES], wbg, frame,
+    w1 = [0] + [w.get(t, big) for t in TYPES]
+    w2x = {t: min(65535, max(1, round(v * k))) for t, v in ns2.items()}
+    return (w1, wbg, frame,
             {"nopass": pf is None, "P0_us": P0, "pt": pt, "pclamped": pclamped, "pfilled": pfilled, "floored": floored, "filled": filled, "big": big, "F_us": F, "nof": nof, "intercepts": intercepts, "odd": odd,
-             "skipped": skipped, "clamped": clamped}, wpass, kpass)
+             "skipped": skipped, "clamped": clamped,
+             "x2": [t for t in TYPES if t in w2x], "wx2": [0] + [w2x.get(t, w1[i]) for i, t in enumerate(TYPES, 1)]}, wpass, kpass)
 
 
-def render(w, wbg, today, notes=None, frame=0, wpass=0, kpass=None):
+def render(w, wbg, today, notes=None, frame=0, wpass=0, kpass=None, wx2=None):
     notes = notes or {"floored": [], "filled": [], "big": 0}
     extra = ""
     if notes.get("odd"):
         extra += "// per-block fixed cost the model lacks: %s\n" % ", ".join("%s (%+.0f us vs F)" % (t, a - notes["F_us"]) for t, a in notes["odd"])
+    if notes.get("x2"):
+        extra += "// scale-2 weight measured (cal-<type>-x2): %s; the others use the scale-1 weight\n" % ", ".join(notes["x2"])
     if notes["floored"]:
         extra += "// floored to 1: %s\n" % ", ".join("%s (raw %.4f ns/px)" % (t, v) for t, v in notes["floored"])
     if notes["filled"]:
@@ -242,11 +261,12 @@ def render(w, wbg, today, notes=None, frame=0, wpass=0, kpass=None):
             "// ns per block pixel, a text block = 1000. A type that could not be measured has the largest.\n"
             "%s"
             "constexpr uint16_t kWeight[B_TOUCHPAD + 1] = {%s};\n"
+            "constexpr uint16_t kWeightX2[B_TOUCHPAD + 1] = {%s};   // the same for a block whose text scale is >= 2 (= kWeight where not measured)\n"
             "constexpr uint16_t kWeightBg = %d;\n"
             "constexpr uint16_t kWeightFrame = %d;   // per frame that composed anything: the fixed cost F (band frames); 0 when not measured\n"
             "constexpr uint32_t kWeightPass = %d;   // per compose call (one per strip or region the slice makes): meter units; 0 until fitted\n"
             "constexpr uint32_t kPass[B_TOUCHPAD + 1] = {%s};   // per block per compose call that touches its box: meter units; 0 until fitted\n"
-            % (today, extra, ", ".join(str(x) for x in w), wbg, frame, wpass, ", ".join(str(x) for x in kpass) if kpass else "0"))
+            % (today, extra, ", ".join(str(x) for x in w), ", ".join(str(x) for x in (wx2 or w)), wbg, frame, wpass, ", ".join(str(x) for x in kpass) if kpass else "0"))
 
 
 def main(argv):
@@ -268,7 +288,7 @@ def main(argv):
     except (Refused, OSError, KeyError, IndexError, TypeError, ValueError, csv.Error) as e:
         print("refused: %s" % e, file=sys.stderr)
         return 2
-    text = render(w, wbg, datetime.date.today().isoformat(), notes, frame, wpass, None if notes["nopass"] else kpass)
+    text = render(w, wbg, datetime.date.today().isoformat(), notes, frame, wpass, None if notes["nopass"] else kpass, notes["wx2"])
     print("dropped %d partial-frame row(s) (drawn < %d%% of the panel)" % (dropped, MIN_COVER * 100))
     if notes["nof"]:
         print("no band rows: F = 0 (kWeightFrame 0; time the themes with the probe's band runs to measure it)")
@@ -291,6 +311,10 @@ def main(argv):
             print("%s: per-block pass cost %.1f us is negative (noise): clamped to 0" % (t, v))
         if notes["pfilled"]:
             print("no rect pair, kPass 0 (pass cost left in the pixel weight): %s" % ", ".join(notes["pfilled"]))
+    if notes["x2"]:
+        print("scale-2 weight measured: %s" % ", ".join("%s (%d vs %d at scale 1)" % (t, notes["wx2"][TYPES.index(t) + 1], w[TYPES.index(t) + 1]) for t in notes["x2"]))
+    else:
+        print("no scale-2 weight measured: kWeightX2 = kWeight")
     for t, v in notes["floored"]:
         print("floored to 1: %s (raw %.4f ns/px)" % (t, v))
     if notes["filled"]:

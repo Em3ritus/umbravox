@@ -26,10 +26,11 @@ TRUE_BG = 160
 BAND_ROWS = 40          # a synthetic band: 40 of 320 rows, full width; the block's overlap is half its area
 
 
-def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, partial=False, F=None, extra=None, ovl_full=(), band_drawn=None, P0=None, PT=None):
+def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, partial=False, F=None, extra=None, ovl_full=(), band_drawn=None, P0=None, PT=None, x2=None):
     """A themes dir (the real generator) and a CSV whose timings follow the model for the true weights (ns/px). P0 (us per compose
     pass) and PT ({type: us per touching pass}; a type not in it has none): the CSV then has the parts, passes, touch columns
-    and a rect pair (parts 1, 8) per theme in PT and cal-empty."""
+    and a rect pair (parts 1, 8) per theme in PT and cal-empty. x2 ({type: true ns/px at scale 2}): a cal-<type>-x2 folder's rows
+    for each (its rect pair, with P0 > 0, costs 3x the type's: it must be ignored)."""
     themes = Path(dirpath) / "themes"
     v2calib.generate(str(themes))
     areas = mod.read_areas(themes)
@@ -37,13 +38,18 @@ def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, par
     extra = extra or {}
     pt_of = lambda t: 0 if t == "empty" else PT.get(t, 0) if P0 is not None else 0
     PASS = {"full": (20, 5), "band": (3, 2)}           # passes, touch of a full / band row (a block theme; empty touches nothing)
-    for name in ["cal-empty"] + ["cal-" + t for t in TYPES]:
-        t = name[4:]
+    x2 = x2 or {}
+    for name in ["cal-empty"] + ["cal-" + t for t in TYPES] + ["cal-%s-x2" % t for t in x2]:
+        t = mod.cal_type(name)
+        key = name[4:]
+        is2 = name.endswith("-x2")
+        tw = x2[t] if is2 else true.get(t)           # this folder's true ns/px
+        area = areas[key] if t != "empty" else 0
         us = TRUE_BG * 480 * 320 / 1000.0
         if t != "empty":
-            if t in skip:
+            if t in skip and not is2:
                 continue
-            us += true[t] * areas[t] / 1000.0
+            us += tw * area / 1000.0
         pc = lambda kind: (PASS[kind][0], 0 if t == "empty" else PASS[kind][1]) if P0 is not None else ()
         cost = lambda c: P0 * c[0] + pt_of(t) * c[1] if c else 0
         for run in range(runs if name != drop_run_of else 1):
@@ -52,15 +58,15 @@ def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, par
                 rows.append([name, run, 0, 153600, round((us + (F or 0) + extra.get(t, 0) + cost(pc("full"))) * f)] + ([0, 0] if F is not None else []) + ([0, *pc("full")] if P0 is not None else []))
             if F is not None:    # the same theme at one band: F + bg*bandpx + w*overlap (+ the type's own extra)
                 bpx = BAND_ROWS * 480
-                ovl = 0 if t == "empty" else areas[t] if t in ovl_full else areas[t] // 2
-                bus = TRUE_BG * bpx / 1000.0 + (true[t] * ovl / 1000.0 if t != "empty" else 0) + F + extra.get(t, 0) + cost(pc("band"))
+                ovl = 0 if t == "empty" else area if t in ovl_full else area // 2
+                bus = TRUE_BG * bpx / 1000.0 + (tw * ovl / 1000.0 if t != "empty" else 0) + F + extra.get(t, 0) + cost(pc("band"))
                 for k in range(5):
                     rows.append([name, run, 0, band_drawn or bpx, round(bus * f), BAND_ROWS, ovl] + ([0, *pc("band")] if P0 is not None else []))
             if P0 is not None and (t == "empty" or t in PT):    # a rect pair: 256 rows, 16 strips; 1 region or 8
                 for parts in (1, 8):
                     c = (16 * parts, 0 if t == "empty" else 16 * parts)
                     for k in range(5):
-                        rows.append([name, run, 0, 256 * 240, round((20000 + cost(c)) * f), 256, 0, parts, *c])
+                        rows.append([name, run, 0, 256 * 240, round((20000 + cost(c) * (3 if is2 else 1)) * f), 256, 0, parts, *c])
             if partial:
                 rows.append([name, run, 0, 1000, 1] + ([0, 0] if F is not None else []) + ([0, 0, 0] if P0 is not None else []))   # a partial frame: must be dropped, not median-mixed
     csvp = Path(dirpath) / "cal.csv"
@@ -244,6 +250,51 @@ class Fit(unittest.TestCase):
             kpass = [int(x) for x in re.search(r"kPass\[B_TOUCHPAD \+ 1\] = \{([^}]*)\}", out.read_text()).group(1).split(",")]
             self.assertEqual(kpass[1], 0)
             self.assertIn("clamped to 0", buf.getvalue())
+
+    def x2_of(self, text):
+        return [int(x) for x in re.search(r"kWeightX2\[B_TOUCHPAD \+ 1\] = \{([^}]*)\}", text).group(1).split(",")]
+
+    def test_x2_folder_recovers_a_separate_scale_2_weight(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900, P0=40, PT={"text": 100, "value": 150}, x2={"value": 640})
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(run(themes, csvp, out), 0)
+            text = out.read_text()
+            w, bg, frame = parse(text)
+            x2 = self.x2_of(text)
+            iv = TYPES.index("value") + 1
+            self.assertEqual(len(x2), 16)
+            self.assertLess(abs(w[iv] - TRUE["value"]) / TRUE["value"], 0.01)
+            self.assertLess(abs(x2[iv] - 640) / 640, 0.01)
+            self.assertEqual([x2[i] for i in range(16) if i != iv], [w[i] for i in range(16) if i != iv])    # unmeasured: the scale-1 weight
+            kpass = [int(x) for x in re.search(r"kPass\[B_TOUCHPAD \+ 1\] = \{([^}]*)\}", text).group(1).split(",")]
+            self.assertLess(abs(kpass[iv] - 150) / 150, 0.01)         # the x2 rect pair (3x) is ignored: kPass stays the scale-1 pair's
+            self.assertIn("scale-2 weight measured: value", buf.getvalue())
+
+    def test_no_x2_rows_means_kWeightX2_equals_kWeight(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d)
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(run(themes, csvp, out), 0)
+            text = out.read_text()
+            self.assertEqual(self.x2_of(text), parse(text)[0])
+            self.assertIn("no scale-2 weight measured", buf.getvalue())
+
+    def test_render_writes_the_x2_line(self):
+        w = [0] + [100 + i for i in range(15)]
+        text = mod.render(w, 5, "2026-01-01")
+        self.assertIn("constexpr uint16_t kWeightX2[B_TOUCHPAD + 1] = {%s};" % ", ".join(map(str, w)), text)
+        w2 = list(w); w2[2] = 7
+        self.assertIn("kWeightX2[B_TOUCHPAD + 1] = {%s};" % ", ".join(map(str, w2)), mod.render(w, 5, "2026-01-01", wx2=w2))
+
+    def test_checked_in_file_is_what_render_writes_with_x2_equal_to_x1(self):
+        real = (ROOT / "ui" / "v2" / "meter_weights.inc").read_text()
+        w = [int(x) for x in re.search(r"kWeight\[B_TOUCHPAD \+ 1\] = \{([^}]*)\}", real).group(1).split(",")]
+        self.assertEqual(self.x2_of(real), w)
 
     def test_same_shape_as_checked_in_file(self):
         with tempfile.TemporaryDirectory() as d:

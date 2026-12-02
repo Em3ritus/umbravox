@@ -4,7 +4,7 @@
     python3 tools/v2calib.py OUT
 
 Writes, under OUT, one format-2 theme folder per block type the format has (cal-text, cal-value, ... cal-touchpad), plus
-cal-empty (Scan with no blocks but a 44x44 invisible group: the per-frame floor) and standin (the built-in theme with six extra value blocks over
+cal-value-x2 (one value block at scale 2: the scale-2 pixel weight), cal-empty (Scan with no blocks but a 44x44 invisible group: the per-frame floor) and standin (the built-in theme with six extra value blocks over
 Scan's radar, the validation stand-in for a busy user theme).
 
 A cal-<type> theme is the built-in theme with "start" set to the first screen that holds a top-level block of that
@@ -116,6 +116,10 @@ def generate(out):
         scr["blocks"] = [blk]
         m, s = theme("CAL " + typ.upper(), sid, scr, hook=typ != "group")
         _write(out, "cal-" + typ, m, s, sets)
+    scan = dict(screens["scan"])        # cal-value-x2: the scale-2 value weight. Not the stand-in's source or rects: the stand-in is the held-out validation theme
+    scan["blocks"] = [{"type": "value", "rect": [40, 140, 120, 24], "source": "power.battery", "scale": 2, "ink": "bright"}]
+    m, s = theme("CAL VALUE X2", "scan", scan)
+    _write(out, "cal-value-x2", m, s, sets)
     scan = dict(screens["scan"])
     scan["blocks"] = [{"type": "picture", "rect": [190, 110, PIC_W, PIC_H], "art": PIC_FILE}]
     m, s = theme("CAL PICTURE", "scan", scan, art=PIC_FILE)

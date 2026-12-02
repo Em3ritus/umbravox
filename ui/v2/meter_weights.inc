@@ -2,6 +2,7 @@
 // ns per block pixel, a text block = 1000. A type that could not be measured has the largest.
 // per-block fixed cost the model lacks: badge (+3339 us vs F)
 constexpr uint16_t kWeight[B_TOUCHPAD + 1] = {0, 1000, 1627, 531, 1696, 180, 1053, 8252, 509, 1066, 618, 71, 272, 1056, 27, 19};
+constexpr uint16_t kWeightX2[B_TOUCHPAD + 1] = {0, 1000, 1627, 531, 1696, 180, 1053, 8252, 509, 1066, 618, 71, 272, 1056, 27, 19};   // the same for a block whose text scale is >= 2 (= kWeight where not measured)
 constexpr uint16_t kWeightBg = 166;
 constexpr uint16_t kWeightFrame = 0;   // per frame that composed anything: the fixed cost F (band frames); 0 when not measured
 constexpr uint32_t kWeightPass = 70;   // per compose call (one per strip or region the slice makes): meter units; 0 until fitted

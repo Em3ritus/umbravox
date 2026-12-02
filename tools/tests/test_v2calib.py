@@ -39,7 +39,7 @@ class CalibThemes(unittest.TestCase):
 
     def test_every_type_has_a_folder(self):
         names = sorted(p.name for p in self.out.iterdir())
-        self.assertEqual(names, sorted(["cal-" + t for t in TYPES] + ["cal-empty", "standin"]))
+        self.assertEqual(names, sorted(["cal-" + t for t in TYPES] + ["cal-empty", "cal-value-x2", "standin"]))
 
     def test_each_loads_and_holds_one_block_of_its_type(self):
         for t in TYPES:
@@ -80,6 +80,25 @@ class CalibThemes(unittest.TestCase):
         self.assertGreaterEqual(len(vals), 6 + 9)   # Scan's own values plus the six added
         self.assertGreaterEqual(sum(1 for a in vals if 0 < a < 200 * 24), 6, vals)
         self.assertIn("screen scan ", out)
+
+    def test_value_x2_is_a_scale_2_value_that_does_not_copy_the_standin(self):
+        rc, out, err = areas(self.out / "cal-value-x2")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("bg 153600", out)
+        self.assertEqual(len([x for x in block_types(out) if x[0] == "value"]), 1, out)
+        self.assertIn(("group", str(44 * 44)), block_types(out))
+        m = json.loads((self.out / "cal-value-x2" / "theme.json").read_text())
+        self.assertEqual(m["start"], "scan")
+        blocks = json.loads((self.out / "cal-value-x2" / "screens" / "scan.json").read_text())["blocks"]
+        v = [b for b in blocks if b["type"] == "value"]
+        self.assertEqual(len(v), 1)
+        self.assertEqual(v[0]["scale"], 2)
+        self.assertNotIn(v[0]["source"], mod.STANDIN_SOURCES)
+        stand = json.loads((self.out / "standin" / "screens" / "scan.json").read_text())["blocks"]
+        self.assertNotIn(v[0]["rect"], [b["rect"] for b in stand if b.get("type") == "value"])
+        self.assertEqual(v[0]["rect"][2:], [120, 24])
+        x, w = v[0]["rect"][0], v[0]["rect"][2]
+        self.assertTrue(x + w <= 190 or x >= 390)      # away from the stand-in's x 190..390
 
     def test_start_screen_is_an_engine_screen(self):
         for d in sorted(self.out.iterdir()):

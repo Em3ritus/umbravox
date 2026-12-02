@@ -109,9 +109,9 @@ class CsvTests(unittest.TestCase):
 
 class BandTests(unittest.TestCase):
     """band_for(folder): (y0, y1 inclusive, rows, block px inside the band) through the middle of the cal theme's block."""
-    def make(self, d, typ, rect):
+    def make(self, d, typ, rect, suffix=""):
         import json
-        f = Path(d) / ("cal-" + typ)
+        f = Path(d) / ("cal-" + typ + suffix)
         (f / "screens").mkdir(parents=True)
         (f / "theme.json").write_text(json.dumps({"start": "scan"}))
         blocks = [{"type": typ, "rect": rect}, {"type": "group", "rect": [436, 276, 44, 44]}] if typ != "empty" else [{"type": "group", "rect": [436, 276, 44, 44]}]
@@ -277,6 +277,29 @@ class RectTests(unittest.TestCase):
             far = (300, 55, 12, 14)                               # ink outside the rect's columns: no ink pixel in it, the box still touches
             self.assertEqual(mod.rect_ovl(f, rect, far), 0)
             self.assertEqual(mod.pass_counts(*rect, 1, mod.measured_box(f)), (2, 2))
+
+
+class CalTypeTests(unittest.TestCase):
+    make = BandTests.make
+
+    def test_folder_name_to_type(self):
+        self.assertEqual([mod.cal_type(n) for n in ("cal-value", "cal-value-x2", "cal-empty", "cal-touchpad")], ["value", "value", "empty", "touchpad"])
+
+    def test_x2_folder_has_its_band_box_rect_and_annotation(self):
+        import tempfile, csv
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(mod, "ink_rect", lambda f: None):
+            f = self.make(d, "value", [40, 140, 120, 24], "-x2")
+            self.assertEqual(mod.band_for(f)[:3], (140 + 12 - 6, 140 + 12 - 6 + 11, 12))
+            self.assertEqual(mod.measured_box(f), (40, 140, 120, 24))
+            self.assertEqual(mod.rect_for(f)[2:], (40, 159))
+            plan = mod.cal_plan(Path(d), "cal-value-x2", 3, False)
+            self.assertEqual([p[5] for p in plan], [0, 0, 1, 8])
+            old = Path(d) / "old.csv"
+            old.write_text("theme,run,screen,drawn,compose_us,band,ovl\ncal-value-x2,1,3,153600,50000,0,0\n")
+            out = Path(d) / "new.csv"
+            self.assertEqual(mod.main(["--annotate", str(old), "--themes", d, "--out", str(out)]), 0)
+            r = list(csv.DictReader(open(out)))[0]
+            self.assertEqual((r["passes"], r["touch"]), ("20", "3"))
 
 
 class PlanTests(unittest.TestCase):
