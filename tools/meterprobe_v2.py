@@ -71,7 +71,7 @@ def parse_fv2(text):
     return rows
 
 
-def judge(frames, expect_screen, redraw, min_px=None):
+def judge(frames, expect_screen, redraw, min_px=None, max_px=None):
     """(True, "") when the frames show the board ran the theme; else (False, reason). A board that refused the theme runs the
     built-in one (Scan, screen 0): a frame on any other screen than the expected one is a fallback."""
     if not frames:
@@ -88,6 +88,8 @@ def judge(frames, expect_screen, redraw, min_px=None):
             return False, "V2REDRAW frames cover only %d px (needs %d)" % (med, need)
         if min_px is not None and med >= PANEL_PX // 2:      # a band run: full-size frames mean the firmware ignored the band
             return False, "band run, but frames are full-size (%d px): firmware without V2REDRAW band support?" % med
+        if max_px is not None and med > max_px:      # a rect run: the rect's own strips, not the band's full-width rows
+            return False, "rect run lost: frames cover %d px, over the rect's %d: the board repainted full-width rows (the rect was ignored)" % (med, max_px)
     return True, ""
 
 
@@ -286,7 +288,11 @@ def record(out, theme, run, frames, expect_screen, redraw, loaded=(True, ""), ba
     """(out + the run's rows when it is good, [message for a skipped run]). A bad run is never recorded. `loaded` is
     theme_loaded()'s answer: the positive proof that the board ran this theme (the screen alone cannot show it: the
     built-in theme also starts on Scan)."""
-    ok, why = judge(frames, expect_screen, redraw, int(MIN_COVER * band[2] * cols) if band else None)
+    max_px = None
+    if band and parts > 0:      # a rect run draws its strip-rounded rows x its columns; 1.2x allows for slack, full-width rows are far above
+        rows = min(PANEL_H, -(-(band[1] + 1) // STRIP) * STRIP) - (band[0] // STRIP) * STRIP
+        max_px = int(1.2 * rows * cols)
+    ok, why = judge(frames, expect_screen, redraw, int(MIN_COVER * band[2] * cols) if band else None, max_px)
     if ok and not loaded[0]:
         ok, why = False, loaded[1]
     if not ok:

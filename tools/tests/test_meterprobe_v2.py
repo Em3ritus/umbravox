@@ -156,6 +156,30 @@ class BandTests(unittest.TestCase):
             self.assertEqual(mod.band_for(self.make(d, "empty", None)), (120, 199, 80, 0))
 
 
+class LostRectTests(unittest.TestCase):
+    """A rect run whose frames are the band's full-width rows (the board lost the rect) must not be recorded."""
+    RECT = (120, 199, 188, 396)            # rows 120..199: strips 112..207 = 96 rows; 209 columns
+    BAND = (120, 199, 80, 0)
+
+    def rec(self, drawn, parts=8):
+        return mod.record([], "cal-radar", 1, frames(3, drawn), 3, True, band=self.BAND, parts=parts, counts=(48, 48), cols=209)
+
+    def test_full_width_rows_of_the_band_are_a_lost_rect(self):
+        out, skipped = self.rec(96 * 480)                    # 46080 px: above the lower bound, below PANEL_PX // 2
+        self.assertEqual(out, [])
+        self.assertEqual(len(skipped), 1)
+        self.assertIn("lost", skipped[0])
+
+    def test_the_rects_strip_rounded_area_is_accepted(self):
+        out, skipped = self.rec(96 * 209)
+        self.assertEqual((len(out), skipped), (5, []))
+        self.assertEqual(out[0][7:], [8, 48, 48])
+
+    def test_a_band_run_is_not_judged_as_a_rect(self):
+        out, skipped = mod.record([], "cal-radar", 1, frames(3, 80 * 480), 3, True, band=self.BAND)
+        self.assertEqual((len(out), skipped), (5, []))
+
+
 class PassTests(unittest.TestCase):
     def test_full_width_rows_one_pass_per_strip(self):
         self.assertEqual(mod.pass_counts(144, 175, 0, 479, 0, None), (2, 0))
