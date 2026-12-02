@@ -4,3 +4,5 @@
 constexpr uint16_t kWeight[B_TOUCHPAD + 1] = {0, 1000, 1613, 437, 1654, 148, 914, 6612, 479, 1293, 542, 62, 260, 8323, 22, 16};
 constexpr uint16_t kWeightBg = 139;
 constexpr uint16_t kWeightFrame = 0;   // per frame that composed anything: the fixed cost F (band frames); 0 when not measured
+constexpr uint32_t kWeightPass = 0;   // per compose call (one per strip or region the slice makes): meter units; 0 until fitted
+constexpr uint32_t kPass[B_TOUCHPAD + 1] = {0};   // per block per compose call that touches its box: meter units; 0 until fitted

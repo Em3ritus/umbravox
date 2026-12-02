@@ -180,6 +180,59 @@ int main() {
         expect(g.scan.wifi == 1665 && std::string(g.scan.ch) == "CH 06", "meter_live_scene: demo()'s own output is untouched");
     }
 
+    // Task 2 (pass term): detail::passes counts what v2frame::slice does.
+    {
+        std::vector<v2loop::Shape> shapes;
+        v2meter::run(builtin, builtin, 0, 0, nullptr, &shapes);
+        bool match = true, region = false;
+        int shown = 0;
+        for (int sc = 0; sc < builtin.nScreens && sc < 1; ++sc) {
+            const v2theme::Screen& scr = builtin.screens[sc];
+            for (size_t i = 0; i < shapes.size(); ++i) {
+                const v2loop::Shape& sh = shapes[i];
+                if (sh.n) region = true;
+                uint32_t calls = 0;
+                std::vector<uint32_t> want(scr.n, 0), got(scr.n, 0);
+                struct Stage { void full(int, const uint16_t*, int) {} void region(int, const uint16_t*, int, int, int, int) {} } stage;
+                auto compose = [&](scanr::S& s) {
+                    ++calls;
+                    for (int k = 0; k < scr.n; ++k) {
+                        const v2theme::Rect16& r = builtin.blocks[scr.first + k].r;
+                        if (r.y >= s.y0 + s.h || r.y + r.h <= s.y0 || r.x >= s.hi || r.x + r.w <= s.lo) continue;
+                        ++want[k];
+                    }
+                };
+                uieng::Rect rows{0, sh.y0, v2loop::W, sh.y1 - sh.y0};
+                uimeter::Count cnt;
+                std::vector<uint16_t> buf((size_t)v2loop::W * 16);
+                if (sh.y1 > sh.y0) v2frame::slice(sh.n ? sh.r : &rows, sh.n, v2loop::W, sh.y0, sh.y1, buf.data(), sh.n > 0, stage, compose, cnt);
+                const uint32_t p = v2meter::detail::passes(sh, builtin, sc, got.data());
+                if (p != calls || got != want) { match = false; if (shown++ < 5) printf("  shape %zu: passes %u vs slice %u\n", i, p, calls); }
+            }
+        }
+        expect(match, "passes_match_slice: passes and per-block touch equal v2frame::slice's compose calls");
+        expect(region, "passes_match_slice: the run has a region-mode shape");
+        v2loop::Shape full; full.y0 = 0; full.y1 = 320;
+        v2theme::Theme tt = builtin;
+        const int sc0 = 0;
+        const int blk = tt.screens[sc0].first;
+        tt.blocks[blk].r = v2theme::Rect16{0, 0, 480, 320};
+        std::vector<uint32_t> touch(tt.screens[sc0].n, 0);
+        const uint32_t pf = v2meter::detail::passes(full, tt, sc0, touch.data());
+        expect(pf == 20 && touch[0] == 20, "passes_rows_full_screen: 0..320 rows is 20 passes; a full-screen block touches 20");
+        expect(v2meter::detail::passes(v2loop::Shape(), builtin, 0, nullptr) == 0, "passes: an empty shape is 0 passes");
+        // pass_weights_zero_keep_costs: the figures before the pass term (dump() at HEAD).
+        struct Want { uint32_t entry, slow, avg; };
+        static const Want w[12] = {{173422, 52167, 28019}, {291230, 0, 0}, {80768, 0, 0}, {98018, 0, 0}, {144201, 0, 0}, {95471, 0, 0},
+                                   {75737, 0, 0}, {114757, 0, 0}, {105024, 0, 0}, {111768, 0, 0}, {108833, 0, 0}, {82789, 0, 0}};
+        bool same = builtin.nScreens == 12;
+        for (int s = 0; same && s < 12; ++s) {
+            const v2meter::Cost c = v2meter::run(builtin, builtin, s, 0);
+            if (c.entry != w[s].entry || c.slow != w[s].slow || c.avg != w[s].avg) { same = false; printf("  screen %d: %u/%u/%u\n", s, c.entry, c.slow, c.avg); }
+        }
+        expect(same, "pass_weights_zero_keep_costs: zero pass weights leave every built-in figure as before");
+    }
+
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -34,9 +34,43 @@ inline uint64_t overlap(const uieng::Rect& g, const v2theme::Rect16& b) {
 // draw's placement) at the type weight, not for its box; a block with a bg also pays its box at kWeightBg (the fill; the same
 // weight the background pays, the only measured fill figure). `ink[k]` is block k's ink rect in this frame (w or h 0: none).
 // Every other block pays its rect. `ink` may be null (every block pays its rect).
-// One frame's cost: per composed region its area at the background weight plus, for every block of the screen, the block's
-// area inside the region at the block type's weight; /1000. Rows (n = 0) are the full-width span the slices covered.
+// One frame's cost has three parts, /1000: per composed region its area at the background weight plus, for every block of the
+// screen, the block's area inside the region at the block type's weight; kWeightFrame once per frame that composed anything;
+// and the pass term, kWeightPass per compose call plus kPass[type] per block per call whose strip it overlaps (detail::passes).
+// Rows (n = 0) are the full-width span the slices covered.
 inline bool textLike(const v2theme::Block& b) { return b.type == v2theme::B_TEXT || b.type == v2theme::B_BUTTON || (b.type == v2theme::B_VALUE && b.show == v2theme::SH_TEXT); }
+
+// The compose calls v2frame::slice (ui/v2/frame.h) makes for this shape: per 16-row strip of [y0,y1), one per region that
+// meets the strip with a non-empty column span (clipped to [0,W)), or one full-width call in rows mode (n == 0). `touch`
+// (nullable; t.screens[screen].n entries, overwritten) gets per block the calls whose rect overlaps the block's box (the touch
+// test in v2draw::compose).
+inline uint32_t passes(const v2loop::Shape& sh, const v2theme::Theme& t, int screen, uint32_t* touch) {
+    const v2theme::Screen& sc = t.screens[screen];
+    if (touch) for (int k = 0; k < sc.n; ++k) touch[k] = 0;
+    uint32_t calls = 0;
+    auto call = [&](int lo, int hi, int sy, int sh16) {
+        ++calls;
+        if (!touch) return;
+        for (int k = 0; k < sc.n; ++k) {
+            const v2theme::Rect16& r = t.blocks[sc.first + k].r;
+            if (r.y >= sy + sh16 || r.y + r.h <= sy || r.x >= hi || r.x + r.w <= lo) continue;
+            ++touch[k];
+        }
+    };
+    for (int sy = sh.y0; sy < sh.y1; sy += 16) {
+        const int h = (sy + 16 > sh.y1) ? (sh.y1 - sy) : 16;
+        if (sh.n > 0) {
+            for (int i = 0; i < sh.n; ++i) {
+                const uieng::Rect& g = sh.r[i];
+                if (g.y >= sy + h || g.y + g.h <= sy) continue;
+                const int lo = g.x < 0 ? 0 : g.x, hi = g.x + g.w > v2loop::W ? v2loop::W : g.x + g.w;
+                if (hi <= lo) continue;
+                call(lo, hi, sy, h);
+            }
+        } else call(0, v2loop::W, sy, h);
+    }
+    return calls;
+}
 
 inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen, const v2theme::Rect16* ink = nullptr) {
     uieng::Rect rows{0, sh.y0, v2loop::W, sh.y1 - sh.y0};
@@ -57,6 +91,11 @@ inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int 
         }
     }
     if (n > 0) sum += (uint64_t)kWeightFrame * 1000;   // once per frame that composed anything (0 until validation says partial frames need it)
+    uint32_t touch[v2lim::MAX_BLOCKS_PER_SCREEN] = {};   // a screen has at most this many blocks (the loader's limit)
+    const uint32_t calls = passes(sh, t, screen, touch);
+    uint64_t pass = (uint64_t)kWeightPass * calls;
+    for (int k = 0; k < sc.n; ++k) pass += (uint64_t)kPass[t.blocks[sc.first + k].type] * touch[k];
+    sum += pass * 1000;   // meter units per pass, like kWeightFrame (0 until the board fit)
     sum /= 1000;
     return sum > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)sum;
 }
