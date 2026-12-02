@@ -44,6 +44,7 @@ static unsigned consoleDwell=220;
 #include "engine_adapter.h"   // Shared native UI engine, all screens
 #include "v2dev.h"            // UMBRAVOX 2.0 runner (UMBRAVOX_V2 builds only; empty otherwise)
 #include "../ui/scan_frame.h"   // FRAMELOG line format (plan 5c)
+#include "../ui/router.h"       // uinav::Screen (FRAMELOG tells Scan frames from the rest)
 #endif
 #include "alertlog.h"
 #include "sound.h"
@@ -1152,6 +1153,9 @@ bool pollConsole() {
             } else if (!strncmp(line, "OMENSDEMO", 9)) {          // bench only: fake Omens rows to page (no RF, never logged)
                 const int want = line[9] ? atoi(line + 9) : 9;
                 Serial.printf("omensdemo: %d fake rows\n", alertlog::pushDemo(millis(), want));
+            } else if (!strncmp(line, "V2REDRAW", 8)) {            // bench only: repaint the v2 screen flat out (with FRAMELOG 1 it streams [fv2]); never saved
+                engineadapter::v2Redraw(atoi(line + 8) != 0);
+                Serial.printf("v2redraw: %s\n", engineadapter::v2RedrawOn() ? "on" : "off");
             } else if (!strncmp(line, "MESHDEMO", 8)) {           // bench only: fake mesh nodes to page (no RF, never logged)
                 const int want = line[8] ? atoi(line + 8) : 3;
                 const int n = want < 0 ? 0 : want > ui::MAX_NODE_ROWS ? ui::MAX_NODE_ROWS : want;
@@ -2330,7 +2334,9 @@ void loop() {
         bootStall("engine service",renderStart);
         engineadapter::sampleCapture(cap::frames(), cap::uniques(), blescan::adverts());
         { engineadapter::FrameRec fr;
-          if (engineadapter::takeFrame(fr)) { char b[72]; scanframe::formatFrm(b, sizeof b, fr.drawn, fr.pushed, fr.us, fr.gapMs, fr.alert); Serial.println(b); } }
+          if (engineadapter::takeFrame(fr)) { char b[72];
+            if (fr.screen == (int8_t)uinav::Screen::Scan) { scanframe::formatFrm(b, sizeof b, fr.drawn, fr.pushed, fr.us, fr.gapMs, fr.alert); Serial.println(b); }
+            if (fr.v2) { scanframe::formatFv2(b, sizeof b, fr.screen, fr.drawn, fr.composeUs); Serial.println(b); } } }
         perflog::frame(millis() - tD, 0);
 
         static uint32_t engLogAt = 0;

@@ -67,4 +67,9 @@ inline int formatFrm(char* out, size_t n, uint32_t d, uint32_t p, uint32_t us, u
                          (unsigned long)us, (unsigned long)gap, a);
 }
 
+// Bench: one finished v2-owned frame (any screen): screen id, pixels drawn, and the compose-only time in us.
+inline int formatFv2(char* out, size_t n, int screen, uint32_t drawn, uint32_t composeUs) {
+    return std::snprintf(out, n, "[fv2] s %d d %lu c %lu", screen, (unsigned long)drawn, (unsigned long)composeUs);
+}
+
 } // namespace scanframe

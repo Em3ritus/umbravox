@@ -68,10 +68,12 @@ void clearMetrics();
 
 // FRAMELOG (plan 5c, the designer's speed meter calibration): one record per finished SCAN frame. Off by default;
 // the accumulators live in PSRAM next to the back frame (no internal RAM). Unavailable without the PSRAM frames.
-struct FrameRec { uint32_t drawn, pushed, us, gapMs; int8_t alert; };   // alert: shown conf, -1 none
+struct FrameRec { uint32_t drawn, pushed, us, gapMs; int8_t alert; uint32_t composeUs; int8_t screen; bool v2; };   // alert: shown conf, -1 none; screen: uinav::Screen; v2: a v2-owned frame (the [fv2] line)
 void frameLog(bool on);            // no effect without the PSRAM frames (frameLogOn() stays false)
 bool frameLogOn();
-bool takeFrame(FrameRec& out);     // true once per finished frame while on
+bool takeFrame(FrameRec& out);     // true once per finished frame while on (Scan frames, and v2-owned frames on any screen)
+void v2Redraw(bool on);            // bench only: repaint the v2-owned screen again as soon as a frame finishes (off at boot, not saved)
+bool v2RedrawOn();
 
 #if defined(UMBRAVOX_V2)
 // The 2.0 runner's hooks (device/v2dev.cpp). Blocks draw over each v1 strip (the fallback) before it is staged; the runner's
