@@ -34,5 +34,31 @@ class EngineStatsTests(unittest.TestCase):
         self.assertEqual(s["lines"], 3)
 
 
+FV2 = """[frm] d 16768 p 16768 us 12000 gap 5 a 1
+[fv2] s 0 d 16768 c 11611
+[eng] fr 410 sl 1640 compose 91000us xfer 120000us maxsl 3100us rpm 210 diff 800us entry 14ms gap 22ms wifi 40 ble 3
+[fv2] s 0 d 100 c 9000
+[fv2] s 1 d 200 c 16000
+"""
+
+
+class FrameLogTests(unittest.TestCase):
+    def test_mean_and_slowest_compose(self):
+        s = mod.framelog_stats(FV2)
+        self.assertEqual(s, {"frames": 3, "mean_us": 12204, "max_us": 16000})
+        self.assertEqual(mod.framelog_line(s), "v2 frames 3: compose mean/slowest 12.2/16.0 ms")
+
+    def test_none_says_none(self):
+        self.assertIsNone(mod.framelog_stats("[frm] d 1 p 1 us 5 gap 1 a 1\n"))
+        self.assertEqual(mod.framelog_line(None), "v2 frames 0: none seen (is this the v2 build, ws-c5-35-v2?)")
+
+    def test_torn_last_line_dropped(self):
+        self.assertEqual(mod.framelog_stats(FV2 + "[fv2] s 0 d 1 c 99999")["frames"], 3)
+
+    def test_mixed_text_leaves_engine_stats_alone(self):
+        self.assertEqual(mod.engine_stats(FV2)["lines"], 1)
+        self.assertEqual(mod.engine_stats(FV2)["compose_us_median"], 91000)
+
+
 if __name__ == "__main__":
     unittest.main()

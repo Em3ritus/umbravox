@@ -9,6 +9,9 @@ cannot see.  Reads the serial console only; sends nothing to the board.
     ~/.platformio/penv/bin/python tools/bootprobe.py                 # 12 resets + 20 s of frames
     ~/.platformio/penv/bin/python tools/bootprobe.py --resets 3 --frames 0
     ~/.platformio/penv/bin/python tools/bootprobe.py --port /dev/ttyUSB1
+    ~/.platformio/penv/bin/python tools/bootprobe.py --resets 0 --framelog   # v2 build: average and slowest frame
+
+--framelog is the one option that sends to the board: FRAMELOG 1 before the frame window, FRAMELOG 0 after.
 
 Needs pyserial (PlatformIO's python has it).  Close any serial monitor, the
 designer's USB page and tools/sdput.py first: the port must be free.
@@ -22,6 +25,25 @@ import time
 
 _ENG = re.compile(r"\[eng\] fr (\d+) sl (\d+) compose (\d+)us xfer (\d+)us maxsl (\d+)us rpm (\d+) "
                   r"diff (\d+)us entry (\d+)ms gap (\d+)ms wifi (\d+) ble (\d+)")
+
+_FV2 = re.compile(r"^\[fv2\] s (-?\d+) d (\d+) c (\d+)$")     # same shape as tools/meterprobe_v2.py
+
+
+def framelog_stats(text):
+    """Mean and slowest compose time over the complete [fv2] lines (a cut-off last line is dropped), or None."""
+    lines = text.split("\n")
+    if not text.endswith("\n"):
+        lines = lines[:-1]
+    c = [int(m.group(3)) for m in (_FV2.match(l.rstrip("\r")) for l in lines) if m]
+    if not c:
+        return None
+    return {"frames": len(c), "mean_us": int(round(sum(c) / len(c))), "max_us": max(c)}
+
+
+def framelog_line(st):
+    if not st:
+        return "v2 frames 0: none seen (is this the v2 build, ws-c5-35-v2?)"
+    return f"v2 frames {st['frames']}: compose mean/slowest {st['mean_us'] / 1000:.1f}/{st['max_us'] / 1000:.1f} ms"
 
 
 def engine_stats(text):
@@ -70,6 +92,8 @@ def main():
     ap.add_argument("--resets", type=int, default=12)
     ap.add_argument("--frames", type=int, default=25, help="seconds of frame timing after the resets (0 = skip)")
     ap.add_argument("--boot-wait", type=float, default=5.0, help="seconds to listen after each reset")
+    ap.add_argument("--framelog", action="store_true",
+                    help="v2 build: send FRAMELOG 1 for the frame window and report average and slowest compose")
     a = ap.parse_args()
 
     try:
@@ -94,7 +118,12 @@ def main():
         print(f"{a.resets - bad}/{a.resets} clean boots" + (f"; boot heap {min(heaps)}-{max(heaps)} KB" if heaps else ""))
 
     if a.frames:
+        if a.framelog:
+            s.write(b"FRAMELOG 1\n")
         t = read_for(s, a.frames)
+        if a.framelog:
+            s.write(b"FRAMELOG 0\n")
+            print(framelog_line(framelog_stats(t)))
         fr = re.findall(r"\[scan \] draw\s+(\d+) blit\s+(\d+) ms", t)
         theme = re.search(r"theme (\d+) \(([^)]*)\)", t)
         if fr:
