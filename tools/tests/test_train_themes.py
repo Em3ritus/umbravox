@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 EX = ROOT / "docs" / "v2" / "examples"
-NAMES = ["train-%d" % i for i in range(1, 6)]
+NAMES = ["train-%d" % i for i in range(1, 8)]
 
 
 def rows():
@@ -45,7 +45,21 @@ class TrainThemes(unittest.TestCase):
         demo = sig_demo()
         for n in NAMES:
             self.assertNotEqual(sig(n), demo, n)
-        self.assertEqual(len({tuple(sig(n)) for n in NAMES}), 5)
+        self.assertEqual(len({tuple(sig(n)) for n in NAMES}), len(NAMES))
+
+
+    def test_values_over_radar(self):
+        # A value laid over the radar repaints with it every frame (the standin's case): train at scale 1 and scale 2.
+        def over(a, b):
+            return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+        seen = set()
+        for n in NAMES:
+            blocks = json.loads((EX / n / "screens" / "scan.json").read_text())["blocks"]
+            radars = [b["rect"] for b in blocks if b.get("type") == "radar"]
+            for b in blocks:
+                if b.get("type") == "value" and any(over(b["rect"], r) for r in radars):
+                    seen.add(b.get("scale", 1))
+        self.assertEqual(seen, {1, 2})
 
 
 def sig_demo():
