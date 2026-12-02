@@ -95,8 +95,8 @@ the runner (it moved +3% where the average moved +26%), so it is not gated.
    missing type, a negative weight or too few frames. A type that cannot be measured keeps the largest measured
    weight (today's rule for unused types).
 5. **Meter.** `v2meter::Cost` gains `avg` (mean cost of frames 1..end) and `slow` stays as the slowest. Budget:
-   `entry` as today; `avg` = the built-in's same engine screen's average +15%, or for a plain block screen the
-   dearest built-in average +15% (mirrors today's entry rule). `judge` gates on entry and avg; slow is reported, not
+   `entry` as today; `avg` = the dearest built-in screen's average +15%, for every screen (mirrors today's slow rule: most
+   built-in screens are static, so their own average is ~0 and would forbid a ticking clock; plan-time correction). `judge` gates on entry and avg; slow is reported, not
    gated. The wasm bridge and the designer's meter/checks show average (gated) and slowest (info).
 6. **bootprobe.** Reports average and slowest frame (compose us) from `[frm]` lines when FRAMELOG is on, beside today's
    10 s summaries.
@@ -114,8 +114,9 @@ the runner (it moved +3% where the average moved +26%), so it is not gated.
   Meter: the mean cost of frames 1..end of today's scenario (`PASSES` presents of `v2sample::demo` every
   `STEP_MS`, sweep animated) that composed something; a screen with none has avg 0.
 - **Ratio only.** The meter never converts to ms. Predicted % = theme avg / built-in avg (same screen rule as the
-  budget). The fit is `compose_us ~ c + w * area` per theme; the intercept `c` (per-frame fixed cost: strip setup,
-  PSRAM) goes into the `.inc` as one more constant, `kWeightFrame`, charged once per frame that composed something.
+  budget). Under full-screen calibration frames a per-frame fixed cost cannot be
+  separated from the background weight, so `kWeightFrame` exists in the `.inc` but is written as 0; validation decides
+  whether partial frames need it (plan-time correction).
   Weights divide by block **area** (the meter multiplies area by weight), not by drawn pixels.
 - **Calibration vs validation.** Calibration runs with `V2REDRAW` on (steady full-screen composes). Validation runs
   with it off, in normal use, on live Scan (touching the screen, `--frames 70` as before). If live radar/spectrum
