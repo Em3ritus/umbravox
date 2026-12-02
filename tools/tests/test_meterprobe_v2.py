@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("meterprobe_v2", Path(__file__).resolve().parents[1] / "meterprobe_v2.py")
 mod = importlib.util.module_from_spec(spec)
@@ -213,6 +214,35 @@ class CleanupTests(unittest.TestCase):
         log = self.run_cleanup({"installed": True, "selected": True, "framelog": True, "redraw": True}, fail_on="FRAMELOG 0")
         self.assertIn("SDDEL /themes/v2.txt", log)
         self.assertEqual(log[-1], "SDRMDIR /themes/cal-x")
+
+    def test_measure_sends_the_demo_rows_after_framelog_and_before_redraw(self):
+        log = []
+        class Link(FakeLink):
+            def lines(self, timeout):
+                last = self.log[-1] if self.log else ""
+                r = {"FRAMELOG 1": "framelog: on (x)", "OMENSDEMO": "omensdemo: 9 fake rows", "MESHDEMO": "meshdemo: 3 fake nodes",
+                     "V2REDRAW 1": "v2redraw: on", "V2REDRAW 0": "v2redraw: off", "FRAMELOG 0": "framelog: off"}.get(last)
+                return iter([r] if r else [])
+        sd = FakeSd(log)
+        sd.pack_files = lambda p: ("cal-x", [("/themes/cal-x/theme.json", b"")])
+        with mock.patch.object(mod, "reopen", lambda sd_, port, old: old), mock.patch.object(mod, "collect", lambda l, s: []), \
+                mock.patch.object(mod, "diag", lambda l: ""):
+            mod.measure(sd, "/dev/null", mod.Session(Link(log)), "cal-x", 0, True)
+        i = [log.index(x) for x in ("FRAMELOG 1", "OMENSDEMO", "MESHDEMO", "V2REDRAW 1")]
+        self.assertEqual(i, sorted(i))
+
+    def test_a_missing_demo_reply_raises_and_cleans_up(self):
+        log = []
+        class Link(FakeLink):
+            def lines(self, timeout):
+                last = self.log[-1] if self.log else ""
+                return iter(["framelog: on" if last == "FRAMELOG 1" else "framelog: off" if last == "FRAMELOG 0" else ""])
+        sd = FakeSd(log)
+        sd.pack_files = lambda p: ("cal-x", [("/themes/cal-x/theme.json", b"")])
+        with mock.patch.object(mod, "reopen", lambda sd_, port, old: old), self.assertRaises(SystemExit) as cm:
+            mod.measure(sd, "/dev/null", mod.Session(Link(log)), "cal-x", 0, True)
+        self.assertIn("OMENSDEMO", str(cm.exception))
+        self.assertIn("SDDEL /themes/v2.txt", log)
 
     def test_measure_cleans_up_and_keeps_the_original_error(self):
         log = []

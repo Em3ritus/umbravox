@@ -7,7 +7,7 @@
 
 Needs the v2 runner build on the Waveshare (env ws-c5-35-v2): FRAMELOG prints "[fv2] s <screen> d <drawn> c <compose us>"
 for every v2-owned frame and V2REDRAW makes every frame a full repaint. Per theme and run the probe installs the folder
-(tools/sdput.py's protocol), selects it (/themes/v2.txt), reboots, turns FRAMELOG and V2REDRAW on, drops 2 s, collects
+(tools/sdput.py's protocol), selects it (/themes/v2.txt), reboots, turns FRAMELOG on, sends OMENSDEMO and MESHDEMO (the bench rows every list screen shows; RAM only, gone at the next reboot) and turns V2REDRAW on, drops 2 s, collects
 --seconds of [fv2] rows, turns both off, selects the built-in theme again and deletes the folder. Rows go to --out:
 
     theme,run,screen,drawn,compose_us
@@ -236,6 +236,9 @@ def measure(sd, port, sess, folder_path, seconds, redraw):
         if not command(sess.link, "FRAMELOG 1", "framelog: on"):
             raise SystemExit("FRAMELOG did not turn on: is this the v2 runner build (ws-c5-35-v2)?")
         state["framelog"] = True
+        for cmd, prefix in (("OMENSDEMO", "omensdemo:"), ("MESHDEMO", "meshdemo:")):    # the spec's bench rows, every run
+            if not command(sess.link, cmd, prefix):
+                raise SystemExit("%s got no reply: is this the v2 runner build (ws-c5-35-v2)?" % cmd)
         if redraw:
             state["redraw"] = True             # set first: a half-applied command is switched off again
             if not command(sess.link, "V2REDRAW 1", "v2redraw: on"):
