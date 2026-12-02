@@ -154,11 +154,14 @@ def reopen(sd, port, old):
     return link
 
 
-def command(link, line, prefix, timeout=3.0):
-    link.send(line)
-    for r in link.lines(timeout):
-        if r.startswith(prefix):
-            return True
+def command(link, line, prefix, timeout=8.0, tries=2):
+    """Send a switch command and wait for its reply. The board is busiest just after a reboot (theme load, first full
+    composes, boot log) and can miss the first one: wait up to `timeout` s, resend once, then give up (False)."""
+    for _ in range(tries):
+        link.send(line)
+        for r in link.lines(timeout):
+            if r.startswith(prefix):
+                return True
     return False
 
 
@@ -175,14 +178,19 @@ def select(sd, link, folder):
 
 
 def remove(sd, link, folder, files):
+    """Delete the installed files, then the folder's subdirs and the folder. SDRMDIR takes "<folder>" or "<folder>/<sub>"
+    (device/sdcmd.h rmdirPolicy), NOT a /themes/ path. Any reply but OK is reported, never ignored."""
+    def ask(line):
+        link.send(line)
+        r = link.expect("OK", 5.0)
+        if r != "OK":
+            print("cleanup warning: %s -> %s" % (line, r or "no reply"), file=sys.stderr)
     for path, _ in files:
-        link.send("SDDEL " + path)
-        link.expect("OK", 5.0)
-    for sub in ("art", "fonts", "screens", "sets"):
-        link.send("SDRMDIR /themes/%s/%s" % (folder, sub))
-        link.expect("OK", 5.0)
-    link.send("SDRMDIR /themes/" + folder)
-    link.expect("OK", 5.0)
+        ask("SDDEL " + path)
+    subs = sorted({p.split("/")[3] for p, _ in files if p.count("/") >= 4})     # /themes/<folder>/<sub>/<file>
+    for sub in subs:
+        ask("SDRMDIR %s/%s" % (folder, sub))
+    ask("SDRMDIR " + folder)
 
 
 class Session:
@@ -310,7 +318,13 @@ def main(argv=None):
     try:
         for name, path, expect in plan:
             for run in range(1, runs + 1):
-                frames, log, folder = measure(sd, a.port, sess, path, seconds, redraw)
+                try:
+                    frames, log, folder = measure(sd, a.port, sess, path, seconds, redraw)
+                except (SystemExit, OSError) as e:       # one failed run (cleanup has run) must not end the calibration
+                    msg = "%s run %d: skipped: %s" % (name, run, e)
+                    skipped.append(msg)
+                    print(msg)
+                    continue
                 loaded = theme_loaded(log, folder) if folder else (True, "")     # the built-in theme names no folder
                 out, bad = record(out, name, run, frames, expect, redraw, loaded)
                 skipped += bad

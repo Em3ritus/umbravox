@@ -202,7 +202,7 @@ class CleanupTests(unittest.TestCase):
         log = self.run_cleanup({"installed": True, "selected": True, "framelog": True, "redraw": True})
         self.assertEqual(log[:3], ["V2REDRAW 0", "FRAMELOG 0", "SDDEL /themes/v2.txt"])
         self.assertEqual(log[3], "SDDEL /themes/cal-x/theme.json")
-        self.assertEqual(log[-1], "SDRMDIR /themes/cal-x")
+        self.assertEqual(log[-1], "SDRMDIR cal-x")
 
     def test_only_what_was_done_is_undone(self):
         log = self.run_cleanup({"installed": True})
@@ -213,7 +213,7 @@ class CleanupTests(unittest.TestCase):
     def test_a_failing_step_does_not_stop_the_rest_and_never_raises(self):
         log = self.run_cleanup({"installed": True, "selected": True, "framelog": True, "redraw": True}, fail_on="FRAMELOG 0")
         self.assertIn("SDDEL /themes/v2.txt", log)
-        self.assertEqual(log[-1], "SDRMDIR /themes/cal-x")
+        self.assertEqual(log[-1], "SDRMDIR cal-x")
 
     def test_measure_sends_the_demo_rows_after_framelog_and_before_redraw(self):
         log = []
@@ -244,6 +244,33 @@ class CleanupTests(unittest.TestCase):
         self.assertIn("OMENSDEMO", str(cm.exception))
         self.assertIn("SDDEL /themes/v2.txt", log)
 
+    def test_rmdir_arguments_have_no_themes_prefix_and_only_existing_subdirs(self):
+        log = []
+        files = [("/themes/cal-x/art/a.art", b""), ("/themes/cal-x/screens/scan.json", b""), ("/themes/cal-x/theme.json", b"")]
+        mod.remove(FakeSd(log), FakeLink(log), "cal-x", files)
+        self.assertEqual([l for l in log if l.startswith("SDRMDIR")], ["SDRMDIR cal-x/art", "SDRMDIR cal-x/screens", "SDRMDIR cal-x"])
+
+    def test_a_refused_rmdir_is_reported(self):
+        class Err(FakeLink):
+            def expect(self, want, timeout):
+                return "ERR path not allowed"
+        import io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            mod.remove(FakeSd([]), Err([]), "cal-x", [("/themes/cal-x/theme.json", b"")])
+        self.assertIn("SDRMDIR cal-x -> ERR path not allowed", buf.getvalue())
+
+    def test_command_resends_once_when_the_first_gets_no_reply(self):
+        class Late(FakeLink):
+            def lines(self, timeout):
+                return iter(["framelog: on (x)"] if self.log.count("FRAMELOG 1") == 2 else [])
+        log = []
+        self.assertTrue(mod.command(Late(log), "FRAMELOG 1", "framelog: on"))
+        self.assertEqual(log, ["FRAMELOG 1", "FRAMELOG 1"])
+        log2 = []
+        self.assertFalse(mod.command(FakeLink(log2), "FRAMELOG 1", "framelog: on"))
+        self.assertEqual(len(log2), 2)
+
     def test_measure_cleans_up_and_keeps_the_original_error(self):
         log = []
         sd = FakeSd(log)
@@ -253,7 +280,7 @@ class CleanupTests(unittest.TestCase):
             mod.measure(sd, "/dev/null", mod.Session(FakeLink(log)), "cal-x", 1, True)
         self.assertIn("could not install", str(cm.exception))
         self.assertIn("SDDEL /themes/v2.txt", log)
-        self.assertIn("SDRMDIR /themes/cal-x", log)
+        self.assertIn("SDRMDIR cal-x", log)
 
 
 if __name__ == "__main__":
