@@ -48,8 +48,8 @@ v2meter::Budget g_budget[v2theme::C_N + 1];
 bool g_haveBudget[v2theme::C_N + 1];
 int g_budgetPal = -1;
 int g_edgeN = 0;
-v2meter::Cost g_cost{0, 0};
-v2meter::Budget g_lastBudget{0, 0};
+v2meter::Cost g_cost{0, 0, 0};
+v2meter::Budget g_lastBudget{0, 0, 0};
 
 const VFile* find(const char* p) { for (const VFile& f : g_files) if (f.path == p) return &f; return nullptr; }
 
@@ -81,8 +81,8 @@ void forget() {                  // the theme, its pictures, the frame and the m
     memset(&g_assets, 0, sizeof g_assets);
     memset(&g_theme, 0, sizeof g_theme);
     memset(g_fb, 0, sizeof g_fb);
-    g_cost = {0, 0};
-    g_lastBudget = {0, 0};
+    g_cost = {0, 0, 0};
+    g_lastBudget = {0, 0, 0};
     memset(g_haveBudget, 0, sizeof g_haveBudget);
     g_budgetPal = -1;
 }
@@ -342,9 +342,9 @@ EMSCRIPTEN_KEEPALIVE int uv2_meter(int screen, int palette) {
     g_lastBudget = g_budget[slot];
     return (int)v2meter::judge(g_cost, g_lastBudget);
 }
-// Of the last uv2_meter: 0 entry, 1 slow, 2 budget entry, 3 budget slow.
+// Of the last uv2_meter: 0 entry, 1 slow, 2 budget entry, 3 budget slow, 4 avg, 5 budget avg (slow is information only).
 EMSCRIPTEN_KEEPALIVE uint32_t uv2_meter_value(int k) {
-    switch (k) { case 0: return g_cost.entry; case 1: return g_cost.slow; case 2: return g_lastBudget.entry; case 3: return g_lastBudget.slow; default: return 0; }
+    switch (k) { case 0: return g_cost.entry; case 1: return g_cost.slow; case 2: return g_lastBudget.entry; case 3: return g_lastBudget.slow; case 4: return g_cost.avg; case 5: return g_lastBudget.avg; default: return 0; }
 }
 
 // Try it. begin: 1 when the loaded theme is drawable and the try started on its start screen; 0 otherwise (and none runs).

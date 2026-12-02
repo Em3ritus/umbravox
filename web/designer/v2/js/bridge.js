@@ -54,8 +54,8 @@ export function createV2(M) {
   function meter(i, palette) {
     const s = M._uv2_meter(i, palette);
     if (s < 0 || s > 2) return null;
-    const [entry, slow, budgetEntry, budgetSlow] = [0, 1, 2, 3].map((k) => M._uv2_meter_value(k));
-    return { status: STATUS[s], entry, slow, budgetEntry, budgetSlow };
+    const [entry, slow, budgetEntry, budgetSlow, avg, budgetAvg] = [0, 1, 2, 3, 4, 5].map((k) => M._uv2_meter_value(k));
+    return { status: STATUS[s], entry, slow, avg, budgetEntry, budgetSlow, budgetAvg };
   }
 
   function palettes() {

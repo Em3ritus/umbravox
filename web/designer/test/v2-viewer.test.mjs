@@ -34,7 +34,7 @@ test('render gives 480x320 RGBA, meter gives a status and budgets, palettes are 
   assert.ok(img.data.every((b, i) => i % 4 !== 3 || b === 255), 'opaque');
   const m = v2.meter(0, 0);
   assert.ok(['green', 'amber', 'red'].includes(m.status));
-  for (const k of ['entry', 'slow', 'budgetEntry', 'budgetSlow']) assert.equal(typeof m[k], 'number');
+  for (const k of ['entry', 'slow', 'avg', 'budgetEntry', 'budgetSlow', 'budgetAvg']) assert.equal(typeof m[k], 'number');
   assert.equal(v2.render(99, 0), null);
   assert.equal(v2.meter(99, 0), null);
 });
