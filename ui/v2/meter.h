@@ -72,6 +72,14 @@ inline uint32_t passes(const v2loop::Shape& sh, const v2theme::Theme& t, int scr
     return calls;
 }
 
+// The pixel weight of a block: kWeightX2[type] when its text scale is >= 2, else kWeight[type] (a glyph pixel of a scale-2 block is a
+// filled 2x2 square, which costs less per screen pixel than a scale-1 one; kWeightX2 = kWeight where not measured). Known limit: a block
+// with "fit" set picks its scale per line at draw time (scanr::fitScale), which is not modelled: it keeps kWeight. The tables are
+// parameters so a test can give them different values.
+inline uint16_t blockWeight(const v2theme::Block& b, const uint16_t* w1 = kWeight, const uint16_t* w2 = kWeightX2) {
+    return (b.scale >= 2 && !b.fit) ? w2[b.type] : w1[b.type];
+}
+
 // The pass term of a frame in meter units (microseconds): kWeightPass per compose call plus kPass[type] per block per call
 // that touches it.
 inline uint64_t passCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen) {
@@ -97,9 +105,9 @@ inline uint64_t pixelCost(const v2loop::Shape& sh, const v2theme::Theme& t, int 
         for (int k = 0; k < sc.n; ++k) {
             const v2theme::Block& b = t.blocks[sc.first + k];
             if (ink && textLike(b)) {
-                sum += overlap(g, ink[k]) * kWeight[b.type];
+                sum += overlap(g, ink[k]) * blockWeight(b);
                 if (b.bg.kind) sum += overlap(g, b.r) * kWeightBg;
-            } else sum += overlap(g, b.r) * kWeight[b.type];
+            } else sum += overlap(g, b.r) * blockWeight(b);
         }
     }
     if (n > 0) sum += (uint64_t)kWeightFrame * 1000;   // once per frame that composed anything (0 until validation says partial frames need it)

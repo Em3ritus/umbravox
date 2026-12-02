@@ -156,6 +156,43 @@ int main() {
         }
     }
 
+    // scale_weight: a block whose text scale is >= 2 (and has no per-line fit) is charged at kWeightX2[type], else kWeight[type]
+    // (detail::blockWeight takes the two tables so the test can give them different values: the shipped ones are equal until calibrated).
+    {
+        uint16_t w1[v2theme::B_TOUCHPAD + 1], w2[v2theme::B_TOUCHPAD + 1];
+        for (int i = 0; i <= v2theme::B_TOUCHPAD; ++i) { w1[i] = (uint16_t)(1000 + i); w2[i] = (uint16_t)(500 + i); }
+        Block b{}; b.type = B_VALUE;
+        b.scale = 1; b.fit = 0; expect(v2meter::detail::blockWeight(b, w1, w2) == w1[B_VALUE], "scale_weight: scale 1 uses the scale-1 weight");
+        b.scale = 2; expect(v2meter::detail::blockWeight(b, w1, w2) == w2[B_VALUE], "scale_weight: scale 2 uses the scale-2 weight");
+        b.scale = 3; expect(v2meter::detail::blockWeight(b, w1, w2) == w2[B_VALUE], "scale_weight: scale 3 uses the scale-2 weight");
+        b.scale = 2; b.fit = 2; expect(v2meter::detail::blockWeight(b, w1, w2) == w1[B_VALUE], "scale_weight: a fit block keeps the scale-1 weight (fitScale is not modelled)");
+        b.type = B_TEXT; b.scale = 2; b.fit = 0; expect(v2meter::detail::blockWeight(b, w1, w2) == w2[B_TEXT], "scale_weight: per type");
+        // pixelCost's charge for the same value block (ink given, no bg) at scale 1 and 2 follows the two shipped tables
+        int vs = -1, vb = -1;
+        for (int s = 0; s < builtin.nScreens && vb < 0; ++s)
+            for (int k = 0; k < builtin.screens[s].n; ++k) {
+                const Block& bk = builtin.blocks[builtin.screens[s].first + k];
+                if (bk.type == B_VALUE && bk.show == SH_TEXT && bk.r.w >= 40) { vs = s; vb = builtin.screens[s].first + k; break; }
+            }
+        expect(vb >= 0, "scale_weight: the built-in has a text value block to charge");
+        if (vb >= 0) {
+            auto charge = [&](int scale) {
+                std::unique_ptr<Theme> h2(new Theme(builtin));
+                for (int k = 0; k < h2->screens[vs].n; ++k) if (!v2meter::detail::textLike(h2->blocks[h2->screens[vs].first + k]) || h2->blocks[h2->screens[vs].first + k].type != B_VALUE) h2->blocks[h2->screens[vs].first + k].r = Rect16{0, 0, 0, 0};
+                for (int k = 0; k < h2->screens[vs].n; ++k) { Block& q = h2->blocks[h2->screens[vs].first + k]; q.scale = (uint8_t)scale; q.fit = 0; q.bg = Color{0, 0}; }
+                std::vector<Rect16> ink(h2->screens[vs].n, Rect16{0, 0, 0, 0});
+                for (int k = 0; k < h2->screens[vs].n; ++k) if (v2meter::detail::textLike(h2->blocks[h2->screens[vs].first + k]) && h2->blocks[h2->screens[vs].first + k].type == B_VALUE) ink[k] = Rect16{10, 10, 100, 10};
+                v2loop::Shape sh{}; sh.y0 = 0; sh.y1 = v2loop::H; sh.n = 0;
+                const uint64_t bgPart = (uint64_t)v2loop::W * v2loop::H * v2meter::kWeightBg;
+                int nv = 0; for (int k = 0; k < h2->screens[vs].n; ++k) nv += v2meter::detail::textLike(h2->blocks[h2->screens[vs].first + k]) && h2->blocks[h2->screens[vs].first + k].type == B_VALUE;
+                return std::make_pair(v2meter::detail::pixelCost(sh, *h2, vs, ink.data()) - bgPart - (uint64_t)v2meter::kWeightFrame * 1000, nv);
+            };
+            const auto c1 = charge(1), c2 = charge(2);
+            expect(c1.first == (uint64_t)c1.second * 1000 * v2meter::kWeight[B_VALUE], "scale_weight: a scale-1 value block's pixel charge is its ink at kWeight");
+            expect(c2.first == (uint64_t)c2.second * 1000 * v2meter::kWeightX2[B_VALUE], "scale_weight: a scale-2 value block's pixel charge is its ink at kWeightX2");
+        }
+    }
+
     // judge: the three bands.
     {
         const v2meter::Budget b{1000, 1000, 1000};
