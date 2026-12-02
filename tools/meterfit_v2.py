@@ -28,7 +28,7 @@ clamp to 0 and are listed). A CSV with no rect rows writes kWeightPass 0 and kPa
 
 A type with no cal-<type> folder under --areas cannot be measured and gets the largest measured weight. Exit 2, nothing
 written, when: fewer than 2 runs for a theme, a theme with no rows, run medians spreading over 10% of their median, a
-negative weight, or no usable text weight.
+negative weight, or no usable text weight. --max-spread FRACTION (default 0.10) sets the run-median spread limit.
 """
 import argparse
 import csv
@@ -79,7 +79,7 @@ def read_areas(themes):
     return out
 
 
-def run_medians(rows, theme, min_drawn=0, band=0, stats=None, parts=0):
+def run_medians(rows, theme, min_drawn=0, band=0, stats=None, parts=0, max_spread=MAX_SPREAD):
     """Median of the run medians of a theme's rows of one kind (band 0: full screen; else that band's rows; parts 0: full-width
     rows, else that rect run's). stats, if given, gets the median drawn px and ovl of the kept rows."""
     runs, drawn, ovl = {}, [], []
@@ -100,8 +100,8 @@ def run_medians(rows, theme, min_drawn=0, band=0, stats=None, parts=0):
         raise Refused("%s: %d run(s), needs at least %d" % (theme, len(runs), MIN_RUNS))
     med = [statistics.median(v) for v in runs.values()]
     m = statistics.median(med)
-    if m <= 0 or (max(med) - min(med)) > MAX_SPREAD * m:
-        raise Refused("%s: run medians %s spread over %d%% of their median" % (theme, med, MAX_SPREAD * 100))
+    if m <= 0 or (max(med) - min(med)) > max_spread * m:
+        raise Refused("%s: run medians %s spread over %d%% of their median (--max-spread FRACTION allows more, for content that varies between runs)" % (theme, med, round(max_spread * 100)))
     return m
 
 
@@ -109,26 +109,26 @@ def has_band(rows, theme):
     return any(r["theme"] == theme and r["band"] > 0 and r["parts"] == 0 for r in rows)
 
 
-def rect_run(rows, theme, parts):
+def rect_run(rows, theme, parts, max_spread=MAX_SPREAD):
     """(median us, passes, touch) of a theme's rect run at `parts` column regions, or None without rows. The rect run's rows are
     those with parts >= 1 (their band column is the rect's rows)."""
     sel = [r for r in rows if r["theme"] == theme and r["parts"] == parts]
     if not sel:
         return None
     rb = max(r["band"] for r in sel)
-    us = run_medians(rows, theme, 0, rb, None, parts)
+    us = run_medians(rows, theme, 0, rb, None, parts, max_spread)
     r0 = next(r for r in sel if r["band"] == rb)
     return us, r0["passes"], r0["touch"]
 
 
-def pass_fit(rows):
+def pass_fit(rows, max_spread=MAX_SPREAD):
     """(P0, {type: P_T} in us, clamped [(type, us)]) from the rect pairs, or None when the CSV has no rect rows. P0 = (us8 - us1)
     / (passes8 - passes1) on cal-empty; P_T = ((us8 - us1) - P0 (passes8 - passes1)) / (touch8 - touch1)."""
     if not any(r["parts"] > 0 for r in rows):
         return None
     pair = {}
     for t in ["empty"] + TYPES:
-        a, b = rect_run(rows, "cal-" + t, 1), rect_run(rows, "cal-" + t, 8)
+        a, b = rect_run(rows, "cal-" + t, 1, max_spread), rect_run(rows, "cal-" + t, 8, max_spread)
         if a and b:
             pair[t] = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
     if "empty" not in pair:
@@ -155,7 +155,7 @@ def pass_fit(rows):
     return p0, pt, clamped
 
 
-def fit(rows, areas):
+def fit(rows, areas, max_spread=MAX_SPREAD):
     """(weights[16], bg, frame, notes, wpass, kpass[16]) from CSV rows and {type: area, 'bg': px}; raises Refused.
     wpass, kpass: the per-pass costs in meter units (0 and all 0 when the CSV has no rect rows: notes["nopass"]).
     notes: P0_us, pt {type: us}, pclamped [(type, us)], pfilled [type], nopass; floored, filled, big, F_us, nof (no band rows), intercepts [(type, us)], skipped [type] (no intercept check), clamped (F < 0), odd [(type, us)] (differ from F by > 1 ms)."""
@@ -163,7 +163,7 @@ def fit(rows, areas):
         raise Refused("no bg area (no cal-<type> folder under --areas)")
     bgpx = areas["bg"]
     md = int(MIN_COVER * bgpx)
-    pf = pass_fit(rows)
+    pf = pass_fit(rows, max_spread)
     P0, pt, pclamped, pfilled = 0.0, {}, [], []
     if pf:
         P0, pt, pclamped = pf
@@ -173,12 +173,12 @@ def fit(rows, areas):
                 raise Refused("%s: full/band rows without a passes count (annotate the CSV: meterprobe_v2.py --annotate)" % r["theme"])
         rows = [dict(r, compose_us=r["compose_us"] - P0 * r["passes"] - pt.get(r["theme"][4:], 0.0) * r["touch"])
                 if r["parts"] == 0 and r["theme"].startswith("cal-") else r for r in rows]
-    empty = run_medians(rows, "cal-empty", md)
+    empty = run_medians(rows, "cal-empty", md, max_spread=max_spread)
     F, bg_us, nof, intercepts, odd, skipped, clamped = 0.0, None, True, [], [], [], False
     if has_band(rows, "cal-empty"):
         brows = max(r["band"] for r in rows if r["theme"] == "cal-empty" and r["parts"] == 0)
         st = {}
-        eb = run_medians(rows, "cal-empty", int(MIN_COVER * brows * 480), brows, st)
+        eb = run_medians(rows, "cal-empty", int(MIN_COVER * brows * 480), brows, st, max_spread=max_spread)
         if bgpx - st["drawn"] <= 0:
             raise Refused("cal-empty band rows are full-size (%d px drawn, panel %d): the board repainted everything for a band "
                           "command (firmware without V2REDRAW band support?)" % (st["drawn"], bgpx))
@@ -194,14 +194,14 @@ def fit(rows, areas):
     for t in TYPES:
         if t not in areas:
             continue                                    # unmeasurable: the largest, below
-        full = run_medians(rows, "cal-" + t, md)
+        full = run_medians(rows, "cal-" + t, md, max_spread=max_spread)
         ns[t] = (full - empty) * 1000.0 / areas[t]
         if not nof and not has_band(rows, "cal-" + t):
             skipped.append(t)
         if not nof and has_band(rows, "cal-" + t):
             brows = max(r["band"] for r in rows if r["theme"] == "cal-" + t and r["parts"] == 0)
             st = {}
-            bnd = run_medians(rows, "cal-" + t, int(MIN_COVER * brows * 480), brows, st)
+            bnd = run_medians(rows, "cal-" + t, int(MIN_COVER * brows * 480), brows, st, max_spread=max_spread)
             if areas[t] <= st["ovl"]:
                 skipped.append(t)
             if areas[t] > st["ovl"]:                   # two sizes of the block: a own intercept can be told from the weight
@@ -254,6 +254,7 @@ def main(argv):
     ap.add_argument("csv")
     ap.add_argument("--areas", required=True, help="the themes folder v2calib.py wrote")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--max-spread", type=float, default=MAX_SPREAD, metavar="FRACTION", help="largest allowed spread of a theme's run medians, as a fraction of their median (default 0.10; raise it for live content such as the radar)")
     a = ap.parse_args(argv)
     try:
         with open(a.csv, newline="") as fh:
@@ -263,7 +264,7 @@ def main(argv):
                     for r in csv.DictReader(fh)]
         areas = read_areas(a.areas)
         dropped = sum(1 for r in rows if r["theme"].startswith("cal-") and r["band"] == 0 and r["drawn"] < MIN_COVER * areas.get("bg", 0))
-        w, wbg, frame, notes, wpass, kpass = fit(rows, areas)
+        w, wbg, frame, notes, wpass, kpass = fit(rows, areas, a.max_spread)
     except (Refused, OSError, KeyError, IndexError, TypeError, ValueError, csv.Error) as e:
         print("refused: %s" % e, file=sys.stderr)
         return 2

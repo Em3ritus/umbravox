@@ -278,6 +278,24 @@ class Fit(unittest.TestCase):
     def test_refuses_spread(self):
         self.refuses(jitter=0.15)
 
+    def test_max_spread_option_allows_an_11_percent_spread(self):    # medians 1, 1.055, 1.11: spread 10.4%
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, jitter=0.055)
+            out = Path(d) / "w.inc"
+            self.assertEqual(run(themes, csvp, out), 2)
+            self.assertFalse(out.exists())
+            self.assertEqual(mod.main([str(csvp), "--areas", str(themes), "--out", str(out), "--max-spread", "0.12"]), 0)
+            self.assertTrue(out.exists())
+
+    def test_refusal_names_the_option(self):
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, jitter=0.15)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(run(themes, csvp, Path(d) / "w.inc"), 2)
+            self.assertIn("--max-spread", err.getvalue())
+
     def test_refuses_missing_type(self):
         self.refuses(skip=("radar",))
 
