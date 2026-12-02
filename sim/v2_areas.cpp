@@ -4,6 +4,7 @@
 //   bg <W*H>
 //   type <name> area <w*h>        one line per block (absolute rect, group children included); a text, value (text) or button
 //                                 block reports its INK area, the label's extent as the meter charges it (v2meter, entry frame)
+//   ink <name> x y w h            the same ink rect, for those blocks (the probe's band overlap is measured on it)
 //   bgarea <name> <w*h>           only for those blocks when they have a bg: the box the meter also charges at the bg-fill weight
 // Exit 0 when the theme loads, 2 when the strict loader refuses it (the reason goes to stderr), 1 on bad usage.
 #include "../ui/v2/meter.h"
@@ -52,7 +53,12 @@ int main(int argc, char** argv) {
     static Theme builtin;
     static char bscratch[v2lim::MAX_SCREEN_FILE];
     std::vector<Rect16> ink;
-    if (v2builtin::load(builtin, bscratch, sizeof bscratch)) {
+    if (!v2builtin::load(builtin, bscratch, sizeof bscratch)) {
+        // Without the built-in theme there is no meter feed: text-like blocks would silently fall back to box areas.
+        fprintf(stderr, "refused: the built-in theme does not load (no ink areas)\n");
+        return 2;
+    }
+    {
         std::unique_ptr<v2run::Runner> r(new v2run::Runner());
         std::unique_ptr<v2sample::Set> set(new v2sample::Set(v2sample::demo(0)));
         r->begin(&T, &builtin);
@@ -67,6 +73,7 @@ int main(int argc, char** argv) {
         const bool tl = v2meter::detail::textLike(b) && (size_t)i < ink.size();
         const Rect16& a = tl ? ink[i] : b.r;
         printf("type %s area %d\n", b.type < sizeof kType / sizeof *kType ? kType[b.type] : "?", (int)a.w * (int)a.h);
+        if (tl) printf("ink %s %d %d %d %d\n", kType[b.type], (int)a.x, (int)a.y, (int)a.w, (int)a.h);
         if (tl && b.bg.kind) printf("bgarea %s %d\n", kType[b.type], (int)b.r.w * (int)b.r.h);
     }
     return 0;

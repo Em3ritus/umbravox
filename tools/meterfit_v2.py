@@ -102,33 +102,42 @@ def has_band(rows, theme):
 
 def fit(rows, areas):
     """(weights[16], bg, notes, frame) from CSV rows and {type: area, 'bg': px}; raises Refused.
-    notes: floored, filled, big, F_us, nof (no band rows), intercepts [(type, us)], odd [(type, us)] (differ from F by > 1 ms)."""
+    notes: floored, filled, big, F_us, nof (no band rows), intercepts [(type, us)], skipped [type] (no intercept check), clamped (F < 0), odd [(type, us)] (differ from F by > 1 ms)."""
     if "bg" not in areas:
         raise Refused("no bg area (no cal-<type> folder under --areas)")
     bgpx = areas["bg"]
     md = int(MIN_COVER * bgpx)
     empty = run_medians(rows, "cal-empty", md)
-    F, bg_us, nof, intercepts, odd = 0.0, None, True, [], []
+    F, bg_us, nof, intercepts, odd, skipped, clamped = 0.0, None, True, [], [], [], False
     if has_band(rows, "cal-empty"):
         brows = max(r["band"] for r in rows if r["theme"] == "cal-empty")
         st = {}
         eb = run_medians(rows, "cal-empty", int(MIN_COVER * brows * 480), brows, st)
-        if bgpx - st["drawn"] > 0:
-            nof = False
-            bg_us = (empty - eb) / (bgpx - st["drawn"])
-            F = empty - bg_us * bgpx
-            if F < 0:
-                F = 0.0
+        if bgpx - st["drawn"] <= 0:
+            raise Refused("cal-empty band rows are full-size (%d px drawn, panel %d): the board repainted everything for a band "
+                          "command (firmware without V2REDRAW band support?)" % (st["drawn"], bgpx))
+        bg_us = (empty - eb) / (bgpx - st["drawn"])
+        if bg_us <= 0:
+            raise Refused("cal-empty: the band frames (%.0f us) are not faster than the full ones (%.0f us): no usable F / bg split"
+                          % (eb, empty))
+        nof = False
+        F = empty - bg_us * bgpx
+        if F < 0:
+            F, clamped = 0.0, True
     ns = {}
     for t in TYPES:
         if t not in areas:
             continue                                    # unmeasurable: the largest, below
         full = run_medians(rows, "cal-" + t, md)
         ns[t] = (full - empty) * 1000.0 / areas[t]
+        if not nof and not has_band(rows, "cal-" + t):
+            skipped.append(t)
         if not nof and has_band(rows, "cal-" + t):
             brows = max(r["band"] for r in rows if r["theme"] == "cal-" + t)
             st = {}
             bnd = run_medians(rows, "cal-" + t, int(MIN_COVER * brows * 480), brows, st)
+            if areas[t] <= st["ovl"]:
+                skipped.append(t)
             if areas[t] > st["ovl"]:                   # two sizes of the block: a own intercept can be told from the weight
                 yf, yb = full - bg_us * bgpx, bnd - bg_us * st["drawn"]
                 w2 = (yf - yb) / (areas[t] - st["ovl"])
@@ -148,7 +157,8 @@ def fit(rows, areas):
     frame = min(65535, max(0, round(F * k)))
     filled = [t for t in TYPES if t not in w]
     return ([0] + [w.get(t, big) for t in TYPES], wbg, frame,
-            {"floored": floored, "filled": filled, "big": big, "F_us": F, "nof": nof, "intercepts": intercepts, "odd": odd})
+            {"floored": floored, "filled": filled, "big": big, "F_us": F, "nof": nof, "intercepts": intercepts, "odd": odd,
+             "skipped": skipped, "clamped": clamped})
 
 
 def render(w, wbg, today, notes=None, frame=0):
@@ -192,6 +202,10 @@ def main(argv):
         print("no band rows: F = 0 (kWeightFrame 0; time the themes with the probe's band runs to measure it)")
     else:
         print("F = %.0f us per frame (kWeightFrame %d)" % (notes["F_us"], frame))
+        if notes["clamped"]:
+            print("F came out negative: clamped to 0 (kWeightFrame 0)")
+        for t in notes["skipped"]:
+            print("%s: intercept skipped (block not larger than its band overlap)" % t)
         for t, ic in notes["intercepts"]:
             print("%s: intercept %.0f us%s" % (t, ic, " differs from F by %+.0f us: a per-block fixed cost the model does not have" % (ic - notes["F_us"]) if (t, ic) in notes["odd"] else ""))
     for t, v in notes["floored"]:

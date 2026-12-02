@@ -34,6 +34,7 @@ import csv
 import importlib.util
 import json
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -73,6 +74,8 @@ def judge(frames, expect_screen, redraw, min_px=None):
         need = MIN_COVER * PANEL_PX if min_px is None else min_px
         if med < need:
             return False, "V2REDRAW frames cover only %d px (needs %d)" % (med, need)
+        if min_px is not None and med >= PANEL_PX // 2:      # a band run: full-size frames mean the firmware ignored the band
+            return False, "band run, but frames are full-size (%d px): firmware without V2REDRAW band support?" % med
     return True, ""
 
 
@@ -111,10 +114,30 @@ PANEL_W, PANEL_H = 480, 320
 BAND_ROWS = 80          # a quarter of the panel's height
 
 
-def band_for(folder):
+def parse_ink(text, typ):
+    """(x, y, w, h) of the first `ink <typ> x y w h` line of v2_areas output (its text, value and button blocks), else None."""
+    for line in text.splitlines():
+        p = line.split()
+        if len(p) == 6 and p[0] == "ink" and p[1] == typ:
+            return tuple(int(v) for v in p[2:])
+    return None
+
+
+def ink_rect(folder):
+    """The ink rect of the folder's calibrated block as the meter charges it (sim/v2_areas), or None for a type charged by its box."""
+    exe = ROOT / "sim" / "v2_areas"
+    r = subprocess.run([str(exe), str(folder)], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise SystemExit("%s: v2_areas failed: %s" % (folder, r.stderr.strip()))
+    return parse_ink(r.stdout, Path(folder).name[4:])
+
+
+def band_for(folder, ink=None):
     """(y0, y1 inclusive, rows, block px inside the band) for a cal theme: the band runs through the middle of the calibrated
     block (the first block of the type named by the folder, cal-<type>; cal-empty: the middle of the panel, no block).
-    80 rows, or half the block's height when it is shorter (then the block still has rows outside the band: two sizes of it)."""
+    80 rows, or half the block's height when it is shorter (then the block still has rows outside the band: two sizes of it).
+    ink: the (x, y, w, h) the meter charges for a text, value or button block (ink_rect); the overlap is then the ink's, so
+    it is in the same unit as the area the fit divides by (and so is the band: through the middle of the ink, half its height)."""
     folder = Path(folder)
     typ = folder.name[4:]
     if typ == "empty":
@@ -126,11 +149,12 @@ def band_for(folder):
     if blk is None:
         raise SystemExit("%s: no %s block on its start screen" % (folder, typ))
     x, y, w, h = blk["rect"]
-    rows = min(BAND_ROWS, max(2, h // 2))
-    y0 = max(0, min(PANEL_H - rows, y + h // 2 - rows // 2))
+    bx, by, bw, bh = ink if ink else (x, y, w, h)       # a text-like block's band is cut on its ink (a box much taller than the ink would swallow it)
+    rows = min(BAND_ROWS, max(2, bh // 2))
+    y0 = max(0, min(PANEL_H - rows, by + bh // 2 - rows // 2))
     y1 = y0 + rows - 1
-    rows_in = max(0, min(y + h, y1 + 1) - max(y, y0))
-    cols_in = max(0, min(x + w, PANEL_W) - max(x, 0))
+    rows_in = max(0, min(by + bh, y1 + 1) - max(by, y0))
+    cols_in = max(0, min(bx + bw, PANEL_W) - max(bx, 0))
     return y0, y1, rows, rows_in * cols_in
 
 
@@ -287,8 +311,9 @@ def measure(sd, port, sess, folder_path, seconds, redraw, band=None):
         if redraw:
             state["redraw"] = True             # set first: a half-applied command is switched off again
             cmd = "V2REDRAW 1" if not band else "V2REDRAW 1 %d %d" % (band[0], band[1])
-            if not command(sess.link, cmd, "v2redraw: on"):
-                raise SystemExit("V2REDRAW did not turn on: is this the v2 runner build (ws-c5-35-v2)?")
+            echo = "v2redraw: on" if not band else "v2redraw: on %d %d" % (band[0], band[1])     # older firmware replies a bare "on" and repaints everything
+            if not command(sess.link, cmd, echo):
+                raise SystemExit("V2REDRAW did not turn on%s: is this the v2 runner build (ws-c5-35-v2)?" % ("" if not band else " at that band (no echo of it)"))
         for _ in sess.link.lines(2.0):        # settle: the theme switch's first repaints
             pass
         frames = collect(sess.link, seconds)
@@ -352,7 +377,7 @@ def main(argv=None):
             e = expected_screen(themes / n)
             plan.append((n, themes / n, e, None))
             if n.startswith("cal-"):
-                plan.append((n, themes / n, e, band_for(themes / n)))      # the same theme at one band: the F / weight split
+                plan.append((n, themes / n, e, band_for(themes / n, ink_rect(themes / n))))      # the same theme at one band: the F / weight split
         runs, redraw = a.runs, True
     sd = _sdput()
     sess = Session(sd.Link(a.port))

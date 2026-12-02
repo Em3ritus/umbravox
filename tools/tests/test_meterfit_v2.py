@@ -26,7 +26,7 @@ TRUE_BG = 160
 BAND_ROWS = 40          # a synthetic band: 40 of 320 rows, full width; the block's overlap is half its area
 
 
-def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, partial=False, F=None, extra=None):
+def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, partial=False, F=None, extra=None, ovl_full=(), band_drawn=None):
     """A themes dir (the real generator) and a CSV whose timings follow the model for the true weights (ns/px)."""
     themes = Path(dirpath) / "themes"
     v2calib.generate(str(themes))
@@ -46,10 +46,10 @@ def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, par
                 rows.append([name, run, 0, 153600, round((us + (F or 0) + extra.get(t, 0)) * f)] + ([0, 0] if F is not None else []))
             if F is not None:    # the same theme at one band: F + bg*bandpx + w*overlap (+ the type's own extra)
                 bpx = BAND_ROWS * 480
-                ovl = 0 if t == "empty" else areas[t] // 2
+                ovl = 0 if t == "empty" else areas[t] if t in ovl_full else areas[t] // 2
                 bus = TRUE_BG * bpx / 1000.0 + (true[t] * ovl / 1000.0 if t != "empty" else 0) + F + extra.get(t, 0)
                 for k in range(5):
-                    rows.append([name, run, 0, bpx, round(bus * f), BAND_ROWS, ovl])
+                    rows.append([name, run, 0, band_drawn or bpx, round(bus * f), BAND_ROWS, ovl])
             if partial:
                 rows.append([name, run, 0, 1000, 1] + ([0, 0] if F is not None else []))   # a partial frame: must be dropped, not median-mixed
     csvp = Path(dirpath) / "cal.csv"
@@ -110,6 +110,51 @@ class Fit(unittest.TestCase):
             self.assertIn("differs from F", so)
             self.assertNotIn("text: intercept 900 us differs", so)
             self.assertIn("// per-block fixed cost the model lacks: map", out.read_text())
+
+    def test_skipped_intercept_check_is_reported_per_type(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900, ovl_full=("text", "button"))
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(run(themes, csvp, out), 0)
+            so = buf.getvalue()
+            self.assertIn("text: intercept skipped (block not larger than its band overlap)", so)
+            self.assertIn("button: intercept skipped", so)
+            self.assertNotIn("map: intercept skipped", so)
+
+    def test_full_size_band_rows_are_refused_not_called_no_band_rows(self):    # old firmware repaints everything for a band command
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900, band_drawn=153600)
+            out = Path(d) / "w.inc"
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(run(themes, csvp, out), 2)
+            self.assertIn("full", err.getvalue())
+            self.assertFalse(out.exists())
+
+    def test_nonpositive_background_cost_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900)
+            lines = csvp.read_text().splitlines()
+            # the empty theme's band frames as slow as its full ones: bg_us = 0
+            lines = [re.sub(r",\d+,40,0$", ",%d,40,0" % round(160 * 153600 / 1000.0 + 900), l) if l.startswith("cal-empty,") and l.endswith(",40,0") else l for l in lines]
+            csvp.write_text("\n".join(lines) + "\n")
+            out = Path(d) / "w.inc"
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(run(themes, csvp, out), 2)
+            self.assertFalse(out.exists())
+
+    def test_negative_F_is_clamped_with_a_note(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=-600)
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(run(themes, csvp, out), 0)
+            self.assertIn("F came out negative", buf.getvalue())
+            self.assertEqual(parse(out.read_text())[2], 0)
 
     def test_full_only_csv_still_fits_with_F_zero_and_a_note(self):
         rc, so, inc = self.go()

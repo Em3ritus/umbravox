@@ -88,6 +88,11 @@ class CsvTests(unittest.TestCase):
         self.assertTrue(mod.judge(frames(3, 19200), 3, True, min_px=int(0.9 * 19200))[0])
         self.assertFalse(mod.judge(frames(3, 1000), 3, True, min_px=int(0.9 * 19200))[0])
 
+    def test_band_run_with_full_panel_frames_is_refused(self):     # old firmware: the band command repaints everything
+        ok, why = mod.judge(frames(3, 153600), 3, True, min_px=int(0.9 * 19200))
+        self.assertFalse(ok)
+        self.assertIn("full", why)
+
     def test_only_accepted_runs_are_recorded(self):
         out, skipped = mod.record([], "cal-text", 1, frames(0, 153600), 3, True)
         self.assertEqual(out, [])
@@ -127,6 +132,19 @@ class BandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             y0, y1, rows, ovl = mod.band_for(self.make(d, "chart", [8, 290, 464, 100]))
             self.assertTrue(0 <= y0 <= y1 <= 319)
+
+    def test_text_like_band_is_cut_on_the_ink_and_overlap_is_the_inks(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = self.make(d, "button", [100, 40, 120, 44])           # a 44 high box round 14 rows of ink
+            y0, y1, rows, ovl = mod.band_for(f, ink=(111, 55, 100, 14))
+            self.assertEqual((rows, ovl), (7, 100 * 7))              # half the ink's height: two sizes of the ink
+            self.assertTrue(55 <= y0 and y1 < 69)
+
+    def test_ink_rect_is_read_from_v2_areas_output(self):
+        out = "screen x engine - s 0\nbg 153600\ntype text area 900\nink text 16 60 100 9\ntype group area 1936\n"
+        self.assertEqual(mod.parse_ink(out, "text"), (16, 60, 100, 9))
+        self.assertIsNone(mod.parse_ink(out, "group"))
 
     def test_empty_is_a_quarter_screen_band_with_no_block(self):
         import tempfile
@@ -295,6 +313,21 @@ class CleanupTests(unittest.TestCase):
             mod.measure(sd, "/dev/null", mod.Session(Link(log)), "cal-x", 0, True, band=(120, 199))
         self.assertIn("V2REDRAW 1 120 199", log)
         self.assertNotIn("V2REDRAW 1", log)
+
+    def test_band_run_refused_when_the_reply_does_not_echo_the_band(self):    # old firmware: "v2redraw: on" for any V2REDRAW 1 line
+        log = []
+        class Link(FakeLink):
+            def lines(self, timeout):
+                last = self.log[-1] if self.log else ""
+                r = {"FRAMELOG 1": "framelog: on (x)", "OMENSDEMO": "omensdemo: 9 fake rows", "MESHDEMO": "meshdemo: 3 fake nodes",
+                     "V2REDRAW 1 120 199": "v2redraw: on", "V2REDRAW 0": "v2redraw: off", "FRAMELOG 0": "framelog: off"}.get(last)
+                return iter([r] if r else [])
+        sd = FakeSd(log)
+        sd.pack_files = lambda p: ("cal-x", [("/themes/cal-x/theme.json", b"")])
+        with mock.patch.object(mod, "reopen", lambda sd_, port, old: old), mock.patch.object(mod, "collect", lambda l, s: []), \
+                mock.patch.object(mod, "diag", lambda l: ""):
+            with self.assertRaises(SystemExit):
+                mod.measure(sd, "/dev/null", mod.Session(Link(log)), "cal-x", 0, True, band=(120, 199))
 
     def test_a_missing_demo_reply_raises_and_cleans_up(self):
         log = []
