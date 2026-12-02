@@ -3,7 +3,7 @@
 // px2_<type>, touch_<type> for every block type in meterfit_v2.TYPES order. Values %.3f.
 //   default: runFeatures on the theme's Scan screen (the mean frame of the meter's live walk, as run()'s avg)
 //   --shape Y0 Y1: one full-width rows frame Shape{y0,y1,n=0} on the theme's START screen with the entry-frame ink (as v2_areas)
-// "builtin" is the built-in theme. Exit 0, 2 when a theme does not load (reason on stderr), 1 on bad usage.
+// "builtin" is the built-in theme. The theme column is the folder's basename. Exit 0, 2 when a theme does not load (reason on stderr), 1 on bad usage.
 #include "../ui/v2/meter.h"
 #include "../ui/v2/builtin.h"
 #include <cstdio>
@@ -91,7 +91,10 @@ int main(int argc, char** argv) {
             if (v2meter::detail::walk(t, builtin, sc, 0, nullptr, shapes, ink))
                 for (size_t i = 1; i < shapes.size(); ++i) if (shapes[i].n > 0 || shapes[i].y1 > shapes[i].y0) nframes += 1;
         }
-        printf("%s,%.3f,%.3f,%.3f,%.3f", argv[a], nframes, f.bgPx, f.frames, f.passes);
+        std::string name = argv[a];   // the folder's basename, as the cal and live CSVs name a theme
+        while (name.size() > 1 && name.back() == '/') name.pop_back();
+        if (name.find('/') != std::string::npos) name = name.substr(name.rfind('/') + 1);
+        printf("%s,%.3f,%.3f,%.3f,%.3f", name.c_str(), nframes, f.bgPx, f.frames, f.passes);
         for (const double* tbl : {f.px1, f.px2, f.touch}) for (int i = 1; i <= B_TOUCHPAD; ++i) printf(",%.3f", tbl[i]);
         printf("\n");
     }

@@ -14,7 +14,7 @@
 
 namespace v2meter {
 
-constexpr int PASSES = 120, STEP_MS = 100, BUDGET_PCT = 115, AMBER_PCT = 90;
+constexpr int PASSES = 120, STEP_MS = 33, BUDGET_PCT = 115, AMBER_PCT = 90;
 
 using v2theme::B_TOUCHPAD;
 #include "meter_weights.inc"
@@ -182,15 +182,17 @@ inline void inkOf(const v2theme::Theme& t, int screen, const v2run::Runner& r, s
 
 }  // namespace detail
 
-// The board's Scan changes while it runs: the channel hops and the counts climb, so their rects are repainted as well as the
-// radar. The goldens' sample set stays static; this varies a copy for the meter's feed only. Pass k is at k * STEP_MS.
-//  - Channel: one hop per dwell. The firmware dwells dwellMs = 220 ms per channel (device/capture.cpp:46, the default; the hop
-//    is tested at capture.cpp:765 `nowMs - hopAt < dwellMs`; prefs "dwell" can change it) and walks the 13 + 8 channels in
-//    order (ui/model.h CHAN24, CHAN5), skipping none by default, so the label changes every 220 ms.
-//  - Counts: nothing in the firmware or in private/logs/ bounds the rate (the logs carry boot, heap and frame timings, not
-//    per-band discovery rates; capture admits a new device whenever one is heard), so this is a stated assumption: one new
-//    signal per band every 2 s. Wi-Fi, 5 GHz and BLE each rise by 1 on that period.
-constexpr int DWELL_MS = 220, COUNT_PERIOD_MS = 2000;
+// The board's Scan changes while it runs: the channel hops, the counts climb and the spectrum moves, so their rects are
+// repainted as well as the radar. The goldens' sample set stays static; this varies a copy for the meter's feed only. Pass k is
+// at k * STEP_MS: STEP_MS 33 is the board's ~30 fps (private/logs/v2live-cal-2026-12-02.csv, 40 s single-block runs on the
+// Waveshare: radar alone 31 fps, built-in Scan 28 fps). PASSES 120 is a ~4 s window: 360 (12 s) made the designer, which meters
+// every screen on each edit, ~3x slower (blocks-demo 2.6 s per edit in wasm). The rates are the same 40 s runs in a
+// busy RF environment (the worst case for a performance gate), per simulated second, so they do not depend on STEP_MS:
+//  - Channel: the label repainted 3.4/s (not the firmware's 220 ms dwell, device/capture.cpp:46): a hop every CHAN_MS, walking
+//    the 13 + 8 channels in order (ui/model.h CHAN24, CHAN5).
+//  - Counts: the Wi-Fi count repainted 2.0/s. 5 GHz and BLE were not measured: they are assumed to rise at the same rate.
+//  - Spectrum: repainted 2.4/s: one bar changes every SPECTRUM_MS (the block repaints whole: the runner hashes every bar).
+constexpr int CHAN_MS = 294, COUNT_MS = 500, SPECTRUM_MS = 417;
 inline void liveScene(v2sample::Set& s, int k) {
     static char names[21][8];
     static bool init = false;
@@ -200,11 +202,22 @@ inline void liveScene(v2sample::Set& s, int k) {
         for (int i = 0; i < 8; ++i) snprintf(names[13 + i], sizeof names[13 + i], "CH %02d", c5[i]);
         init = true;
     }
-    const int ms = k * STEP_MS, hop = (ms / DWELL_MS + 5) % 21;   // starts on CH 06, as the sample does
+    const int ms = k * STEP_MS, hop = (ms / CHAN_MS + 5) % 21;   // starts on CH 06, as the sample does
     s.scan.ch = names[hop];
     s.scan.chBand = hop < 13 ? "2.4 GHz" : "5 GHz";
-    const long n = ms / COUNT_PERIOD_MS;
+    const long n = ms / COUNT_MS;
     s.scan.wifi += n; s.scan.g5 += n; s.scan.ble += n;
+    // Spectrum: change m (1, 2, ...) moves bar m % N by 37 (mod 101; 37 is coprime with 101, so every change is a new value).
+    // Rebuilt from the fixture on every call (never written), so a pass depends on k alone.
+    static int bars[scanr::kChannels];
+    const int nb = s.scan.nChannels;
+    if (!s.scan.channels || nb <= 0 || nb > scanr::kChannels) return;
+    const int m = ms / SPECTRUM_MS;
+    for (int i = 0; i < nb; ++i) {
+        const int changes = m >= i ? (m - i) / nb + (i > 0 ? 1 : 0) : 0;   // count of m' in [1, m] with m' % nb == i
+        bars[i] = (s.scan.channels[i] + 37 * changes) % 101;
+    }
+    s.scan.channels = bars;
 }
 
 namespace detail {

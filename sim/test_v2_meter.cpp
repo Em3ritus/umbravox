@@ -243,6 +243,34 @@ int main() {
         expect(std::string(a.scan.ch) != std::string(b.scan.ch), "meter_live_scene: the channel hops");
         v2sample::Set g = v2sample::demo(0, 5000);
         expect(g.scan.wifi == 1665 && std::string(g.scan.ch) == "CH 06", "meter_live_scene: demo()'s own output is untouched");
+
+        // Board rates (v2live-cal-2026-12-02): channel 3.4/s, counts 2/s, spectrum 2.4/s, over a ~12 s window at ~30 fps.
+        const std::vector<int> fixtureBars(g.scan.channels, g.scan.channels + g.scan.nChannels);
+        int hops = 0, counts = 0, spec = 0;
+        v2sample::Set prev = v2sample::demo(0, 5000);
+        v2meter::liveScene(prev, 0);
+        std::vector<int> prevBars(prev.scan.channels, prev.scan.channels + prev.scan.nChannels);
+        expect(prevBars == fixtureBars, "meter_live_scene_spectrum: pass 0 shows the fixture's spectrum");
+        bool together = true;
+        for (int k = 1; k < v2meter::PASSES; ++k) {
+            v2sample::Set s = v2sample::demo(0, 5000);
+            v2meter::liveScene(s, k);
+            hops += std::string(s.scan.ch) != prev.scan.ch;
+            counts += s.scan.wifi != prev.scan.wifi;
+            const std::vector<int> bars(s.scan.channels, s.scan.channels + s.scan.nChannels);
+            spec += bars != prevBars;
+            together = together && s.scan.g5 - prev.scan.g5 == s.scan.wifi - prev.scan.wifi && s.scan.ble - prev.scan.ble == s.scan.wifi - prev.scan.wifi;
+            prev = s; prevBars = bars;
+        }
+        const int ms = (v2meter::PASSES - 1) * v2meter::STEP_MS;
+        printf("  live scene over %d ms: %d hops, %d count steps, %d spectrum changes\n", ms, hops, counts, spec);
+        expect(together, "meter_live_scene: the three counts move together");
+        expect(hops == ms / 294 && counts == ms / 500 && spec == ms / 417, "meter_live_scene_rates: 3.4 hops/s, 2 counts/s, 2.4 spectrum/s");
+        expect(v2meter::PASSES * v2meter::STEP_MS >= 3900, "meter_live_scene_rates: ~4 s window");
+        const v2sample::Set g2 = v2sample::demo(0, 5000);
+        expect(std::vector<int>(g2.scan.channels, g2.scan.channels + g2.scan.nChannels) == fixtureBars, "meter_live_scene_spectrum: demo()'s spectrum untouched");
+        const v2meter::Cost c1 = v2meter::run(builtin, builtin, sc, 0), c2 = v2meter::run(builtin, builtin, sc, 0);
+        expect(c1.entry == c2.entry && c1.avg == c2.avg && c1.slow == c2.slow, "meter_run_repeatable");
     }
 
     // Task 2 (pass term): detail::passes counts what v2frame::slice does.
