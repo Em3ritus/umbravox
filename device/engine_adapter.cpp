@@ -652,7 +652,7 @@ bool service(int budgetStrips) {
             }
             fl->drawn = fl->us = fl->cus = 0;
 #if defined(UMBRAVOX_V2)
-            if (fl->redraw && v2Frame) v2_->invalidateAll();   // bench: the next frame is a full repaint, one per main-loop pass
+            if (fl->redraw && v2Frame) v2_->invalidate();   // bench: the next frame is a full repaint, one per main-loop pass
 #endif
         }
     }   // interaction repaint delivered; back to steady slices
