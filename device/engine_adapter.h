@@ -68,10 +68,13 @@ void clearMetrics();
 
 // FRAMELOG (plan 5c, the designer's speed meter calibration): one record per finished SCAN frame. Off by default;
 // the accumulators live in PSRAM next to the back frame (no internal RAM). Unavailable without the PSRAM frames.
-struct FrameRec { uint32_t drawn, pushed, us, gapMs; int8_t alert; };   // alert: shown conf, -1 none
+struct FrameRec { uint32_t drawn, pushed, us, gapMs; int8_t alert; uint32_t composeUs; int8_t screen; bool v2; };   // alert: shown conf, -1 none; screen: uinav::Screen; v2: a v2-owned frame (the [fv2] line)
 void frameLog(bool on);            // no effect without the PSRAM frames (frameLogOn() stays false)
 bool frameLogOn();
-bool takeFrame(FrameRec& out);     // true once per finished frame while on
+bool takeFrame(FrameRec& out);     // true once per finished frame while on (Scan frames, and v2-owned frames on any screen)
+void v2Redraw(bool on, int y0 = 0, int y1 = 0, int x0 = 0, int x1 = 0, int parts = 1);   // bench only (off at boot, not saved): repaint the v2-owned screen again as soon as a frame finishes; y1 > y0: only rows y0..y1-1 (a band; x1 > x0: only its columns x0..x1-1, a rect), else the whole screen
+bool v2RedrawOn();
+void v2Sweep(bool animate);   // bench only (on at boot, not saved): false freezes the Scan radar sweep so its rect repaints are the same pixels
 
 #if defined(UMBRAVOX_V2)
 // The 2.0 runner's hooks (device/v2dev.cpp). Blocks draw over each v1 strip (the fallback) before it is staged; the runner's
@@ -112,6 +115,7 @@ struct V2Hooks {
     void (*invalidate)();                                            // stage 6b: repaint the whole screen (a palette change)
     bool (*padRect)(uieng::Rect& out);                               // stage 6b: Aspect's touch-test rect when the runner owns the screen
                                                                      // (its touchpad block's, or zero: none); false keeps out (l.pad)
+    void (*invalidateRect)(int x0, int y0, int x1, int y1, int parts);          // bench: repaint columns x0..x1-1 of rows y0..y1-1 only (V2REDRAW 1 y0 y1 [x0 x1 [n]]; n equal column regions)
 };
 void setV2(const V2Hooks* h);   // nullptr: today's behaviour
 #endif

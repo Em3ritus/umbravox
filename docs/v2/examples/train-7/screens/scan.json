@@ -1,0 +1,99 @@
+{
+ "engine": "scan",
+ "bg": "void",
+ "blocks": [
+  {
+   "type": "radar",
+   "rect": [
+    20,
+    60,
+    209,
+    209
+   ]
+  },
+  {
+   "type": "spectrum",
+   "rect": [
+    250,
+    52,
+    220,
+    90
+   ]
+  },
+  {
+   "type": "badge",
+   "rect": [
+    400,
+    160,
+    60,
+    60
+   ]
+  },
+  {
+   "type": "value",
+   "rect": [
+    30,
+    80,
+    120,
+    16
+   ],
+   "source": "wifi.count"
+  },
+  {
+   "type": "value",
+   "rect": [
+    30,
+    110,
+    120,
+    16
+   ],
+   "source": "gps.fix"
+  },
+  {
+   "type": "value",
+   "rect": [
+    30,
+    140,
+    120,
+    16
+   ],
+   "source": "scan.channel"
+  },
+  {
+   "type": "value",
+   "rect": [
+    40,
+    180,
+    170,
+    24
+   ],
+   "source": "wifi5.count",
+   "scale": 2
+  },
+  {
+   "type": "value",
+   "rect": [
+    40,
+    220,
+    170,
+    24
+   ],
+   "source": "gps.fix",
+   "scale": 2
+  },
+  {
+   "type": "count",
+   "rect": [
+    250,
+    160,
+    140,
+    96
+   ],
+   "source": "ble.count",
+   "accent": "amber"
+  },
+  {
+   "include": "bars"
+  }
+ ]
+}

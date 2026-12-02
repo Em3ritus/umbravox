@@ -1,0 +1,90 @@
+{
+ "engine": "scan",
+ "bg": "void",
+ "blocks": [
+  {
+   "type": "spectrum",
+   "rect": [
+    12,
+    52,
+    330,
+    110
+   ]
+  },
+  {
+   "type": "channel",
+   "rect": [
+    352,
+    52,
+    116,
+    40
+   ]
+  },
+  {
+   "type": "badge",
+   "rect": [
+    400,
+    100,
+    60,
+    60
+   ]
+  },
+  {
+   "type": "count",
+   "rect": [
+    12,
+    172,
+    150,
+    96
+   ],
+   "source": "wifi.count"
+  },
+  {
+   "type": "count",
+   "rect": [
+    172,
+    172,
+    150,
+    96
+   ],
+   "source": "wifi5.count",
+   "label": "5G"
+  },
+  {
+   "type": "count",
+   "rect": [
+    332,
+    172,
+    140,
+    96
+   ],
+   "source": "ble.count",
+   "accent": "amber"
+  },
+  {
+   "type": "group",
+   "rect": [
+    352,
+    100,
+    40,
+    60
+   ],
+   "bg": "edge"
+  },
+  {
+   "type": "value",
+   "rect": [
+    20,
+    60,
+    100,
+    20
+   ],
+   "source": "wifi5.count",
+   "scale": 2,
+   "ink": "bright"
+  },
+  {
+   "include": "bars"
+  }
+ ]
+}

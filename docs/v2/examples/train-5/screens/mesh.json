@@ -1,0 +1,39 @@
+{
+  "engine": "mesh",
+  "bg": "void",
+  "blocks": [
+    {"type": "button", "rect": [8, 52, 44, 44], "bg": "panel", "label": "<", "scale": 2, "text_y": 16, "ink": "text", "on_tap": "mesh:prev"},
+    {"type": "button", "rect": [428, 52, 44, 44], "bg": "panel", "label": ">", "scale": 2, "text_y": 16, "ink": "text", "on_tap": "mesh:next"},
+    {"type": "value", "rect": [56, 52, 368, 44], "source": "mesh.title", "fit": 2, "text_y": 5, "ink": "witchHi"},
+    {"type": "value", "rect": [56, 52, 369, 44], "source": "mesh.hint", "text_y": 28, "ink": "dim"},
+    {"type": "group", "rect": [8, 98, 464, 124], "bg": "mix:void,panel,1/2"},
+
+    {"type": "value", "rect": [8, 100, 464, 16], "source": "mesh.line0", "fit": 2, "text_x": 4, "align": "left", "text_y": 0, "ink": "bright", "when": "mesh.handheld"},
+    {"type": "para", "rect": [8, 122, 464, 88], "source": "mesh.lines", "text_x": 4, "line_h": 22, "lines": 4, "scale": 2, "fit": true, "ink": "text", "when": "mesh.handheld"},
+    {"type": "para", "rect": [8, 101, 464, 104], "source": "mesh.lines", "text_x": 4, "line_h": 26, "lines": 4, "scale": 2, "fit": true, "ink": "text", "when": "mesh.node_ok"},
+    {"type": "para", "rect": [8, 101, 464, 104], "source": "mesh.lines", "text_x": 4, "line_h": 26, "lines": 4, "scale": 2, "fit": true, "ink": "amber", "when": "mesh.node_stale"},
+
+    {"type": "button", "rect": [8, 98, 228, 44], "bg": "panel", "on_tap": "mesh:enroll", "when": "mesh.network"},
+    {"type": "value", "rect": [8, 98, 228, 44], "source": "mesh.enroll", "fit": 2, "text_y": 16, "ink": "text", "when": "!mesh.pairing"},
+    {"type": "value", "rect": [8, 98, 228, 44], "source": "mesh.enroll", "fit": 2, "text_y": 16, "ink": "bright", "underline": {"y": 41, "x": 4, "w": 220, "ink": "witchHi"}, "when": "mesh.pairing"},
+    {"type": "button", "rect": [244, 98, 228, 44], "bg": "panel", "label": "RESET NETWORK", "fit": 2, "text_y": 16, "ink": "text", "on_tap": "mesh:reset", "when": "mesh.network"},
+    {"type": "para", "rect": [8, 156, 465, 8], "source": "mesh.help", "text_x": 0, "line_h": 8, "lines": 1, "scale": 1, "align": "center", "ink": "dim", "when": "mesh.network"},
+
+    {"type": "text", "rect": [8, 224, 230, 44], "bg": "panel", "text": "OVERVIEW", "fit": 2, "text_y": 16, "ink": "bright", "underline": {"y": 41, "x": 4, "w": 222, "ink": "witchHi"}, "when": "mesh.handheld"},
+    {"type": "button", "rect": [8, 224, 114, 44], "bg": "panel", "on_tap": "mesh:scanning", "when": "mesh.node"},
+    {"type": "button", "rect": [124, 224, 114, 44], "bg": "panel", "on_tap": "mesh:connection", "when": "mesh.node"},
+    {"type": "text", "rect": [8, 224, 114, 44], "text": "SCANNING", "fit": 2, "text_y": 16, "ink": "bright", "underline": {"y": 41, "x": 4, "w": 106, "ink": "witchHi"}, "when": "mesh.scanning"},
+    {"type": "text", "rect": [8, 224, 114, 44], "text": "SCANNING", "fit": 2, "text_y": 16, "ink": "text", "when": "mesh.connection"},
+    {"type": "text", "rect": [124, 224, 115, 44], "text": "CONNECTION", "fit": 2, "text_y": 16, "ink": "bright", "underline": {"y": 41, "x": 4, "w": 106, "ink": "witchHi"}, "when": "mesh.connection"},
+    {"type": "text", "rect": [124, 224, 115, 44], "text": "CONNECTION", "fit": 2, "text_y": 16, "ink": "text", "when": "mesh.scanning"},
+
+    {"type": "button", "rect": [240, 224, 114, 44], "bg": "panel", "on_tap": "open:fleet"},
+    {"type": "text", "rect": [240, 224, 115, 44], "text": "FLEET", "text_y": 9, "ink": "text"},
+    {"type": "text", "rect": [240, 224, 115, 44], "text": "SETTINGS", "text_y": 25, "ink": "text"},
+
+    {"type": "button", "rect": [356, 224, 116, 44], "bg": "panel", "on_tap": "mesh:network"},
+    {"type": "text", "rect": [356, 224, 116, 44], "text": "NETWORK", "fit": 2, "text_y": 16, "ink": "text", "when": "!mesh.network"},
+    {"type": "text", "rect": [356, 224, 116, 44], "text": "NETWORK", "fit": 2, "text_y": 16, "ink": "bright", "underline": {"y": 41, "x": 4, "w": 108, "ink": "witchHi"}, "when": "mesh.network"},
+    {"include": "bars"}
+  ]
+}

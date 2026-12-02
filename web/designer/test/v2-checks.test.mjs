@@ -1,10 +1,10 @@
 // Designer 2.0 stage (d), task 4: the checks table (pure; the page wiring is checked in a browser).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checksTable } from '../v2/js/checks.js';
+import { checksTable, meterText } from '../v2/js/checks.js';
 
 const screens = [{ id: 'scan', engine: 0 }, { id: 'menu', engine: -1 }, { id: 'info', engine: -1 }];
-const green = { status: 'green', entry: 50, slow: 60, budgetEntry: 100, budgetSlow: 100 };
+const green = { status: 'green', entry: 50, slow: 60, avg: 40, budgetEntry: 100, budgetSlow: 100, budgetAvg: 100 };
 const ok = { ok: true, problems: [], more: false, screens };
 
 test('header_ready', () => {
@@ -60,4 +60,22 @@ test('unreachable', () => {
   assert.equal(t.rows[0].reachable, true);
   assert.equal(t.rows[0].kind, 'device screen');
   assert.equal(t.rows[1].kind, 'screen');
+});
+
+test('avgPct is the gated column; a slow frame over budget with a fine average is not red', () => {
+  const m = { ...green, avg: 45, budgetAvg: 90, slow: 300, budgetSlow: 100 };   // status comes from the meter (green)
+  const t = checksTable(ok, [m, null, green], [true, true, true]);
+  assert.equal(t.rows[0].avgPct, 50);
+  assert.equal(t.rows[0].slowPct, 300);
+  assert.equal(t.rows[0].status, 'green');
+  assert.equal(t.rows[1].avgPct, null);
+  assert.match(t.header, /Ready/);
+});
+
+test('meter percentages read as estimates to the nearest 5 (the meter is within about 10 points of the board)', () => {
+  assert.equal(meterText(null), '-');
+  assert.equal(meterText(64), '~65%');
+  assert.equal(meterText(112), '~110%');
+  assert.equal(meterText(118), '~120%');
+  assert.equal(meterText(0), '~0%');
 });

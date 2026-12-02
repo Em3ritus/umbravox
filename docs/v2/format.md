@@ -439,6 +439,58 @@ chosen pixel size), named by the rule above and listed in `theme.json` in the sa
 names is refused. Every change is one Undo step. The theme is saved in the browser (IndexedDB) a second after the last
 change and when the tab is hidden or closed, and offered back on the next visit; "Start over" forgets it.
 
+## The speed meter
+
+The loader refuses nothing for speed, but the designer's meter (`ui/v2/meter.h`) tells you before you copy a theme to the
+card. It runs each screen through the same runner the board uses and adds up a cost per block: the block's area times a
+weight for its type (a text, value or button block is charged for the extent of its label's ink, not its box). A theme is red when a screen's entry frame (the first, full repaint) or its average frame (the mean
+of the frames that composed something, with the sweep animated) is over the built-in theme's plus 15%. Amber starts at
+90% of that. The slowest frame is shown as information and is not judged.
+
+The meter never converts to milliseconds. It compares costs: predicted % = the theme's average frame / the built-in's, on
+the same screen.
+
+The weights are in `ui/v2/meter_weights.inc`. They were measured on the Waveshare 3.5" on 2026-12-02 with
+`tools/meterfit_v2.py` (see the file header). `kWeightFrame` is the fixed cost of a frame that composed anything. Full-screen
+calibration frames cannot tell it from the background weight, so every theme is also timed at one band of rows
+(`V2REDRAW 1 y0 y1`); the two sizes give it. It is 0 when the CSV has no band rows.
+
+To measure again (firmware env `ws-c5-35-v2`, which defines `UMBRAVOX_V2`; not `ws-c5-35-engine`):
+
+```
+python3 tools/v2calib.py <dir>
+~/.platformio/penv/bin/python tools/meterprobe_v2.py --port /dev/ttyACM0 --themes <dir> --runs 3 --seconds 15 --out <csv> [--only cal-...]
+python3 tools/meterfit_v2.py <cal csv> --areas <dir> --e2e --relative --floor-zeros --live <session csv> [--live ...] --features <v2_features dir> --out ui/v2/meter_weights.inc
+make -C sim v2-goldens
+make -C sim -j test
+~/.platformio/penv/bin/python tools/meterprobe_v2.py --port /dev/ttyACM0 --themes <dir> --validate --out <csv>
+```
+
+Calibration runs with `V2REDRAW 1` (steady full-screen frames) and again with `V2REDRAW 1 <y0> <y1>` (one band of rows,
+full width; the probe refuses a board that does not echo the band, and band frames that come back full-size). Validation runs with it off, on the live Scan screen,
+touching the screen. Close serial monitors first: opening the port resets the board.
+
+### Accuracy
+
+The meter is an estimate. Validated against the board it is within about 10 points of the board's figure, and it errs
+high (calls a theme slower than it is) rather than low. The board itself drifts about 9% between sessions, so a tighter
+bar cannot be measured. The designer therefore rounds its percentages to the nearest 5 (`~65%`) and the green / amber /
+red verdict is what to act on.
+
+Current weights: `tools/meterfit_v2.py --e2e --relative`, one `--live` CSV per board session, each live theme fitted as
+its ratio to the built-in timed in the same session (drift between sessions cancels). `w1_spectrum` and `w2_value`
+fitted to 0 there and `--floor-zeros` sets them back to their earlier values (618, 1627), so a theme heavy in spectrums or large values
+does not read low.
+
+| theme | board % | meter avg % | diff (points) |
+|---|---|---|---|
+| example (`docs/v2/examples/blocks-demo`) | 63.9 | 65.8 | +1.9 |
+| standin (`tools/v2calib.py` output) | 110.4 | 119.1 | +8.7 |
+
+Board figures: live Scan, 3 runs per theme, mean compose time per frame as % of the built-in in the same session
+(2026-12-02). The first validation (absolute fit) missed by 11 and 23 points; the history is in Engram (`umbravox`,
+meter decisions of 2026-12-01 and 2026-12-02).
+
 ## The way out
 
 Hold a still finger anywhere on the screen for 3 seconds: the device switches to the built-in theme's menu for the

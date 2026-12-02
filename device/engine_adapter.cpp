@@ -66,6 +66,7 @@ static const scanr::RadarVideo* builtinVideo(uint8_t theme) {
 
 namespace engineadapter {
 namespace {
+bool sweepOn_ = true;   // bench only (V2SWEEP): false freezes the Scan sweep; never saved
 
 Arduino_TFT* gfx_ = nullptr;
 int          W_ = 0, H_ = 0;
@@ -234,9 +235,13 @@ struct ScanStage {
 
 // FRAMELOG's accumulators live in PSRAM just past the end of the back frame (begin() allocates them with it), so
 // they cost no internal RAM: the ws-c5-35-engine .dram0.bss is at its cap. Null when there is no PSRAM frame.
-struct FrameLogState { bool on; uint32_t drawn, us, lastAt; bool have; FrameRec rec; };
+struct FrameLogState { bool on; uint32_t drawn, us, lastAt; bool have; FrameRec rec; uint32_t cus; bool redraw; int16_t band0, band1, bandx0, bandx1, bandparts; };
 static_assert(alignof(alertrepeat::Table) <= alignof(FrameLogState), "the repeat table sits right after FRAMELOG's state");
 FrameLogState* flogState() { return buffered_ ? reinterpret_cast<FrameLogState*>(frame_.rows(H_)) : nullptr; }
+#if defined(UMBRAVOX_V2)
+// V2REDRAW's band (or rect: bandx0..bandx1-1 of its rows) marked again for the next frame.
+void v2RedrawRect(const FrameLogState& f) { v2_->invalidateRect(f.bandx0, f.band0, f.bandx1, f.band1, f.bandparts); }
+#endif
 
 void renderScan(int y0, int y1) {
     if(y0<stagedY0_)stagedY0_=y0;
@@ -392,7 +397,7 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
     sceneRec_ = rec;
     uiproj::Chrome c; c.gps = gps; c.rec = rec; c.hasCell = hasCell; c.batt = batt; c.now = now; c.pmuOk = pmuOk; c.charging = charging; c.poi = poi::status(now);
     switch (cur_) {
-        case uinav::Screen::Scan:   uiproj::scan(eScan_.back(), s, c, alertShown(s)); eScan_.back().animate(true); eScan_.back().fx(true);
+        case uinav::Screen::Scan:   uiproj::scan(eScan_.back(), s, c, alertShown(s)); eScan_.back().animate(sweepOn_); eScan_.back().fx(true);
             if (!pal::clip(s.set.theme)) { if (const scanr::RadarVideo* v = builtinVideo(s.set.theme)) eScan_.back().video(v); }   // a built-in with a compiled-in clip (muffin, CVLT) plays it unless an SD pack overrides it
             eScan_.back().sweep(s.set.sweep); eScan_.commit();
             break;
@@ -539,7 +544,7 @@ void v2Compose(int y0, int y1) {
     auto compose = [](scanr::S& s) { v2_->compose(s); };
     uimeter::Count n;
     v2frame::slice(rg, nr, W_, y0, y1, buf_, !buffered_ || frame_.valid(), st, compose, n);
-    if (FrameLogState* fl = flogState(); fl && fl->on && cur_ == uinav::Screen::Scan) fl->drawn += n.drawn;
+    if (FrameLogState* fl = flogState(); fl && fl->on) fl->drawn += n.drawn;   // any v2-owned screen
 }
 
 // The runner's dirty rows: the current screen's v1 strips (the fallback only), with the blocks over them.
@@ -625,6 +630,12 @@ bool service(int budgetStrips) {
     const uint32_t diff=sliceCompareUs_+micros()-presentationStart-(sliceTransferUs_-earlyTransfer);
     FrameLogState* const fl = flogState();
     if (fl && fl->on && !done && cur_ == uinav::Screen::Scan && logFrame) fl->us += micros() - t0;
+#if defined(UMBRAVOX_V2)
+    const bool v2Frame = logFrame && v2Owned();
+    if (fl && fl->on && v2Frame) fl->cus += compose;   // this pass's compose (transfer and compare taken out)
+#else
+    const bool v2Frame = false;
+#endif
     metrics_.work(compose,diff,sliceTransferUs_);
     if (done) {
         saveVisibleRows();
@@ -636,15 +647,21 @@ bool service(int budgetStrips) {
         }
         metrics_.frameDone(); burst_ = false;
         if (fl && fl->on && logFrame) {
-            if (cur_ == uinav::Screen::Scan) {
+            if (cur_ == uinav::Screen::Scan || v2Frame) {
                 const uint32_t now = millis();
                 const auto& a = eScan_.scene().alert;
                 fl->rec = FrameRec{ fl->drawn, buffered_ ? pushedNow : fl->drawn, fl->us + (micros() - t0),
                                        fl->lastAt ? (uint32_t)(int32_t)(now - fl->lastAt) : 0,
-                                       (int8_t)(a.active ? a.conf : -1) };
+                                       (int8_t)(a.active ? a.conf : -1), fl->cus, (int8_t)cur_, v2Frame };
                 fl->have = true; fl->lastAt = now;
             }
-            fl->drawn = fl->us = 0;
+            fl->drawn = fl->us = fl->cus = 0;
+#if defined(UMBRAVOX_V2)
+            if (fl->redraw && v2Frame && v2_) {   // bench: the next frame is a full (or band) repaint, one per main-loop pass
+                if (fl->band1 > fl->band0 && v2_->invalidateRect) v2RedrawRect(*fl);
+                else if (v2_->invalidate) v2_->invalidate();
+            }
+#endif
         }
     }   // interaction repaint delivered; back to steady slices
     return done;
@@ -916,8 +933,26 @@ void serviceSettings(){
 
 void sampleCapture(uint32_t frames, uint32_t uniques, uint32_t ble) { metrics_.capture(frames,uniques,ble); }
 void frameLog(bool on) {
-    if (FrameLogState* f = flogState()) { *f = FrameLogState{}; f->on = on; }
+    if (FrameLogState* f = flogState()) { const bool rd = f->redraw; const FrameLogState was = *f; *f = FrameLogState{}; f->on = on; f->redraw = rd; f->band0 = was.band0; f->band1 = was.band1; f->bandx0 = was.bandx0; f->bandx1 = was.bandx1; f->bandparts = was.bandparts; }
 }
+void v2Redraw(bool on, int y0, int y1, int x0, int x1, int parts) {
+    FrameLogState* f = flogState();
+    if (!f) return;
+    f->redraw = on;
+    f->band0 = on && y1 > y0 ? (int16_t)y0 : 0;
+    f->band1 = on && y1 > y0 ? (int16_t)y1 : 0;
+    f->bandx0 = on && y1 > y0 && x1 > x0 ? (int16_t)x0 : 0;
+    f->bandx1 = on && y1 > y0 && x1 > x0 ? (int16_t)x1 : (int16_t)W_;
+    f->bandparts = on && y1 > y0 && x1 > x0 && parts > 1 ? (int16_t)parts : 1;
+#if defined(UMBRAVOX_V2)
+    if (on && v2_) {   // kick: a static screen never finishes a frame to start the loop
+        if (f->band1 > f->band0 && v2_->invalidateRect) v2RedrawRect(*f);
+        else if (v2_->invalidate) v2_->invalidate();
+    }
+#endif
+}
+void v2Sweep(bool animate) { sweepOn_ = animate; }
+bool v2RedrawOn() { const FrameLogState* f = flogState(); return f && f->redraw; }
 bool frameLogOn() { const FrameLogState* f = flogState(); return f && f->on; }
 bool takeFrame(FrameRec& out) {
     FrameLogState* f = flogState();

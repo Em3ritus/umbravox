@@ -10,7 +10,7 @@ import { PROPS } from './props.js';
 import { initTabs } from './tabs.js';
 import { layoutMap, drawMap } from './map.js';
 import { createTryIt } from './tryit.js';
-import { checksTable } from './checks.js';
+import { checksTable, meterText } from './checks.js';
 import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
 import { installV2, installGate, canInstall, installFailNote, planV2Install, defaultFolder } from './v2install.js';
 import { wrapWebSerial, usbSupported, folderOk, Cancelled, ESP_NATIVE_USB, BAUD } from '../../js/usbinstall.js';
@@ -71,7 +71,8 @@ function drawSelected() {
   drawFrame();
   const m = meters[sel] || null;
   const set = (id, v) => { $(id).textContent = v === undefined ? '' : String(v); };
-  set('m-entry', m && m.entry); set('m-slow', m && m.slow); set('m-bentry', m && m.budgetEntry); set('m-bslow', m && m.budgetSlow);
+  set('m-entry', m && m.entry); set('m-avg', m && m.avg); set('m-slow', m && m.slow);
+  set('m-bentry', m && m.budgetEntry); set('m-bavg', m && m.budgetAvg); set('m-bslow', m && m.budgetSlow);
   $('m-status').textContent = m ? `${m.status}: ${LABEL[m.status]}` : 'No meter for this screen.';
   for (const b of $('screens').querySelectorAll('button')) b.setAttribute('aria-current', String(+b.dataset.i === sel));
   if (overlay) overlay.render();
@@ -95,8 +96,7 @@ function buildChecks() {                             // the Checks tab: a header
     if (r.screen >= 0) b.addEventListener('click', () => { if (tryMode && tryMode.running()) return; sel = r.screen; if (overlay) overlay.select(null); showView(false); drawSelected(); });
     name.append(b);
     const st = el('td'); st.append(el('span', 'dot ' + r.status), el('span', 'lbl ' + r.status, DOT_TEXT[r.status]));
-    const pc = (v) => (v === null ? '-' : v + '%');
-    tr.append(name, st, el('td', 'num', pc(r.entryPct)), el('td', 'num', pc(r.slowPct)),
+    tr.append(name, st, el('td', 'num', meterText(r.entryPct)), el('td', 'num', meterText(r.avgPct)), el('td', 'num', meterText(r.slowPct)),
       el('td', r.reachable ? '' : 'warn', r.reachable ? 'yes' : 'no'), el('td', r.problems ? 'warn' : '', String(r.problems)));
     body.append(tr);
   }

@@ -826,6 +826,12 @@ returns how many pixels it sent. The two counts, **drawn** (composed) and **push
   `[frm] d <drawn> p <pushed> us <compose+compare+transfer> gap <ms since the last frame> a <alert conf or -1>`, and
   keeps the screen lit. `FRAMELOG 0` turns it off. Its few counters live in PSRAM past the back frame, so it costs no
   internal RAM (the `ws-c5-35-engine` `.dram0.bss` is at its cap).
+- On `ws-c5-35-v2` (`UMBRAVOX_V2`) `FRAMELOG 1` also prints one line per finished v2-owned frame on any screen,
+  `[fv2] s <uinav::Screen> d <drawn pixels> c <compose us>` (compose only, no compare or transfer). `V2REDRAW 1` makes
+  every v2 frame a full repaint, so a static screen streams `[fv2]` lines; `V2REDRAW 1 <y0> <y1>` repaints only rows y0..y1
+  inclusive (full width; the reply echoes `v2redraw: on <y0> <y1>`, a one-number band is refused); `V2REDRAW 0` turns it off. Both are bench
+  only, off at boot, never saved. `OMENSDEMO [n]` and `MESHDEMO [n]` fill the list screens with fake rows. The v2 meter is
+  calibrated with these (`docs/v2/format.md`, "The speed meter").
 - In the designer, `ui/meter.h` replays the theme the same way (demo state from `prevws::demo`, the preview's own
   input) and the wasm export `uv_meter` returns the counts. Two differences from the plain demo, both to match the
   board: an alert is raised after 2 scan frames (it rises over a drawn scan screen, so its frame 0 is not the entry

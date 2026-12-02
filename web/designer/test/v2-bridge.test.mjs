@@ -57,6 +57,8 @@ test('goldens_parity: render FNV and meter equal sim/v2_goldens.json', () => {
       assert.equal(['green', 'amber', 'red'][st], want.status, `${name}/${id} status`);
       assert.equal(M._uv2_meter_value(0), want.entry, `${name}/${id} entry`);
       assert.equal(M._uv2_meter_value(1), want.slow, `${name}/${id} slow`);
+      assert.equal(M._uv2_meter_value(4), want.avg, `${name}/${id} avg`);
+      assert.ok(M._uv2_meter_value(5) > 0, `${name}/${id} budget avg`);
     }
   }
 });

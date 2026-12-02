@@ -82,7 +82,7 @@
         <div class="tabpanel" id="tp-checks" role="tabpanel" aria-labelledby="tab-checks" hidden>
           <p id="checkhead" class="checkhead" role="status"></p>
           <table class="checks" aria-label="Checks for every screen">
-            <thead><tr><th>Screen</th><th>Speed</th><th>Entry</th><th>Slow</th><th>Reach</th><th>Fix</th></tr></thead>
+            <thead><tr><th>Screen</th><th>Speed</th><th title="Estimates: the meter is within about 10 points of the board">Entry</th><th>Average frame</th><th>Slowest frame (info)</th><th>Reach</th><th>Fix</th></tr></thead>
             <tbody id="checkbody"></tbody>
           </table>
         </div>
@@ -165,7 +165,8 @@
             <thead><tr><th></th><th>Cost</th><th>Budget</th></tr></thead>
             <tbody>
               <tr><th>Entry</th><td id="m-entry"></td><td id="m-bentry"></td></tr>
-              <tr><th>Slow</th><td id="m-slow"></td><td id="m-bslow"></td></tr>
+              <tr><th>Average frame</th><td id="m-avg"></td><td id="m-bavg"></td></tr>
+              <tr><th>Slowest frame (info)</th><td id="m-slow"></td><td id="m-bslow"></td></tr>
             </tbody>
           </table>
           <p id="m-status" class="msg"></p>

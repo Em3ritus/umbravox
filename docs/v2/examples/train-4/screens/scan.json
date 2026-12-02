@@ -1,0 +1,100 @@
+{
+ "engine": "scan",
+ "bg": "void",
+ "blocks": [
+  {
+   "type": "radar",
+   "rect": [
+    390,
+    52,
+    80,
+    80
+   ]
+  },
+  {
+   "type": "value",
+   "rect": [
+    12,
+    56,
+    160,
+    40
+   ],
+   "source": "wifi.count",
+   "scale": 2,
+   "ink": "bright"
+  },
+  {
+   "type": "value",
+   "rect": [
+    12,
+    100,
+    160,
+    12
+   ],
+   "source": "scan.channel"
+  },
+  {
+   "type": "count",
+   "rect": [
+    12,
+    120,
+    150,
+    76
+   ],
+   "source": "wifi5.count"
+  },
+  {
+   "type": "count",
+   "rect": [
+    170,
+    120,
+    150,
+    76
+   ],
+   "source": "ble.count",
+   "accent": "amber"
+  },
+  {
+   "type": "spectrum",
+   "rect": [
+    12,
+    204,
+    456,
+    64
+   ]
+  },
+  {
+   "type": "group",
+   "rect": [
+    180,
+    52,
+    200,
+    60
+   ],
+   "bg": "panel",
+   "blocks": [
+    {
+     "type": "badge",
+     "rect": [
+      4,
+      4,
+      52,
+      52
+     ]
+    },
+    {
+     "type": "channel",
+     "rect": [
+      60,
+      16,
+      136,
+      28
+     ]
+    }
+   ]
+  },
+  {
+   "include": "bars"
+  }
+ ]
+}

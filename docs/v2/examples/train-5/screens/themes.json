@@ -1,0 +1,14 @@
+{
+  "bg": "void",
+  "blocks": [
+    {"type": "text", "rect": [16, 48, 448, 24], "text": "THEMES", "scale": 2, "ink": "bright", "align": "left"},
+    {"type": "value", "rect": [16, 74, 448, 16], "source": "themes.active", "template": "NOW {}", "ink": "dim", "align": "left"},
+    {"type": "button", "rect": [16, 96, 64, 64], "label": "<", "scale": 3, "bg": "panel", "on_tap": "theme.prev"},
+    {"type": "value", "rect": [88, 96, 304, 64], "source": "themes.pick", "fit": 3, "bg": "panel"},
+    {"type": "button", "rect": [400, 96, 64, 64], "label": ">", "scale": 3, "bg": "panel", "on_tap": "theme.next"},
+    {"type": "value", "rect": [16, 166, 448, 20], "source": "themes.status"},
+    {"type": "button", "rect": [16, 196, 216, 64], "label": "USE", "fit": 2, "bg": "panel", "on_tap": "theme.use"},
+    {"type": "button", "rect": [248, 196, 216, 64], "label": "BACK", "fit": 2, "bg": "panel", "on_tap": "back"},
+    {"include": "bars"}
+  ]
+}

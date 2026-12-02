@@ -686,6 +686,34 @@ void para(S& s0, const Block& b, const v2data::Ctx& d0) {
     }
 }
 
+
+const char* labelOf(const Theme& t, const Block& b, const BlockState& st) { return b.type == B_VALUE ? st.text : t.str(b.str); }
+
+LabelBox labelBox(const Block& b, const char* label) {
+    LabelBox o;
+    o.scale = b.fit ? scanr::fitScale(label, b.r.w - 8, b.fit) : b.scale;
+    o.tw = scanr::textW(label, o.scale);
+    o.lh = scanr::lineH(o.scale);
+    o.x = b.textX != 0xFF ? b.r.x + b.textX
+        : b.align == AL_LEFT ? b.r.x : b.align == AL_RIGHT ? b.r.x + b.r.w - o.tw : b.r.x + (b.r.w - o.tw) / 2;
+    o.y = b.textY != 0xFF ? b.r.y + b.textY
+        : b.valign == VA_TOP ? b.r.y : b.valign == VA_BOTTOM ? b.r.y + b.r.h - o.lh : b.r.y + (b.r.h - o.lh) / 2;
+    return o;
+}
+
+bool inkRect(const Theme& t, int bi, const BlockState& st, Rect16& out) {
+    const Block& b = t.blocks[bi];
+    out = Rect16{b.r.x, b.r.y, 0, 0};
+    if (!(b.type == B_TEXT || b.type == B_BUTTON || (b.type == B_VALUE && b.show == SH_TEXT))) return false;
+    const char* label = labelOf(t, b, st);
+    if (!label[0]) return true;
+    const LabelBox lb = labelBox(b, label);
+    const int x0 = lb.x > b.r.x ? lb.x : b.r.x, y0 = lb.y > b.r.y ? lb.y : b.r.y;
+    const int x1 = lb.x + lb.tw < b.r.x + b.r.w ? lb.x + lb.tw : b.r.x + b.r.w, y1 = lb.y + lb.lh < b.r.y + b.r.h ? lb.y + lb.lh : b.r.y + b.r.h;
+    if (x1 > x0 && y1 > y0) out = Rect16{(int16_t)x0, (int16_t)y0, (int16_t)(x1 - x0), (int16_t)(y1 - y0)};
+    return true;
+}
+
 void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data::Ctx& d, const Assets& a) {
     drawBlock(s0, t, bi, st, d, a, modeBits(d));
 }
@@ -768,15 +796,11 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
     }
     if (b.type == B_BUTTON && b.icon == IC_MENU)
         for (int y : {8, 13, 18}) scanr::box(s, b.r.x + 14, b.r.y + y, 16, 2, ink);   // drawChrome's MENU bars
-    const char* label = b.type == B_VALUE ? st.text : t.str(b.str);
+    const char* label = labelOf(t, b, st);
     if (!label[0]) return;
-    const int scale = b.fit ? scanr::fitScale(label, b.r.w - 8, b.fit) : b.scale;
-    const int tw = scanr::textW(label, scale), lh = scanr::lineH(scale);
-    const int x = b.textX != 0xFF ? b.r.x + b.textX
-                : b.align == AL_LEFT ? b.r.x : b.align == AL_RIGHT ? b.r.x + b.r.w - tw : b.r.x + (b.r.w - tw) / 2;
-    const int y = b.textY != 0xFF ? b.r.y + b.textY
-                : b.valign == VA_TOP ? b.r.y : b.valign == VA_BOTTOM ? b.r.y + b.r.h - lh : b.r.y + (b.r.h - lh) / 2;
-    scanr::txt(s, x, y, label, scale, ink);
+    const LabelBox lb = labelBox(b, label);
+    const int x = lb.x, y = lb.y, tw = lb.tw;
+    scanr::txt(s, x, y, label, lb.scale, ink);
     const bool ul = b.ulWhen == UW_ALWAYS || (b.ulWhen == UW_ON && st.on) || (b.ulWhen == UW_SELECTED && st.selected);
     if (ul) scanr::box(s, b.ulW ? b.r.x + b.ulX : x, b.r.y + b.ulY, b.ulW ? b.ulW : tw, 2, colour(b.ulInk, ink));
 }

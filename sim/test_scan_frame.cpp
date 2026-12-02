@@ -86,6 +86,11 @@ int main() {
         scanframe::formatFrm(b, sizeof b, 1, 2, 3, 4, 2);
         expect(!strcmp(b, "[frm] d 1 p 2 us 3 gap 4 a 2"), "formatFrm alert line");
     }
+    {   // the v2 compose-only line (bench: any v2-owned screen)
+        char b[64];
+        scanframe::formatFv2(b, sizeof b, 3, 153600, 9876);
+        expect(!strcmp(b, "[fv2] s 3 d 153600 c 9876"), "fv2_line_format");
+    }
     run(480, 320);
     run(320, 240);
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);

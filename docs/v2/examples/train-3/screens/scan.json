@@ -1,0 +1,167 @@
+{
+ "engine": "scan",
+ "bg": "void",
+ "blocks": [
+  {
+   "type": "radar",
+   "rect": [
+    135,
+    52,
+    209,
+    209
+   ]
+  },
+  {
+   "type": "value",
+   "rect": [
+    140,
+    56,
+    90,
+    10
+   ],
+   "source": "wifi.count"
+  },
+  {
+   "type": "value",
+   "rect": [
+    250,
+    56,
+    90,
+    10
+   ],
+   "source": "wifi5.count"
+  },
+  {
+   "type": "value",
+   "rect": [
+    140,
+    70,
+    90,
+    10
+   ],
+   "source": "ble.count"
+  },
+  {
+   "type": "value",
+   "rect": [
+    250,
+    70,
+    90,
+    10
+   ],
+   "source": "gps.fix"
+  },
+  {
+   "type": "value",
+   "rect": [
+    180,
+    120,
+    120,
+    30
+   ],
+   "source": "scan.channel",
+   "scale": 2,
+   "ink": "bright"
+  },
+  {
+   "type": "value",
+   "rect": [
+    180,
+    160,
+    120,
+    24
+   ],
+   "source": "mesh.nodes",
+   "scale": 2
+  },
+  {
+   "type": "value",
+   "rect": [
+    140,
+    230,
+    90,
+    12
+   ],
+   "source": "power.battery"
+  },
+  {
+   "type": "value",
+   "rect": [
+    250,
+    230,
+    90,
+    12
+   ],
+   "source": "bridge.state"
+  },
+  {
+   "type": "channel",
+   "rect": [
+    8,
+    52,
+    120,
+    24
+   ]
+  },
+  {
+   "type": "badge",
+   "rect": [
+    8,
+    90,
+    30,
+    30
+   ]
+  },
+  {
+   "type": "spectrum",
+   "rect": [
+    8,
+    180,
+    120,
+    40
+   ]
+  },
+  {
+   "type": "spectrum",
+   "rect": [
+    352,
+    52,
+    120,
+    60
+   ]
+  },
+  {
+   "type": "count",
+   "rect": [
+    352,
+    120,
+    120,
+    48
+   ],
+   "source": "wifi.count"
+  },
+  {
+   "type": "count",
+   "rect": [
+    352,
+    176,
+    120,
+    48
+   ],
+   "source": "ble.count"
+  },
+  {
+   "type": "group",
+   "rect": [
+    8,
+    226,
+    120,
+    44
+   ],
+   "bg": "panel"
+  },
+  {
+   "include": "bars"
+  }
+ ]
+}

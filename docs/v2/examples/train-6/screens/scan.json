@@ -1,0 +1,94 @@
+{
+ "engine": "scan",
+ "bg": "void",
+ "blocks": [
+  {
+   "type": "radar",
+   "rect": [
+    240,
+    52,
+    209,
+    209
+   ]
+  },
+  {
+   "type": "count",
+   "rect": [
+    12,
+    52,
+    110,
+    70
+   ],
+   "source": "wifi.count"
+  },
+  {
+   "type": "count",
+   "rect": [
+    12,
+    130,
+    110,
+    70
+   ],
+   "source": "wifi5.count",
+   "label": "5G"
+  },
+  {
+   "type": "channel",
+   "rect": [
+    130,
+    52,
+    100,
+    30
+   ]
+  },
+  {
+   "type": "value",
+   "rect": [
+    250,
+    70,
+    180,
+    24
+   ],
+   "source": "wifi.count",
+   "scale": 2,
+   "ink": "bright"
+  },
+  {
+   "type": "value",
+   "rect": [
+    250,
+    110,
+    180,
+    24
+   ],
+   "source": "ble.count",
+   "scale": 2
+  },
+  {
+   "type": "value",
+   "rect": [
+    250,
+    150,
+    180,
+    24
+   ],
+   "source": "mesh.nodes",
+   "scale": 2
+  },
+  {
+   "type": "value",
+   "rect": [
+    250,
+    190,
+    180,
+    24
+   ],
+   "source": "scan.channel",
+   "scale": 2,
+   "ink": "bright"
+  },
+  {
+   "include": "bars"
+  }
+ ]
+}
