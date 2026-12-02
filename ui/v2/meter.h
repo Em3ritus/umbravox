@@ -1,8 +1,8 @@
 // ui/v2/meter.h -- HOST AND WASM ONLY: never include this from device/ or compile it into the firmware (as ui/meter.h).
 // The v2 meter (Designer 2.0): what a screen of a 2.0 theme costs through the runner's loop (ui/v2/loop.h, the one copy the
 // benches share), relative to the built-in theme's own cost. The gate is relative: both budgets are the built-in theme's cost
-// +15%, so it needs no board calibration. The cost unit is composed pixels weighted per block type (meter_weights.inc, from
-// `make -C sim bench`: host ns per pixel, a text pixel = 1000), not milliseconds. The cost is the dot product of a frame's counts
+// +15%. The cost unit is composed pixels weighted per block type (meter_weights.inc, fitted to Waveshare timings by
+// tools/meterfit_v2.py: one meter unit = 0.22 us on the board, docs/v2/format.md "The speed meter"), not milliseconds. The cost is the dot product of a frame's counts
 // (Features) with the weights (Weights); the counts are doubles (host/wasm only, so v2-nofloat-check skips this file).
 #pragma once
 #include "loop.h"
@@ -137,7 +137,7 @@ inline uint64_t dotPixel1000(const Features& f, const Weights& w) {
     for (int i = 0; i <= B_TOUCHPAD; ++i) s += f.px1[i] * w.w1[i] + f.px2[i] * w.w2[i];
     return (uint64_t)(s + 0.5);
 }
-// The pass term, meter units (microseconds).
+// The pass term, in meter units (one unit = 0.22 us on the Waveshare).
 inline uint64_t dotPass(const Features& f, const Weights& w) {
     double s = f.passes * w.pass;
     for (int i = 0; i <= B_TOUCHPAD; ++i) s += f.touch[i] * w.kpass[i];
@@ -146,7 +146,7 @@ inline uint64_t dotPass(const Features& f, const Weights& w) {
 // The cost in thousandths of a meter unit: the dot product of the counts with the weights.
 inline uint64_t dot1000(const Features& f, const Weights& w) { return dotPixel1000(f, w) + dotPass(f, w) * 1000; }
 
-// The pass term of a frame in meter units (microseconds): kWeightPass per compose call plus kPass[type] per block per call
+// The pass term of a frame in meter units (0.22 us each): kWeightPass per compose call plus kPass[type] per block per call
 // that touches it.
 inline uint64_t passCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen) {
     Features f;

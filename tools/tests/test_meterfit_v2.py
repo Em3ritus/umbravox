@@ -786,3 +786,35 @@ class RelativeCli(unittest.TestCase):
             for th in ("live1", "live2", "live3"):
                 self.assertIn("rel %s: board ratio" % th, text)
             self.assertNotIn("live builtin", text)
+
+
+class ReviewFixes(unittest.TestCase):
+    def test_floor_zeros_restores_today_and_names_them(self):
+        w = {c: 5 for c in mod.COLS}
+        w["w1_spectrum"] = 0
+        w["w2_value"] = 0
+        out = mod.floor_zeros(w, [("w1_spectrum", 618), ("w2_value", 1627)])
+        self.assertEqual(out["w1_spectrum"], 618)
+        self.assertEqual(out["w2_value"], 1627)
+        self.assertEqual(out["w1_text"], 5)
+        self.assertEqual(w["w1_spectrum"], 0)                 # the input is not changed
+
+    def test_e2e_header_says_units_and_kept_columns(self):
+        z = [0] * (len(TYPES) + 1)
+        text = mod.render(z, 1, "2026-12-02", {"floored": [], "filled": [], "big": 0, "e2e": True, "kept": ["w1_text", "w2_text"],
+                                               "floored_zero": [("w1_spectrum", 618)]}, 1, 1, z, z)
+        head = [l for l in text.splitlines() if l.startswith("//")]
+        self.assertFalse(any("ns per block pixel" in l or "has the largest" in l for l in head), head)
+        self.assertTrue(any("meter units" in l and "0.22 us" in l for l in head), head)
+        self.assertTrue(any("kept from the previous file" in l and "w1_text" in l for l in head), head)
+        self.assertTrue(any("set back to the previous value" in l and "w1_spectrum (618)" in l for l in head), head)
+
+    def test_zero_warning_counts_a_column_only_the_reference_touches(self):
+        x0 = [0.0] * len(mod.COLS)
+        xb = list(x0)
+        xb[mod.COLS.index("w1_list")] = 5.0
+        today = {c: 9 for c in mod.COLS}
+        w = dict(today, w1_list=0)
+        rel = [("t", list(x0), xb, 1.0)]
+        z = mod.zero_fits(mod.rel_as_rows(rel), [], w, today)
+        self.assertIn(("w1_list", 9), z)

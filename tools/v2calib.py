@@ -144,7 +144,8 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 1
     generate(argv[0])
-    print("wrote %d themes to %s" % (len(TYPES) + 2, argv[0]))
+    n = sum(1 for d in Path(argv[0]).iterdir() if d.is_dir() and (d.name.startswith("cal-") or d.name == "standin"))
+    print("wrote %d themes to %s" % (n, argv[0]))
     return 0
 
 

@@ -460,7 +460,7 @@ To measure again (firmware env `ws-c5-35-v2`, which defines `UMBRAVOX_V2`; not `
 ```
 python3 tools/v2calib.py <dir>
 ~/.platformio/penv/bin/python tools/meterprobe_v2.py --port /dev/ttyACM0 --themes <dir> --runs 3 --seconds 15 --out <csv> [--only cal-...]
-python3 tools/meterfit_v2.py <cal csv> --areas <dir> --e2e --relative --live <session csv> [--live ...] --features <v2_features dir> --out ui/v2/meter_weights.inc
+python3 tools/meterfit_v2.py <cal csv> --areas <dir> --e2e --relative --floor-zeros --live <session csv> [--live ...] --features <v2_features dir> --out ui/v2/meter_weights.inc
 make -C sim v2-goldens
 make -C sim -j test
 ~/.platformio/penv/bin/python tools/meterprobe_v2.py --port /dev/ttyACM0 --themes <dir> --validate --out <csv>
@@ -479,7 +479,7 @@ red verdict is what to act on.
 
 Current weights: `tools/meterfit_v2.py --e2e --relative`, one `--live` CSV per board session, each live theme fitted as
 its ratio to the built-in timed in the same session (drift between sessions cancels). `w1_spectrum` and `w2_value`
-fitted to 0 there and were set back to their earlier values (618, 1627), so a theme heavy in spectrums or large values
+fitted to 0 there and `--floor-zeros` sets them back to their earlier values (618, 1627), so a theme heavy in spectrums or large values
 does not read low.
 
 | theme | board % | meter avg % | diff (points) |
