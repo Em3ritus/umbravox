@@ -74,6 +74,7 @@ bool frameLogOn();
 bool takeFrame(FrameRec& out);     // true once per finished frame while on (Scan frames, and v2-owned frames on any screen)
 void v2Redraw(bool on, int y0 = 0, int y1 = 0, int x0 = 0, int x1 = 0, int parts = 1);   // bench only (off at boot, not saved): repaint the v2-owned screen again as soon as a frame finishes; y1 > y0: only rows y0..y1-1 (a band; x1 > x0: only its columns x0..x1-1, a rect), else the whole screen
 bool v2RedrawOn();
+void v2Sweep(bool animate);   // bench only (on at boot, not saved): false freezes the Scan radar sweep so its rect repaints are the same pixels
 
 #if defined(UMBRAVOX_V2)
 // The 2.0 runner's hooks (device/v2dev.cpp). Blocks draw over each v1 strip (the fallback) before it is staged; the runner's

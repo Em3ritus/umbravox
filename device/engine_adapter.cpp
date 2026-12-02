@@ -66,6 +66,7 @@ static const scanr::RadarVideo* builtinVideo(uint8_t theme) {
 
 namespace engineadapter {
 namespace {
+bool sweepOn_ = true;   // bench only (V2SWEEP): false freezes the Scan sweep; never saved
 
 Arduino_TFT* gfx_ = nullptr;
 int          W_ = 0, H_ = 0;
@@ -396,7 +397,7 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
     sceneRec_ = rec;
     uiproj::Chrome c; c.gps = gps; c.rec = rec; c.hasCell = hasCell; c.batt = batt; c.now = now; c.pmuOk = pmuOk; c.charging = charging; c.poi = poi::status(now);
     switch (cur_) {
-        case uinav::Screen::Scan:   uiproj::scan(eScan_.back(), s, c, alertShown(s)); eScan_.back().animate(true); eScan_.back().fx(true);
+        case uinav::Screen::Scan:   uiproj::scan(eScan_.back(), s, c, alertShown(s)); eScan_.back().animate(sweepOn_); eScan_.back().fx(true);
             if (!pal::clip(s.set.theme)) { if (const scanr::RadarVideo* v = builtinVideo(s.set.theme)) eScan_.back().video(v); }   // a built-in with a compiled-in clip (muffin, CVLT) plays it unless an SD pack overrides it
             eScan_.back().sweep(s.set.sweep); eScan_.commit();
             break;
@@ -950,6 +951,7 @@ void v2Redraw(bool on, int y0, int y1, int x0, int x1, int parts) {
     }
 #endif
 }
+void v2Sweep(bool animate) { sweepOn_ = animate; }
 bool v2RedrawOn() { const FrameLogState* f = flogState(); return f && f->redraw; }
 bool frameLogOn() { const FrameLogState* f = flogState(); return f && f->on; }
 bool takeFrame(FrameRec& out) {

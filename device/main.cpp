@@ -1173,6 +1173,14 @@ bool pollConsole() {
                     else if (engineadapter::v2RedrawOn() && got >= 3) Serial.printf("v2redraw: on %d %d\n", y0, y1);
                     else Serial.printf("v2redraw: %s\n", engineadapter::v2RedrawOn() ? "on" : on ? "off (no PSRAM)" : "off");
                 }
+            } else if (!strncmp(line, "V2SWEEP", 7)) {            // bench only: V2SWEEP 0 freezes the Scan sweep (the radar pass-cost rect pair), 1 restores it; RAM only, never saved
+                int on = -1;
+                if (sscanf(line + 7, "%d", &on) == 1 && (on == 0 || on == 1)) {
+                    engineadapter::v2Sweep(on != 0);
+                    if (on) Serial.println("v2sweep: on"); else Serial.println("v2sweep: off");
+                } else {
+                    Serial.println("v2sweep: usage V2SWEEP 0|1");
+                }
             } else if (!strncmp(line, "MESHDEMO", 8)) {           // bench only: fake mesh nodes to page (no RF, never logged)
                 const int want = line[8] ? atoi(line + 8) : 3;
                 const int n = want < 0 ? 0 : want > ui::MAX_NODE_ROWS ? ui::MAX_NODE_ROWS : want;

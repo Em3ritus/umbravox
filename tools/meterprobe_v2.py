@@ -22,7 +22,7 @@ Per-pass cost (the meter's pass term): every cal theme is also timed at one rect
 columns centred, at most 240 wide) repainted as parts = 1 and as parts = 8 equal column regions ("V2REDRAW 1 y0 y1 x0 x1 n"; the
 board echoes "v2redraw: on y0 y1 x0 x1 n"): the same pixels, 8 times the compose calls. Such a row has band = the rect's rows and
 parts = 1 or 8; parts is 0 for a full or band row. passes = the compose calls one frame makes (pass_counts, the meter's own walk
-of 16-row strips and column regions) and touch = those whose rect overlaps the measured block's box (0 for cal-empty). A text,
+of 16-row strips and column regions; the cal-radar rect runs send "V2SWEEP 0" first, which freezes the Scan sweep that would repaint its own wedge every frame, and a board that does not echo "v2sweep: off" skips the run) and touch = those whose rect overlaps the measured block's box (0 for cal-empty). A text,
 value or button block touches on its box while ovl stays on its ink. rect_for refuses a theme whose rect would overlap another
 block's box (the tap-hook group included) or be under 16 columns wide.
 
@@ -391,7 +391,7 @@ class Session:
 
 def cleanup(sd, port, sess, folder, files, state):
     """Best effort, every exit path: switches off, selection removed, folder deleted. Never raises (the caller's own
-    error must survive). Order: V2REDRAW 0, FRAMELOG 0, select -, delete."""
+    error must survive). Order: V2REDRAW 0, V2SWEEP 1, FRAMELOG 0, select -, delete."""
     def attempt(fn):
         try:
             fn()
@@ -405,6 +405,8 @@ def cleanup(sd, port, sess, folder, files, state):
     link = sess.link
     if state.get("redraw"):
         attempt(lambda: command(link, "V2REDRAW 0", "v2redraw: off"))
+    if state.get("sweep"):
+        attempt(lambda: command(link, "V2SWEEP 1", "v2sweep: on"))
     if state.get("framelog"):
         attempt(lambda: command(link, "FRAMELOG 0", "framelog: off"))
     if state.get("installed") or state.get("selected"):
@@ -439,6 +441,10 @@ def measure(sd, port, sess, folder_path, seconds, redraw, band=None, parts=None)
         for cmd, prefix in (("OMENSDEMO", "omensdemo:"), ("MESHDEMO", "meshdemo:")):    # the spec's bench rows, every run
             if not command(sess.link, cmd, prefix, tries=1):      # additive: a resend after a late reply would add its rows again
                 raise SystemExit("%s got no reply: is this the v2 runner build (ws-c5-35-v2)?" % cmd)
+        if parts is not None and Path(str(folder_path)).name == "cal-radar":    # the Scan sweep repaints its wedge every frame: freeze it, or the rect pair is not the same pixels
+            state["sweep"] = True              # set first: a half-applied command is switched back on
+            if not command(sess.link, "V2SWEEP 0", "v2sweep: off", tries=1):
+                raise SystemExit("V2SWEEP got no reply: flash the v2 runner build with the sweep switch")
         if redraw:
             state["redraw"] = True             # set first: a half-applied command is switched off again
             args = "" if not band else " " + " ".join("%d" % v for v in band)    # (y0, y1) rows, or (y0, y1, x0, x1) a rect

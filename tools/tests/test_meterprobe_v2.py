@@ -547,6 +547,46 @@ class CleanupTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 mod.measure(sd, "/dev/null", mod.Session(Link(log)), "cal-x", 0, True, band=(120, 199))
 
+    def sweep_run(self, folder, band, parts, echo_sweep=True):
+        log = []
+        class Link(FakeLink):
+            def lines(self, timeout):
+                last = self.log[-1] if self.log else ""
+                r = {"FRAMELOG 1": "framelog: on (x)", "OMENSDEMO": "omensdemo: 9 fake rows", "MESHDEMO": "meshdemo: 3 fake nodes",
+                     "V2SWEEP 0": "v2sweep: off" if echo_sweep else "", "V2SWEEP 1": "v2sweep: on",
+                     "V2REDRAW 1": "v2redraw: on", "V2REDRAW 1 120 199": "v2redraw: on 120 199",
+                     "V2REDRAW 1 32 287 100 259 8": "v2redraw: on 32 287 100 259 8", "V2REDRAW 0": "v2redraw: off",
+                     "FRAMELOG 0": "framelog: off"}.get(last)
+                return iter([r] if r else [])
+        sd = FakeSd(log)
+        sd.pack_files = lambda p: (folder, [("/themes/%s/theme.json" % folder, b"")])
+        err = None
+        with mock.patch.object(mod, "reopen", lambda sd_, port, old: old), mock.patch.object(mod, "collect", lambda l, s: []), \
+                mock.patch.object(mod, "diag", lambda l: ""):
+            try:
+                mod.measure(sd, "/dev/null", mod.Session(Link(log)), "themes/" + folder, 0, True, band=band, parts=parts)
+            except SystemExit as e:
+                err = e
+        return log, err
+
+    def test_radar_rect_run_freezes_the_sweep_around_the_redraw(self):
+        log, err = self.sweep_run("cal-radar", (32, 287, 100, 259), 8)
+        self.assertIsNone(err)
+        i = [log.index(x) for x in ("OMENSDEMO", "MESHDEMO", "V2SWEEP 0", "V2REDRAW 1 32 287 100 259 8")]
+        self.assertEqual(i, sorted(i))
+        self.assertGreater(log.index("V2SWEEP 1"), log.index("V2REDRAW 1 32 287 100 259 8"))
+
+    def test_other_runs_send_no_sweep_command(self):
+        for folder, band, parts in (("cal-text", (32, 287, 100, 259), 8), ("cal-radar", (120, 199), None), ("cal-radar", None, None)):
+            log, err = self.sweep_run(folder, band, parts)
+            self.assertIsNone(err)
+            self.assertFalse([x for x in log if x.startswith("V2SWEEP")], (folder, band))
+
+    def test_radar_rect_run_is_skipped_without_the_sweep_echo(self):
+        log, err = self.sweep_run("cal-radar", (32, 287, 100, 259), 8, echo_sweep=False)
+        self.assertIn("V2SWEEP got no reply", str(err))
+        self.assertFalse([x for x in log if x.startswith("V2REDRAW 1")])
+
     def test_a_missing_demo_reply_raises_and_cleans_up(self):
         log = []
         class Link(FakeLink):
