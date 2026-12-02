@@ -7,6 +7,7 @@
 #include "loop.h"
 #include "../../sim/v2_samples.h"
 #include <memory>
+#include <vector>
 #include <stdint.h>
 
 namespace v2meter {
@@ -28,9 +29,15 @@ inline uint64_t overlap(const uieng::Rect& g, const v2theme::Rect16& b) {
     return x1 > x0 && y1 > y0 ? (uint64_t)(x1 - x0) * (uint64_t)(y1 - y0) : 0;
 }
 
+// A text, value (show == SH_TEXT) or button block is charged for its ink (the label's extent, v2draw::inkRect: the one copy of
+// draw's placement) at the type weight, not for its box; a block with a bg also pays its box at kWeightBg (the fill; the same
+// weight the background pays, the only measured fill figure). `ink[k]` is block k's ink rect in this frame (w or h 0: none).
+// Every other block pays its rect. `ink` may be null (every block pays its rect).
 // One frame's cost: per composed region its area at the background weight plus, for every block of the screen, the block's
 // area inside the region at the block type's weight; /1000. Rows (n = 0) are the full-width span the slices covered.
-inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen) {
+inline bool textLike(const v2theme::Block& b) { return b.type == v2theme::B_TEXT || b.type == v2theme::B_BUTTON || (b.type == v2theme::B_VALUE && b.show == v2theme::SH_TEXT); }
+
+inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen, const v2theme::Rect16* ink = nullptr) {
     uieng::Rect rows{0, sh.y0, v2loop::W, sh.y1 - sh.y0};
     const uieng::Rect* rg = sh.n ? sh.r : &rows;
     const int n = sh.n ? sh.n : (sh.y1 > sh.y0 ? 1 : 0);
@@ -42,12 +49,26 @@ inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int 
         sum += (uint64_t)g.w * (uint64_t)g.h * kWeightBg;
         for (int k = 0; k < sc.n; ++k) {
             const v2theme::Block& b = t.blocks[sc.first + k];
-            sum += overlap(g, b.r) * kWeight[b.type];
+            if (ink && textLike(b)) {
+                sum += overlap(g, ink[k]) * kWeight[b.type];
+                if (b.bg.kind) sum += overlap(g, b.r) * kWeightBg;
+            } else sum += overlap(g, b.r) * kWeight[b.type];
         }
     }
     if (n > 0) sum += (uint64_t)kWeightFrame * 1000;   // once per frame that composed anything (0 until validation says partial frames need it)
     sum /= 1000;
     return sum > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)sum;
+}
+
+// Each block of `screen`'s ink rect as the runner's state shows it now (draw's own placement); a block that is not
+// text-like gets its rect.
+inline void inkOf(const v2theme::Theme& t, int screen, const v2run::Runner& r, std::vector<v2theme::Rect16>& out) {
+    const v2theme::Screen& sc = t.screens[screen];
+    for (int k = 0; k < sc.n; ++k) {
+        v2theme::Rect16 q = t.blocks[sc.first + k].r;
+        if (!v2draw::inkRect(t, sc.first + k, r.state(k), q)) q = t.blocks[sc.first + k].r;
+        out.push_back(q);
+    }
 }
 
 }  // namespace detail
@@ -65,7 +86,8 @@ inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int scre
     r->go(screen);
     const int engine = t.wraps(screen);
     struct Feed {
-        v2run::Runner* r; v2sample::Set* set; uint8_t pal; int engine; int k = 0; v2esc::Detector esc;
+        v2run::Runner* r; v2sample::Set* set; uint8_t pal; int engine; const v2theme::Theme* t; int screen; int k = 0; v2esc::Detector esc;
+        std::vector<v2theme::Rect16> ink;   // per present: every block's ink rect (frame i = present i: a frame finishes in its pass)
         bool present(v2run::Runner&) {
             if (k >= PASSES) return false;
             const uint32_t now = 5000 + (uint32_t)k * STEP_MS;
@@ -73,15 +95,17 @@ inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int scre
             set->scan.animateSweep = true;   // the live board's Scan sweeps; the sample set is static (its goldens stay as they are)
             ++k;
             r->present(v2sample::ctx(*set, engine), now, false, 0, 0, false, esc, 0);
+            detail::inkOf(*t, screen, *r, ink);
             return true;
         }
         v2data::Ctx ctx() { return v2sample::ctx(*set, engine); }
-    } feed{r.get(), set.get(), palette, engine};
+    } feed{r.get(), set.get(), palette, engine, &t, screen};
+    const size_t per = (size_t)t.screens[screen].n;
     // Budget 20 strips: a frame finishes in the pass it is presented in (the cost does not depend on the slice size).
     const v2loop::Stats st = v2loop::run(*r, feed, PASSES, v2loop::H / 16);
     uint64_t total = 0, frames = 0;
     for (size_t i = 0; i < st.shapes.size(); ++i) {
-        const uint32_t f = detail::frameCost(st.shapes[i], t, screen);
+        const uint32_t f = detail::frameCost(st.shapes[i], t, screen, (i + 1) * per <= feed.ink.size() ? feed.ink.data() + i * per : nullptr);
         if (i == 0) { c.entry = f; continue; }
         if (f > c.slow) c.slow = f;
         if (f > 0) { total += f; ++frames; }

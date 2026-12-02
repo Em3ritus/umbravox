@@ -45,6 +45,14 @@ inline bool shown(const v2theme::Theme& t, int block, const v2data::Ctx& d) { re
 int paraCols(const v2theme::Block& b);
 void para(scanr::S& s, const v2theme::Block& b, const v2data::Ctx& d);
 
+// A text, value (show == SH_TEXT) or button block's label, and where drawBlock puts it (one copy, shared with the v2 meter).
+const char* labelOf(const v2theme::Theme& t, const v2theme::Block& b, const BlockState& st);
+struct LabelBox { int scale, tw, lh, x, y; };
+LabelBox labelBox(const v2theme::Block& b, const char* label);
+// The ink rect of those blocks (the label's extent clipped to the block's rect; w or h 0 when there is no label): true for
+// them, false for every other block (the meter charges those by their rect).
+bool inkRect(const v2theme::Theme& t, int block, const BlockState& st, v2theme::Rect16& out);
+
 // d: what the block's sources and Scan parts read (v2data::Ctx). A block hidden by its mode (shown()) draws nothing.
 void drawBlock(scanr::S& s, const v2theme::Theme& t, int block, const BlockState& st, const v2data::Ctx& d, const Assets& a);
 // The same, with the screen's modes already worked out (modeBits(d)): compose works them out once per strip.

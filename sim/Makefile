@@ -144,7 +144,7 @@ test_v2_assets: test_v2_assets.cpp v2_min_fixture.h artfix.h fontfix.h ../ui/v2/
 V2_FRAME_DEPS = v2_frames.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/v2/compose.h ../ui/v2/draw.h $(V2_SRC) ../ui/v2/assets.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/themelayout.cpp $(PAL_DEPS)
 V2_FRAME_SRC = $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS)
 # Calibration helper (tools/v2calib.py): the start screen's block areas of a theme folder, through the strict loader.
-v2_areas: v2_areas.cpp $(V2_SRC) ../ui/v2/theme.h ../ui/v2/limits.h ../ui/themelayout.cpp $(PAL_DEPS)
+v2_areas: v2_areas.cpp ../ui/v2/meter.h ../ui/v2/meter_weights.inc ../ui/v2/loop.h ../ui/v2/view.h v2_samples.h ../ui/v2/runner.h ../ui/v2/draw.h ../ui/v2/builtin.h ../ui/v2/theme.h ../ui/v2/limits.h $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) $(ENGINE_HDR) $(wildcard *_fixture.h)
 	$(CXX) $(CXXFLAGS) -o $@ v2_areas.cpp $(V2_FRAME_SRC) -lm
 
 test_v2_example: test_v2_example.cpp $(V2_FRAME_DEPS) $(wildcard ../docs/v2/examples/blocks-demo/*.json ../docs/v2/examples/blocks-demo/*/*.json ../docs/v2/examples/blank/*.json ../docs/v2/examples/blank/*/*.json)

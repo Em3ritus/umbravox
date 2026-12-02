@@ -2,10 +2,14 @@
 // v2 meter calibration (tools/v2calib.py, tools/tests/test_v2calib.py):
 //   screen <id> engine <name|-> s <uinav::Screen number | -1>
 //   bg <W*H>
-//   type <name> area <w*h>        one line per block (absolute rect, group children included)
+//   type <name> area <w*h>        one line per block (absolute rect, group children included); a text, value (text) or button
+//                                 block reports its INK area, the label's extent as the meter charges it (v2meter, entry frame)
+//   bgarea <name> <w*h>           only for those blocks when they have a bg: the box the meter also charges at the bg-fill weight
 // Exit 0 when the theme loads, 2 when the strict loader refuses it (the reason goes to stderr), 1 on bad usage.
-#include "../ui/v2/theme.h"
+#include "../ui/v2/meter.h"
+#include "../ui/v2/builtin.h"
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
@@ -44,9 +48,26 @@ int main(int argc, char** argv) {
     const bool eng = s.engine < C_N;
     printf("screen %s engine %s s %d\n", s.id, eng ? kindName((ScreenKind)s.engine) : "-", eng ? (int)s.engine : -1);
     printf("bg %d\n", 480 * 320);
+    // The meter's own feed for one present (its entry frame), so a value's label is the one the meter shows.
+    static Theme builtin;
+    static char bscratch[v2lim::MAX_SCREEN_FILE];
+    std::vector<Rect16> ink;
+    if (v2builtin::load(builtin, bscratch, sizeof bscratch)) {
+        std::unique_ptr<v2run::Runner> r(new v2run::Runner());
+        std::unique_ptr<v2sample::Set> set(new v2sample::Set(v2sample::demo(0)));
+        r->begin(&T, &builtin);
+        r->go(T.start);
+        *set = v2sample::demo(0, 5000);
+        v2esc::Detector esc;
+        r->present(v2sample::ctx(*set, T.wraps(T.start)), 5000, false, 0, 0, false, esc, 0);
+        v2meter::detail::inkOf(T, T.start, *r, ink);
+    }
     for (int i = 0; i < s.n; ++i) {
         const Block& b = T.blocks[s.first + i];
-        printf("type %s area %d\n", b.type < sizeof kType / sizeof *kType ? kType[b.type] : "?", (int)b.r.w * (int)b.r.h);
+        const bool tl = v2meter::detail::textLike(b) && (size_t)i < ink.size();
+        const Rect16& a = tl ? ink[i] : b.r;
+        printf("type %s area %d\n", b.type < sizeof kType / sizeof *kType ? kType[b.type] : "?", (int)a.w * (int)a.h);
+        if (tl && b.bg.kind) printf("bgarea %s %d\n", kType[b.type], (int)b.r.w * (int)b.r.h);
     }
     return 0;
 }

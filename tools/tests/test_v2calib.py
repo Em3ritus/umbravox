@@ -75,7 +75,10 @@ class CalibThemes(unittest.TestCase):
     def test_standin_adds_six_200x24_values_to_scan(self):
         rc, out, err = areas(self.out / "standin")
         self.assertEqual(rc, 0, err)
-        self.assertEqual(sum(1 for t, a in block_types(out) if a == str(200 * 24)), 6)
+        # v2_areas reports a value's INK area (what the meter charges), not its 200x24 box: six value blocks, each inside the box
+        vals = [int(a) for t, a in block_types(out) if t == "value"]
+        self.assertGreaterEqual(len(vals), 6 + 9)   # Scan's own values plus the six added
+        self.assertGreaterEqual(sum(1 for a in vals if 0 < a < 200 * 24), 6, vals)
         self.assertIn("screen scan ", out)
 
     def test_start_screen_is_an_engine_screen(self):

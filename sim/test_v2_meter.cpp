@@ -119,6 +119,33 @@ int main() {
         expect(ok, "weights_positive: kWeight[t] >= 1 for every type 1..B_TOUCHPAD");
     }
 
+
+    // ink_not_box: a value block with a short number in a tall box costs its ink extent at the type weight, not its box; a block
+    // with a bg also pays its box at kWeightBg (the fill; no better-grounded figure exists, the bg weight is the measured fill).
+    {
+        int vs = -1, vb = -1;
+        for (int s = 0; s < builtin.nScreens && vb < 0; ++s)
+            for (int k = 0; k < builtin.screens[s].n; ++k) {
+                const Block& b = builtin.blocks[builtin.screens[s].first + k];
+                if (b.type == B_VALUE && b.show == SH_TEXT && b.r.w >= 40) { vs = s; vb = builtin.screens[s].first + k; break; }
+            }
+        expect(vb >= 0, "ink_not_box: the built-in has a text value block to copy");
+        if (vb >= 0) {
+            auto cost = [&](int h, bool bg) {
+                std::unique_ptr<Theme> h2(new Theme(builtin));
+                Block& b = h2->blocks[vb];
+                b.r.h = (int16_t)h; b.r.y = 100; b.valign = VA_TOP; b.textY = 0xFF; b.bg = Color{bg ? (uint8_t)1 : (uint8_t)0, 0};
+                b.align = AL_LEFT; b.textX = 0xFF; b.fit = 0; b.scale = 1;
+                return v2meter::run(*h2, builtin, vs, 0).entry;
+            };
+            const uint32_t ref = cost(12, false), tall = cost(120, false), tallBg = cost(120, true);
+            printf("  ink: ref %u tall %u tall+bg %u\n", ref, tall, tallBg);
+            expect(ref == tall, "ink_not_box: a tall box costs the same as a snug one (the ink is unchanged)");
+            expect(tallBg > tall && tallBg - tall >= (uint32_t)(builtin.blocks[vb].r.w * 120ull * v2meter::kWeightBg / 1000) - 2,
+                   "ink_not_box: a bg also pays the box at the bg-fill weight");
+        }
+    }
+
     // judge: the three bands.
     {
         const v2meter::Budget b{1000, 1000, 1000};

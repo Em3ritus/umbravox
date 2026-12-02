@@ -110,6 +110,9 @@ def generate(out):
         scr = dict(screens[sid])
         if typ == "group":
             blk["on_tap"] = "menu"
+        if typ == "button" and not blk.get("label"):   # the meter charges a button for its label's ink: an unlabelled one has none to fit
+            blk["label"] = "CALIBRATE"
+            blk["scale"] = 2
         scr["blocks"] = [blk]
         m, s = theme("CAL " + typ.upper(), sid, scr, hook=typ != "group")
         _write(out, "cal-" + typ, m, s, sets)
