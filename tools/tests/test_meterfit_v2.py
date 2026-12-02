@@ -629,6 +629,20 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(w["kp_picture"], 1234)
         self.assertTrue(any("w1_chart" in line and "today" in line for line in report))
 
+    def test_e2e_warns_zero_fit(self):
+        wz = dict(SYN_W, w2_value=0.0)
+        cal, live = syn_fit(w=wz)
+        w, report = mod.e2e_fit(cal, live, TODAY)
+        self.assertEqual(w["w2_value"], 0)
+        warn = [line for line in report if line.startswith("WARNING: fitted to 0 (was nonzero):")]
+        self.assertEqual(len(warn), 1)
+        self.assertIn("w2_value (today 77)", warn[0])
+        self.assertNotIn("w1_chart", warn[0])               # untouched: keeps today's, not zero
+        z = mod.zero_fits(cal, live, w, TODAY)
+        self.assertEqual(z, [("w2_value", 77)])
+        text = mod.render([0] * 16, 1, "d", {"floored": [], "filled": [], "big": 0, "zeroed": z})
+        self.assertIn("// fitted to 0 (was nonzero): w2_value (today 77)", text)
+
     def test_e2e_refuses_overflow(self):
         cal = [("a", [0.001 if c == "w1_text" else 0.0 for c in mod.COLS], 1.0e6)]
         with self.assertRaisesRegex(mod.Refused, "w1_text"):

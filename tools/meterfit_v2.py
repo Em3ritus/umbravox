@@ -261,6 +261,8 @@ def fit(rows, areas, max_spread=MAX_SPREAD):
 def render(w, wbg, today, notes=None, frame=0, wpass=0, kpass=None, wx2=None):
     notes = notes or {"floored": [], "filled": [], "big": 0}
     extra = ""
+    if notes.get("zeroed"):
+        extra += "// fitted to 0 (was nonzero): %s\n" % ", ".join("%s (today %d)" % cv for cv in notes["zeroed"])
     if notes.get("odd"):
         extra += "// per-block fixed cost the model lacks: %s\n" % ", ".join("%s (%+.0f us vs F)" % (t, a - notes["F_us"]) for t, a in notes["odd"])
     if notes.get("x2"):
@@ -358,6 +360,12 @@ def _limit(col):
     return 2 ** 32 - 1 if col == "pass" or col.startswith("kp_") else 65535
 
 
+def zero_fits(cal, live, w, today):
+    """[(col, today)] for each column some row touches whose today's value is > 0 and whose fitted value is 0."""
+    return [(c, today[c]) for i, c in enumerate(COLS)
+            if today[c] > 0 and w[c] == 0 and any(x[i] != 0 for _, x, _ in list(cal) + list(live))]
+
+
 def e2e_fit(cal, live, today):
     """(weights {col: int}, report [str]). One NNLS over the cal rows and the live rows, each row relative to its target, each
     group carrying half the weight. Columns no row touches keep today[col]."""
@@ -392,6 +400,9 @@ def e2e_fit(cal, live, today):
         e = 100.0 * (pred - t) / t
         err[g].append(abs(e))
         report.append("%s %s: measured %.0f us, predicted %.0f us (%+.1f%%)" % (g, n, t * US_PER_UNIT, pred * US_PER_UNIT, e))
+    z = zero_fits(cal, live, w, today)
+    if z:
+        report.append("WARNING: fitted to 0 (was nonzero): " + ", ".join("%s (today %d)" % cv for cv in z))
     for g in groups:
         report.append("%s group: mean abs error %.1f%% over %d row(s)" % (g, sum(err[g]) / len(err[g]), len(err[g])))
     for i, c in enumerate(COLS):
@@ -446,7 +457,7 @@ def main_e2e(a):
     for line in report:
         print(line)
     wx2 = [0] + [w["w2_" + t] for t in TYPES]
-    text = render([0] + [w["w1_" + t] for t in TYPES], w["bg"], datetime.date.today().isoformat(), None, w["frame"], w["pass"],
+    text = render([0] + [w["w1_" + t] for t in TYPES], w["bg"], datetime.date.today().isoformat(), {"floored": [], "filled": [], "big": 0, "zeroed": zero_fits(cal, live, w, today)}, w["frame"], w["pass"],
                   [0] + [w["kp_" + t] for t in TYPES], wx2)
     tmp = Path(a.out).with_name(Path(a.out).name + ".tmp")
     tmp.write_text(text)
