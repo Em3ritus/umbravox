@@ -28,14 +28,14 @@ BAND_ROWS = 40          # a synthetic band: 40 of 320 rows, full width; the bloc
 
 def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, partial=False, F=None, extra=None, ovl_full=(), band_drawn=None, P0=None, PT=None):
     """A themes dir (the real generator) and a CSV whose timings follow the model for the true weights (ns/px). P0 (us per compose
-    pass) and PT ({type: us per touching pass}; a type not in it has the largest): the CSV then has the parts, passes, touch columns
+    pass) and PT ({type: us per touching pass}; a type not in it has none): the CSV then has the parts, passes, touch columns
     and a rect pair (parts 1, 8) per theme in PT and cal-empty."""
     themes = Path(dirpath) / "themes"
     v2calib.generate(str(themes))
     areas = mod.read_areas(themes)
     rows = []
     extra = extra or {}
-    pt_of = lambda t: 0 if t == "empty" else PT.get(t, max(PT.values())) if P0 is not None else 0
+    pt_of = lambda t: 0 if t == "empty" else PT.get(t, 0) if P0 is not None else 0
     PASS = {"full": (20, 5), "band": (3, 2)}           # passes, touch of a full / band row (a block theme; empty touches nothing)
     for name in ["cal-empty"] + ["cal-" + t for t in TYPES]:
         t = name[4:]
@@ -193,7 +193,8 @@ class Fit(unittest.TestCase):
             self.assertEqual(kpass[0], 0)
             self.assertLess(abs(kpass[1] - 100) / 100, 0.01)     # text
             self.assertLess(abs(kpass[2] - 150) / 150, 0.01)     # value
-            self.assertTrue(all(abs(v - 150) <= 2 for v in kpass[3:]), kpass)    # no rect pair: the largest measured
+            self.assertEqual(kpass[3:], [0] * 13)                  # no rect pair: no pass cost (it stays in the pixel weight)
+            self.assertIn("no rect pair, kPass 0 (pass cost left in the pixel weight): picture", buf.getvalue())
             self.assertIn("P0 = ", buf.getvalue())
 
     def test_fit_returns_six_values(self):

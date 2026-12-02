@@ -23,7 +23,7 @@ touch the measured block's box; meterprobe_v2.py writes them, --annotate adds th
 (parts 1 and 8, same pixels) differs only by passes: P0 = (us8 - us1) / (passes8 - passes1) on cal-empty, and per type
 P_T = ((us8 - us1) - P0 (passes8 - passes1)) / (touch8 - touch1). Every full/band row is first reduced by P0 * passes + P_T *
 touch, then the fit above runs on the reduced times. kWeightPass = P0 and kPass[type] = P_T in the meter's units (us * k, as
-kWeightFrame). A type without a rect pair gets the largest P_T. Refused: P0 <= 0, a P_T below -10% of P0 (smaller negatives
+kWeightFrame). A type without a rect pair gets P_T = 0 (its pass cost stays in its pixel weight) and is listed. Refused: P0 <= 0, a P_T below -10% of P0 (smaller negatives
 clamp to 0 and are listed). A CSV with no rect rows writes kWeightPass 0 and kPass 0, saying "no pass rows".
 
 A type with no cal-<type> folder under --areas cannot be measured and gets the largest measured weight. Exit 2, nothing
@@ -167,9 +167,7 @@ def fit(rows, areas):
     P0, pt, pclamped, pfilled = 0.0, {}, [], []
     if pf:
         P0, pt, pclamped = pf
-        big_pt = max(pt.values(), default=0.0)
-        pfilled = [t for t in TYPES if t not in pt]
-        pt = dict(pt, **{t: big_pt for t in pfilled})
+        pfilled = [t for t in TYPES if t not in pt]       # no usable rect pair: P_T 0, its pass cost stays in its pixel weight
         for r in rows:
             if r["parts"] == 0 and r["theme"].startswith("cal-") and r["passes"] <= 0:
                 raise Refused("%s: full/band rows without a passes count (annotate the CSV: meterprobe_v2.py --annotate)" % r["theme"])
@@ -291,7 +289,7 @@ def main(argv):
         for t, v in notes["pclamped"]:
             print("%s: per-block pass cost %.1f us is negative (noise): clamped to 0" % (t, v))
         if notes["pfilled"]:
-            print("no rect pair, kPass set to the largest measured: %s" % ", ".join(notes["pfilled"]))
+            print("no rect pair, kPass 0 (pass cost left in the pixel weight): %s" % ", ".join(notes["pfilled"]))
     for t, v in notes["floored"]:
         print("floored to 1: %s (raw %.4f ns/px)" % (t, v))
     if notes["filled"]:
