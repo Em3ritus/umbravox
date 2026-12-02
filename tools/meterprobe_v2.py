@@ -10,13 +10,25 @@ for every v2-owned frame and V2REDRAW makes every frame a full repaint. Per them
 (tools/sdput.py's protocol), selects it (/themes/v2.txt), reboots, turns FRAMELOG on, sends OMENSDEMO and MESHDEMO (the bench rows every list screen shows; RAM only, gone at the next reboot) and turns V2REDRAW on, drops 2 s, collects
 --seconds of [fv2] rows, turns both off, selects the built-in theme again and deletes the folder. Rows go to --out:
 
-    theme,run,screen,drawn,compose_us,band,ovl
+    theme,run,screen,drawn,compose_us,band,ovl,parts,passes,touch
 
 band is 0 for a full-screen row, else the rows of the band the run repainted (V2REDRAW 1 y0 y1: full width, y0..y1 inclusive);
 ovl is the calibrated block's pixels inside that band (0 for a full row and for cal-empty). Every cal theme is timed twice,
 full screen and at one band through the middle of its block (band_for: a quarter of the screen high, or half the block's
 height when the block is shorter than that, so the block still has rows outside it): the fit (tools/meterfit_v2.py)
 needs both to tell the per-frame cost F from the per-pixel weights. A CSV without the two columns is a full-only one.
+
+Per-pass cost (the meter's pass term): every cal theme is also timed at one rect (rect_for: the band's rows, the block's box
+columns centred, at most 240 wide) repainted as parts = 1 and as parts = 8 equal column regions ("V2REDRAW 1 y0 y1 x0 x1 n"; the
+board echoes "v2redraw: on y0 y1 x0 x1 n"): the same pixels, 8 times the compose calls. Such a row has band = the rect's rows and
+parts = 1 or 8; parts is 0 for a full or band row. passes = the compose calls one frame makes (pass_counts, the meter's own walk
+of 16-row strips and column regions) and touch = those whose rect overlaps the measured block's box (0 for cal-empty). A text,
+value or button block touches on its box while ovl stays on its ink. rect_for refuses a theme whose rect would overlap another
+block's box (the tap-hook group included) or be under 16 columns wide.
+
+    ... meterprobe_v2.py --port P --themes DIR --out rect.csv --rect-only     only the rect pairs (add to an earlier CSV)
+    ... meterprobe_v2.py --annotate cal.csv --themes DIR --out cal2.csv       add parts, passes, touch to an older CSV
+                                                                              (full and band rows; needs no board)
 
 A run is KEPT only when the board really ran that theme: the console's DIAG event log shows this boot logged
 `v2: <folder>: loaded "<name>"` (device/v2dev.cpp; the screen number alone cannot tell, the built-in theme also starts
@@ -104,10 +116,14 @@ def theme_loaded(diag, folder):
     return False, "fallback: the board logged %r, not a load of %s (the theme was refused)" % (last, folder)
 
 
-def csv_rows(theme, run, frames, band=None):
-    """band: None (a full-screen run) or (rows of the band, the block's pixels inside it)."""
+CSV_HEAD = ["theme", "run", "screen", "drawn", "compose_us", "band", "ovl", "parts", "passes", "touch"]
+
+
+def csv_rows(theme, run, frames, band=None, parts=0, counts=(0, 0)):
+    """band: None (a full-screen run) or (rows of the band, the block's pixels inside it); parts: 0, or the rect run's column
+    regions; counts: (passes, touch) per frame (pass_counts)."""
     b = list(band) if band else [0, 0]
-    return [[theme, run, f["screen"], f["drawn"], f["compose_us"]] + b for f in frames]
+    return [[theme, run, f["screen"], f["drawn"], f["compose_us"]] + b + [parts, counts[0], counts[1]] for f in frames]
 
 
 PANEL_W, PANEL_H = 480, 320
@@ -158,16 +174,124 @@ def band_for(folder, ink=None):
     return y0, y1, rows, rows_in * cols_in
 
 
-def record(out, theme, run, frames, expect_screen, redraw, loaded=(True, ""), band=None):
+STRIP = 16
+RECT_MAX_W, RECT_MIN_W = 240, 16
+
+
+def _blocks(folder):
+    """The top-level blocks of a cal theme's start screen."""
+    folder = Path(folder)
+    start = json.loads((folder / "theme.json").read_text())["start"]
+    return json.loads((folder / "screens" / (start + ".json")).read_text())["blocks"]
+
+
+def measured_box(folder):
+    """(x, y, w, h) of the cal theme's calibrated block (the first of the type named by the folder), None for cal-empty."""
+    typ = Path(folder).name[4:]
+    if typ == "empty":
+        return None
+    blk = next((b for b in _blocks(folder) if b.get("type") == typ), None)
+    if blk is None:
+        raise SystemExit("%s: no %s block on its start screen" % (folder, typ))
+    return tuple(blk["rect"])
+
+
+def rect_for(folder, ink=None):
+    """(y0, y1, x0, x1) inclusive of the cal theme's rect run: the rows are band_for's; the columns are the measured block's box
+    columns clipped to the panel, centred, at most 240 wide (a rect as wide as the panel composes as rows, not regions: Runner::
+    regions) and at least 16; cal-empty: 120..359. SystemExit when another block's box (the tap-hook group too) overlaps the rect,
+    or the columns are under 16 wide."""
+    folder = Path(folder)
+    y0, y1 = band_for(folder, ink)[:2]
+    box = measured_box(folder)
+    if box is None:
+        x0, x1 = 120, 359
+    else:
+        lo, hi = max(0, box[0]), min(PANEL_W, box[0] + box[2])
+        w = min(RECT_MAX_W, hi - lo)
+        if w < RECT_MIN_W:
+            raise SystemExit("%s: the block's box is only %d columns on the panel (a rect needs at least %d)" % (folder, max(0, hi - lo), RECT_MIN_W))
+        x0 = lo + (hi - lo - w) // 2
+        x1 = x0 + w - 1
+    typ = folder.name[4:]
+    blocks = _blocks(folder)
+    mine = next((b for b in blocks if b.get("type") == typ), None) if typ != "empty" else None
+    for b in blocks:
+        if b is mine:
+            continue
+        bx, by, bw, bh = b["rect"]
+        if bx < x1 + 1 and bx + bw > x0 and by < y1 + 1 and by + bh > y0:
+            raise SystemExit("%s: a %s block's box (%d,%d %dx%d) overlaps the rect (cols %d..%d, rows %d..%d): its passes would be "
+                             "charged to the measured block" % (folder, b.get("type"), bx, by, bw, bh, x0, x1, y0, y1))
+    return y0, y1, x0, x1
+
+
+def rect_ovl(folder, rect, ink=None):
+    """The block's pixels inside the rect: the ink's for a text-like block (the unit the fit divides by), else its box's."""
+    box = ink or measured_box(folder)
+    if box is None:
+        return 0
+    y0, y1, x0, x1 = rect
+    rows = max(0, min(box[1] + box[3], y1 + 1) - max(box[1], y0))
+    cols = max(0, min(box[0] + box[2], x1 + 1) - max(box[0], x0))
+    return rows * cols
+
+
+def pass_counts(y0, y1, x0, x1, parts, box):
+    """(passes, touch) per frame of a rect run (rows y0..y1, columns x0..x1, inclusive; parts column regions, 0: one full-width
+    pass per strip): the meter's walk (v2meter::detail::passes) of the strips the slice covers, 16 rows, 0-aligned, rounded out
+    over the rows. Region i is columns [x0 + w*i/parts, x0 + w*(i+1)/parts) (Runner::invalidateRect); a rect as wide as the panel
+    is one region (rows mode). touch = passes whose rect overlaps box (x, y, w, h; half-open); box None: 0."""
+    top, bot = (y0 // STRIP) * STRIP, min(PANEL_H, -(-(y1 + 1) // STRIP) * STRIP)
+    w = x1 - x0 + 1
+    if parts <= 0 or w >= PANEL_W:
+        regions = [(max(0, x0), min(PANEL_W, x1 + 1))]
+    else:
+        regions = [(x0 + w * i // parts, x0 + w * (i + 1) // parts) for i in range(parts)]
+    passes = touch = 0
+    for sy in range(top, bot, STRIP):
+        for lo, hi in regions:
+            lo, hi = max(0, lo), min(PANEL_W, hi)
+            if hi <= lo:
+                continue
+            passes += 1
+            if box and box[0] < hi and box[0] + box[2] > lo and box[1] < sy + STRIP and box[1] + box[3] > sy:
+                touch += 1
+    return passes, touch
+
+
+def annotate(rows, themes):
+    """The CSV rows (dicts of the old columns) with parts, passes and touch added, from each cal theme's band and block box
+    (parts 0). Rows of other themes get zeros. SystemExit when a band row's rows are not the theme's band_for rows."""
+    themes = Path(themes)
+    out, cache = [], {}
+    for r in rows:
+        name = r["theme"]
+        if name.startswith("cal-") and (themes / name).is_dir():
+            if name not in cache:
+                f = themes / name
+                cache[name] = (band_for(f, ink_rect(f)), measured_box(f))
+            (b0, b1, brows, _), box = cache[name]
+            nrows = int(r["band"] or 0)
+            if nrows and nrows != brows:
+                raise SystemExit("%s: a band row of %d rows, but this theme's band is %d rows (other --themes?)" % (name, nrows, brows))
+            p, t = pass_counts(b0, b1, 0, PANEL_W - 1, 0, box) if nrows else pass_counts(0, PANEL_H - 1, 0, PANEL_W - 1, 0, box)
+        else:
+            p = t = 0
+        out.append(dict(r, parts=0, passes=p, touch=t))
+    return out
+
+
+def record(out, theme, run, frames, expect_screen, redraw, loaded=(True, ""), band=None, parts=0, counts=(0, 0), cols=PANEL_W):
     """(out + the run's rows when it is good, [message for a skipped run]). A bad run is never recorded. `loaded` is
     theme_loaded()'s answer: the positive proof that the board ran this theme (the screen alone cannot show it: the
     built-in theme also starts on Scan)."""
-    ok, why = judge(frames, expect_screen, redraw, int(MIN_COVER * band[2] * PANEL_W) if band else None)
+    ok, why = judge(frames, expect_screen, redraw, int(MIN_COVER * band[2] * cols) if band else None)
     if ok and not loaded[0]:
         ok, why = False, loaded[1]
     if not ok:
         return out, ["%s run %d: skipped: %s" % (theme, run, why)]
-    return out + csv_rows(theme, run, frames, (band[2], band[3]) if band else None), []
+    return out + csv_rows(theme, run, frames, (band[2], band[3]) if band else None, parts, counts), []
 
 
 def router_screens(router_h=None):
@@ -283,9 +407,10 @@ def cleanup(sd, port, sess, folder, files, state):
         attempt(lambda: remove(sd, link, folder, files))
 
 
-def measure(sd, port, sess, folder_path, seconds, redraw, band=None):
+def measure(sd, port, sess, folder_path, seconds, redraw, band=None, parts=None):
     """Install (folder_path None: the built-in theme), select, reboot and time one run. band: None (full repaints,
-    "V2REDRAW 1"), (y0, y1): "V2REDRAW 1 y0 y1", rows y0..y1 inclusive, or (y0, y1, x0, x1): that rect, columns inclusive. Returns (frames, diag text, folder).
+    "V2REDRAW 1"), (y0, y1): "V2REDRAW 1 y0 y1", rows y0..y1 inclusive, or (y0, y1, x0, x1): that rect, columns inclusive, as `parts` equal column regions ("... x1 n"; None: the board's default of one,
+    echoed all the same as "... x1 1"). Returns (frames, diag text, folder).
     On any exit, error included, the cleanup runs."""
     folder, files = (None, [])
     state = {}
@@ -311,7 +436,8 @@ def measure(sd, port, sess, folder_path, seconds, redraw, band=None):
         if redraw:
             state["redraw"] = True             # set first: a half-applied command is switched off again
             args = "" if not band else " " + " ".join("%d" % v for v in band)    # (y0, y1) rows, or (y0, y1, x0, x1) a rect
-            cmd, echo = "V2REDRAW 1" + args, "v2redraw: on" + args     # older firmware replies a bare "on" and repaints everything
+            cmd = "V2REDRAW 1" + args + ("" if parts is None else " %d" % parts)
+            echo = "v2redraw: on" + args + (" %d" % (1 if parts is None else parts) if band and len(band) == 4 else "")     # older firmware replies a bare "on" and repaints everything
             if not command(sess.link, cmd, echo):
                 raise SystemExit("V2REDRAW did not turn on%s: is this the v2 runner build (ws-c5-35-v2)?" % ("" if not band else " at that band (no echo of it)"))
         for _ in sess.link.lines(2.0):        # settle: the theme switch's first repaints
@@ -347,37 +473,77 @@ def save(path, rows):
     """Written after every run, so a failure later keeps what was measured."""
     with open(path, "w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["theme", "run", "screen", "drawn", "compose_us", "band", "ovl"])
+        w.writerow(CSV_HEAD)
         w.writerows(rows)
+
+
+def load_csv(path):
+    with open(path, newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def annotate_main(a):
+    """--annotate IN --themes DIR --out OUT: add parts, passes, touch to an older CSV (no board)."""
+    rows = annotate(load_csv(a.annotate), a.themes)
+    with open(a.out, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(CSV_HEAD)
+        w.writerows([[r["theme"], r["run"], r["screen"], r["drawn"], r["compose_us"], r.get("band") or 0, r.get("ovl") or 0,
+                      r["parts"], r["passes"], r["touch"]] for r in rows])
+    print("annotated %d rows to %s" % (len(rows), Path(a.out).resolve()))
+    return 0
+
+
+def cal_plan(themes, name, expect, rect_only):
+    """The runs of one cal theme: (name, path, expect, band, rect, parts, counts); band = band_for's tuple or None, rect =
+    (y0, y1, x0, x1) or None. Full, band, then the rect at parts 1 and 8 (rect_only: only those)."""
+    path = themes / name
+    ink = ink_rect(path)
+    band, rect, box = band_for(path, ink), rect_for(path, ink), measured_box(path)
+    plan = []
+    if not rect_only:
+        plan.append((name, path, expect, None, None, 0, pass_counts(0, PANEL_H - 1, 0, PANEL_W - 1, 0, box)))
+        plan.append((name, path, expect, band, None, 0, pass_counts(band[0], band[1], 0, PANEL_W - 1, 0, box)))
+    rb = (rect[1] - rect[0] + 1, rect_ovl(path, rect, ink))
+    for parts in (1, 8):
+        plan.append((name, path, expect, (rect[0], rect[1]) + rb, rect, parts, pass_counts(*rect, parts, box)))
+    return plan
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--port", required=True)
+    ap.add_argument("--port")
     ap.add_argument("--themes", required=True, help="folder written by tools/v2calib.py")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--annotate", metavar="IN.csv", help="add the parts, passes and touch columns to an older CSV (no board; needs --themes, --out)")
+    ap.add_argument("--rect-only", action="store_true", help="time only the rect pairs (parts 1 and 8) of the cal themes")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--seconds", type=float, default=None, help="default 15 (60 with --validate)")
     ap.add_argument("--validate", action="store_true")
     ap.add_argument("--example", default=str(ROOT / "docs" / "v2" / "examples" / "blocks-demo"))
     ap.add_argument("--only", nargs="*", help="theme folder names to measure (default: all cal-* and standin)")
     a = ap.parse_args(argv)
+    if a.annotate:
+        return annotate_main(a)
+    if not a.port:
+        ap.error("--port is required (except with --annotate)")
     seconds = a.seconds if a.seconds is not None else (60.0 if a.validate else 15.0)
     themes = Path(a.themes)
     if a.validate:
         plan = [("builtin", None, expected_screen(ROOT / "ui" / "v2" / "builtin")),
                 ("example", Path(a.example), expected_screen(a.example)),
                 ("standin", themes / "standin", expected_screen(themes / "standin"))]
-        plan = [p + (None,) for p in plan]
+        plan = [p + (None, None, 0, (0, 0)) for p in plan]
         runs, redraw = 1, False
     else:
         names = a.only or sorted(p.name for p in themes.iterdir() if (p / "theme.json").is_file() and p.name != "standin")
         plan = []
         for n in names:
             e = expected_screen(themes / n)
-            plan.append((n, themes / n, e, None))
             if n.startswith("cal-"):
-                plan.append((n, themes / n, e, band_for(themes / n, ink_rect(themes / n))))      # the same theme at one band: the F / weight split
+                plan += cal_plan(themes, n, e, a.rect_only)       # full, band (the F / weight split), rect at 1 and 8 parts (the pass split)
+            elif not a.rect_only:
+                plan.append((n, themes / n, e, None, None, 0, (0, 0)))
         runs, redraw = a.runs, True
     sd = _sdput()
     sess = Session(sd.Link(a.port))
@@ -385,18 +551,18 @@ def main(argv=None):
         sys.exit("the board did not answer on %s" % a.port)
     out, skipped, by_theme = [], [], {}
     try:
-        for name, path, expect, band in plan:
-            tag = name + (" band %d-%d" % (band[0], band[1]) if band else "")
+        for name, path, expect, band, rect, parts, counts in plan:
+            tag = name + (" band %d-%d" % (band[0], band[1]) if band else "") + (" cols %d-%d x%d" % (rect[2], rect[3], parts) if rect else "")
             for run in range(1, runs + 1):
                 try:
-                    frames, log, folder = measure(sd, a.port, sess, path, seconds, redraw, band[:2] if band else None)
+                    frames, log, folder = measure(sd, a.port, sess, path, seconds, redraw, rect if rect else band[:2] if band else None, parts if rect else None)
                 except (SystemExit, OSError) as e:       # one failed run (cleanup has run) must not end the calibration
                     msg = "%s run %d: skipped: %s" % (tag, run, e)
                     skipped.append(msg)
                     print(msg)
                     continue
                 loaded = theme_loaded(log, folder) if folder else (True, "")     # the built-in theme names no folder
-                out, bad = record(out, name, run, frames, expect, redraw, loaded, band)
+                out, bad = record(out, name, run, frames, expect, redraw, loaded, band, parts, counts, rect[3] - rect[2] + 1 if rect else PANEL_W)
                 skipped += bad
                 by_theme.setdefault(name, [])
                 if not bad:

@@ -17,6 +17,15 @@ A type's weight is still (full - empty) / area (F cancels). Each type's own inte
 that differs from F by over 1 ms is a per-block fixed cost the model does not have (listed in the notes and the .inc, not
 hidden). A CSV without band rows (an older one) fits with F = 0 and says so.
 
+Per-pass cost (the meter's pass term, docs/superpowers/plans/2026-12-02-meter-pass-cost.md): the CSV's parts, passes and touch
+columns (parts 0 = full or band run; else the rect run's column regions; passes = compose calls per frame, touch = calls that
+touch the measured block's box; meterprobe_v2.py writes them, --annotate adds them to an older CSV). Per theme the rect pair
+(parts 1 and 8, same pixels) differs only by passes: P0 = (us8 - us1) / (passes8 - passes1) on cal-empty, and per type
+P_T = ((us8 - us1) - P0 (passes8 - passes1)) / (touch8 - touch1). Every full/band row is first reduced by P0 * passes + P_T *
+touch, then the fit above runs on the reduced times. kWeightPass = P0 and kPass[type] = P_T in the meter's units (us * k, as
+kWeightFrame). A type without a rect pair gets the largest P_T. Refused: P0 <= 0, a P_T below -10% of P0 (smaller negatives
+clamp to 0 and are listed). A CSV with no rect rows writes kWeightPass 0 and kPass 0, saying "no pass rows".
+
 A type with no cal-<type> folder under --areas cannot be measured and gets the largest measured weight. Exit 2, nothing
 written, when: fewer than 2 runs for a theme, a theme with no rows, run medians spreading over 10% of their median, a
 negative weight, or no usable text weight.
@@ -70,12 +79,12 @@ def read_areas(themes):
     return out
 
 
-def run_medians(rows, theme, min_drawn=0, band=0, stats=None):
-    """Median of the run medians of a theme's rows of one kind (band 0: full screen; else that band's rows). stats, if given,
-    gets the median drawn px and ovl of the kept rows."""
+def run_medians(rows, theme, min_drawn=0, band=0, stats=None, parts=0):
+    """Median of the run medians of a theme's rows of one kind (band 0: full screen; else that band's rows; parts 0: full-width
+    rows, else that rect run's). stats, if given, gets the median drawn px and ovl of the kept rows."""
     runs, drawn, ovl = {}, [], []
     for r in rows:
-        if r["theme"] == theme and r["band"] == band:
+        if r["theme"] == theme and r["band"] == band and r["parts"] == parts:
             runs.setdefault(r["run"], [])
             if r["drawn"] >= min_drawn:
                 runs[r["run"]].append(r["compose_us"])
@@ -97,20 +106,79 @@ def run_medians(rows, theme, min_drawn=0, band=0, stats=None):
 
 
 def has_band(rows, theme):
-    return any(r["theme"] == theme and r["band"] > 0 for r in rows)
+    return any(r["theme"] == theme and r["band"] > 0 and r["parts"] == 0 for r in rows)
+
+
+def rect_run(rows, theme, parts):
+    """(median us, passes, touch) of a theme's rect run at `parts` column regions, or None without rows. The rect run's rows are
+    those with parts >= 1 (their band column is the rect's rows)."""
+    sel = [r for r in rows if r["theme"] == theme and r["parts"] == parts]
+    if not sel:
+        return None
+    rb = max(r["band"] for r in sel)
+    us = run_medians(rows, theme, 0, rb, None, parts)
+    r0 = next(r for r in sel if r["band"] == rb)
+    return us, r0["passes"], r0["touch"]
+
+
+def pass_fit(rows):
+    """(P0, {type: P_T} in us, clamped [(type, us)]) from the rect pairs, or None when the CSV has no rect rows. P0 = (us8 - us1)
+    / (passes8 - passes1) on cal-empty; P_T = ((us8 - us1) - P0 (passes8 - passes1)) / (touch8 - touch1)."""
+    if not any(r["parts"] > 0 for r in rows):
+        return None
+    pair = {}
+    for t in ["empty"] + TYPES:
+        a, b = rect_run(rows, "cal-" + t, 1), rect_run(rows, "cal-" + t, 8)
+        if a and b:
+            pair[t] = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    if "empty" not in pair:
+        raise Refused("rect rows but no cal-empty rect pair (parts 1 and 8): no per-pass cost")
+    du, dp, _ = pair["empty"]
+    if dp <= 0:
+        raise Refused("cal-empty: the rect runs have no more passes at 8 parts than at 1 (passes column?)")
+    p0 = du / dp
+    if p0 <= 0:
+        raise Refused("cal-empty: 8 column regions are not slower than 1 (%+.0f us): no usable per-pass cost" % du)
+    pt, clamped = {}, []
+    for t, (du, dp, dt) in pair.items():
+        if t == "empty":
+            continue
+        if dt <= 0:
+            raise Refused("cal-%s: the rect runs touch the block no more often at 8 parts than at 1 (touch column?)" % t)
+        v = (du - p0 * dp) / dt
+        if v < -0.10 * p0:
+            raise Refused("cal-%s: per-block pass cost %.1f us is below -10%% of the pass cost (%.1f us): noise or a wrong count" % (t, v, p0))
+        if v < 0:
+            clamped.append((t, v))
+            v = 0.0
+        pt[t] = v
+    return p0, pt, clamped
 
 
 def fit(rows, areas):
-    """(weights[16], bg, notes, frame) from CSV rows and {type: area, 'bg': px}; raises Refused.
-    notes: floored, filled, big, F_us, nof (no band rows), intercepts [(type, us)], skipped [type] (no intercept check), clamped (F < 0), odd [(type, us)] (differ from F by > 1 ms)."""
+    """(weights[16], bg, frame, notes, wpass, kpass[16]) from CSV rows and {type: area, 'bg': px}; raises Refused.
+    wpass, kpass: the per-pass costs in meter units (0 and all 0 when the CSV has no rect rows: notes["nopass"]).
+    notes: P0_us, pt {type: us}, pclamped [(type, us)], pfilled [type], nopass; floored, filled, big, F_us, nof (no band rows), intercepts [(type, us)], skipped [type] (no intercept check), clamped (F < 0), odd [(type, us)] (differ from F by > 1 ms)."""
     if "bg" not in areas:
         raise Refused("no bg area (no cal-<type> folder under --areas)")
     bgpx = areas["bg"]
     md = int(MIN_COVER * bgpx)
+    pf = pass_fit(rows)
+    P0, pt, pclamped, pfilled = 0.0, {}, [], []
+    if pf:
+        P0, pt, pclamped = pf
+        big_pt = max(pt.values(), default=0.0)
+        pfilled = [t for t in TYPES if t not in pt]
+        pt = dict(pt, **{t: big_pt for t in pfilled})
+        for r in rows:
+            if r["parts"] == 0 and r["theme"].startswith("cal-") and r["passes"] <= 0:
+                raise Refused("%s: full/band rows without a passes count (annotate the CSV: meterprobe_v2.py --annotate)" % r["theme"])
+        rows = [dict(r, compose_us=r["compose_us"] - P0 * r["passes"] - pt.get(r["theme"][4:], 0.0) * r["touch"])
+                if r["parts"] == 0 and r["theme"].startswith("cal-") else r for r in rows]
     empty = run_medians(rows, "cal-empty", md)
     F, bg_us, nof, intercepts, odd, skipped, clamped = 0.0, None, True, [], [], [], False
     if has_band(rows, "cal-empty"):
-        brows = max(r["band"] for r in rows if r["theme"] == "cal-empty")
+        brows = max(r["band"] for r in rows if r["theme"] == "cal-empty" and r["parts"] == 0)
         st = {}
         eb = run_medians(rows, "cal-empty", int(MIN_COVER * brows * 480), brows, st)
         if bgpx - st["drawn"] <= 0:
@@ -133,7 +201,7 @@ def fit(rows, areas):
         if not nof and not has_band(rows, "cal-" + t):
             skipped.append(t)
         if not nof and has_band(rows, "cal-" + t):
-            brows = max(r["band"] for r in rows if r["theme"] == "cal-" + t)
+            brows = max(r["band"] for r in rows if r["theme"] == "cal-" + t and r["parts"] == 0)
             st = {}
             bnd = run_medians(rows, "cal-" + t, int(MIN_COVER * brows * 480), brows, st)
             if areas[t] <= st["ovl"]:
@@ -156,9 +224,11 @@ def fit(rows, areas):
     wbg = min(65535, max(1, round((empty - F) * 1000.0 / bgpx * k)))
     frame = min(65535, max(0, round(F * k)))
     filled = [t for t in TYPES if t not in w]
+    cap = lambda v: min(2 ** 32 - 1, max(0, round(v * k)))
+    wpass, kpass = cap(P0), [0] + [cap(pt.get(t, 0.0)) for t in TYPES]
     return ([0] + [w.get(t, big) for t in TYPES], wbg, frame,
-            {"floored": floored, "filled": filled, "big": big, "F_us": F, "nof": nof, "intercepts": intercepts, "odd": odd,
-             "skipped": skipped, "clamped": clamped})
+            {"nopass": pf is None, "P0_us": P0, "pt": pt, "pclamped": pclamped, "pfilled": pfilled, "floored": floored, "filled": filled, "big": big, "F_us": F, "nof": nof, "intercepts": intercepts, "odd": odd,
+             "skipped": skipped, "clamped": clamped}, wpass, kpass)
 
 
 def render(w, wbg, today, notes=None, frame=0, wpass=0, kpass=None):
@@ -190,15 +260,16 @@ def main(argv):
     try:
         with open(a.csv, newline="") as fh:
             rows = [{"theme": r["theme"], "run": r["run"], "drawn": int(r["drawn"]), "compose_us": int(r["compose_us"]),
-                     "band": int(r.get("band") or 0), "ovl": int(r.get("ovl") or 0)}
+                     "band": int(r.get("band") or 0), "ovl": int(r.get("ovl") or 0),
+                     "parts": int(r.get("parts") or 0), "passes": int(r.get("passes") or 0), "touch": int(r.get("touch") or 0)}
                     for r in csv.DictReader(fh)]
         areas = read_areas(a.areas)
         dropped = sum(1 for r in rows if r["theme"].startswith("cal-") and r["band"] == 0 and r["drawn"] < MIN_COVER * areas.get("bg", 0))
-        w, wbg, frame, notes = fit(rows, areas)
+        w, wbg, frame, notes, wpass, kpass = fit(rows, areas)
     except (Refused, OSError, KeyError, IndexError, TypeError, ValueError, csv.Error) as e:
         print("refused: %s" % e, file=sys.stderr)
         return 2
-    text = render(w, wbg, datetime.date.today().isoformat(), notes, frame)
+    text = render(w, wbg, datetime.date.today().isoformat(), notes, frame, wpass, None if notes["nopass"] else kpass)
     print("dropped %d partial-frame row(s) (drawn < %d%% of the panel)" % (dropped, MIN_COVER * 100))
     if notes["nof"]:
         print("no band rows: F = 0 (kWeightFrame 0; time the themes with the probe's band runs to measure it)")
@@ -210,6 +281,17 @@ def main(argv):
             print("%s: intercept skipped (block not larger than its band overlap)" % t)
         for t, ic in notes["intercepts"]:
             print("%s: intercept %.0f us%s" % (t, ic, " differs from F by %+.0f us: a per-block fixed cost the model does not have" % (ic - notes["F_us"]) if (t, ic) in notes["odd"] else ""))
+    if notes["nopass"]:
+        print("no pass rows: kWeightPass 0, kPass all 0 (time the themes with the probe's rect runs, parts 1 and 8, and annotate older CSVs)")
+    else:
+        print("P0 = %.1f us per compose pass (kWeightPass %d)" % (notes["P0_us"], wpass))
+        for t, v in notes["pt"].items():
+            if t not in notes["pfilled"]:
+                print("%s: %.1f us per touching pass (kPass %d)" % (t, v, kpass[TYPES.index(t) + 1]))
+        for t, v in notes["pclamped"]:
+            print("%s: per-block pass cost %.1f us is negative (noise): clamped to 0" % (t, v))
+        if notes["pfilled"]:
+            print("no rect pair, kPass set to the largest measured: %s" % ", ".join(notes["pfilled"]))
     for t, v in notes["floored"]:
         print("floored to 1: %s (raw %.4f ns/px)" % (t, v))
     if notes["filled"]:

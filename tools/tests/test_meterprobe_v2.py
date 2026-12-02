@@ -73,16 +73,20 @@ class JudgeTests(unittest.TestCase):
 
 class CsvTests(unittest.TestCase):
     def test_rows(self):
-        self.assertEqual(mod.csv_rows("cal-text", 2, frames(3, 153600, 1)), [["cal-text", 2, 3, 153600, 40000, 0, 0]])
+        self.assertEqual(mod.csv_rows("cal-text", 2, frames(3, 153600, 1)), [["cal-text", 2, 3, 153600, 40000, 0, 0, 0, 0, 0]])
 
     def test_band_rows_say_so(self):
-        self.assertEqual(mod.csv_rows("cal-text", 2, frames(3, 19200, 1), band=(40, 296)), [["cal-text", 2, 3, 19200, 40000, 40, 296]])
+        self.assertEqual(mod.csv_rows("cal-text", 2, frames(3, 19200, 1), band=(40, 296)), [["cal-text", 2, 3, 19200, 40000, 40, 296, 0, 0, 0]])
+
+    def test_rect_rows_carry_parts_passes_touch(self):
+        self.assertEqual(mod.csv_rows("cal-text", 1, frames(3, 6000, 1), band=(16, 100), parts=8, counts=(128, 64)),
+                         [["cal-text", 1, 3, 6000, 40000, 16, 100, 8, 128, 64]])
 
     def test_header_has_band_columns(self):
         import tempfile, csv
         with tempfile.TemporaryDirectory() as d:
             mod.save(d + "/c.csv", [])
-            self.assertEqual(next(csv.reader(open(d + "/c.csv"))), ["theme", "run", "screen", "drawn", "compose_us", "band", "ovl"])
+            self.assertEqual(next(csv.reader(open(d + "/c.csv"))), ["theme", "run", "screen", "drawn", "compose_us", "band", "ovl", "parts", "passes", "touch"])
 
     def test_band_run_is_judged_against_its_own_size(self):
         self.assertTrue(mod.judge(frames(3, 19200), 3, True, min_px=int(0.9 * 19200))[0])
@@ -150,6 +154,158 @@ class BandTests(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(mod.band_for(self.make(d, "empty", None)), (120, 199, 80, 0))
+
+
+class PassTests(unittest.TestCase):
+    def test_full_width_rows_one_pass_per_strip(self):
+        self.assertEqual(mod.pass_counts(144, 175, 0, 479, 0, None), (2, 0))
+        self.assertEqual(mod.pass_counts(0, 319, 0, 479, 0, None), (20, 0))
+
+    def test_rect_regions_and_touch(self):
+        box = (200, 0, 100, 320)
+        self.assertEqual(mod.pass_counts(32, 287, 210, 269, 1, box), (16, 16))
+        self.assertEqual(mod.pass_counts(32, 287, 210, 269, 8, box), (128, 128))
+
+    def test_touch_counts_only_regions_and_strips_over_the_box(self):
+        # box x 100..139, y 32..63: 2 strips; regions of columns 100..259 split in 4 of 40: only the first meets the box
+        self.assertEqual(mod.pass_counts(0, 127, 100, 259, 4, (100, 32, 40, 32)), (32, 2))
+        self.assertEqual(mod.pass_counts(0, 127, 100, 259, 4, (140, 32, 40, 32)), (32, 2))    # half-open: the second only
+
+    def test_unaligned_rows_round_out_to_strips(self):
+        self.assertEqual(mod.pass_counts(120, 199, 0, 479, 0, None), (6, 0))     # strips 112..207
+
+    def test_band_row_touch_counts_strips_over_the_box(self):
+        self.assertEqual(mod.pass_counts(144, 175, 0, 479, 0, (16, 150, 100, 5)), (2, 1))
+
+
+class RectTests(unittest.TestCase):
+    """rect_for(folder): (y0, y1, x0, x1) inclusive."""
+    make = BandTests.make
+
+    def make_with(self, d, typ, rect, extra=()):
+        import json
+        f = self.make(d, typ, rect)
+        sc = f / "screens" / "scan.json"
+        j = json.loads(sc.read_text())
+        j["blocks"] += list(extra)
+        sc.write_text(json.dumps(j))
+        return f
+
+    def test_empty_is_columns_120_to_359_on_the_bands_rows(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(mod.rect_for(self.make(d, "empty", None)), (120, 199, 120, 359))
+
+    def test_a_full_width_block_gets_at_most_240_columns_centred(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            y0, y1, x0, x1 = mod.rect_for(self.make(d, "chart", [0, 56, 480, 200]))
+            self.assertEqual((x0, x1), (120, 359))
+            self.assertLessEqual(x1 - x0 + 1, 240)
+
+    def test_a_narrow_block_keeps_its_box_columns(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(mod.rect_for(self.make(d, "radar", [188, 56, 209, 209]))[2:], (188, 396))
+
+    def test_a_block_partly_off_the_panel_is_clipped(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            x0, x1 = mod.rect_for(self.make(d, "radar", [400, 56, 209, 209]))[2:]
+            self.assertEqual((x0, x1), (400, 479))
+
+    def test_under_16_columns_is_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(SystemExit):
+                mod.rect_for(self.make(d, "radar", [470, 56, 209, 209]))
+
+    def test_another_blocks_box_over_the_rect_is_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = self.make_with(d, "radar", [188, 56, 209, 209], [{"type": "text", "rect": [300, 150, 50, 10]}])
+            with self.assertRaises(SystemExit) as cm:
+                mod.rect_for(f)
+            self.assertIn("overlaps", str(cm.exception))
+
+    def test_the_tap_hook_group_over_the_rect_is_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = self.make(d, "chart", [300, 250, 180, 70])      # rows reach the hook at 436,276: its box is in the rect
+            with self.assertRaises(SystemExit):
+                mod.rect_for(f)
+
+    def test_a_block_beside_the_rect_is_fine(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = self.make_with(d, "radar", [188, 56, 209, 209], [{"type": "text", "rect": [0, 150, 100, 10]}])
+            self.assertEqual(mod.rect_for(f)[2:], (188, 396))
+
+    def test_text_touches_on_the_box_while_ovl_is_the_inks(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = self.make(d, "text", [16, 40, 296, 44])          # a 44 high box round 14 rows of ink
+            ink = (20, 55, 100, 14)
+            rect = mod.rect_for(f, ink)                           # columns of the box (centred 240): 44..283
+            self.assertEqual(rect[2:], (44, 283))
+            self.assertEqual(mod.rect_ovl(f, rect, ink), 76 * 7)  # the ink's pixels in the rect: ink cols 44..119, 7 rows through its middle
+            self.assertEqual(mod.pass_counts(*rect, 1, mod.measured_box(f)), (2, 2))
+            far = (300, 55, 12, 14)                               # ink outside the rect's columns: no ink pixel in it, the box still touches
+            self.assertEqual(mod.rect_ovl(f, rect, far), 0)
+            self.assertEqual(mod.pass_counts(*rect, 1, mod.measured_box(f)), (2, 2))
+
+
+class PlanTests(unittest.TestCase):
+    make = BandTests.make
+
+    def test_full_band_then_rects_at_1_and_8_and_rect_only(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(mod, "ink_rect", lambda f: None):
+            self.make(d, "radar", [188, 56, 209, 209])
+            plan = mod.cal_plan(Path(d), "cal-radar", 3, False)
+            self.assertEqual([(p[3] is not None, p[4] is not None, p[5]) for p in plan], [(False, False, 0), (True, False, 0), (True, True, 1), (True, True, 8)])
+            self.assertEqual(plan[0][6], (20, 14))
+            self.assertEqual(plan[3][4], (120, 199, 188, 396))
+            self.assertEqual(plan[3][6], (6 * 8, 6 * 8))
+            self.assertEqual([p[5] for p in mod.cal_plan(Path(d), "cal-radar", 3, True)], [1, 8])
+
+
+class AnnotateTests(unittest.TestCase):
+    make = BandTests.make
+
+    def setUp(self):
+        p = mock.patch.object(mod, "ink_rect", lambda f: None)       # v2_areas wants a full format-2 theme: the cal radar/empty need no ink
+        p.start()
+        self.addCleanup(p.stop)
+
+    def themes(self, d):
+        self.make(d, "empty", None)
+        self.make(d, "radar", [188, 56, 209, 209])
+
+    def test_adds_parts_passes_touch_to_band_and_full_rows(self):
+        import tempfile, csv
+        with tempfile.TemporaryDirectory() as d:
+            self.themes(d)
+            old = Path(d) / "old.csv"
+            old.write_text("theme,run,screen,drawn,compose_us,band,ovl\n"
+                           "cal-radar,1,3,153600,50000,0,0\ncal-radar,1,3,16720,20000,80,16720\ncal-empty,1,3,153600,40000,0,0\nbuiltin,1,0,5,6,0,0\n")
+            out = Path(d) / "new.csv"
+            self.assertEqual(mod.main(["--annotate", str(old), "--themes", d, "--out", str(out)]), 0)
+            rows = list(csv.DictReader(open(out)))
+            self.assertEqual(list(rows[0]), mod.CSV_HEAD)
+            got = [(r["theme"], r["band"], r["parts"], r["passes"], r["touch"]) for r in rows]
+            # full: 20 strips, the radar's box 56..264 (rows 48..271 = 14 strips); band 120..199: strips 112..207 = 6, all inside the box
+            self.assertEqual(got, [("cal-radar", "0", "0", "20", "14"), ("cal-radar", "80", "0", "6", "6"),
+                                   ("cal-empty", "0", "0", "20", "0"), ("builtin", "0", "0", "0", "0")])
+
+    def test_a_band_of_another_size_is_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.themes(d)
+            old = Path(d) / "old.csv"
+            old.write_text("theme,run,screen,drawn,compose_us,band,ovl\ncal-radar,1,3,100,5,40,100\n")
+            with self.assertRaises(SystemExit):
+                mod.main(["--annotate", str(old), "--themes", d, "--out", str(Path(d) / "o.csv")])
 
 
 class ExpectedScreenTests(unittest.TestCase):
@@ -320,7 +476,7 @@ class CleanupTests(unittest.TestCase):
             def lines(self, timeout):
                 last = self.log[-1] if self.log else ""
                 r = {"FRAMELOG 1": "framelog: on (x)", "OMENSDEMO": "omensdemo: 9 fake rows", "MESHDEMO": "meshdemo: 3 fake nodes",
-                     "V2REDRAW 1 32 287 100 159": "v2redraw: on 32 287 100 159", "V2REDRAW 0": "v2redraw: off", "FRAMELOG 0": "framelog: off"}.get(last)
+                     "V2REDRAW 1 32 287 100 159": "v2redraw: on 32 287 100 159 1", "V2REDRAW 0": "v2redraw: off", "FRAMELOG 0": "framelog: off"}.get(last)
                 return iter([r] if r else [])
         sd = FakeSd(log)
         sd.pack_files = lambda p: ("cal-x", [("/themes/cal-x/theme.json", b"")])
@@ -328,6 +484,29 @@ class CleanupTests(unittest.TestCase):
                 mock.patch.object(mod, "diag", lambda l: ""):
             mod.measure(sd, "/dev/null", mod.Session(Link(log)), "cal-x", 0, True, band=(32, 287, 100, 159))
         self.assertIn("V2REDRAW 1 32 287 100 159", log)
+
+    def test_rect_parts_command_and_echo(self):    # n equal column regions: "V2REDRAW 1 y0 y1 x0 x1 8", echoed with n
+        log = []
+        class Link(FakeLink):
+            def lines(self, timeout):
+                last = self.log[-1] if self.log else ""
+                r = {"FRAMELOG 1": "framelog: on (x)", "OMENSDEMO": "omensdemo: 9 fake rows", "MESHDEMO": "meshdemo: 3 fake nodes",
+                     "V2REDRAW 1 32 287 100 259 8": "v2redraw: on 32 287 100 259 8", "V2REDRAW 0": "v2redraw: off", "FRAMELOG 0": "framelog: off"}.get(last)
+                return iter([r] if r else [])
+        sd = FakeSd(log)
+        sd.pack_files = lambda p: ("cal-x", [("/themes/cal-x/theme.json", b"")])
+        with mock.patch.object(mod, "reopen", lambda sd_, port, old: old), mock.patch.object(mod, "collect", lambda l, s: []), \
+                mock.patch.object(mod, "diag", lambda l: ""):
+            mod.measure(sd, "/dev/null", mod.Session(Link(log)), "cal-x", 0, True, band=(32, 287, 100, 259), parts=8)
+            self.assertIn("V2REDRAW 1 32 287 100 259 8", log)
+            log2 = []
+            with self.assertRaises(SystemExit):        # an echo without n (a firmware without parts) is refused
+                class Old(Link):
+                    def lines(self, timeout):
+                        last = self.log[-1] if self.log else ""
+                        return iter(["v2redraw: on 32 287 100 259"] if last.startswith("V2REDRAW 1") else
+                                    {"FRAMELOG 1": ["framelog: on (x)"], "OMENSDEMO": ["omensdemo: 9 x"], "MESHDEMO": ["meshdemo: 3 x"]}.get(last, []))
+                mod.measure(sd, "/dev/null", mod.Session(Old(log2)), "cal-x", 0, True, band=(32, 287, 100, 259), parts=8)
 
     def test_band_run_refused_when_the_reply_does_not_echo_the_band(self):    # old firmware: "v2redraw: on" for any V2REDRAW 1 line
         log = []

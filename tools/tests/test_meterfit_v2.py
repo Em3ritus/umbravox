@@ -26,13 +26,17 @@ TRUE_BG = 160
 BAND_ROWS = 40          # a synthetic band: 40 of 320 rows, full width; the block's overlap is half its area
 
 
-def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, partial=False, F=None, extra=None, ovl_full=(), band_drawn=None):
-    """A themes dir (the real generator) and a CSV whose timings follow the model for the true weights (ns/px)."""
+def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, partial=False, F=None, extra=None, ovl_full=(), band_drawn=None, P0=None, PT=None):
+    """A themes dir (the real generator) and a CSV whose timings follow the model for the true weights (ns/px). P0 (us per compose
+    pass) and PT ({type: us per touching pass}; a type not in it has the largest): the CSV then has the parts, passes, touch columns
+    and a rect pair (parts 1, 8) per theme in PT and cal-empty."""
     themes = Path(dirpath) / "themes"
     v2calib.generate(str(themes))
     areas = mod.read_areas(themes)
     rows = []
     extra = extra or {}
+    pt_of = lambda t: 0 if t == "empty" else PT.get(t, max(PT.values())) if P0 is not None else 0
+    PASS = {"full": (20, 5), "band": (3, 2)}           # passes, touch of a full / band row (a block theme; empty touches nothing)
     for name in ["cal-empty"] + ["cal-" + t for t in TYPES]:
         t = name[4:]
         us = TRUE_BG * 480 * 320 / 1000.0
@@ -40,21 +44,28 @@ def build(dirpath, true=TRUE, runs=3, jitter=0.0, skip=(), drop_run_of=None, par
             if t in skip:
                 continue
             us += true[t] * areas[t] / 1000.0
+        pc = lambda kind: (PASS[kind][0], 0 if t == "empty" else PASS[kind][1]) if P0 is not None else ()
+        cost = lambda c: P0 * c[0] + pt_of(t) * c[1] if c else 0
         for run in range(runs if name != drop_run_of else 1):
             f = 1 + jitter * run
             for k in range(5):
-                rows.append([name, run, 0, 153600, round((us + (F or 0) + extra.get(t, 0)) * f)] + ([0, 0] if F is not None else []))
+                rows.append([name, run, 0, 153600, round((us + (F or 0) + extra.get(t, 0) + cost(pc("full"))) * f)] + ([0, 0] if F is not None else []) + ([0, *pc("full")] if P0 is not None else []))
             if F is not None:    # the same theme at one band: F + bg*bandpx + w*overlap (+ the type's own extra)
                 bpx = BAND_ROWS * 480
                 ovl = 0 if t == "empty" else areas[t] if t in ovl_full else areas[t] // 2
-                bus = TRUE_BG * bpx / 1000.0 + (true[t] * ovl / 1000.0 if t != "empty" else 0) + F + extra.get(t, 0)
+                bus = TRUE_BG * bpx / 1000.0 + (true[t] * ovl / 1000.0 if t != "empty" else 0) + F + extra.get(t, 0) + cost(pc("band"))
                 for k in range(5):
-                    rows.append([name, run, 0, band_drawn or bpx, round(bus * f), BAND_ROWS, ovl])
+                    rows.append([name, run, 0, band_drawn or bpx, round(bus * f), BAND_ROWS, ovl] + ([0, *pc("band")] if P0 is not None else []))
+            if P0 is not None and (t == "empty" or t in PT):    # a rect pair: 256 rows, 16 strips; 1 region or 8
+                for parts in (1, 8):
+                    c = (16 * parts, 0 if t == "empty" else 16 * parts)
+                    for k in range(5):
+                        rows.append([name, run, 0, 256 * 240, round((20000 + cost(c)) * f), 256, 0, parts, *c])
             if partial:
-                rows.append([name, run, 0, 1000, 1] + ([0, 0] if F is not None else []))   # a partial frame: must be dropped, not median-mixed
+                rows.append([name, run, 0, 1000, 1] + ([0, 0] if F is not None else []) + ([0, 0, 0] if P0 is not None else []))   # a partial frame: must be dropped, not median-mixed
     csvp = Path(dirpath) / "cal.csv"
     with open(csvp, "w", newline="") as fh:
-        head = ["theme", "run", "screen", "drawn", "compose_us"] + (["band", "ovl"] if F is not None else [])
+        head = ["theme", "run", "screen", "drawn", "compose_us"] + (["band", "ovl"] if F is not None else []) + (["parts", "passes", "touch"] if P0 is not None else [])
         csv.writer(fh).writerows([head] + rows)
     return themes, csvp
 
@@ -161,6 +172,77 @@ class Fit(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(parse(inc)[2], 0)
         self.assertIn("no band rows: F = 0", so)
+
+    def test_pass_costs_recovered_with_F_bg_and_weights(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900, P0=40, PT={"text": 100, "value": 150})
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(run(themes, csvp, out), 0)
+            text = out.read_text()
+            w, bg, frame = parse(text)
+            for i, t in enumerate(TYPES, 1):
+                self.assertLess(abs(w[i] - TRUE[t]) / TRUE[t], 0.01, t)
+            self.assertLess(abs(bg - TRUE_BG) / TRUE_BG, 0.01)
+            self.assertLess(abs(frame - 900) / 900, 0.01)
+            wpass = int(re.search(r"kWeightPass = (\d+);", text).group(1))
+            kpass = [int(x) for x in re.search(r"kPass\[B_TOUCHPAD \+ 1\] = \{([^}]*)\}", text).group(1).split(",")]
+            self.assertLess(abs(wpass - 40) / 40, 0.01)          # text = 1000 ns/px: k = 1, meter units = us
+            self.assertEqual(len(kpass), 16)
+            self.assertEqual(kpass[0], 0)
+            self.assertLess(abs(kpass[1] - 100) / 100, 0.01)     # text
+            self.assertLess(abs(kpass[2] - 150) / 150, 0.01)     # value
+            self.assertTrue(all(abs(v - 150) <= 2 for v in kpass[3:]), kpass)    # no rect pair: the largest measured
+            self.assertIn("P0 = ", buf.getvalue())
+
+    def test_fit_returns_six_values(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900, P0=40, PT={"text": 100})
+            rows = [{"theme": r["theme"], "run": r["run"], "drawn": int(r["drawn"]), "compose_us": int(r["compose_us"]), "band": int(r["band"]),
+                     "ovl": int(r["ovl"]), "parts": int(r["parts"]), "passes": int(r["passes"]), "touch": int(r["touch"])}
+                    for r in csv.DictReader(open(csvp))]
+            w, bg, frame, notes, wpass, kpass = mod.fit(rows, mod.read_areas(themes))
+            self.assertEqual((len(w), len(kpass), notes["nopass"], notes["pfilled"] == [t for t in TYPES if t != "text"]), (16, 16, False, True))
+
+    def test_no_rect_rows_gives_pass_zero_and_says_so(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900)
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(run(themes, csvp, out), 0)
+            text = out.read_text()
+            self.assertIn("kWeightPass = 0;", text)
+            self.assertIn("kPass[B_TOUCHPAD + 1] = {0};", text)
+            self.assertIn("no pass rows", buf.getvalue())
+
+    def test_nonpositive_P0_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900, P0=-5, PT={"text": 0})
+            out = Path(d) / "w.inc"
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(run(themes, csvp, out), 2)
+            self.assertFalse(out.exists())
+            self.assertIn("per-pass", err.getvalue())
+
+    def test_a_clearly_negative_block_pass_cost_is_refused_and_a_small_one_clamped(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900, P0=40, PT={"text": -20})      # below -10% of P0 (-4)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(run(themes, csvp, Path(d) / "w.inc"), 2)
+            self.assertIn("cal-text", err.getvalue())
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=900, P0=40, PT={"text": -2, "value": 50})
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(run(themes, csvp, out), 0)
+            kpass = [int(x) for x in re.search(r"kPass\[B_TOUCHPAD \+ 1\] = \{([^}]*)\}", out.read_text()).group(1).split(",")]
+            self.assertEqual(kpass[1], 0)
+            self.assertIn("clamped to 0", buf.getvalue())
 
     def test_same_shape_as_checked_in_file(self):
         with tempfile.TemporaryDirectory() as d:
