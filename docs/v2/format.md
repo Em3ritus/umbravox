@@ -443,7 +443,7 @@ change and when the tab is hidden or closed, and offered back on the next visit;
 
 The loader refuses nothing for speed, but the designer's meter (`ui/v2/meter.h`) tells you before you copy a theme to the
 card. It runs each screen through the same runner the board uses and adds up a cost per block: the block's area times a
-weight for its type. A theme is red when a screen's entry frame (the first, full repaint) or its average frame (the mean
+weight for its type (a text, value or button block is charged for the extent of its label's ink, not its box). A theme is red when a screen's entry frame (the first, full repaint) or its average frame (the mean
 of the frames that composed something, with the sweep animated) is over the built-in theme's plus 15%. Amber starts at
 90% of that. The slowest frame is shown as information and is not judged.
 
@@ -451,8 +451,9 @@ The meter never converts to milliseconds. It compares costs: predicted % = the t
 the same screen.
 
 The weights are in `ui/v2/meter_weights.inc`. They were measured on the Waveshare 3.5" on 2026-12-02 with
-`tools/meterfit_v2.py` (see the file header). `kWeightFrame` is 0: a fixed cost per frame cannot be told apart from the
-background weight when every calibration frame is a full screen.
+`tools/meterfit_v2.py` (see the file header). `kWeightFrame` is the fixed cost of a frame that composed anything. Full-screen
+calibration frames cannot tell it from the background weight, so every theme is also timed at one band of rows
+(`V2REDRAW 1 y0 y1`); the two sizes give it. It is 0 when the CSV has no band rows.
 
 To measure again (firmware env `ws-c5-35-v2`, which defines `UMBRAVOX_V2`; not `ws-c5-35-engine`):
 
@@ -465,7 +466,8 @@ make -C sim -j test
 ~/.platformio/penv/bin/python tools/meterprobe_v2.py --port /dev/ttyACM0 --themes <dir> --validate --out <csv>
 ```
 
-Calibration runs with `V2REDRAW 1` (steady full-screen frames). Validation runs with it off, on the live Scan screen,
+Calibration runs with `V2REDRAW 1` (steady full-screen frames) and again with `V2REDRAW 1 <y0> <y1>` (one band of rows,
+full width; the probe refuses a board that does not echo the band, and band frames that come back full-size). Validation runs with it off, on the live Scan screen,
 touching the screen. Close serial monitors first: opening the port resets the board.
 
 ### Validation, 2026-12-02

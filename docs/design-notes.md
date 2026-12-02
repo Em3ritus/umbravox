@@ -828,7 +828,8 @@ returns how many pixels it sent. The two counts, **drawn** (composed) and **push
   internal RAM (the `ws-c5-35-engine` `.dram0.bss` is at its cap).
 - On `ws-c5-35-v2` (`UMBRAVOX_V2`) `FRAMELOG 1` also prints one line per finished v2-owned frame on any screen,
   `[fv2] s <uinav::Screen> d <drawn pixels> c <compose us>` (compose only, no compare or transfer). `V2REDRAW 1` makes
-  every v2 frame a full repaint, so a static screen streams `[fv2]` lines; `V2REDRAW 0` turns it off. Both are bench
+  every v2 frame a full repaint, so a static screen streams `[fv2]` lines; `V2REDRAW 1 <y0> <y1>` repaints only rows y0..y1
+  inclusive (full width; the reply echoes `v2redraw: on <y0> <y1>`, a one-number band is refused); `V2REDRAW 0` turns it off. Both are bench
   only, off at boot, never saved. `OMENSDEMO [n]` and `MESHDEMO [n]` fill the list screens with fake rows. The v2 meter is
   calibrated with these (`docs/v2/format.md`, "The speed meter").
 - In the designer, `ui/meter.h` replays the theme the same way (demo state from `prevws::demo`, the preview's own
