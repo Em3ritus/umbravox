@@ -63,6 +63,15 @@ class CalibThemes(unittest.TestCase):
         self.assertEqual(block_types(out), [("group", str(44 * 44))])      # the loader refuses a screen with no blocks: a 44x44 invisible group
         self.assertIn("screen scan ", out)
 
+    def test_hook_group_is_44x44(self):
+        # the loader needs a 44x44 tap target to reach the other screens; every theme but cal-group carries one
+        for t in TYPES:
+            if t == "group":
+                continue
+            with self.subTest(t=t):
+                _, out, _ = areas(self.out / ("cal-" + t))
+                self.assertIn(("group", str(44 * 44)), block_types(out))
+
     def test_standin_adds_six_200x24_values_to_scan(self):
         rc, out, err = areas(self.out / "standin")
         self.assertEqual(rc, 0, err)

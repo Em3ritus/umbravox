@@ -12,7 +12,9 @@ for every v2-owned frame and V2REDRAW makes every frame a full repaint. Per them
 
     theme,run,screen,drawn,compose_us
 
-A run is KEPT only when the board really ran that theme: every frame's screen is the theme's start screen (an
+A run is KEPT only when the board really ran that theme: the console's DIAG event log shows this boot logged
+`v2: <folder>: loaded "<name>"` (device/v2dev.cpp; the screen number alone cannot tell, the built-in theme also starts
+on Scan); and every frame's screen is the theme's start screen (an
 uinav::Screen number, read from the theme folder and ui/router.h) and, under V2REDRAW, the frames cover at least 90% of
 the 480x320 panel. Otherwise the board refused the theme and fell back to the built-in one: the run is reported and
 SKIPPED, never recorded under the theme's name, and the exit code is 1.
@@ -67,13 +69,45 @@ def judge(frames, expect_screen, redraw):
     return True, ""
 
 
+_ELOG = re.compile(r"^(\d{10}) (?:INFO|WARN|ERR ) v2: (.*)$")
+
+
+def theme_loaded(diag, folder):
+    """(True, "") when the board's event log (the console's DIAG dump: "UUUUUUUUUU LVL tag: msg", uptime in ms, the file
+    keeps earlier boots) shows that THIS boot loaded theme folder `folder`: the last "v2" event of the current boot (the
+    trailing run of non-decreasing uptimes) is `<folder>: loaded "<name>"` (device/v2dev.cpp). A refusal line, no v2
+    event, or an event for another folder means the board is running the built-in theme (which also draws Scan, s 0,
+    full frames under V2REDRAW): the run must not be recorded."""
+    stamped = []
+    for line in diag.split("\n"):
+        m = re.match(r"^(\d{10}) ", line.rstrip("\r"))
+        if m:
+            stamped.append((int(m.group(1)), line.rstrip("\r")))
+    boot = []
+    for up, line in stamped:
+        if boot and up < boot[-1][0]:
+            boot = []                 # uptime went back: a new boot starts here
+        boot.append((up, line))
+    msgs = [m.group(2) for _, line in boot for m in [_ELOG.match(line)] if m]
+    if not msgs:
+        return False, "no v2 event in this boot's log (the theme was not loaded)"
+    last = msgs[-1]
+    if last.startswith('%s: loaded "' % folder):
+        return True, ""
+    return False, "fallback: the board logged %r, not a load of %s (the theme was refused)" % (last, folder)
+
+
 def csv_rows(theme, run, frames):
     return [[theme, run, f["screen"], f["drawn"], f["compose_us"]] for f in frames]
 
 
-def record(out, theme, run, frames, expect_screen, redraw):
-    """(out + the run's rows when it is good, [message for a skipped run]). A bad run is never recorded."""
+def record(out, theme, run, frames, expect_screen, redraw, loaded=(True, "")):
+    """(out + the run's rows when it is good, [message for a skipped run]). A bad run is never recorded. `loaded` is
+    theme_loaded()'s answer: the positive proof that the board ran this theme (the screen alone cannot show it: the
+    built-in theme also starts on Scan)."""
     ok, why = judge(frames, expect_screen, redraw)
+    if ok and not loaded[0]:
+        ok, why = False, loaded[1]
     if not ok:
         return out, ["%s run %d: skipped: %s" % (theme, run, why)]
     return out + csv_rows(theme, run, frames), []
@@ -154,31 +188,81 @@ def remove(sd, link, folder, files):
     link.expect("OK", 5.0)
 
 
-def measure(sd, port, link, folder_path, seconds, redraw):
-    """Install (folder_path None: the built-in theme), select, reboot and time one run. Returns (link, frames)."""
+class Session:
+    """The open console, kept where cleanup can reach it even when a step raises mid-run (reopen replaces it)."""
+    def __init__(self, link):
+        self.link = link
+
+
+def cleanup(sd, port, sess, folder, files, state):
+    """Best effort, every exit path: switches off, selection removed, folder deleted. Never raises (the caller's own
+    error must survive). Order: V2REDRAW 0, FRAMELOG 0, select -, delete."""
+    def attempt(fn):
+        try:
+            fn()
+        except BaseException as e:      # KeyboardInterrupt included: keep cleaning, then the original error propagates
+            print("cleanup: %s" % e, file=sys.stderr)
+    if state.get("dead"):
+        def reconnect():
+            sess.link = sd.Link(port)
+            sess.link.wait_ready(timeout=90.0)
+        attempt(reconnect)
+    link = sess.link
+    if state.get("redraw"):
+        attempt(lambda: command(link, "V2REDRAW 0", "v2redraw: off"))
+    if state.get("framelog"):
+        attempt(lambda: command(link, "FRAMELOG 0", "framelog: off"))
+    if state.get("installed") or state.get("selected"):
+        attempt(lambda: select(sd, link, None))
+    if folder is not None and state.get("installed"):
+        attempt(lambda: remove(sd, link, folder, files))
+
+
+def measure(sd, port, sess, folder_path, seconds, redraw):
+    """Install (folder_path None: the built-in theme), select, reboot and time one run. Returns (frames, diag text, folder).
+    On any exit, error included, the cleanup runs."""
     folder, files = (None, [])
-    if folder_path is not None:
-        folder, files = sd.pack_files(str(folder_path))
-        if not sd.put_all(link, files):
-            raise SystemExit("could not install %s" % folder_path)
-    if not select(sd, link, folder):
-        raise SystemExit("could not write /themes/v2.txt")
-    link.send("REBOOT")
-    link = reopen(sd, port, link)
-    if not command(link, "FRAMELOG 1", "framelog: on"):
-        raise SystemExit("FRAMELOG did not turn on: is this the v2 runner build (ws-c5-35-v2)?")
-    if redraw and not command(link, "V2REDRAW 1", "v2redraw: on"):
-        raise SystemExit("V2REDRAW did not turn on: is this the v2 runner build (ws-c5-35-v2)?")
-    for _ in link.lines(2.0):        # settle: the theme switch's first repaints
-        pass
-    frames = collect(link, seconds)
-    if redraw:
-        command(link, "V2REDRAW 0", "v2redraw: off")
-    command(link, "FRAMELOG 0", "framelog: off")
-    select(sd, link, None)
-    if folder is not None:
-        remove(sd, link, folder, files)
-    return link, frames
+    state = {}
+    try:
+        if folder_path is not None:
+            folder, files = sd.pack_files(str(folder_path))
+            state["installed"] = True          # set before the upload: a half-written folder is deleted too
+            if not sd.put_all(sess.link, files):
+                raise SystemExit("could not install %s" % folder_path)
+        state["selected"] = True
+        if not select(sd, sess.link, folder):
+            raise SystemExit("could not write /themes/v2.txt")
+        sess.link.send("REBOOT")
+        state["dead"] = True                   # until the port is back
+        sess.link = reopen(sd, port, sess.link)
+        state["dead"] = False
+        if not command(sess.link, "FRAMELOG 1", "framelog: on"):
+            raise SystemExit("FRAMELOG did not turn on: is this the v2 runner build (ws-c5-35-v2)?")
+        state["framelog"] = True
+        if redraw:
+            state["redraw"] = True             # set first: a half-applied command is switched off again
+            if not command(sess.link, "V2REDRAW 1", "v2redraw: on"):
+                raise SystemExit("V2REDRAW did not turn on: is this the v2 runner build (ws-c5-35-v2)?")
+        for _ in sess.link.lines(2.0):        # settle: the theme switch's first repaints
+            pass
+        frames = collect(sess.link, seconds)
+        return frames, diag(sess.link), folder
+    finally:
+        cleanup(sd, port, sess, folder, files, state)
+
+
+def diag(link):
+    """The board's event log (DIAG): the proof of what this boot loaded."""
+    link.send("DIAG")
+    text, inside = [], False
+    for line in link.lines(8.0):
+        if line.startswith("=== DIAG END"):
+            break
+        if line.startswith("=== DIAG BEGIN"):
+            inside = True
+        elif inside:
+            text.append(line)
+    return "\n".join(text)
 
 
 def save(path, rows):
@@ -212,24 +296,25 @@ def main(argv=None):
         plan = [(n, themes / n, expected_screen(themes / n)) for n in names]
         runs, redraw = a.runs, True
     sd = _sdput()
-    link = sd.Link(a.port)
-    if not link.wait_ready():
+    sess = Session(sd.Link(a.port))
+    if not sess.link.wait_ready():
         sys.exit("the board did not answer on %s" % a.port)
     out, skipped, by_theme = [], [], {}
     try:
         for name, path, expect in plan:
             for run in range(1, runs + 1):
-                link, frames = measure(sd, a.port, link, path, seconds, redraw)
-                out, bad = record(out, name, run, frames, expect, redraw)
+                frames, log, folder = measure(sd, a.port, sess, path, seconds, redraw)
+                loaded = theme_loaded(log, folder) if folder else (True, "")     # the built-in theme names no folder
+                out, bad = record(out, name, run, frames, expect, redraw, loaded)
                 skipped += bad
                 by_theme.setdefault(name, [])
                 if not bad:
                     by_theme[name] += frames
                 print("%s run %d: %d frames%s" % (name, run, len(frames), "  " + bad[0] if bad else ""))
                 save(a.out, out)
-        link.send("REBOOT")              # leave the board on the built-in theme
+        sess.link.send("REBOOT")              # leave the board on the built-in theme
     finally:
-        link.close()
+        sess.link.close()
     save(a.out, out)
     if a.validate:
         for k, (m, pct) in summarise(by_theme).items():

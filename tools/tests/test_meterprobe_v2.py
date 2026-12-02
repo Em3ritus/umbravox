@@ -102,5 +102,107 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(s["standin"], (11000.0, 110.0))
 
 
+OLD = '0000004100 INFO v2: cal-count: loaded "CAL COUNT"\n0000090000 INFO sd: ok\n'
+OK = OLD + '0000001200 INFO sd: ok\n0000001900 INFO v2: cal-count: loaded "CAL COUNT"\n0000050000 INFO mem: fine\n'
+REFUSED = OLD + '0000001200 INFO sd: ok\n0000001800 WARN v2: cal-count: screen "scan": block 3: taps need 44x44\n'
+STALE = OLD + '0000001200 INFO sd: ok\n'      # an earlier boot loaded it; this boot logged no v2 event at all
+
+
+class LoadedTests(unittest.TestCase):
+    def test_success_this_boot(self):
+        self.assertTrue(mod.theme_loaded(OK, "cal-count")[0])
+
+    def test_refusal_this_boot_beats_an_old_success(self):
+        ok, why = mod.theme_loaded(REFUSED, "cal-count")
+        self.assertFalse(ok)
+        self.assertIn("fallback", why)
+
+    def test_an_earlier_boots_success_is_not_proof(self):
+        self.assertFalse(mod.theme_loaded(STALE, "cal-count")[0])
+
+    def test_other_folder(self):
+        self.assertFalse(mod.theme_loaded(OK, "cal-radar")[0])
+
+    def test_empty(self):
+        self.assertFalse(mod.theme_loaded("", "cal-count")[0])
+
+    def test_scan_start_theme_refused_is_skipped_though_screen_and_coverage_look_right(self):
+        out, skipped = mod.record([], "cal-count", 1, frames(0, 153600), 0, True, mod.theme_loaded(REFUSED, "cal-count"))
+        self.assertEqual(out, [])
+        self.assertEqual(len(skipped), 1)
+
+    def test_scan_start_theme_loaded_is_kept(self):
+        out, skipped = mod.record([], "cal-count", 1, frames(0, 153600), 0, True, mod.theme_loaded(OK, "cal-count"))
+        self.assertEqual(len(out), 5)
+        self.assertEqual(skipped, [])
+
+
+class FakeLink:
+    def __init__(self, log, fail_on=None):
+        self.log, self.fail_on = log, fail_on
+
+    def send(self, line):
+        self.log.append(line)
+        if self.fail_on and line.startswith(self.fail_on):
+            raise OSError("port gone")
+
+    def lines(self, timeout):
+        last = self.log[-1] if self.log else ""
+        reply = {"V2REDRAW 0": "v2redraw: off", "FRAMELOG 0": "framelog: off"}.get(last)
+        return iter([reply] if reply else [])
+
+    def expect(self, want, timeout):
+        return want
+
+
+class FakeSd:
+    def __init__(self, log):
+        self.log = log
+
+    def put_all(self, link, files):
+        link.send("PUT " + files[0][0])
+        return True
+
+    def select_file(self, folder):
+        return ("/themes/v2.txt", folder.encode())
+
+
+class CleanupTests(unittest.TestCase):
+    def run_cleanup(self, state, fail_on=None):
+        log = []
+        link = FakeLink(log, fail_on)
+        files = [("/themes/cal-x/theme.json", b"")]
+        mod.cleanup(FakeSd(log), "/dev/null", mod.Session(link), "cal-x", files, state)
+        return log
+
+    def test_order_after_a_failure_mid_run(self):
+        log = self.run_cleanup({"installed": True, "selected": True, "framelog": True, "redraw": True})
+        self.assertEqual(log[:3], ["V2REDRAW 0", "FRAMELOG 0", "SDDEL /themes/v2.txt"])
+        self.assertEqual(log[3], "SDDEL /themes/cal-x/theme.json")
+        self.assertEqual(log[-1], "SDRMDIR /themes/cal-x")
+
+    def test_only_what_was_done_is_undone(self):
+        log = self.run_cleanup({"installed": True})
+        self.assertNotIn("V2REDRAW 0", log)
+        self.assertNotIn("FRAMELOG 0", log)
+        self.assertIn("SDDEL /themes/v2.txt", log)
+
+    def test_a_failing_step_does_not_stop_the_rest_and_never_raises(self):
+        log = self.run_cleanup({"installed": True, "selected": True, "framelog": True, "redraw": True}, fail_on="FRAMELOG 0")
+        self.assertIn("SDDEL /themes/v2.txt", log)
+        self.assertEqual(log[-1], "SDRMDIR /themes/cal-x")
+
+    def test_measure_cleans_up_and_keeps_the_original_error(self):
+        log = []
+        sd = FakeSd(log)
+        sd.pack_files = lambda p: ("cal-x", [("/themes/cal-x/theme.json", b"")])
+        sd.put_all = lambda link, files: False          # the install fails
+        with self.assertRaises(SystemExit) as cm:
+            mod.measure(sd, "/dev/null", mod.Session(FakeLink(log)), "cal-x", 1, True)
+        self.assertIn("could not install", str(cm.exception))
+        self.assertIn("SDDEL /themes/v2.txt", log)
+        self.assertIn("SDRMDIR /themes/cal-x", log)
+
+
 if __name__ == "__main__":
     unittest.main()
