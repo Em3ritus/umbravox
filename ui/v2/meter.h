@@ -9,6 +9,7 @@
 #include <memory>
 #include <vector>
 #include <stdint.h>
+#include <stdio.h>
 
 namespace v2meter {
 
@@ -73,10 +74,35 @@ inline void inkOf(const v2theme::Theme& t, int screen, const v2run::Runner& r, s
 
 }  // namespace detail
 
+// The board's Scan changes while it runs: the channel hops and the counts climb, so their rects are repainted as well as the
+// radar. The goldens' sample set stays static; this varies a copy for the meter's feed only. Pass k is at k * STEP_MS.
+//  - Channel: one hop per dwell. The firmware dwells dwellMs = 220 ms per channel (device/capture.cpp:46, the default; the hop
+//    is tested at capture.cpp:765 `nowMs - hopAt < dwellMs`; prefs "dwell" can change it) and walks the 13 + 8 channels in
+//    order (ui/model.h CHAN24, CHAN5), skipping none by default, so the label changes every 220 ms.
+//  - Counts: nothing in the firmware or in private/logs/ bounds the rate (the logs carry boot, heap and frame timings, not
+//    per-band discovery rates; capture admits a new device whenever one is heard), so this is a stated assumption: one new
+//    signal per band every 2 s. Wi-Fi, 5 GHz and BLE each rise by 1 on that period.
+constexpr int DWELL_MS = 220, COUNT_PERIOD_MS = 2000;
+inline void liveScene(v2sample::Set& s, int k) {
+    static char names[21][8];
+    static bool init = false;
+    if (!init) {
+        for (int i = 0; i < 13; ++i) snprintf(names[i], sizeof names[i], "CH %02d", i + 1);
+        static const int c5[8] = {36, 40, 44, 48, 149, 153, 157, 161};
+        for (int i = 0; i < 8; ++i) snprintf(names[13 + i], sizeof names[13 + i], "CH %02d", c5[i]);
+        init = true;
+    }
+    const int ms = k * STEP_MS, hop = (ms / DWELL_MS + 5) % 21;   // starts on CH 06, as the sample does
+    s.scan.ch = names[hop];
+    s.scan.chBand = hop < 13 ? "2.4 GHz" : "5 GHz";
+    const long n = ms / COUNT_PERIOD_MS;
+    s.scan.wifi += n; s.scan.g5 += n; s.scan.ble += n;
+}
+
 // Screen `screen` of `t` (`builtin`: the fallback the runner escapes to) through PASSES presents of the sample scene at
 // pass k = v2sample::demo(palette, 5000 + k * STEP_MS) (Scan moves, clocks tick). A screen that does not exist costs 0.
 inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette,
-                const v2draw::Assets* assets = nullptr) {
+                const v2draw::Assets* assets = nullptr, std::vector<v2loop::Shape>* shapesOut = nullptr) {
     Cost c{0, 0, 0};
     if (screen < 0 || screen >= t.nScreens) return c;
     std::unique_ptr<v2run::Runner> r(new v2run::Runner());
@@ -92,6 +118,7 @@ inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int scre
             if (k >= PASSES) return false;
             const uint32_t now = 5000 + (uint32_t)k * STEP_MS;
             *set = v2sample::demo(pal, now);
+            liveScene(*set, k);
             set->scan.animateSweep = true;   // the live board's Scan sweeps; the sample set is static (its goldens stay as they are)
             ++k;
             r->present(v2sample::ctx(*set, engine), now, false, 0, 0, false, esc, 0);
@@ -103,6 +130,7 @@ inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int scre
     const size_t per = (size_t)t.screens[screen].n;
     // Budget 20 strips: a frame finishes in the pass it is presented in (the cost does not depend on the slice size).
     const v2loop::Stats st = v2loop::run(*r, feed, PASSES, v2loop::H / 16);
+    if (shapesOut) *shapesOut = st.shapes;
     uint64_t total = 0, frames = 0;
     for (size_t i = 0; i < st.shapes.size(); ++i) {
         const uint32_t f = detail::frameCost(st.shapes[i], t, screen, (i + 1) * per <= feed.ink.size() ? feed.ink.data() + i * per : nullptr);

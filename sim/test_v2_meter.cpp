@@ -158,6 +158,29 @@ int main() {
         expect(v2meter::judge({0, 0, 1001}, b) == v2meter::RED, "judge: avg over the budget is red");
     }
 
+    // Live scene (fix round task 3): the meter's feed moves the counts and the channel like the board, so Scan repaints more than the radar.
+    {
+        const int sc = builtin.screenFor(C_SCAN);
+        std::vector<v2loop::Shape> shapes;
+        v2meter::run(builtin, builtin, sc, 0, nullptr, &shapes);
+        uint64_t px = 0; int fr = 0;
+        for (size_t i = 1; i < shapes.size(); ++i) {
+            const v2loop::Shape& h = shapes[i];
+            uint64_t a = 0;
+            if (h.n) for (int j = 0; j < h.n; ++j) a += (uint64_t)h.r[j].w * h.r[j].h; else a = (uint64_t)v2loop::W * (h.y1 - h.y0);
+            if (a) { px += a; ++fr; }
+        }
+        const uint64_t mean = fr ? px / fr : 0;
+        printf("  builtin Scan mean composed px/frame %llu\n", (unsigned long long)mean);
+        expect(mean > 17748, "meter_live_scene: builtin Scan composes more than the radar alone (17748 px)");
+        v2sample::Set a = v2sample::demo(0, 5000), b = a;
+        v2meter::liveScene(a, 0); v2meter::liveScene(b, 40);
+        expect(a.scan.wifi != b.scan.wifi && a.scan.g5 != b.scan.g5 && a.scan.ble != b.scan.ble, "meter_live_scene: the three counts rise");
+        expect(std::string(a.scan.ch) != std::string(b.scan.ch), "meter_live_scene: the channel hops");
+        v2sample::Set g = v2sample::demo(0, 5000);
+        expect(g.scan.wifi == 1665 && std::string(g.scan.ch) == "CH 06", "meter_live_scene: demo()'s own output is untouched");
+    }
+
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
