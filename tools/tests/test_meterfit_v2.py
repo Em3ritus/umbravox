@@ -280,6 +280,24 @@ class Fit(unittest.TestCase):
                 mod.ROOT = old
             self.assertFalse(out.exists())
 
+    def test_bare_bg_line_and_csv_error_are_clean_refusals(self):
+        import unittest.mock as um
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d)
+            out = Path(d) / "w.inc"
+            fake = um.Mock(returncode=0, stdout="bg\ntype text area 10\n", stderr="")
+            with um.patch.object(mod.subprocess, "run", return_value=fake):
+                self.assertEqual(run(themes, csvp, out), 2)
+            with um.patch.object(mod.csv, "DictReader", side_effect=mod.csv.Error("bad")):
+                self.assertEqual(run(themes, csvp, out), 2)
+            self.assertFalse(out.exists())
+
+    def test_floored_names_carry_their_raw_ns_per_px_in_the_inc(self):
+        z = dict(TRUE)
+        z["badge"] = 0
+        rc, so, inc = self.go(true=z)
+        self.assertRegex(inc, r"// floored to 1: badge \(raw -?[0-9.]+ ns/px\)")
+
     def test_refuses_no_bg_line_and_zero_area(self):
         import unittest.mock as um
         for stdout in ("screen x engine - s 0\ntype text area 10\n", "bg 153600\ntype text area 0\n"):

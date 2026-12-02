@@ -4,7 +4,7 @@
 Why this exists: the C5's early-boot PSRAM init can panic depending on the exact
 firmware binary (see "Known issue: early-boot PSRAM panic" in docs/design-notes.md), and every build must be gated on a
 run of clean resets.  Frame timing catches draw-time regressions that host tests
-cannot see.  Reads the serial console only; sends nothing to the board.
+cannot see.  Reads the serial console only; sends nothing to the board (except with --framelog, below).
 
     ~/.platformio/penv/bin/python tools/bootprobe.py                 # 12 resets + 20 s of frames
     ~/.platformio/penv/bin/python tools/bootprobe.py --resets 3 --frames 0

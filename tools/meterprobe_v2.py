@@ -306,7 +306,7 @@ def measure(sd, port, sess, folder_path, seconds, redraw, band=None):
             raise SystemExit("FRAMELOG did not turn on: is this the v2 runner build (ws-c5-35-v2)?")
         state["framelog"] = True
         for cmd, prefix in (("OMENSDEMO", "omensdemo:"), ("MESHDEMO", "meshdemo:")):    # the spec's bench rows, every run
-            if not command(sess.link, cmd, prefix):
+            if not command(sess.link, cmd, prefix, tries=1):      # additive: a resend after a late reply would add its rows again
                 raise SystemExit("%s got no reply: is this the v2 runner build (ws-c5-35-v2)?" % cmd)
         if redraw:
             state["redraw"] = True             # set first: a half-applied command is switched off again

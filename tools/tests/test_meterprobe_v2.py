@@ -340,6 +340,7 @@ class CleanupTests(unittest.TestCase):
         with mock.patch.object(mod, "reopen", lambda sd_, port, old: old), self.assertRaises(SystemExit) as cm:
             mod.measure(sd, "/dev/null", mod.Session(Link(log)), "cal-x", 0, True)
         self.assertIn("OMENSDEMO", str(cm.exception))
+        self.assertEqual(log.count("OMENSDEMO"), 1)       # additive command: never resent
         self.assertIn("SDDEL /themes/v2.txt", log)
 
     def test_rmdir_arguments_have_no_themes_prefix_and_only_existing_subdirs(self):
