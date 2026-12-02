@@ -110,11 +110,13 @@ int main() {
         expect(v2meter::judge(v2meter::Cost{b.entry * 90 / 100 - 1, big, b.avg * 90 / 100 - 1}, b) == v2meter::GREEN, "meter_avg_gates: slow is not gated");
     }
 
-    // weights_floor: a block never costs less than the background it covers.
+    // weights_positive: the background is added separately (meter.h: every pixel pays kWeightBg, a block adds kWeight[type] on top),
+    // so a weight is a block's cost above the background and the old "never below the background" floor no longer applies
+    // (weights measured on the Waveshare 2026-12-02). A zero weight would make a block free.
     {
         bool ok = true;
-        for (int ty = v2theme::B_TEXT; ty <= v2theme::B_TOUCHPAD; ++ty) if (v2meter::kWeight[ty] < v2meter::kWeightBg) { ok = false; printf("  type %d weight %u < bg %u\n", ty, v2meter::kWeight[ty], v2meter::kWeightBg); }
-        expect(ok, "weights_floor: kWeight[t] >= kWeightBg for every type 1..B_TOUCHPAD");
+        for (int ty = v2theme::B_TEXT; ty <= v2theme::B_TOUCHPAD; ++ty) if (v2meter::kWeight[ty] < 1) { ok = false; printf("  type %d weight %u < 1\n", ty, v2meter::kWeight[ty]); }
+        expect(ok, "weights_positive: kWeight[t] >= 1 for every type 1..B_TOUCHPAD");
     }
 
     // judge: the three bands.
