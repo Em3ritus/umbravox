@@ -65,8 +65,8 @@ static std::string theme(const char* name, const Theme& t, const Theme& builtin,
         if (!have[slot]) { cache[slot] = v2meter::budget(builtin, e, PALETTE); have[slot] = true; }
         const v2meter::Status st = v2meter::judge(c, cache[slot]);
         char line[200];
-        snprintf(line, sizeof line, "\"%s\":{\"fnv\":\"%08x\",\"entry\":%u,\"slow\":%u,\"status\":\"%s\"}%s\n", t.screens[s].id,
-                 (unsigned)fnv(fb.data(), fb.size()), c.entry, c.slow, st == v2meter::GREEN ? "green" : st == v2meter::AMBER ? "amber" : "red",
+        snprintf(line, sizeof line, "\"%s\":{\"fnv\":\"%08x\",\"entry\":%u,\"slow\":%u,\"avg\":%u,\"status\":\"%s\"}%s\n", t.screens[s].id,
+                 (unsigned)fnv(fb.data(), fb.size()), c.entry, c.slow, c.avg, st == v2meter::GREEN ? "green" : st == v2meter::AMBER ? "amber" : "red",
                  k + 1 < order.size() ? "," : "");
         out += line;
     }

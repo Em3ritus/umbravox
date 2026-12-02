@@ -16,8 +16,8 @@ constexpr int PASSES = 120, STEP_MS = 100, BUDGET_PCT = 115, AMBER_PCT = 90;
 using v2theme::B_TOUCHPAD;
 #include "meter_weights.inc"
 
-struct Cost { uint32_t entry, slow; };      // frame 0's cost; the largest cost of frames 1..end
-struct Budget { uint32_t entry, slow; };
+struct Cost { uint32_t entry, slow, avg; };  // frame 0's cost; the largest, and the mean, cost of frames 1..end (avg over those that composed something, else 0)
+struct Budget { uint32_t entry, avg, slow; };   // slow is information only: judge() does not gate on it
 enum Status { GREEN, AMBER, RED };
 
 namespace detail {
@@ -45,6 +45,7 @@ inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int 
             sum += overlap(g, b.r) * kWeight[b.type];
         }
     }
+    if (n > 0) sum += (uint64_t)kWeightFrame * 1000;   // once per frame that composed anything (0 until validation says partial frames need it)
     sum /= 1000;
     return sum > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)sum;
 }
@@ -55,7 +56,7 @@ inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int 
 // pass k = v2sample::demo(palette, 5000 + k * STEP_MS) (Scan moves, clocks tick). A screen that does not exist costs 0.
 inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette,
                 const v2draw::Assets* assets = nullptr) {
-    Cost c{0, 0};
+    Cost c{0, 0, 0};
     if (screen < 0 || screen >= t.nScreens) return c;
     std::unique_ptr<v2run::Runner> r(new v2run::Runner());
     std::unique_ptr<v2sample::Set> set(new v2sample::Set(v2sample::demo(palette)));
@@ -78,34 +79,40 @@ inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int scre
     } feed{r.get(), set.get(), palette, engine};
     // Budget 20 strips: a frame finishes in the pass it is presented in (the cost does not depend on the slice size).
     const v2loop::Stats st = v2loop::run(*r, feed, PASSES, v2loop::H / 16);
+    uint64_t total = 0, frames = 0;
     for (size_t i = 0; i < st.shapes.size(); ++i) {
         const uint32_t f = detail::frameCost(st.shapes[i], t, screen);
-        if (i == 0) c.entry = f; else if (f > c.slow) c.slow = f;
+        if (i == 0) { c.entry = f; continue; }
+        if (f > c.slow) c.slow = f;
+        if (f > 0) { total += f; ++frames; }
     }
+    c.avg = frames ? (uint32_t)(total / frames) : 0;
     return c;
 }
 
 // The budget for a screen standing for `engine` (a v2theme::ScreenKind), or -1 for a plain block screen. An engine screen's
-// entry is the built-in's same engine screen's entry +15%; a plain screen's is the dearest built-in entry +15%. Slow, for
-// every screen, is the built-in's dearest slow frame +15% (most built-in screens are static: their own slow would be ~0 and
-// forbid any animation the format allows).
+// entry is the built-in's same engine screen's entry +15%; a plain screen's is the dearest built-in entry +15%. Avg, for
+// every screen, is the dearest built-in avg +15% (the gated figure for animation). Slow, the dearest built-in slow +15%, is
+// reported only: it is not judged.
 inline Budget budget(const v2theme::Theme& builtin, int engine, uint8_t palette) {
-    uint32_t maxEntry = 0, maxSlow = 0, own = 0;
+    uint32_t maxEntry = 0, maxSlow = 0, maxAvg = 0, own = 0;
     const int ownScreen = engine >= 0 ? builtin.screenFor((v2theme::ScreenKind)engine) : -1;
     for (int s = 0; s < builtin.nScreens; ++s) {
         const Cost c = run(builtin, builtin, s, palette);
         if (c.entry > maxEntry) maxEntry = c.entry;
         if (c.slow > maxSlow) maxSlow = c.slow;
+        if (c.avg > maxAvg) maxAvg = c.avg;
         if (s == ownScreen) own = c.entry;
     }
     const uint32_t e = ownScreen >= 0 ? own : maxEntry;
-    return Budget{(uint32_t)((uint64_t)e * BUDGET_PCT / 100), (uint32_t)((uint64_t)maxSlow * BUDGET_PCT / 100)};
+    return Budget{(uint32_t)((uint64_t)e * BUDGET_PCT / 100), (uint32_t)((uint64_t)maxAvg * BUDGET_PCT / 100),
+                  (uint32_t)((uint64_t)maxSlow * BUDGET_PCT / 100)};
 }
 
 inline Status judge(const Cost& c, const Budget& b) {
-    if (c.entry > b.entry || c.slow > b.slow) return RED;
-    const uint64_t ae = (uint64_t)b.entry * AMBER_PCT / 100, as = (uint64_t)b.slow * AMBER_PCT / 100;
-    if (c.entry > ae || c.slow > as) return AMBER;
+    if (c.entry > b.entry || c.avg > b.avg) return RED;
+    const uint64_t ae = (uint64_t)b.entry * AMBER_PCT / 100, aa = (uint64_t)b.avg * AMBER_PCT / 100;
+    if (c.entry > ae || c.avg > aa) return AMBER;
     return GREEN;
 }
 

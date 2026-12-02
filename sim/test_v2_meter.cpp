@@ -11,7 +11,7 @@ static int fails = 0, checks = 0;
 static void expect(bool c, const std::string& m) { ++checks; if (!c) { ++fails; printf("  FAIL %s\n", m.c_str()); } else printf("  ok   %s\n", m.c_str()); }
 
 static Theme builtin;
-static void dump() { for (int s = 0; s < builtin.nScreens; ++s) { const v2meter::Cost c = v2meter::run(builtin, builtin, s, 0); printf("  screen %2d %-10s engine %2d entry %7u slow %7u\n", s, builtin.screens[s].id, builtin.wraps(s), c.entry, c.slow); } }
+static void dump() { for (int s = 0; s < builtin.nScreens; ++s) { const v2meter::Cost c = v2meter::run(builtin, builtin, s, 0); printf("  screen %2d %-10s engine %2d entry %7u slow %7u avg %7u\n", s, builtin.screens[s].id, builtin.wraps(s), c.entry, c.slow, c.avg); } }
 
 int main() {
     static char scratch[v2lim::MAX_SCREEN_FILE];
@@ -22,7 +22,7 @@ int main() {
     bool det = true, nonzero = true;
     for (int s = 0; s < builtin.nScreens; ++s) {
         const v2meter::Cost a = v2meter::run(builtin, builtin, s, 0), b = v2meter::run(builtin, builtin, s, 0);
-        if (a.entry != b.entry || a.slow != b.slow) { det = false; printf("  screen %d: %u/%u vs %u/%u\n", s, a.entry, a.slow, b.entry, b.slow); }
+        if (a.entry != b.entry || a.slow != b.slow || a.avg != b.avg) { det = false; printf("  screen %d: %u/%u vs %u/%u\n", s, a.entry, a.slow, b.entry, b.slow); }
         if (a.entry == 0) nonzero = false;
     }
     expect(det, "meter_deterministic: two runs equal on every built-in screen");
@@ -86,6 +86,30 @@ int main() {
         expect(b.slow == (uint32_t)((uint64_t)ms * 115 / 100), "plain_screen_uses_ceiling: slow = max built-in slow x 115 / 100");
     }
 
+    // avg: the mean of frames 1..end that composed something.
+    {
+        const int sc = builtin.screenFor(C_SCAN);
+        const v2meter::Cost c = v2meter::run(builtin, builtin, sc, 0);
+        expect(c.avg > 0 && c.avg <= c.slow, "meter_avg_mean: built-in Scan avg > 0 and <= slow");
+        const v2meter::Budget b = v2meter::budget(builtin, C_SCAN, 0);
+        uint32_t ma = 0;
+        for (int s = 0; s < builtin.nScreens; ++s) { const uint32_t a = v2meter::run(builtin, builtin, s, 0).avg; if (a > ma) ma = a; }
+        expect(b.avg == (uint32_t)((uint64_t)ma * 115 / 100), "meter_avg_budget: avg = dearest built-in avg x 115 / 100");
+        const v2meter::Budget p = v2meter::budget(builtin, -1, 0);
+        expect(p.avg == b.avg, "meter_avg_budget: the same for every screen");
+
+        std::unique_ptr<Theme> h(new Theme(builtin));
+        h->screens[0].n = 0;
+        const v2meter::Cost z = v2meter::run(*h, builtin, 0, 0);
+        printf("  static %u/%u/%u\n", z.entry, z.slow, z.avg);
+        expect(z.avg == 0, "meter_static_avg_zero: a screen with no blocks and no animation has avg 0");
+        expect(v2meter::judge(z, p) == v2meter::GREEN, "meter_static_avg_zero: judged on entry only (GREEN)");
+
+        const uint32_t big = 4000000000u;
+        expect(v2meter::judge(v2meter::Cost{b.entry, 0, b.avg + 1}, b) == v2meter::RED, "meter_avg_gates: avg over budget is RED");
+        expect(v2meter::judge(v2meter::Cost{b.entry * 90 / 100 - 1, big, b.avg * 90 / 100 - 1}, b) == v2meter::GREEN, "meter_avg_gates: slow is not gated");
+    }
+
     // weights_floor: a block never costs less than the background it covers.
     {
         bool ok = true;
@@ -95,12 +119,14 @@ int main() {
 
     // judge: the three bands.
     {
-        const v2meter::Budget b{1000, 1000};
-        expect(v2meter::judge({900, 0}, b) == v2meter::GREEN, "judge: 900/1000 is green");
-        expect(v2meter::judge({901, 0}, b) == v2meter::AMBER, "judge: over 90% is amber");
-        expect(v2meter::judge({1000, 0}, b) == v2meter::AMBER, "judge: at the budget is amber");
-        expect(v2meter::judge({1001, 0}, b) == v2meter::RED, "judge: over the budget is red");
-        expect(v2meter::judge({0, 1001}, b) == v2meter::RED, "judge: a slow frame over its budget is red");
+        const v2meter::Budget b{1000, 1000, 1000};
+        expect(v2meter::judge({900, 0, 0}, b) == v2meter::GREEN, "judge: 900/1000 is green");
+        expect(v2meter::judge({901, 0, 0}, b) == v2meter::AMBER, "judge: over 90% is amber");
+        expect(v2meter::judge({1000, 0, 0}, b) == v2meter::AMBER, "judge: at the budget is amber");
+        expect(v2meter::judge({1001, 0, 0}, b) == v2meter::RED, "judge: over the budget is red");
+        expect(v2meter::judge({0, 1001, 0}, b) == v2meter::GREEN, "judge: slow alone is not gated");
+        expect(v2meter::judge({0, 0, 901}, b) == v2meter::AMBER, "judge: avg over 90% is amber");
+        expect(v2meter::judge({0, 0, 1001}, b) == v2meter::RED, "judge: avg over the budget is red");
     }
 
     printf("%d checks, %d failed\n", checks, fails);

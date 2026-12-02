@@ -2,3 +2,4 @@
 // block = 1000, the median of 7 repeats. The checked-in file is the record. A type the built-in does not use has the largest.
 constexpr uint16_t kWeight[B_TOUCHPAD + 1] = {0, 1000, 257, 6122, 333, 166, 540, 166, 363, 1257, 319, 166, 166, 6122, 206, 166};
 constexpr uint16_t kWeightBg = 166;
+constexpr uint16_t kWeightFrame = 0;   // per frame that composed anything; 0 until validation shows partial frames need it

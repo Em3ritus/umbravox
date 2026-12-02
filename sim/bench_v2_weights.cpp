@@ -134,7 +134,8 @@ int main(int argc, char** argv) {
                "// block = 1000, the median of %d repeats. The checked-in file is the record. A type the built-in does not use has the largest.\n", REPEATS);
     fprintf(f, "constexpr uint16_t kWeight[B_TOUCHPAD + 1] = {");
     for (int ty = 0; ty < N; ++ty) fprintf(f, "%s%u", ty ? ", " : "", w[ty]);
-    fprintf(f, "};\nconstexpr uint16_t kWeightBg = %u;\n", wbg);
+    fprintf(f, "};\nconstexpr uint16_t kWeightBg = %u;\n"
+               "constexpr uint16_t kWeightFrame = 0;   // per frame that composed anything; 0 until validation shows partial frames need it\n", wbg);
     fclose(f);
     printf("wrote %s\n", out);
     return 0;
