@@ -33,7 +33,7 @@ sheet: $(BIN)
 	./$(BIN) sheet.png --sheet 6
 
 clean:
-	rm -f $(BIN) ws_preview_png v2_goldens v2_areas $(TESTS) sdcmd_console snd_check bench_draw bench_art *.png
+	rm -f $(BIN) ws_preview_png v2_goldens v2_areas v2_features $(TESTS) sdcmd_console snd_check bench_draw bench_art *.png
 
 # The host tests each carry their own main(), so each links as its own
 # binary. They are listed explicitly rather than globbed: a test that stops
@@ -115,9 +115,9 @@ test_v2_scan_draw: test_v2_scan_draw.cpp scan_fixture.h ../ui/v2/scan_blocks.h $
 test_v2_picker: test_v2_picker.cpp scan_fixture.h ../ui/v2/picker.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/builtin_theme.inc $(ENGINE_HDR) $(PAL_DEPS) ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_picker.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-# ui/v2 is integer-only: the ESP32-C5 has no FPU.
+# ui/v2 is integer-only: the ESP32-C5 has no FPU. meter.h is host and wasm only (never compiled into the firmware): its Features are doubles.
 v2-nofloat-check:
-	@! grep -nE '\b(float|double)\b|<cmath>|math\.h' ../ui/v2/*.h ../ui/v2/*.cpp
+	@! grep -nE '\b(float|double)\b|<cmath>|math\.h' $(filter-out ../ui/v2/meter.h,$(wildcard ../ui/v2/*.h ../ui/v2/*.cpp))
 
 test_v2_meter: test_v2_meter.cpp ../ui/v2/meter.h ../ui/v2/meter_weights.inc ../ui/v2/loop.h ../ui/v2/view.h v2_samples.h ../ui/v2/frame.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc
 	$(CXX) $(CXXFLAGS) -o $@ test_v2_meter.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
@@ -146,6 +146,9 @@ V2_FRAME_SRC = $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS)
 # Calibration helper (tools/v2calib.py): the start screen's block areas of a theme folder, through the strict loader.
 v2_areas: v2_areas.cpp ../ui/v2/meter.h ../ui/v2/meter_weights.inc ../ui/v2/loop.h ../ui/v2/view.h v2_samples.h ../ui/v2/runner.h ../ui/v2/draw.h ../ui/v2/builtin.h ../ui/v2/theme.h ../ui/v2/limits.h $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) $(ENGINE_HDR) $(wildcard *_fixture.h)
 	$(CXX) $(CXXFLAGS) -o $@ v2_areas.cpp $(V2_FRAME_SRC) -lm
+
+v2_features: v2_features.cpp ../ui/v2/meter.h ../ui/v2/meter_weights.inc ../ui/v2/loop.h ../ui/v2/view.h v2_samples.h ../ui/v2/runner.h ../ui/v2/draw.h ../ui/v2/builtin.h ../ui/v2/theme.h ../ui/v2/limits.h $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) $(ENGINE_HDR) $(wildcard *_fixture.h)
+	$(CXX) $(CXXFLAGS) -o $@ v2_features.cpp $(V2_FRAME_SRC) -lm
 
 test_v2_example: test_v2_example.cpp $(V2_FRAME_DEPS) $(wildcard ../docs/v2/examples/blocks-demo/*.json ../docs/v2/examples/blocks-demo/*/*.json ../docs/v2/examples/blank/*.json ../docs/v2/examples/blank/*/*.json)
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_example.cpp $(V2_FRAME_SRC) -lm
@@ -499,7 +502,7 @@ ble-library-check:
 bootprobe-check:
 	@python3 -B -m unittest discover -s ../tools/tests -p test_bootprobe.py
 
-v2calib-check: v2_areas
+v2calib-check: v2_areas v2_features
 	@python3 -B -m unittest discover -s ../tools/tests -p test_v2calib.py
 	@python3 -B -m unittest discover -s ../tools/tests -p test_meterprobe_v2.py
 	@python3 -B -m unittest discover -s ../tools/tests -p test_meterfit_v2.py

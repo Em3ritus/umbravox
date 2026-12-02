@@ -2,7 +2,8 @@
 // The v2 meter (Designer 2.0): what a screen of a 2.0 theme costs through the runner's loop (ui/v2/loop.h, the one copy the
 // benches share), relative to the built-in theme's own cost. The gate is relative: both budgets are the built-in theme's cost
 // +15%, so it needs no board calibration. The cost unit is composed pixels weighted per block type (meter_weights.inc, from
-// `make -C sim bench`: host ns per pixel, a text pixel = 1000), not milliseconds. Integer only.
+// `make -C sim bench`: host ns per pixel, a text pixel = 1000), not milliseconds. The cost is the dot product of a frame's counts
+// (Features) with the weights (Weights); the counts are doubles (host/wasm only, so v2-nofloat-check skips this file).
 #pragma once
 #include "loop.h"
 #include "../../sim/v2_samples.h"
@@ -80,42 +81,90 @@ inline uint16_t blockWeight(const v2theme::Block& b, const uint16_t* w1 = kWeigh
     return (b.scale >= 2 && !b.fit) ? w2[b.type] : w1[b.type];
 }
 
-// The pass term of a frame in meter units (microseconds): kWeightPass per compose call plus kPass[type] per block per call
-// that touches it.
-inline uint64_t passCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen) {
-    const v2theme::Screen& sc = t.screens[screen];
-    uint32_t touch[v2lim::MAX_BLOCKS_PER_SCREEN] = {};   // a screen has at most this many blocks (the loader's limit)
-    const uint32_t calls = passes(sh, t, screen, touch);
-    uint64_t pass = (uint64_t)kWeightPass * calls;
-    for (int k = 0; k < sc.n; ++k) pass += (uint64_t)kPass[t.blocks[sc.first + k].type] * touch[k];
-    return pass;
-}
+}  // namespace detail
 
-// The pixel part of a frame (everything but the pass term), in thousandths of a meter unit (frameCost divides by 1000).
-inline uint64_t pixelCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen, const v2theme::Rect16* ink = nullptr) {
+// The counts behind a frame's cost (the meter is their dot product with the weights, dot1000). px1/px2 are pixels charged at
+// kWeight / kWeightX2 (a block of scale >= 2 that is not "fit"); a text-like block's bg box pixels count in bgPx, as does the
+// composed area. `touch` is per block type the sum of the compose calls that touch a block of that type. Sums of frames are
+// plain additions; runFeatures averages them.
+struct Features {
+    double bgPx = 0, frames = 0, passes = 0;
+    double px1[B_TOUCHPAD + 1] = {}, px2[B_TOUCHPAD + 1] = {}, touch[B_TOUCHPAD + 1] = {};
+};
+
+// Copies of the six weight tables (meter_weights.inc), so a fit or a test can give them other values.
+struct Weights {
+    uint16_t w1[B_TOUCHPAD + 1], w2[B_TOUCHPAD + 1], bg, frame;
+    uint32_t pass, kpass[B_TOUCHPAD + 1];
+    static Weights current() {
+        Weights w;
+        for (int i = 0; i <= B_TOUCHPAD; ++i) { w.w1[i] = kWeight[i]; w.w2[i] = kWeightX2[i]; w.kpass[i] = kPass[i]; }
+        w.bg = kWeightBg; w.frame = kWeightFrame; w.pass = kWeightPass;
+        return w;
+    }
+};
+
+namespace detail {
+
+// Adds one frame's counts for the screen (frames += 1 when it composed anything). `fit` blocks count at scale 1 (blockWeight).
+inline void frameFeatures(const v2loop::Shape& sh, const v2theme::Theme& t, int screen, const v2theme::Rect16* ink, Features& add) {
     uieng::Rect rows{0, sh.y0, v2loop::W, sh.y1 - sh.y0};
     const uieng::Rect* rg = sh.n ? sh.r : &rows;
     const int n = sh.n ? sh.n : (sh.y1 > sh.y0 ? 1 : 0);
     const v2theme::Screen& sc = t.screens[screen];
-    uint64_t sum = 0;
     for (int i = 0; i < n; ++i) {
         const uieng::Rect g = rg[i];
         if (g.w <= 0 || g.h <= 0) continue;
-        sum += (uint64_t)g.w * (uint64_t)g.h * kWeightBg;
+        add.bgPx += (double)((uint64_t)g.w * (uint64_t)g.h);
         for (int k = 0; k < sc.n; ++k) {
             const v2theme::Block& b = t.blocks[sc.first + k];
+            double* px = (b.scale >= 2 && !b.fit) ? add.px2 : add.px1;
             if (ink && textLike(b)) {
-                sum += overlap(g, ink[k]) * blockWeight(b);
-                if (b.bg.kind) sum += overlap(g, b.r) * kWeightBg;
-            } else sum += overlap(g, b.r) * blockWeight(b);
+                px[b.type] += (double)overlap(g, ink[k]);
+                if (b.bg.kind) add.bgPx += (double)overlap(g, b.r);
+            } else px[b.type] += (double)overlap(g, b.r);
         }
     }
-    if (n > 0) sum += (uint64_t)kWeightFrame * 1000;   // once per frame that composed anything (0 until validation says partial frames need it)
-    return sum;
+    if (n > 0) add.frames += 1;
+    uint32_t touch[v2lim::MAX_BLOCKS_PER_SCREEN] = {};   // a screen has at most this many blocks (the loader's limit)
+    add.passes += (double)passes(sh, t, screen, touch);
+    for (int k = 0; k < sc.n; ++k) add.touch[t.blocks[sc.first + k].type] += (double)touch[k];
+}
+
+// The pixel part of the cost (everything but the pass term), thousandths of a meter unit.
+inline uint64_t dotPixel1000(const Features& f, const Weights& w) {
+    double s = f.bgPx * w.bg + f.frames * w.frame * 1000.0;
+    for (int i = 0; i <= B_TOUCHPAD; ++i) s += f.px1[i] * w.w1[i] + f.px2[i] * w.w2[i];
+    return (uint64_t)(s + 0.5);
+}
+// The pass term, meter units (microseconds).
+inline uint64_t dotPass(const Features& f, const Weights& w) {
+    double s = f.passes * w.pass;
+    for (int i = 0; i <= B_TOUCHPAD; ++i) s += f.touch[i] * w.kpass[i];
+    return (uint64_t)(s + 0.5);
+}
+// The cost in thousandths of a meter unit: the dot product of the counts with the weights.
+inline uint64_t dot1000(const Features& f, const Weights& w) { return dotPixel1000(f, w) + dotPass(f, w) * 1000; }
+
+// The pass term of a frame in meter units (microseconds): kWeightPass per compose call plus kPass[type] per block per call
+// that touches it.
+inline uint64_t passCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen) {
+    Features f;
+    frameFeatures(sh, t, screen, nullptr, f);
+    return dotPass(f, Weights::current());
+}
+
+// The pixel part of a frame (everything but the pass term), in thousandths of a meter unit (frameCost divides by 1000).
+inline uint64_t pixelCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen, const v2theme::Rect16* ink = nullptr) {
+    Features f;
+    frameFeatures(sh, t, screen, ink, f);
+    return dotPixel1000(f, Weights::current());
 }
 
 inline uint32_t frameCost(const v2loop::Shape& sh, const v2theme::Theme& t, int screen, const v2theme::Rect16* ink = nullptr) {
-    uint64_t sum = pixelCost(sh, t, screen, ink) + passCost(sh, t, screen) * 1000;   // pass cost is in meter units, like kWeightFrame
+    Features f;
+    frameFeatures(sh, t, screen, ink, f);
+    uint64_t sum = dot1000(f, Weights::current());
     sum /= 1000;
     return sum > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)sum;
 }
@@ -158,12 +207,12 @@ inline void liveScene(v2sample::Set& s, int k) {
     s.scan.wifi += n; s.scan.g5 += n; s.scan.ble += n;
 }
 
-// Screen `screen` of `t` (`builtin`: the fallback the runner escapes to) through PASSES presents of the sample scene at
-// pass k = v2sample::demo(palette, 5000 + k * STEP_MS) (Scan moves, clocks tick). A screen that does not exist costs 0.
-inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette,
-                const v2draw::Assets* assets = nullptr, std::vector<v2loop::Shape>* shapesOut = nullptr) {
-    Cost c{0, 0, 0};
-    if (screen < 0 || screen >= t.nScreens) return c;
+namespace detail {
+// The meter's walk of one screen: PASSES presents, the frame shapes, and per present every block's ink rect (frame i's are
+// ink[i * per, (i + 1) * per)). False when the screen does not exist.
+inline bool walk(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette, const v2draw::Assets* assets,
+                 std::vector<v2loop::Shape>& shapes, std::vector<v2theme::Rect16>& inkOut) {
+    if (screen < 0 || screen >= t.nScreens) return false;
     std::unique_ptr<v2run::Runner> r(new v2run::Runner());
     std::unique_ptr<v2sample::Set> set(new v2sample::Set(v2sample::demo(palette)));
     r->begin(&t, &builtin);
@@ -186,19 +235,51 @@ inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int scre
         }
         v2data::Ctx ctx() { return v2sample::ctx(*set, engine); }
     } feed{r.get(), set.get(), palette, engine, &t, screen};
-    const size_t per = (size_t)t.screens[screen].n;
     // Budget 20 strips: a frame finishes in the pass it is presented in (the cost does not depend on the slice size).
     const v2loop::Stats st = v2loop::run(*r, feed, PASSES, v2loop::H / 16);
-    if (shapesOut) *shapesOut = st.shapes;
+    shapes = st.shapes;
+    inkOut = std::move(feed.ink);
+    return true;
+}
+}  // namespace detail
+
+// Screen `screen` of `t` (`builtin`: the fallback the runner escapes to) through PASSES presents of the sample scene at
+// pass k = v2sample::demo(palette, 5000 + k * STEP_MS) (Scan moves, clocks tick). A screen that does not exist costs 0.
+inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette,
+                const v2draw::Assets* assets = nullptr, std::vector<v2loop::Shape>* shapesOut = nullptr) {
+    Cost c{0, 0, 0};
+    std::vector<v2loop::Shape> shapes;
+    std::vector<v2theme::Rect16> ink;
+    if (!detail::walk(t, builtin, screen, palette, assets, shapes, ink)) return c;
+    if (shapesOut) *shapesOut = shapes;
+    const size_t per = (size_t)t.screens[screen].n;
     uint64_t total = 0, frames = 0;
-    for (size_t i = 0; i < st.shapes.size(); ++i) {
-        const uint32_t f = detail::frameCost(st.shapes[i], t, screen, (i + 1) * per <= feed.ink.size() ? feed.ink.data() + i * per : nullptr);
+    for (size_t i = 0; i < shapes.size(); ++i) {
+        const uint32_t f = detail::frameCost(shapes[i], t, screen, (i + 1) * per <= ink.size() ? ink.data() + i * per : nullptr);
         if (i == 0) { c.entry = f; continue; }
         if (f > c.slow) c.slow = f;
         if (f > 0) { total += f; ++frames; }
     }
     c.avg = frames ? (uint32_t)(total / frames) : 0;
     return c;
+}
+
+// The same walk as run(): the features of frames 1..end summed, divided by the number of frames that composed anything (the
+// mean frame run() averages the cost of). Zero when the screen does not exist or nothing composed.
+inline Features runFeatures(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette) {
+    Features sum;
+    std::vector<v2loop::Shape> shapes;
+    std::vector<v2theme::Rect16> ink;
+    if (!detail::walk(t, builtin, screen, palette, nullptr, shapes, ink)) return sum;
+    const size_t per = (size_t)t.screens[screen].n;
+    for (size_t i = 1; i < shapes.size(); ++i)
+        detail::frameFeatures(shapes[i], t, screen, (i + 1) * per <= ink.size() ? ink.data() + i * per : nullptr, sum);
+    const double n = sum.frames;
+    if (n <= 0) return sum;
+    sum.bgPx /= n; sum.passes /= n;
+    for (int i = 0; i <= B_TOUCHPAD; ++i) { sum.px1[i] /= n; sum.px2[i] /= n; sum.touch[i] /= n; }
+    sum.frames = 1;
+    return sum;
 }
 
 // The budget for a screen standing for `engine` (a v2theme::ScreenKind), or -1 for a plain block screen. An engine screen's

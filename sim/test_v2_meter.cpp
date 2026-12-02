@@ -5,7 +5,24 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <cstring>
+#include <cstdlib>
+#include <cmath>
+#include <sys/stat.h>
 using namespace v2theme;
+
+struct Dir { std::string root; };
+static long dsize(void* c, const char* p) { struct stat st; return stat((static_cast<Dir*>(c)->root + "/" + p).c_str(), &st) ? -1 : (long)st.st_size; }
+static long dread(void* c, const char* p, char* b, size_t cap) {
+    FILE* f = fopen((static_cast<Dir*>(c)->root + "/" + p).c_str(), "rb"); if (!f) return -1;
+    size_t n = fread(b, 1, cap + 1, f); fclose(f); return n > cap ? -2 : (long)n;
+}
+static bool loadDir(const std::string& r, Theme& t) {
+    static std::vector<char> sc(v2lim::MAX_SCREEN_FILE); Dir d{r}; Source s{&dread, &d, &dsize}; char why[256];
+    if (!load(s, t, sc.data(), sc.size(), why, sizeof why)) { printf("  %s: %s\n", r.c_str(), why); return false; }
+    return true;
+}
+static int screenIdx(const Theme& t, const char* id) { for (int s = 0; s < t.nScreens; ++s) if (!strcmp(t.screens[s].id, id)) return s; return -1; }
 
 static int fails = 0, checks = 0;
 static void expect(bool c, const std::string& m) { ++checks; if (!c) { ++fails; printf("  FAIL %s\n", m.c_str()); } else printf("  ok   %s\n", m.c_str()); }
@@ -290,6 +307,79 @@ int main() {
         }
         expect(dec, "pass_cost_decomposition: frameCost == pixel part + kWeightPass*calls + sum kPass*touch for every built-in shape");
         expect(anyPass, "pass_cost_decomposition: the built-in shapes pay a nonzero pass term");
+    }
+
+    // Meter features (end-to-end fit task 1): the cost is the dot product of the counts with the weights.
+    {
+        static Theme demo, calx2;
+        // cal-value-x2 is generated (tools/v2calib.py), not checked in: make it in a scratch folder.
+        char tmp[] = "/tmp/v2meterXXXXXX";
+        bool ok = mkdtemp(tmp) != nullptr;
+        if (ok) { const std::string cmd = std::string("python3 -B ../tools/v2calib.py ") + tmp + " >/dev/null"; ok = system(cmd.c_str()) == 0; }
+        ok = ok && loadDir("../docs/v2/examples/blocks-demo", demo) && loadDir(std::string(tmp) + "/cal-value-x2", calx2);
+        expect(ok, "features: example themes load");
+        struct Case { const Theme* t; int screen; const char* name; } cases[] = {
+            {&builtin, screenIdx(builtin, "scan"), "builtin"}, {&demo, ok ? screenIdx(demo, "scan") : -1, "blocks-demo"}, {&calx2, ok ? calx2.start : -1, "cal-value-x2"}};
+        const v2meter::Weights cur = v2meter::Weights::current();
+        for (const Case& c : cases) {
+            bool eq = true; int n = 0;
+            double d = 1e9;
+            if (c.screen >= 0) {
+                std::vector<v2loop::Shape> shapes;
+                const v2meter::Cost cost = v2meter::run(*c.t, builtin, c.screen, 0, nullptr, &shapes);
+                const size_t per = (size_t)c.t->screens[c.screen].n;
+                (void)per;
+                for (size_t i = 0; i < shapes.size(); ++i) {
+                    v2meter::Features f;
+                    v2meter::detail::frameFeatures(shapes[i], *c.t, c.screen, nullptr, f);
+                    const uint32_t want = v2meter::detail::frameCost(shapes[i], *c.t, c.screen, nullptr);
+                    if (want != v2meter::detail::dot1000(f, cur) / 1000) { eq = false; ++n; }
+                }
+                const v2meter::Features rf = v2meter::runFeatures(*c.t, builtin, c.screen, 0);
+                d = std::fabs((double)(v2meter::detail::dot1000(rf, cur) / 1000) - (double)cost.avg);
+                printf("  %s: run avg %u, features avg %llu\n", c.name, cost.avg, (unsigned long long)(v2meter::detail::dot1000(rf, cur) / 1000));
+            }
+            expect(c.screen >= 0 && eq, std::string("features_dot_is_frame_cost: ") + c.name);
+            expect(d <= 1, std::string("run_features_avg: ") + c.name);
+        }
+        { const std::string cmd = std::string("rm -rf ") + tmp; if (system(cmd.c_str())) {} }
+        // features_dot_is_frame_cost also with ink (the entry frame's text-like blocks pay their label extent).
+        {
+            std::vector<v2loop::Shape> shapes;
+            const int sc = screenIdx(builtin, "scan");
+            v2meter::run(builtin, builtin, sc, 0, nullptr, &shapes);
+            std::vector<v2theme::Rect16> ink;
+            for (int k = 0; k < builtin.screens[sc].n; ++k) { v2theme::Rect16 q = builtin.blocks[builtin.screens[sc].first + k].r; q.w = (uint16_t)(q.w / 2 + 1); ink.push_back(q); }
+            v2meter::Features f;
+            v2meter::detail::frameFeatures(shapes[0], builtin, sc, ink.data(), f);
+            expect(v2meter::detail::frameCost(shapes[0], builtin, sc, ink.data()) == v2meter::detail::dot1000(f, cur) / 1000, "features_dot_is_frame_cost: with ink");
+        }
+        // features_scale_split
+        {
+            std::unique_ptr<Theme> h(new Theme(builtin));
+            const int sc = screenIdx(*h, "scan");
+            Block& b = h->blocks[h->screens[sc].first];
+            b.type = B_TEXT; b.scale = 2; b.fit = 0; b.r = Rect16{0, 0, 40, 20};
+            v2loop::Shape sh; sh.y0 = 0; sh.y1 = 16;
+            v2meter::Features f;
+            v2meter::detail::frameFeatures(sh, *h, sc, nullptr, f);
+            const double a2 = f.px2[B_TEXT];
+            b.fit = 1;
+            v2meter::Features g;
+            v2meter::detail::frameFeatures(sh, *h, sc, nullptr, g);
+            expect(a2 >= 40 * 16 && g.px2[B_TEXT] == a2 - 40 * 16 && g.px1[B_TEXT] == f.px1[B_TEXT] + 40 * 16, "features_scale_split: scale 2 and not fit counts in px2, fit in px1");
+        }
+        // weights_are_parameters
+        {
+            v2meter::Features f;
+            f.px1[B_TEXT] = 1000; f.px2[B_TEXT] = 500; f.bgPx = 700; f.frames = 1; f.passes = 3; f.touch[B_TEXT] = 2;
+            v2meter::Weights w = cur, w2 = cur;
+            w2.w1[B_TEXT] = (uint16_t)(2 * w.w1[B_TEXT]);
+            const uint64_t d = v2meter::detail::dot1000(f, w2) - v2meter::detail::dot1000(f, w);
+            expect(d == (uint64_t)1000 * w.w1[B_TEXT], "weights_are_parameters: doubling w1[B_TEXT] changes the cost by px1[B_TEXT] * w1");
+            f.px1[B_TEXT] = 0;
+            expect(v2meter::detail::dot1000(f, w2) == v2meter::detail::dot1000(f, w), "weights_are_parameters: with px1[B_TEXT] = 0 it changes nothing");
+        }
     }
 
     printf("%d checks, %d failed\n", checks, fails);
