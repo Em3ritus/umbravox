@@ -1,0 +1,11 @@
+{
+  "bg": "panel",
+  "blocks": [
+    {"type": "text", "rect": [0, 0, 480, 44], "text": "ABOUT BLOCKS DEMO", "ink": "bright", "fit": 2, "bg": "void"},
+    {"type": "text", "rect": [40, 70, 400, 20], "text": "A THEME MADE OF BLOCKS", "ink": "dim"},
+    {"type": "value", "rect": [40, 110, 400, 40], "source": "gps.fix", "template": "GPS {}", "scale": 2},
+    {"type": "value", "rect": [40, 160, 400, 40], "source": "rec.state", "template": "RECORDER {}", "scale": 2},
+    {"type": "button", "rect": [0, 276, 240, 44], "label": "SCAN", "fit": 2, "bg": "edge", "pressed": {"bg": "witch"}, "on_tap": "go:scan"},
+    {"type": "button", "rect": [240, 276, 240, 44], "label": "BACK", "fit": 2, "bg": "edge", "pressed": {"bg": "witch"}, "on_tap": "back"}
+  ]
+}

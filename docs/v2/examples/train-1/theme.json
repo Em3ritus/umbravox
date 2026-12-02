@@ -1,0 +1,25 @@
+{
+  "format": 2,
+  "board": "waveshare35",
+  "name": "TRAIN 1",
+  "author": "Em3ritus",
+  "start": "scan",
+  "sets": [
+    "bars"
+  ],
+  "screens": [
+    "scan",
+    "domain",
+    "codex",
+    "menu",
+    "mesh",
+    "omens",
+    "echoes",
+    "attune",
+    "aspect",
+    "detail",
+    "files",
+    "about",
+    "themes"
+  ]
+}

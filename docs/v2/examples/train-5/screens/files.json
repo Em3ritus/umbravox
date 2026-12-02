@@ -1,0 +1,40 @@
+{
+  "engine": "files",
+  "bg": "void",
+  "blocks": [
+    {"type": "list", "rect": [8, 50, 456, 176], "source": "files.rows", "row_h": 44, "bg": "mix:void,panel,1/3", "ink": "dim",
+     "on_tap": "select", "scrollbar": {"x": -6, "w": 4}, "when": "!files.confirm",
+     "rows": [
+       {"kind": "box", "rect": [0, 0, 456, 43], "ink": "mix:panel,witch,1/3", "when": "selected"},
+       {"kind": "box", "rect": [0, 0, 4, 43], "ink": "witchHi", "when": "selected"},
+       {"kind": "box", "rect": [4, 0, 448, 1], "ink": "edge", "skip_first": true, "when": "!selected"},
+       {"kind": "text", "rect": [12, 8, 436, 7], "field": "title", "ink": "bright", "when": "selected"},
+       {"kind": "text", "rect": [12, 8, 436, 7], "field": "title", "ink": "text", "when": "!selected"},
+       {"kind": "text", "rect": [12, 28, 200, 7], "field": "kind", "ink": "dim"},
+       {"kind": "text", "rect": [250, 28, 198, 7], "field": "size", "ink": "text", "align": "right"},
+       {"kind": "text", "rect": [250, 28, 198, 7], "field": "active", "ink": "red", "before": "size", "gap": 10, "when": "active"}
+     ]},
+    {"type": "button", "rect": [8, 228, 60, 44], "label": "<", "scale": 2, "bg": "panel", "edge": "witch", "ink": "text",
+     "disabled": {"ink": "dim", "edge": "edge"}, "on_tap": "page:prev", "when": "!files.confirm"},
+    {"type": "button", "rect": [72, 228, 60, 44], "label": ">", "scale": 2, "bg": "panel", "edge": "witch", "ink": "text",
+     "disabled": {"ink": "dim", "edge": "edge"}, "on_tap": "page:next", "when": "!files.confirm"},
+    {"type": "button", "rect": [136, 228, 220, 44], "bg": "panel", "edge": "edgeLit", "on_tap": "files.refresh", "when": "!files.confirm"},
+    {"type": "value", "rect": [137, 236, 218, 8], "source": "files.status", "ink": "bright", "text_y": 0, "when": "!files.confirm"},
+    {"type": "value", "rect": [137, 254, 218, 8], "source": "files.range", "ink": "dim", "tones": {"warn": "dim"}, "text_y": 0, "when": "!files.confirm"},
+    {"type": "button", "rect": [360, 228, 112, 44], "bg": "mix:panel,red,1/6", "edge": "red",
+     "disabled": {"bg": "mix:panel,void,1/3", "edge": "edge"}, "on_tap": "files.delete", "when": "!files.confirm"},
+    {"type": "value", "rect": [361, 243, 110, 14], "source": "files.delete", "scale": 2, "text_y": 0, "ink": "bright",
+     "tones": {"alert": "red", "off": "edge"}, "when": "!files.confirm"},
+
+    {"type": "group", "rect": [8, 50, 464, 176], "bg": "mix:void,panel,1/3", "when": "files.confirm", "blocks": [
+      {"type": "text", "rect": [8, 16, 448, 16], "text": "DELETE THIS FILE?", "scale": 2, "text_y": 0, "ink": "red"},
+      {"type": "para", "rect": [8, 52, 448, 24], "source": "files.confirm_name", "line_h": 12, "lines": 2, "align": "center", "ink": "bright"},
+      {"type": "value", "rect": [8, 96, 448, 8], "source": "files.confirm_size", "text_y": 0, "ink": "dim"}
+    ]},
+    {"type": "button", "rect": [8, 228, 228, 44], "bg": "mix:panel,red,1/6", "edge": "red", "label": "YES", "scale": 2, "ink": "red",
+     "on_tap": "files.yes", "when": "files.confirm"},
+    {"type": "button", "rect": [244, 228, 228, 44], "bg": "mix:panel,witch,1/2", "edge": "witchHi", "label": "NO", "scale": 2, "ink": "bright",
+     "on_tap": "files.no", "when": "files.confirm"},
+    {"include": "bars"}
+  ]
+}

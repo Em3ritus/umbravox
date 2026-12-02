@@ -506,6 +506,7 @@ v2calib-check: v2_areas v2_features
 	@python3 -B -m unittest discover -s ../tools/tests -p test_v2calib.py
 	@python3 -B -m unittest discover -s ../tools/tests -p test_meterprobe_v2.py
 	@python3 -B -m unittest discover -s ../tools/tests -p test_meterfit_v2.py
+	@python3 -B -m unittest discover -s ../tools/tests -p test_train_themes.py
 
 sdpull-check:
 	@python3 -B -m unittest discover -s ../tools/tests -p test_sdpull.py
