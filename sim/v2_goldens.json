@@ -11,7 +11,7 @@
 "menu":{"fnv":"2fc947b0","entry":131674,"slow":0,"avg":0,"status":"green"},
 "mesh":{"fnv":"2eac5b30","entry":162310,"slow":0,"avg":0,"status":"green"},
 "omens":{"fnv":"6abab9c0","entry":103837,"slow":0,"avg":0,"status":"green"},
-"scan":{"fnv":"38c810dd","entry":165531,"slow":50642,"avg":21075,"status":"green"},
+"scan":{"fnv":"38c810dd","entry":171598,"slow":60179,"avg":28515,"status":"green"},
 "themes":{"fnv":"085ff1fb","entry":81633,"slow":0,"avg":0,"status":"green"}
 },
 "builtin":{
@@ -25,7 +25,7 @@
 "menu":{"fnv":"40b35e90","entry":154296,"slow":0,"avg":0,"status":"green"},
 "mesh":{"fnv":"71cf0309","entry":186018,"slow":0,"avg":0,"status":"green"},
 "omens":{"fnv":"118215c9","entry":122364,"slow":0,"avg":0,"status":"green"},
-"scan":{"fnv":"823f096f","entry":216332,"slow":67220,"avg":35893,"status":"green"},
+"scan":{"fnv":"823f096f","entry":216304,"slow":78820,"avg":43826,"status":"green"},
 "themes":{"fnv":"de1940e6","entry":105341,"slow":0,"avg":0,"status":"green"}
 }
 }}
