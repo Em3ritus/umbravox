@@ -5,6 +5,7 @@
     python3 tools/v2calib.py THEMES
     ... tools/meterprobe_v2.py ... --themes THEMES --out cal.csv
     python3 tools/meterfit_v2.py cal.csv --areas THEMES --out ui/v2/meter_weights.inc
+    python3 tools/meterfit_v2.py cal.csv --areas THEMES --e2e --live LIVE.csv --features FEATS_DIR --out ui/v2/meter_weights.inc
 
 Per theme the median compose_us of each run, then the median of those run medians. The model is the meter's own, additive:
 w_bg = us_empty / (W*H); w_t = (us_t - us_empty) / area_t, in ns per pixel, then scaled so text = 1000. The 44x44 tap-hook
@@ -29,6 +30,14 @@ clamp to 0 and are listed). A CSV with no rect rows writes kWeightPass 0 and kPa
 A type with no cal-<type> folder under --areas cannot be measured and gets the largest measured weight. Exit 2, nothing
 written, when: fewer than 2 runs for a theme, a theme with no rows, run medians spreading over 10% of their median, a
 negative weight, or no usable text weight. --max-spread FRACTION (default 0.10) sets the run-median spread limit.
+
+--e2e (docs/superpowers/specs/2026-12-02-meter-end-to-end-fit-design.md): one scipy NNLS solves bg, frame, pass, kWeight, kWeightX2
+and kPass together over the cal rows (full, band and rect-difference rows) and the live rows (--live: the probe CSV of live
+themes, one row per frame; a theme's target is the median over runs of each run's mean compose_us, >= 2 runs, spread limit
+--max-spread, 0.12 unless given). FEATS_DIR holds live.csv, full.csv, band.csv from sim/v2_features, one row per theme. Each row
+is divided by its target (relative error), the cal group and the live group carry half the weight each. A column no row touches
+keeps the value in the current ui/v2/meter_weights.inc and is listed. Refused: a fitted value over its type, a non-positive
+target, a missing or duplicate features row.
 """
 import argparse
 import csv
@@ -44,6 +53,9 @@ TYPES = ["text", "value", "picture", "button", "group", "count", "badge", "chann
 MAX_SPREAD = 0.10
 MIN_RUNS = 2
 MIN_COVER = 0.9      # a calibration frame must repaint at least this much of the panel (V2REDRAW)
+US_PER_UNIT = 0.22   # one meter unit in microseconds (ui/v2/meter.h)
+PANEL_PX = 480 * 320
+COLS = (["bg", "frame", "pass"] + ["w1_" + t for t in TYPES] + ["w2_" + t for t in TYPES] + ["kp_" + t for t in TYPES])
 
 
 class Refused(Exception):
@@ -269,19 +281,202 @@ def render(w, wbg, today, notes=None, frame=0, wpass=0, kpass=None, wx2=None):
             % (today, extra, ", ".join(str(x) for x in w), ", ".join(str(x) for x in (wx2 or w)), wbg, frame, wpass, ", ".join(str(x) for x in kpass) if kpass else "0"))
 
 
+def feature_row(f):
+    """A v2_features row (dict, floats) -> its COLS vector. Pixel columns are divided by 1000: a pixel costs w/1000 units."""
+    return ([f["bg_px"] / 1000.0, f["frame"], f["passes"]] + [f["px1_" + t] / 1000.0 for t in TYPES]
+            + [f["px2_" + t] / 1000.0 for t in TYPES] + [f["touch_" + t] for t in TYPES])
+
+
+def read_features(path):
+    """{theme: row dict of floats} from a v2_features CSV; a repeated theme key is refused."""
+    out = {}
+    with open(path, newline="") as fh:
+        for r in csv.DictReader(fh):
+            th = r["theme"]
+            if th in out:
+                raise Refused("%s: duplicate theme %s (one row per theme)" % (path, th))
+            out[th] = {k: (v if k == "theme" else float(v)) for k, v in r.items()}
+    return out
+
+
+def _need(feats, theme, what):
+    if theme not in feats:
+        raise Refused("%s: no %s features row" % (theme, what))
+    return feature_row(feats[theme])
+
+
+def cal_rows(rows, feats_full, feats_band, max_spread=MAX_SPREAD, panel_px=PANEL_PX):
+    """[(name, x, target units)] from the cal themes' timings (live rows skipped): per theme the full row and each band row
+    (median of run medians), and per rect pair one difference row (us8 - us1 against the passes and touch differences only)."""
+    rows = [r for r in rows if not r.get("live")]
+    themes = []
+    for r in rows:
+        if r["theme"] not in themes:
+            themes.append(r["theme"])
+    out = []
+    for th in themes:
+        if any(r["theme"] == th and r["parts"] == 0 and r["band"] == 0 for r in rows):
+            x = _need(feats_full, th, "full")
+            us = run_medians(rows, th, int(MIN_COVER * panel_px), max_spread=max_spread)
+            out.append((th + "/full", x, us / US_PER_UNIT))
+        if has_band(rows, th):
+            brows = max(r["band"] for r in rows if r["theme"] == th and r["parts"] == 0)
+            x = _need(feats_band, th, "band")
+            us = run_medians(rows, th, int(MIN_COVER * brows * 480), brows, max_spread=max_spread)
+            out.append((th + "/band", x, us / US_PER_UNIT))
+        if not th.endswith("-x2"):
+            a, b = rect_run(rows, th, 1, max_spread), rect_run(rows, th, 8, max_spread)
+            if a and b:
+                x = [0.0] * len(COLS)
+                x[COLS.index("pass")] = b[1] - a[1]
+                t = cal_type(th)
+                if t in TYPES:
+                    x[COLS.index("kp_" + t)] = b[2] - a[2]
+                out.append((th + "/rect", x, (b[0] - a[0]) / US_PER_UNIT))
+    return out
+
+
+def live_rows(rows, feats, max_spread=0.12):
+    """[(name, x, target units)] per live theme: the median over runs of each run's mean compose_us (>= 2 runs)."""
+    runs = {}
+    for r in rows:
+        if r.get("live"):
+            runs.setdefault(r["theme"], {}).setdefault(r["run"], []).append(r["compose_us"])
+    out = []
+    for th, rr in runs.items():
+        if len(rr) < MIN_RUNS:
+            raise Refused("%s: %d live run(s), needs at least %d" % (th, len(rr), MIN_RUNS))
+        means = [statistics.mean(v) for v in rr.values()]
+        m = statistics.median(means)
+        if m <= 0 or (max(means) - min(means)) > max_spread * m:
+            raise Refused("%s: live run means %s spread over %d%% of their median (--max-spread FRACTION allows more)" % (th, [round(v) for v in means], round(max_spread * 100)))
+        out.append((th, _need(feats, th, "live"), m / US_PER_UNIT))
+    return out
+
+
+def _limit(col):
+    return 2 ** 32 - 1 if col == "pass" or col.startswith("kp_") else 65535
+
+
+def e2e_fit(cal, live, today):
+    """(weights {col: int}, report [str]). One NNLS over the cal rows and the live rows, each row relative to its target, each
+    group carrying half the weight. Columns no row touches keep today[col]."""
+    import numpy as np
+    from scipy.optimize import nnls
+    rows = [("cal", n, x, t) for n, x, t in cal] + [("live", n, x, t) for n, x, t in live]
+    if not rows:
+        raise Refused("no rows to fit")
+    for g, n, x, t in rows:
+        if not t > 0:
+            raise Refused("%s: target %.1f units is not positive (noise or a wrong count)" % (n, t))
+    X = np.array([r[2] for r in rows], dtype=float)
+    y = np.array([r[3] for r in rows], dtype=float)
+    groups = [g for g in ("cal", "live") if any(r[0] == g for r in rows)]
+    scale = np.array([np.sqrt(1.0 / len(groups) / sum(1 for q in rows if q[0] == r[0])) for r in rows])
+    used = [i for i in range(len(COLS)) if np.any(X[:, i] != 0)]
+    A = (X[:, used] / y[:, None]) * scale[:, None]
+    sol, _ = nnls(A, np.ones(len(rows)) * scale, maxiter=50 * len(COLS))
+    w, report = {}, []
+    for c in COLS:
+        w[c] = int(today[c])
+    for j, i in enumerate(used):
+        c = COLS[i]
+        v = int(round(sol[j]))
+        if v > _limit(c):
+            raise Refused("%s: fitted %.0f exceeds its type (max %d)" % (c, sol[j], _limit(c)))
+        w[c] = v
+    wv = np.array([w[c] for c in COLS], dtype=float)
+    err = {g: [] for g in groups}
+    for g, n, x, t in rows:
+        pred = float(np.dot(x, wv))
+        e = 100.0 * (pred - t) / t
+        err[g].append(abs(e))
+        report.append("%s %s: measured %.0f us, predicted %.0f us (%+.1f%%)" % (g, n, t * US_PER_UNIT, pred * US_PER_UNIT, e))
+    for g in groups:
+        report.append("%s group: mean abs error %.1f%% over %d row(s)" % (g, sum(err[g]) / len(err[g]), len(err[g])))
+    for i, c in enumerate(COLS):
+        if i not in used:
+            report.append("%s: no row touches it, kept today's %d" % (c, w[c]))
+        else:
+            report.append("%s: %d -> %d" % (c, today[c], w[c]))
+    return w, report
+
+
+def read_inc(path):
+    """{col: int} from a meter_weights.inc."""
+    import re
+    text = Path(path).read_text()
+
+    def arr(name):
+        m = re.search(name + r"\[B_TOUCHPAD \+ 1\] = \{([^}]*)\}", text)
+        if not m:
+            raise Refused("%s: no %s" % (path, name))
+        return [int(v) for v in m.group(1).split(",")][1:]
+
+    def one(name):
+        m = re.search(name + r" = (\d+);", text)
+        if not m:
+            raise Refused("%s: no %s" % (path, name))
+        return int(m.group(1))
+    out = {"bg": one("kWeightBg"), "frame": one("kWeightFrame"), "pass": one("kWeightPass")}
+    for pre, name in (("w1_", "kWeight"), ("w2_", "kWeightX2"), ("kp_", "kPass")):
+        for t, v in zip(TYPES, arr(name)):
+            out[pre + t] = v
+    return out
+
+
+def load_rows(path):
+    with open(path, newline="") as fh:
+        return [{"theme": r["theme"], "run": r["run"], "drawn": int(r["drawn"]), "compose_us": int(r["compose_us"]),
+                 "band": int(r.get("band") or 0), "ovl": int(r.get("ovl") or 0),
+                 "parts": int(r.get("parts") or 0), "passes": int(r.get("passes") or 0), "touch": int(r.get("touch") or 0),
+                 "live": int(r.get("live") or 0)}
+                for r in csv.DictReader(fh)]
+
+
+def main_e2e(a):
+    rows = load_rows(a.csv)
+    areas = read_areas(a.areas)
+    fd = Path(a.features)
+    ffull, fband, flive = (read_features(fd / n) for n in ("full.csv", "band.csv", "live.csv"))
+    today = read_inc(ROOT / "ui" / "v2" / "meter_weights.inc")
+    cal = cal_rows(rows, ffull, fband, a.max_spread, areas.get("bg", PANEL_PX))
+    live = live_rows(load_rows(a.live), flive, a.max_spread if a.max_spread_set else 0.12)
+    w, report = e2e_fit(cal, live, today)
+    for line in report:
+        print(line)
+    wx2 = [0] + [w["w2_" + t] for t in TYPES]
+    text = render([0] + [w["w1_" + t] for t in TYPES], w["bg"], datetime.date.today().isoformat(), None, w["frame"], w["pass"],
+                  [0] + [w["kp_" + t] for t in TYPES], wx2)
+    tmp = Path(a.out).with_name(Path(a.out).name + ".tmp")
+    tmp.write_text(text)
+    tmp.replace(a.out)
+    print("wrote %s" % a.out)
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("csv")
     ap.add_argument("--areas", required=True, help="the themes folder v2calib.py wrote")
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-spread", type=float, default=MAX_SPREAD, metavar="FRACTION", help="largest allowed spread of a theme's run medians, as a fraction of their median (default 0.10; raise it for live content such as the radar)")
+    ap.add_argument("--e2e", action="store_true", help="end-to-end NNLS fit over the cal rows and the live rows (needs --live and --features)")
+    ap.add_argument("--live", help="the probe CSV of the live themes (--e2e)")
+    ap.add_argument("--features", help="folder with live.csv, full.csv and band.csv written by sim/v2_features (--e2e)")
     a = ap.parse_args(argv)
+    a.max_spread_set = any(x == "--max-spread" or x.startswith("--max-spread=") for x in argv)
+    if a.e2e:
+        if not a.live or not a.features:
+            print("refused: --e2e needs --live and --features", file=sys.stderr)
+            return 2
+        try:
+            main_e2e(a)
+        except (Refused, OSError, KeyError, IndexError, TypeError, ValueError, csv.Error) as e:
+            print("refused: %s" % e, file=sys.stderr)
+            return 2
+        return 0
     try:
-        with open(a.csv, newline="") as fh:
-            rows = [{"theme": r["theme"], "run": r["run"], "drawn": int(r["drawn"]), "compose_us": int(r["compose_us"]),
-                     "band": int(r.get("band") or 0), "ovl": int(r.get("ovl") or 0),
-                     "parts": int(r.get("parts") or 0), "passes": int(r.get("passes") or 0), "touch": int(r.get("touch") or 0)}
-                    for r in csv.DictReader(fh)]
+        rows = load_rows(a.csv)
         areas = read_areas(a.areas)
         dropped = sum(1 for r in rows if r["theme"].startswith("cal-") and r["band"] == 0 and r["drawn"] < MIN_COVER * areas.get("bg", 0))
         w, wbg, frame, notes, wpass, kpass = fit(rows, areas, a.max_spread)

@@ -462,5 +462,228 @@ class Fit(unittest.TestCase):
                 self.assertFalse(out.exists())
 
 
+# ---- end-to-end NNLS fit -------------------------------------------------------------------------------------------------
+import random
+
+
+def feat(**kw):
+    f = {"theme": "x", "frames": 1, "bg_px": 0, "frame": 0, "passes": 0}
+    for t in TYPES:
+        f["px1_" + t] = f["px2_" + t] = f["touch_" + t] = 0
+    f.update(kw)
+    return f
+
+
+def row(theme, us, run=0, drawn=153600, band=0, ovl=0, parts=0, passes=0, touch=0, live=0):
+    return {"theme": theme, "run": str(run), "drawn": drawn, "compose_us": us, "band": band, "ovl": ovl, "parts": parts,
+            "passes": passes, "touch": touch, "live": live}
+
+
+SYN_COLS = ["bg", "frame", "pass", "w1_text", "w1_value", "w2_value", "kp_text", "kp_value"]
+SYN_W = {"bg": 700.0, "frame": 9000.0, "pass": 300.0, "w1_text": 4000.0, "w1_value": 7000.0, "w2_value": 9000.0, "kp_text": 500.0, "kp_value": 800.0}
+
+
+def syn(w=None, live_shift=0.0, seed=3, n_live=2):
+    """(rows, ffull, fband, flive) whose compose_us follow the chosen weights (units) exactly."""
+    w = dict(SYN_W if w is None else w)
+    rnd = random.Random(seed)
+    ffull, fband, flive, rows = {}, {}, {}, []
+
+    def us(f):
+        x = mod.feature_row(f)
+        return sum(a * w.get(c, 0.0) for a, c in zip(x, mod.COLS)) * mod.US_PER_UNIT
+
+    def put(theme, f, **kw):
+        for run in range(3):
+            for _ in range(3):
+                rows.append(row(theme, round(us(f) * 1000) / 1000.0, run, **kw))
+
+    for t in ["empty", "text", "value", "value-x2"]:
+        th = "cal-" + t
+        ty = mod.cal_type(th)
+        px = {} if ty == "empty" else ({"px2_value": rnd.randint(2000, 9000)} if t.endswith("x2") else {"px1_" + ty: rnd.randint(2000, 9000) * 10})
+        tch = {} if ty == "empty" else {"touch_" + ty: rnd.randint(3, 9)}
+        ffull[th] = feat(theme=th, bg_px=153600, frame=1, passes=rnd.randint(10, 30), **px, **tch)
+        put(th, ffull[th], drawn=153600)
+        pxb = {k: v // 2 for k, v in px.items()}
+        fband[th] = feat(theme=th, bg_px=19200, frame=1, passes=rnd.randint(2, 6), **pxb, **{k: 2 for k in tch})
+        put(th, fband[th], drawn=19200, band=40, ovl=1)
+    for t in ["empty", "text", "value"]:                      # a rect pair: only passes and touch differ
+        th = "cal-" + t
+        for parts, ps, tc in ((1, 16, 16), (8, 128, 128)):
+            fa = feat(passes=ps, **({} if t == "empty" else {"touch_" + t: tc}))
+            for run in range(3):
+                for _ in range(3):
+                    rows.append(row(th, round(sum(a * w.get(c, 0.0) for a, c in zip(mod.feature_row(fa), mod.COLS)) * mod.US_PER_UNIT * 1000) / 1000.0
+                                    + 20000, run, drawn=61440, band=256, parts=parts, passes=ps, touch=0 if t == "empty" else tc))
+    for i in range(n_live):
+        th = "live%d" % i
+        flive[th] = feat(theme=th, bg_px=153600, frame=1, passes=rnd.randint(10, 40), px1_text=rnd.randint(1000, 90000),
+                         px1_value=rnd.randint(1000, 90000), px2_value=rnd.randint(1000, 90000), touch_text=rnd.randint(1, 9), touch_value=rnd.randint(1, 9))
+        target = us(flive[th]) + (live_shift if i == 0 else 0)
+        for run in range(2):
+            for k in range(4):
+                rows.append(row(th, round((target + (k - 1.5) * 50) * 1000) / 1000.0, run, live=1))     # frames average to the target
+    return rows, ffull, fband, flive
+
+
+def syn_fit(**kw):
+    rows, ffull, fband, flive = syn(**kw)
+    cal = mod.cal_rows(rows, ffull, fband, 0.10)
+    live = mod.live_rows(rows, flive, 0.12)
+    return cal, live
+
+
+TODAY = {c: 77 for c in mod.COLS} if hasattr(mod, "COLS") else {}
+
+
+class EndToEnd(unittest.TestCase):
+    def test_cols(self):
+        self.assertEqual(mod.COLS[:3], ["bg", "frame", "pass"])
+        self.assertEqual(len(mod.COLS), 3 + 3 * len(TYPES))
+        f = feat(bg_px=2000, frame=1, passes=4, px1_text=3000, px2_value=5000, touch_group=6)
+        x = mod.feature_row(f)
+        self.assertEqual(x[mod.COLS.index("bg")], 2.0)
+        self.assertEqual(x[mod.COLS.index("frame")], 1)
+        self.assertEqual(x[mod.COLS.index("w1_text")], 3.0)
+        self.assertEqual(x[mod.COLS.index("w2_value")], 5.0)
+        self.assertEqual(x[mod.COLS.index("kp_group")], 6)
+
+    def test_e2e_recovers_known_weights(self):
+        cal, live = syn_fit()
+        w, report = mod.e2e_fit(cal, live, TODAY)
+        for c, v in SYN_W.items():
+            self.assertLessEqual(abs(w[c] - v), 1, c)
+        for c in mod.COLS:
+            if c not in SYN_W:
+                self.assertEqual(w[c], 77, c)
+
+    def test_nnls_matches_analytic_on_synthetic(self):
+        with tempfile.TemporaryDirectory() as d:
+            pt = {"text": 70.0, "value": 40.0, "group": 90.0}
+            themes, csvp = build(d, F=2000, P0=100.0, PT=pt)
+            rows = mod.load_rows(csvp)
+            areas = mod.read_areas(themes)
+            ffull, fband = {}, {}
+            for t in ["empty"] + TYPES:
+                th = "cal-" + t
+                if t != "empty" and t not in areas:
+                    continue
+                ar = 0 if t == "empty" else areas[t]
+                tp = 1 if t in pt else 0
+                ffull[th] = feat(theme=th, bg_px=153600, frame=1, passes=20, **({} if t == "empty" else {"px1_" + t: ar, "touch_" + t: 5 * tp}))
+                fband[th] = feat(theme=th, bg_px=40 * 480, frame=1, passes=3, **({} if t == "empty" else {"px1_" + t: ar // 2, "touch_" + t: 2 * tp}))
+            cal = mod.cal_rows(rows, ffull, fband, 0.10)
+            w, _ = mod.e2e_fit(cal, [], {c: 1 for c in mod.COLS})
+            ana, _, _, _, _, _ = mod.fit(rows, areas)
+            sa = 1000.0 / w["w1_text"]
+            for i, t in enumerate(TYPES, 1):
+                if t in areas:
+                    self.assertLess(abs(w["w1_" + t] * sa - ana[i]) / ana[i], 0.10, t)
+
+    def test_group_weighting(self):
+        cal, live = syn_fit(n_live=1)
+        a, _ = mod.e2e_fit(cal, live, TODAY)
+        cal2, live2 = syn_fit(n_live=1, live_shift=30000.0)
+        b, _ = mod.e2e_fit(cal2, live2, TODAY)
+        self.assertGreater(sum(abs(a[c] - b[c]) for c in SYN_W), 50)
+        self.assertGreater(len(cal), 10)
+
+    def test_e2e_refuses_one_live_run(self):
+        rows, ffull, fband, flive = syn()
+        rows = [r for r in rows if not (r["live"] and r["run"] == "1")]
+        with self.assertRaisesRegex(mod.Refused, "run"):
+            mod.live_rows(rows, flive, 0.12)
+
+    def test_live_target_is_mean_of_run_means(self):
+        rows = [row("t", us, run, live=1) for run, l in enumerate([[100, 100, 400], [100, 100, 400]]) for us in l]
+        out = mod.live_rows(rows, {"t": feat(theme="t", bg_px=1000)}, 0.12)
+        self.assertAlmostEqual(out[0][2], 200 / mod.US_PER_UNIT)
+
+    def test_e2e_refuses_missing_features(self):
+        rows, ffull, fband, flive = syn()
+        del ffull["cal-text"]
+        with self.assertRaisesRegex(mod.Refused, "cal-text"):
+            mod.cal_rows(rows, ffull, fband, 0.10)
+        rows, ffull, fband, flive = syn()
+        del flive["live1"]
+        with self.assertRaisesRegex(mod.Refused, "live1"):
+            mod.live_rows(rows, flive, 0.12)
+
+    def test_duplicate_features_theme_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "f.csv"
+            head = "theme,frames,bg_px,frame,passes," + ",".join(["px1_" + t for t in TYPES] + ["px2_" + t for t in TYPES] + ["touch_" + t for t in TYPES])
+            line = "a,1,1,1,1," + ",".join(["0"] * (3 * len(TYPES)))
+            p.write_text("\n".join([head, line, line]) + "\n")
+            with self.assertRaisesRegex(mod.Refused, "duplicate"):
+                mod.read_features(p)
+            p.write_text("\n".join([head, line]) + "\n")
+            self.assertEqual(mod.read_features(p)["a"]["bg_px"], 1.0)
+
+    def test_e2e_untouched_keeps_today(self):
+        cal, live = syn_fit()
+        today = {c: 1234 for c in mod.COLS}
+        w, report = mod.e2e_fit(cal, live, today)
+        self.assertEqual(w["w1_chart"], 1234)
+        self.assertEqual(w["kp_picture"], 1234)
+        self.assertTrue(any("w1_chart" in line and "today" in line for line in report))
+
+    def test_e2e_refuses_overflow(self):
+        cal = [("a", [0.001 if c == "w1_text" else 0.0 for c in mod.COLS], 1.0e6)]
+        with self.assertRaisesRegex(mod.Refused, "w1_text"):
+            mod.e2e_fit(cal, [], TODAY)
+        cal = [("a", [0.001 if c == "kp_text" else 0.0 for c in mod.COLS], 1.0e6)]
+        w, _ = mod.e2e_fit(cal, [], TODAY)           # fits a uint32
+        self.assertEqual(w["kp_text"], 1000000000)
+        cal = [("a", [1e-6 if c == "kp_text" else 0.0 for c in mod.COLS], 1.0e6)]
+        with self.assertRaisesRegex(mod.Refused, "kp_text"):
+            mod.e2e_fit(cal, [], TODAY)
+
+    def test_cal_rows_skip_live(self):
+        rows, ffull, fband, flive = syn()
+        names = [n for n, _, _ in mod.cal_rows(rows, ffull, fband, 0.10)]
+        self.assertFalse(any(n.startswith("live") for n in names))
+        rows2 = rows + [row("cal-text", 1, 9, live=1) for _ in range(3)] + [row("cal-text", 1, 8, live=1) for _ in range(3)]
+        self.assertEqual(len(mod.cal_rows(rows2, ffull, fband, 0.10)), len(names))
+        self.assertTrue(any(n.endswith("rect") or "rect" in n for n in names))
+
+    def test_main_e2e_writes_inc(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d, F=2000, P0=100.0, PT={"text": 70.0})
+            rows = mod.load_rows(csvp)
+            areas = mod.read_areas(themes)
+            fd = Path(d) / "feats"
+            fd.mkdir()
+            head = "theme,frames,bg_px,frame,passes," + ",".join(["px1_" + t for t in TYPES] + ["px2_" + t for t in TYPES] + ["touch_" + t for t in TYPES])
+
+            def line(th, f):
+                return ",".join([th, "1", str(f["bg_px"]), str(f["frame"]), str(f["passes"])] + [str(f["px1_" + t]) for t in TYPES] + [str(f["px2_" + t]) for t in TYPES] + [str(f["touch_" + t]) for t in TYPES])
+            full, band = [head], [head]
+            for t in ["empty"] + TYPES:
+                th = "cal-" + t
+                if t != "empty" and t not in areas:
+                    continue
+                ar = 0 if t == "empty" else areas[t]
+                full.append(line(th, feat(bg_px=153600, frame=1, passes=20, **({} if t == "empty" else {"px1_" + t: ar}))))
+                band.append(line(th, feat(bg_px=19200, frame=1, passes=3, **({} if t == "empty" else {"px1_" + t: ar // 2}))))
+            lf = feat(bg_px=153600, frame=1, passes=30, px1_text=20000)
+            (fd / "full.csv").write_text("\n".join(full) + "\n")
+            (fd / "band.csv").write_text("\n".join(band) + "\n")
+            (fd / "live.csv").write_text("\n".join([head, line("scan", lf)]) + "\n")
+            with open(csvp, "a", newline="") as fh:
+                pass
+            live_csv = Path(d) / "live_probe.csv"
+            live_csv.write_text("theme,run,screen,drawn,compose_us,band,ovl,parts,passes,touch,live\n"
+                                + "".join("scan,%d,0,1000,%d,0,0,0,30,0,1\n" % (r, 50000 + 10 * r + k) for r in range(2) for k in range(3)))
+            out = Path(d) / "w.inc"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = mod.main([str(csvp), "--areas", str(themes), "--e2e", "--live", str(live_csv), "--features", str(fd), "--out", str(out)])
+            self.assertEqual(rc, 0, buf.getvalue())
+            self.assertIn("kWeightPass", out.read_text())
+            self.assertIn("->", buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
