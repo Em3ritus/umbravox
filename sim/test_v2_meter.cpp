@@ -413,6 +413,25 @@ int main() {
         }
     }
 
+    // alert_meter_worst_level: the alert block is charged at kAlertPixelRatio x a scan pixel, per level; HIGH (full screen) costs
+    // more than LOW (the hero block); the built-in's figures are within the bar of its scan figure x ratio.
+    {
+        const int sc = screenIdx(builtin, "scan");
+        const v2meter::Cost scan = v2meter::run(builtin, builtin, sc, 0);
+        const v2meter::AlertCost a = v2meter::alertEstimate(builtin, builtin, sc, 0);
+        printf("  alert: low %u med %u high %u worst %u (scan avg %u)\n", a.low, a.med, a.high, a.worst, scan.avg);
+        expect(v2meter::kAlertPixelRatio == 2.5, "alert_meter_worst_level: the ratio is 2.5 (ruling R2)");
+        expect(a.high > a.low && a.high > a.med && a.worst == a.high, "alert_meter_worst_level: HIGH (full screen) costs more than LOW/MED (hero block)");
+        expect(a.low > 0 && a.low == a.med, "alert_meter_worst_level: LOW and MED share the hero block and cost the same");
+        expect(a.low > scan.avg / 2 && a.high < (uint64_t)(scan.avg * v2meter::kAlertPixelRatio * 8), "alert_meter_worst_level: the built-in's alert figures are within the bar of scan x ratio");
+        std::unique_ptr<Theme> h(new Theme(builtin));
+        Screen& S = h->screens[sc];
+        for (int i = 0; i < S.n; ++i) if (h->blocks[S.first + i].type == B_ALERT) h->blocks[S.first + i].r = Rect16{0, 0, 0, 0};
+        const v2meter::AlertCost z = v2meter::alertEstimate(*h, builtin, sc, 0);
+        expect(z.worst < a.low, "alert_meter_worst_level: without alert-block area the estimate falls below the LOW figure");
+        expect(v2meter::alertPixels(builtin, sc, 2) == 480 * 320 && v2meter::alertPixels(builtin, sc, 0) == 340 * 216, "alert_meter_worst_level: shown alert-block pixels per level (HIGH 480x320, LOW 340x216)");
+    }
+
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

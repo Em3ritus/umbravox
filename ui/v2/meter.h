@@ -324,4 +324,71 @@ inline Status judge(const Cost& c, const Budget& b) {
     return GREEN;
 }
 
+// ---- The alert estimate (alerts-v2) ----
+// An alert pixel costs 2 to 2.5x a scan pixel on the board (docs/design-notes.md "meter": the designer's v1 meter fits alert frames
+// separately, ui/meter.h + web/designer/js/meter-fit.json; that model measures a rite, cards and text, a v2 alert block draws the
+// same pixels). Ledger ruling R2 fixes 2.5, the top of the range (the gate errs high). One constant: the v2 alert block is an
+// estimate from this ratio, not a refit (spec "Meter"); it is shown labelled "~".
+constexpr double kAlertPixelRatio = 2.5;
+
+// The estimate per alert level (mean frame while that level's alert shows, meter units) and the worst of them.
+struct AlertCost { uint32_t low, med, high, worst; };
+
+namespace detail {
+// Whether block `k` of the theme shows at alert level `lv` (0 LOW, 1 MED, 2 HIGH; the alert is up): its own "when" and every
+// group above it. A mode that is not an alert mode is taken as shown (the meter does not model it).
+inline bool shownAtLevel(const v2theme::Theme& t, int k, int lv) {
+    for (int guard = 0; k >= 0 && guard < v2lim::MAX_BLOCKS_PER_SCREEN; ++guard) {
+        const v2theme::Block& b = t.blocks[k];
+        const v2data::Mode m = (v2data::Mode)b.mode;
+        if (m >= v2data::M_SCAN_ALERT && m <= v2data::M_SCAN_ALERT_HIGH) {
+            const bool on = m == v2data::M_SCAN_ALERT || (int)(m - v2data::M_SCAN_ALERT_LOW) == lv;
+            if (on == b.modeNot) return false;
+        }
+        k = b.group;
+    }
+    return true;
+}
+}  // namespace detail
+
+// The pixels of the alert blocks of `screen` that show at level `lv` (clipped to the screen).
+inline uint64_t alertPixels(const v2theme::Theme& t, int screen, int lv) {
+    uint64_t px = 0;
+    if (screen < 0 || screen >= t.nScreens) return 0;
+    const v2theme::Screen& sc = t.screens[screen];
+    const v2theme::Rect16 full{0, 0, (int16_t)v2loop::W, (int16_t)v2loop::H};
+    for (int k = 0; k < sc.n; ++k) {
+        const v2theme::Block& b = t.blocks[sc.first + k];
+        if (b.type == v2theme::B_ALERT && detail::shownAtLevel(t, sc.first + k, lv)) {
+            const uieng::Rect g{b.r.x, b.r.y, b.r.w, b.r.h};
+            px += detail::overlap(g, full);
+        }
+    }
+    return px;
+}
+
+// The cost of `screen` (a Scan screen) while an alert shows, per level: the screen's mean frame with the blocks that level hides
+// taken out, plus the alert block's pixels at kAlertPixelRatio x one scan pixel (the screen's own mean cost per composed pixel,
+// frame and pass terms left out), per frame while shown. Zero for a screen that does not exist.
+inline AlertCost alertEstimate(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette) {
+    AlertCost out{0, 0, 0, 0};
+    if (screen < 0 || screen >= t.nScreens) return out;
+    const Features f = runFeatures(t, builtin, screen, palette);
+    const double scanPx1000 = f.bgPx > 0 ? (double)(detail::dotPixel1000(f, Weights::current()) - (uint64_t)(Weights::current().frame * 1000.0 * f.frames)) / f.bgPx : 0;
+    uint32_t* dst[3] = {&out.low, &out.med, &out.high};
+    std::unique_ptr<v2theme::Theme> h(new v2theme::Theme(t));   // the screen without the blocks the level hides
+    const v2theme::Screen& sc = t.screens[screen];
+    for (int lv = 0; lv < 3; ++lv) {
+        *h = t;
+        for (int k = 0; k < sc.n; ++k)
+            if (!detail::shownAtLevel(t, sc.first + k, lv)) h->blocks[sc.first + k].r = v2theme::Rect16{0, 0, 0, 0};
+        const uint64_t base = run(*h, builtin, screen, palette).avg;
+        const double add = alertPixels(t, screen, lv) * kAlertPixelRatio * scanPx1000 / 1000.0;
+        const uint64_t sum = base + (uint64_t)(add + 0.5);
+        *dst[lv] = sum > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)sum;
+        if (*dst[lv] > out.worst) out.worst = *dst[lv];
+    }
+    return out;
+}
+
 }  // namespace v2meter
