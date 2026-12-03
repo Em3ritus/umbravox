@@ -12,6 +12,7 @@
 #include "../ui/menu_render.h"
 #include "../ui/project.h"
 #include "scan_fixture.h"
+#include "artfix.h"
 #include "menu_fixture.h"
 #include "codex_fixture.h"
 #include "echoes_fixture.h"
@@ -2783,6 +2784,17 @@ static void alert_cancels_press() {
     uieng::Hit out;
     const bool fired = h.r.tapHit(payload, h.c(), out);
     expect(u && !fired, "alert_cancels_press: a press on a block the alert hides does nothing on lift");
+    {   // control: the same press with no alert arriving fires on lift
+        Harness g; g.r.begin(&alertTh, &alertTh); g.r.go(idx(alertTh, "scan"));
+        g.r.present(g.c(), 5000, false, -1, -1, false, esc); g.drain();
+        uieng::HitList gl; g.r.hits(gl, false);
+        const uieng::Hit* gu = firstAt(gl, c.x + 75, c.y + 5);
+        g.r.present(g.c(), 5016, true, c.x + 75, c.y + 5, false, esc);
+        g.r.present(g.c(), 5032, true, c.x + 75, c.y + 5, false, esc);
+        g.r.present(g.c(), 5048, false, -1, -1, false, esc);
+        uieng::Hit o2;
+        expect(gu && g.r.tapHit(gu->payload, g.c(), o2), "alert_cancels_press: control: without the alert the same press fires on lift");
+    }
 }
 static void alert_incremental_equals_full() {
     for (const char* rite : {"", ",\"rite\":\"lockon\""}) for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
@@ -2802,6 +2814,36 @@ static void alert_incremental_equals_full() {
         expect(bad == 0, (std::string("alert_incremental_equals_full: ") + std::to_string(frames) + " frames, conf " + std::to_string(conf) + (*rite ? ", lockon" : ", theme rite") + ", " + std::to_string(bad) + " differ").c_str());
     }
 }
+// A clip block: its picture (the block's art, here index 0) plays in place of the rite; settled, only the picture and the border move.
+static void alert_clip_settled() {
+    if (!makeAlertTheme()) { expect(false, "alert_clip_settled: theme loads"); return; }
+    for (int i = 0; i < alertTh.nBlocks; ++i) if (alertTh.blocks[i].type == v2theme::B_ALERT) alertTh.blocks[i].art = 0;
+    static const std::vector<uint8_t> bytes = artfix::make(80, 60, 3, false);
+    static artpack::Art art; const char* why = nullptr;
+    if (!artpack::parse(bytes.data(), bytes.size(), art, &why)) { expect(false, "alert_clip_settled: fixture parses"); return; }
+    v2draw::Assets as = {}; as.art[0] = &art;
+    for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
+        Harness h; h.r.setAssets(&as); h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
+        v2esc::Detector esc;
+        const uieng::Rect area = conf == ui::CONF_HIGH ? uieng::Rect{0, 0, W, H} : scanr::alertCardRect(W, H, ui::CONF_LOW);
+        h.scan.alert = alertOf(conf, 3000);
+        h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain(); h.inc = h.full();
+        int bad = 0;
+        for (int k = 1; k <= 6; ++k) {
+            h.scan.alert.age = (uint16_t)(3000 + 40 * k);
+            h.r.present(h.c(), 5000 + 40 * k, false, -1, -1, false, esc);
+            if (k == 1) {
+                uieng::Rect rg[v2run::Runner::MAX_REGIONS]; const int n = h.r.regions(rg, v2run::Runner::MAX_REGIONS);
+                uieng::Rect want[8]; const int nw = scanr::alertRegions(area, h.scan.alert, h.scan.theme, want, 8, W, -1, &art);
+                bool eq = n == nw; for (int i = 0; eq && i < n; ++i) eq = rg[i].x == want[i].x && rg[i].y == want[i].y && rg[i].w == want[i].w && rg[i].h == want[i].h;
+                expect(eq && nw > 0, ("alert_clip_settled: conf " + std::to_string(conf) + ": settled clip block dirty rects == alertRegions(..., clip) (" + std::to_string(n) + " vs " + std::to_string(nw) + ")").c_str());
+            }
+            h.drain(); bad += h.inc != h.full();
+        }
+        expect(bad == 0, ("alert_clip_settled: conf " + std::to_string(conf) + ": incremental frames equal a full redraw with the clip, " + std::to_string(bad) + " differ").c_str());
+    }
+    for (int i = 0; i < alertTh.nBlocks; ++i) if (alertTh.blocks[i].type == v2theme::B_ALERT) alertTh.blocks[i].art = 0xFF;
+}
 
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
@@ -2809,7 +2851,7 @@ int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     runner_tests(); escape_tests(); boot_choice_tests();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
-    alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full();
+    alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full(); alert_clip_settled();
     present_marks_changed_rows(); invalidate_rows_composes_only_the_band(); invalidate_rect_composes_one_region(); invalidate_rect_parts_are_regions(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_fallback_untouched();
     hits_block_taps_only(); v1_screen_stays_on_plain_screen(); hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
     if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }

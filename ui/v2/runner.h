@@ -234,12 +234,11 @@ public:
                 const scanr::AlertScene* al = d.sc.scan ? &d.sc.scan->alert : nullptr;
                 const bool wasOn = st_[i].sig != 0;
                 n.sig = 1;
-                // A clip block's settled regions are not alertRegions' (its picture is the block's own, not the card's): the whole rect.
-                const bool clip = b.art < v2lim::MAX_ART_FILES;
-                if (al && wasOn && !clip && !presentPending_ && havePrevAlert_ && scanpres::sameAlert(prevAlert_, *al) &&
+                const artpack::Art* clip = b.art < v2lim::MAX_ART_FILES && assets_ ? assets_->art[b.art] : nullptr;   // as drawBlock's
+                if (al && wasOn && !presentPending_ && havePrevAlert_ && scanpres::sameAlert(prevAlert_, *al) &&
                     scanr::alertSettled(prevAlert_) && scanr::alertSettled(*al)) {
                     uieng::Rect rg[8];
-                    const int nr = scanr::alertRegions(toRect(b.r), *al, d.sc.scan->theme, rg, 8, v2lim::PANEL_W, b.rite == v2theme::kRiteTheme ? -1 : (int)b.rite);
+                    const int nr = scanr::alertRegions(toRect(b.r), *al, d.sc.scan->theme, rg, 8, v2lim::PANEL_W, b.rite == v2theme::kRiteTheme ? -1 : (int)b.rite, clip);
                     for (int k = 0; k < nr; ++k) markRect(rg[k]);
                 } else mark(b.r);
                 st_[i] = n;

@@ -351,17 +351,19 @@ inline uieng::Rect alertClipRect(const artpack::Art& a, const uieng::Rect& card,
     return {x, y, a.w, a.h};
 }
 // The rectangles that can still change once the alert has settled: the rite square (or the card's picture) and four
-// border bands. W (0 = unknown) finds the card's picture (only when the rite is the theme's); riteOverride (a Rite, -1 = the
+// border bands. W (0 = unknown) finds the card's picture (only when the rite is the theme's); pic (a block's own picture) replaces it; riteOverride (a Rite, -1 = the
 // theme's choice) is an alert block's own rite, as drawAlertTakeover takes it.
-inline int alertRegions(const uieng::Rect& area, const AlertScene& a, uint8_t theme, uieng::Rect* out, int cap, int W = 0, int riteOverride = -1) {
+inline int alertRegions(const uieng::Rect& area, const AlertScene& a, uint8_t theme, uieng::Rect* out, int cap, int W = 0, int riteOverride = -1, const artpack::Art* pic = nullptr) {
     if (cap < 5) { out[0] = area; return 1; }
     const bool hi = alertLevel(a) == 2; const AlertGeom g = alertGeom(area, hi);
-    const artpack::Art* clipArt = W && riteOverride < 0 ? alertClip(W, a.conf, area) : nullptr;
+    const artpack::Art* clipArt = pic ? pic : W && riteOverride < 0 ? alertClip(W, a.conf, area) : nullptr;   // as drawAlertTakeover's pic
     const int band = (riteOverride >= 0 ? riteOverride == RITE_WARD : riteFor(theme, a.style) == RITE_WARD) ? (hi ? 20 : 14) : 6;     // only the ward walks runes along the border; the rest draw a thin frame
     auto clip = [&](int x, int y, int w, int h) { const int x0 = std::max(x, area.x), y0 = std::max(y, area.y), x1 = std::min(x + w, area.x + area.w), y1 = std::min(y + h, area.y + area.h);
         return (x1 > x0 && y1 > y0) ? uieng::Rect{ x0, y0, x1 - x0, y1 - y0 } : uieng::Rect{ 0, 0, 0, 0 }; };
     int n = 0; uieng::Rect r;
-    r = clipArt ? alertClipRect(*clipArt, area, hi) : clip(g.mx - g.R - 3, g.my - g.R - 3, 2 * g.R + 7, 2 * g.R + 7); if (r.w) out[n++] = r;
+    if (clipArt) { const uieng::Rect q = alertClipRect(*clipArt, area, hi); r = clip(q.x, q.y, q.w, q.h); }   // (inside the card already for v1's picture)
+    else r = clip(g.mx - g.R - 3, g.my - g.R - 3, 2 * g.R + 7, 2 * g.R + 7);
+    if (r.w) out[n++] = r;
     r = clip(area.x, area.y, area.w, band);                              if (r.w) out[n++] = r;
     r = clip(area.x, area.y + area.h - band, area.w, band);              if (r.w) out[n++] = r;
     r = clip(area.x, area.y + band, band, area.h - 2 * band);            if (r.w) out[n++] = r;
