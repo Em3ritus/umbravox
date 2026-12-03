@@ -413,23 +413,47 @@ int main() {
         }
     }
 
-    // alert_meter_worst_level: the alert block is charged at kAlertPixelRatio x a scan pixel, per level; HIGH (full screen) costs
-    // more than LOW (the hero block); the built-in's figures are within the bar of its scan figure x ratio.
+    // alert_meter_worst_level: HIGH (full screen) costs more than LOW (hero block); the built-in's estimates meet the project's
+    // accuracy bar (docs/v2/format.md "Accuracy": errs high, within 10 points of the board) against the Waveshare's compose medians
+    // from Task 5 (private/logs/bootprobe-alerts-v2-2026-12-02.txt; one meter unit = 0.22 us of compose time).
     {
+        constexpr double kBoardComposeMsLow = 134.6, kBoardComposeMsMed = 132.6, kBoardComposeMsHigh = 154.8, kUnitUs = 0.22;
         const int sc = screenIdx(builtin, "scan");
-        const v2meter::Cost scan = v2meter::run(builtin, builtin, sc, 0);
         const v2meter::AlertCost a = v2meter::alertEstimate(builtin, builtin, sc, 0);
-        printf("  alert: low %u med %u high %u worst %u (scan avg %u)\n", a.low, a.med, a.high, a.worst, scan.avg);
-        expect(v2meter::kAlertPixelRatio == 2.5, "alert_meter_worst_level: the ratio is 2.5 (ruling R2)");
+        const double lowMs = a.low * kUnitUs / 1000, medMs = a.med * kUnitUs / 1000, highMs = a.high * kUnitUs / 1000;
+        printf("  alert: low %u (%.1f ms) med %u (%.1f ms) high %u (%.1f ms) worst %u\n", a.low, lowMs, a.med, medMs, a.high, highMs, a.worst);
+        auto bar = [&](double est, double board) { return est >= board && est <= board * 1.10; };
+        expect(v2meter::kAlertPixelRatioLowMed == 4.2 && v2meter::kAlertPixelRatioHigh == 2.2, "alert_meter_worst_level: ratios are 4.2 (LOW/MED) and 2.2 (HIGH) (ruling R7, HIGH adjusted)");
         expect(a.high > a.low && a.high > a.med && a.worst == a.high, "alert_meter_worst_level: HIGH (full screen) costs more than LOW/MED (hero block)");
         expect(a.low > 0 && a.low == a.med, "alert_meter_worst_level: LOW and MED share the hero block and cost the same");
-        expect(a.low > scan.avg / 2 && a.high < (uint64_t)(scan.avg * v2meter::kAlertPixelRatio * 8), "alert_meter_worst_level: the built-in's alert figures are within the bar of scan x ratio");
+        expect(bar(lowMs, kBoardComposeMsLow), "alert_meter_worst_level: LOW is >= the board's compose median and within 10 points");
+        expect(bar(medMs, kBoardComposeMsMed), "alert_meter_worst_level: MED is >= the board's compose median and within 10 points");
+        expect(bar(highMs, kBoardComposeMsHigh), "alert_meter_worst_level: HIGH is >= the board's compose median and within 10 points");
         std::unique_ptr<Theme> h(new Theme(builtin));
         Screen& S = h->screens[sc];
         for (int i = 0; i < S.n; ++i) if (h->blocks[S.first + i].type == B_ALERT) h->blocks[S.first + i].r = Rect16{0, 0, 0, 0};
         const v2meter::AlertCost z = v2meter::alertEstimate(*h, builtin, sc, 0);
         expect(z.worst < a.low, "alert_meter_worst_level: without alert-block area the estimate falls below the LOW figure");
         expect(v2meter::alertPixels(builtin, sc, 2) == 480 * 320 && v2meter::alertPixels(builtin, sc, 0) == 340 * 216, "alert_meter_worst_level: shown alert-block pixels per level (HIGH 480x320, LOW 340x216)");
+        // alert_only_block_charged: a text-free block that shows only at HIGH (when scan.alert.high) is charged at HIGH, not at LOW.
+        std::unique_ptr<Theme> g(new Theme(builtin));
+        Screen& G = g->screens[sc];
+        int radar = -1;
+        for (int i = 0; i < G.n; ++i) if (g->blocks[G.first + i].type == B_RADAR) { radar = i; break; }
+        const bool ok = radar >= 0 && G.n + 1 <= v2lim::MAX_BLOCKS_PER_SCREEN && g->nBlocks + G.n + 1 <= v2lim::MAX_BLOCKS;
+        if (ok) {
+            const int old = G.first, nf = g->nBlocks, n = G.n;   // the screen's blocks move to the end of the array, one added
+            for (int i = 0; i < n; ++i) {
+                g->blocks[nf + i] = g->blocks[old + i];
+                if (g->blocks[nf + i].group >= 0) g->blocks[nf + i].group += nf - old;
+            }
+            Block b = g->blocks[nf + radar];
+            b.group = -1; b.r = Rect16{0, 0, 480, 100}; b.mode = v2data::M_SCAN_ALERT_HIGH; b.modeNot = false;
+            g->blocks[nf + n] = b;
+            G.first = nf; G.n = n + 1; g->nBlocks = nf + n + 1;
+        }
+        const v2meter::AlertCost w = ok ? v2meter::alertEstimate(*g, builtin, sc, 0) : v2meter::AlertCost{0, 0, 0, 0};
+        expect(ok && w.high > a.high && w.low == a.low && w.med == a.med, "alert_only_block_charged: a block shown only at HIGH adds cost at HIGH and none at LOW/MED");
     }
 
     printf("%d checks, %d failed\n", checks, fails);

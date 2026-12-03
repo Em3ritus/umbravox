@@ -78,7 +78,7 @@ inline uint32_t passes(const v2loop::Shape& sh, const v2theme::Theme& t, int scr
 // with "fit" set picks its scale per line at draw time (scanr::fitScale), which is not modelled: it keeps kWeight. The tables are
 // parameters so a test can give them different values.
 inline uint16_t blockWeight(const v2theme::Block& b, const uint16_t* w1 = kWeight, const uint16_t* w2 = kWeightX2) {
-    if (b.type > B_TOUCHPAD) return 0;   // the alert block: not charged yet (alerts-v2 Task 6)
+    if (b.type > B_TOUCHPAD) return 0;   // the alert block: charged by alertEstimate (below), not per frame
     return (b.scale >= 2 && !b.fit) ? w2[b.type] : w1[b.type];
 }
 
@@ -119,7 +119,7 @@ inline void frameFeatures(const v2loop::Shape& sh, const v2theme::Theme& t, int 
         add.bgPx += (double)((uint64_t)g.w * (uint64_t)g.h);
         for (int k = 0; k < sc.n; ++k) {
             const v2theme::Block& b = t.blocks[sc.first + k];
-            if (b.type > B_TOUCHPAD) continue;   // the alert block (2.0 alerts): not charged yet (alerts-v2 Task 6 adds its weight)
+            if (b.type > B_TOUCHPAD) continue;   // the alert block (2.0 alerts): charged by alertEstimate, not in the scan frame
             double* px = (b.scale >= 2 && !b.fit) ? add.px2 : add.px1;
             if (ink && textLike(b)) {
                 px[b.type] += (double)overlap(g, ink[k]);
@@ -227,7 +227,7 @@ namespace detail {
 // The meter's walk of one screen: PASSES presents, the frame shapes, and per present every block's ink rect (frame i's are
 // ink[i * per, (i + 1) * per)). False when the screen does not exist.
 inline bool walk(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette, const v2draw::Assets* assets,
-                 std::vector<v2loop::Shape>& shapes, std::vector<v2theme::Rect16>& inkOut) {
+                 std::vector<v2loop::Shape>& shapes, std::vector<v2theme::Rect16>& inkOut, int alertLevel = -1) {
     if (screen < 0 || screen >= t.nScreens) return false;
     std::unique_ptr<v2run::Runner> r(new v2run::Runner());
     std::unique_ptr<v2sample::Set> set(new v2sample::Set(v2sample::demo(palette)));
@@ -236,13 +236,14 @@ inline bool walk(const v2theme::Theme& t, const v2theme::Theme& builtin, int scr
     r->go(screen);
     const int engine = t.wraps(screen);
     struct Feed {
-        v2run::Runner* r; v2sample::Set* set; uint8_t pal; int engine; const v2theme::Theme* t; int screen; int k = 0; v2esc::Detector esc;
+        v2run::Runner* r; v2sample::Set* set; uint8_t pal; int engine; const v2theme::Theme* t; int screen; int alertLevel; int k = 0; v2esc::Detector esc;
         std::vector<v2theme::Rect16> ink;   // per present: every block's ink rect (frame i = present i: a frame finishes in its pass)
         bool present(v2run::Runner&) {
             if (k >= PASSES) return false;
             const uint32_t now = 5000 + (uint32_t)k * STEP_MS;
             *set = v2sample::demo(pal, now);
             liveScene(*set, k);
+            if (alertLevel >= 0) { set->scan.alert.active = true; set->scan.alert.conf = (uint8_t)alertLevel; }   // scan.alert + .low/.med/.high on
             set->scan.animateSweep = true;   // the live board's Scan sweeps; the sample set is static (its goldens stay as they are)
             ++k;
             r->present(v2sample::ctx(*set, engine), now, false, 0, 0, false, esc, 0);
@@ -250,7 +251,7 @@ inline bool walk(const v2theme::Theme& t, const v2theme::Theme& builtin, int scr
             return true;
         }
         v2data::Ctx ctx() { return v2sample::ctx(*set, engine); }
-    } feed{r.get(), set.get(), palette, engine, &t, screen};
+    } feed{r.get(), set.get(), palette, engine, &t, screen, alertLevel};
     // Budget 20 strips: a frame finishes in the pass it is presented in (the cost does not depend on the slice size).
     const v2loop::Stats st = v2loop::run(*r, feed, PASSES, v2loop::H / 16);
     shapes = st.shapes;
@@ -262,11 +263,11 @@ inline bool walk(const v2theme::Theme& t, const v2theme::Theme& builtin, int scr
 // Screen `screen` of `t` (`builtin`: the fallback the runner escapes to) through PASSES presents of the sample scene at
 // pass k = v2sample::demo(palette, 5000 + k * STEP_MS) (Scan moves, clocks tick). A screen that does not exist costs 0.
 inline Cost run(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette,
-                const v2draw::Assets* assets = nullptr, std::vector<v2loop::Shape>* shapesOut = nullptr) {
+                const v2draw::Assets* assets = nullptr, std::vector<v2loop::Shape>* shapesOut = nullptr, int alertLevel = -1) {
     Cost c{0, 0, 0};
     std::vector<v2loop::Shape> shapes;
     std::vector<v2theme::Rect16> ink;
-    if (!detail::walk(t, builtin, screen, palette, assets, shapes, ink)) return c;
+    if (!detail::walk(t, builtin, screen, palette, assets, shapes, ink, alertLevel)) return c;
     if (shapesOut) *shapesOut = shapes;
     const size_t per = (size_t)t.screens[screen].n;
     uint64_t total = 0, frames = 0;
@@ -325,24 +326,26 @@ inline Status judge(const Cost& c, const Budget& b) {
 }
 
 // ---- The alert estimate (alerts-v2) ----
-// An alert pixel costs 2 to 2.5x a scan pixel on the board (docs/design-notes.md "meter": the designer's v1 meter fits alert frames
-// separately, ui/meter.h + web/designer/js/meter-fit.json; that model measures a rite, cards and text, a v2 alert block draws the
-// same pixels). Ledger ruling R2 fixes 2.5, the top of the range (the gate errs high). One constant: the v2 alert block is an
-// estimate from this ratio, not a refit (spec "Meter"); it is shown labelled "~".
-constexpr double kAlertPixelRatio = 2.5;
+// An alert pixel costs more than a scan pixel (docs/design-notes.md "meter": 2 to 2.5x on the v1 fit). The v2 alert block is an
+// estimate from per-level ratios, not a refit (spec "Meter"), shown labelled "~". Ruling R7: calibrated against the Waveshare's
+// compose medians on the built-in theme in Task 5 (private/logs/bootprobe-alerts-v2-2026-12-02.txt): LOW/MED redraw many cheap
+// pixels dearly (4.2; the board needs >= 4.03), HIGH redraws fewer, cheaper ones (2.2: R7 said 2.5, but the raised-alert walk now also charges HIGH's full-screen compose, which made 2.5 +16%). Both err high by design (the project's
+// accuracy bar, docs/v2/format.md "Accuracy"). Calibrated on one theme: a third-party alert block is an estimate.
+constexpr double kAlertPixelRatioLowMed = 4.2, kAlertPixelRatioHigh = 2.2;
+inline double alertPixelRatio(int lv) { return lv >= 2 ? kAlertPixelRatioHigh : kAlertPixelRatioLowMed; }
 
 // The estimate per alert level (mean frame while that level's alert shows, meter units) and the worst of them.
 struct AlertCost { uint32_t low, med, high, worst; };
 
 namespace detail {
-// Whether block `k` of the theme shows at alert level `lv` (0 LOW, 1 MED, 2 HIGH; the alert is up): its own "when" and every
+// Whether block `k` of the theme shows at alert level `lv` (0 LOW, 1 MED, 2 HIGH; the alert is up; -1: no alert): its own "when" and every
 // group above it. A mode that is not an alert mode is taken as shown (the meter does not model it).
 inline bool shownAtLevel(const v2theme::Theme& t, int k, int lv) {
     for (int guard = 0; k >= 0 && guard < v2lim::MAX_BLOCKS_PER_SCREEN; ++guard) {
         const v2theme::Block& b = t.blocks[k];
         const v2data::Mode m = (v2data::Mode)b.mode;
         if (m >= v2data::M_SCAN_ALERT && m <= v2data::M_SCAN_ALERT_HIGH) {
-            const bool on = m == v2data::M_SCAN_ALERT || (int)(m - v2data::M_SCAN_ALERT_LOW) == lv;
+            const bool on = lv >= 0 && (m == v2data::M_SCAN_ALERT || (int)(m - v2data::M_SCAN_ALERT_LOW) == lv);
             if (on == b.modeNot) return false;
         }
         k = b.group;
@@ -368,22 +371,26 @@ inline uint64_t alertPixels(const v2theme::Theme& t, int screen, int lv) {
 }
 
 // The cost of `screen` (a Scan screen) while an alert shows, per level: the screen's mean frame with the blocks that level hides
-// taken out, plus the alert block's pixels at kAlertPixelRatio x one scan pixel (the screen's own mean cost per composed pixel,
+// taken out, plus the alert block's pixels at the per-level ratio (alertPixelRatio) x one scan pixel (the screen's own mean cost per composed pixel,
 // frame and pass terms left out), per frame while shown. Zero for a screen that does not exist.
 inline AlertCost alertEstimate(const v2theme::Theme& t, const v2theme::Theme& builtin, int screen, uint8_t palette) {
     AlertCost out{0, 0, 0, 0};
     if (screen < 0 || screen >= t.nScreens) return out;
-    const Features f = runFeatures(t, builtin, screen, palette);
+    // One scan pixel: the screen with no alert up (blocks that show only during an alert, and the alert blocks, left out).
+    std::unique_ptr<v2theme::Theme> h(new v2theme::Theme());
+    *h = t;
+    const v2theme::Screen& sc = t.screens[screen];
+    for (int k = 0; k < sc.n; ++k)
+        if (!detail::shownAtLevel(t, sc.first + k, -1)) h->blocks[sc.first + k].r = v2theme::Rect16{0, 0, 0, 0};
+    const Features f = runFeatures(*h, builtin, screen, palette);
     const double scanPx1000 = f.bgPx > 0 ? (double)(detail::dotPixel1000(f, Weights::current()) - (uint64_t)(Weights::current().frame * 1000.0 * f.frames)) / f.bgPx : 0;
     uint32_t* dst[3] = {&out.low, &out.med, &out.high};
-    std::unique_ptr<v2theme::Theme> h(new v2theme::Theme(t));   // the screen without the blocks the level hides
-    const v2theme::Screen& sc = t.screens[screen];
     for (int lv = 0; lv < 3; ++lv) {
         *h = t;
         for (int k = 0; k < sc.n; ++k)
             if (!detail::shownAtLevel(t, sc.first + k, lv)) h->blocks[sc.first + k].r = v2theme::Rect16{0, 0, 0, 0};
-        const uint64_t base = run(*h, builtin, screen, palette).avg;
-        const double add = alertPixels(t, screen, lv) * kAlertPixelRatio * scanPx1000 / 1000.0;
+        const uint64_t base = run(*h, builtin, screen, palette, nullptr, nullptr, lv).avg;   // with the alert raised: its other blocks show
+        const double add = alertPixels(t, screen, lv) * alertPixelRatio(lv) * scanPx1000 / 1000.0;
         const uint64_t sum = base + (uint64_t)(add + 0.5);
         *dst[lv] = sum > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)sum;
         if (*dst[lv] > out.worst) out.worst = *dst[lv];
