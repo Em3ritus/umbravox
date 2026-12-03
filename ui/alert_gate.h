@@ -23,4 +23,26 @@ struct Gate {
         return false;
     }
 };
+
+// The engine adapter's alert state (device/engine_adapter.cpp), host-testable. The device loop (device/main.cpp) starts
+// each pass from a fresh State and dispatches touch once BEFORE it fills in the alert, so only the snapshot may feed the
+// gate: an empty State there would read as "the alert ended" and clear the dismissal (the tap that did nothing,
+// alerts-v2 Task 5). frame(): the snapshot, with the filled alert; it feeds the gate and latches what the screen shows.
+// takeover() and dismiss(): touch dispatch, from that latch (0 none, 1 the card, 2 the whole screen; a tap dismisses
+// the alert on screen), whatever the State holds at the time.
+struct Alert { bool active = false; uint8_t threat = 0; bool high = false; const char* name = ""; uint8_t conf = 0; };   // conf: the device's level (its card)
+struct Latch {
+    Gate gate;
+    bool on = false, high = false;
+    uint8_t threat = 0, conf = 0;
+    char name[sizeof gate.name] = {0};
+    bool frame(const Alert& a) {
+        on = gate.shows(a.active && a.threat != 0, a.threat, a.name);
+        high = a.high; threat = a.threat; conf = a.conf;
+        std::strncpy(name, a.name ? a.name : "", sizeof name - 1); name[sizeof name - 1] = 0;
+        return on;
+    }
+    int takeover() const { return on ? (high ? 2 : 1) : 0; }
+    void dismiss() { if (on) gate.dismiss(threat, name); on = false; }
+};
 }  // namespace alertgate
