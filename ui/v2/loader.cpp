@@ -826,7 +826,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         if (b.mode < v2data::M_SCAN_ALERT || b.mode > v2data::M_SCAN_ALERT_HIGH || b.modeNot)
             return say(c.why, c.whyCap, "%s: block %d: alert: when must be an alert mode", c.label, bi);
         int w = 0, h = 0;
-        alertMinSize(w, h);
+        alertMinSize(w, h, b.mode == v2data::M_SCAN_ALERT || b.mode == v2data::M_SCAN_ALERT_HIGH);   // ruling R3: can it show at HIGH
         if (b.r.w < w || b.r.h < h) return say(c.why, c.whyCap, "%s: block %d: alert: rect too small for the alert words (min %dx%d)", c.label, bi, w, h);
     }
     if (seen & K_FIT) {   // stage 5: a para's fit is true / false, every other block's an integer
@@ -1150,7 +1150,7 @@ bool engineOnce(Ctx& c, const Screen& sc, bool (&used)[C_N]) {
 
 }  // namespace
 
-void alertMinSize(int& w, int& h) { scanr::alertWordsMin(w, h); }
+void alertMinSize(int& w, int& h, bool high) { scanr::alertWordsMin(w, h, high); }
 
 const char* kindName(ScreenKind c) { return c < C_N ? kKinds[c] : ""; }
 

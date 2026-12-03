@@ -151,7 +151,7 @@ static Fake alertTheme(const std::string& rect, const std::string& extraBlocks =
 }
 static void alert_clip() {
     int mw = 0, mh = 0;
-    alertMinSize(mw, mh);
+    alertMinSize(mw, mh, true);   // its when is scan.alert: the HIGH floor (ruling R3)
     const std::string rect = "[0,100," + std::to_string(mw + 10) + "," + std::to_string(mh) + "]";
     Fake k = alertTheme(rect);
     k.f["art/a.art"] = bytes(artfix::make(mw + 11, 10, 1, false));
@@ -160,14 +160,14 @@ static void alert_clip() {
     tall.f["art/a.art"] = bytes(artfix::make(10, mh + 1, 1, false));
     refuses(tall, "screen \"scan\": block 9: alert: clip does not fit the rect", "alert_clip_too_big: 1 px taller than the rect");
     Fake fits = alertTheme(rect);
-    fits.f["art/a.art"] = bytes(artfix::make(mw + 10, mh, 2, false));
+    fits.f["art/a.art"] = bytes(artfix::make(mw + 10, mh, 1, false));   // still: the HIGH floor is over the animated budget
     char why[96] = "";
     const bool themeOk = loadTheme(fits);
     const bool ok = themeOk && loadAssets(fits, why);
     if (ok) v2assets::release(L, &countFree);
     expect(ok, std::string("alert_clip: exactly the rect's size loads, never scaled (") + why + ")");
     // The budget: the alert's animated clip and a picture on the same screen add up.
-    Fake both = alertTheme("[0,100,160,120]", ",{\"type\":\"picture\",\"rect\":[300,10,160,100],\"art\":\"a.art\",\"when\":\"!scan.alert\"}");
+    Fake both = alertTheme("[0,80,160,230]", ",{\"type\":\"picture\",\"rect\":[300,10,160,100],\"art\":\"a.art\",\"when\":\"!scan.alert\"}");
     both.f["art/a.art"] = bytes(artfix::make(160, 100, 2, false));
     refuses(both, "screen \"scan\": animated pictures over 25600 px", "alert_clip: shares the screen's animated budget");
 }

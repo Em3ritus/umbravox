@@ -155,12 +155,12 @@ inline void alertText(Rc& r, const AlertScene& a, uint16_t edge, int age, const 
     if (age > tail + 160) centered(r.s, cx, y1 + 2 * step, confW, fit(confW), edge);
 }
 
-// The smallest rect the LOW beat's words fit in, with the built-in 5x7 (v2theme::alertMinSize: the v2 alert block's floor):
-// the eye, the longest threat name at scale 2 (ui::threatName), and the three detail lines at the scale fit() keeps them at
-// when the text is long (1 for the longest why and device name the scene can hold, 2 for the confidence word). Height:
-// the eye's top and the last detail line's bottom inside, with the name at its largest scale (the most room it can take).
-inline void alertWordsMin(int& w, int& h) {
-    const bool hi = false;
+// The smallest rect the words fit in with the built-in 5x7, in the LOW/MED layout or (hi) the HIGH one
+// (v2theme::alertMinSize: the v2 alert block's floor; ruling R3 picks hi for a block that can show at HIGH): the eye, the
+// longest threat name at scale 2 (ui::threatName), and the three detail lines at the scale fit() keeps them at when the text
+// is long (1 for the longest why and device name the scene can hold, 2 for the confidence word). Height: the eye's top
+// inside, the name (at its largest scale: the most room it can take) above the first detail line, the last one's bottom inside.
+inline void alertWordsMin(int& w, int& h, bool hi) {
     int name = 0;
     for (int t = ui::TH_NONE + 1; t < ui::TH_COUNT; ++t) name = std::max(name, Font::width(ui::threatName((uint8_t)t), 2));
     char why[sizeof(AlertScene::why)], dev[sizeof(AlertScene::name)];   // the longest the scene can hold (any glyph: the 5x7 is fixed width)
@@ -169,9 +169,10 @@ inline void alertWordsMin(int& w, int& h) {
     w = std::max({name + alertNameMargin(hi), Font::width(why, 1) + kAlertDetailMargin, Font::width(dev, 1) + kAlertDetailMargin,
                   Font::width(alertConfWord(ui::CONF_HIGH), 2) + kAlertDetailMargin, Font::width(alertConfWord(ui::CONF_MED), 2) + kAlertDetailMargin,
                   Font::width(alertConfWord(ui::CONF_LOW), 2) + kAlertDetailMargin});
+    const int nameLH = Font::H * alertNameScaleMax(hi), detailLH = Font::H * 2;
     for (h = 1; h < 1000; ++h) {   // (bounded: a formula change that never fits shows as an absurd floor, not a hang)
-        const AlertWords k = alertWords(0, h, Font::H * alertNameScaleMax(hi), Font::H * 2, hi);
-        if (k.eyeY - ui::RUNE_S * k.eyeSc / 2 >= 0 && k.y1 + 2 * k.step + Font::H * 2 <= h) return;
+        const AlertWords k = alertWords(0, h, nameLH, detailLH, hi);
+        if (k.eyeY - ui::RUNE_S * k.eyeSc / 2 >= 0 && k.ny + nameLH <= k.y1 && k.y1 + 2 * k.step + detailLH <= h) return;
     }
 }
 

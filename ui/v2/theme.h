@@ -55,9 +55,10 @@ enum BlockType : uint8_t { B_NONE,
 // An alert block's rite when the theme names none: today's choice (the Aspect theme and its alert style, scanr::riteFor).
 // Any other value is a scanr::Rite (ui/scan_alert.h; this header does not include it).
 constexpr uint8_t kRiteTheme = 0xFF;
-// The smallest rect an alert block may have: what the LOW beat's words need (the eye, the threat name, three detail lines),
-// from the drawing's own metrics (scanr::alertWordsMin in ui/scan_alert.h). Defined in loader.cpp.
-void alertMinSize(int& w, int& h);
+// The smallest rect an alert block may have: what the words need (the eye, the threat name, three detail lines) in the
+// LOW/MED layout, or with high the HIGH layout (a block whose when can be on at HIGH: scan.alert, scan.alert.high; ruling
+// R3), from the drawing's own metrics (scanr::alertWordsMin in ui/scan_alert.h). Defined in loader.cpp.
+void alertMinSize(int& w, int& h, bool high);
 
 struct Rect16 { int16_t x, y, w, h; };
 // kind 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef), 3 mix (stage 4: "mix:a,b,n/d" = Canvas::mix of two

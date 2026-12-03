@@ -1602,7 +1602,7 @@ static Files withAlert(const std::string& blocks, const std::string& extra = "")
     f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[" + v2min::scanGo() + "," + blocks + "]}";
     return f;
 }
-static std::string alertBlk(const std::string& extra, const std::string& rect = "[96,100,288,200]") {
+static std::string alertBlk(const std::string& extra, const std::string& rect = "[96,44,288,228]") {   // meets the HIGH floor (ruling R3)
     return "{\"type\":\"alert\",\"rect\":" + rect + extra + "}";
 }
 static const Block& scanAt(int i) { return T.blocks[T.screens[indexOf("scan")].first + i]; }
@@ -1612,7 +1612,7 @@ static void alert_block_loads() {
     if (loads(withAlert(alertBlk(",\"rite\":\"vortex\",\"when\":\"scan.alert\"")), "alert_block_loads: loads")) {
         const Block& b = scanAt(9);
         expect(b.type == B_ALERT && b.rite == scanr::RITE_VORTEX && b.art == 0xFF && b.mode == v2data::M_SCAN_ALERT && !b.modeNot &&
-                   rectIs(b.r, 96, 100, 288, 200),
+                   rectIs(b.r, 96, 44, 288, 228),
                "alert_block_loads: type alert, rite vortex, no clip, when scan.alert, its rect");
     }
     const char* const names[6] = {"supernova", "vortex", "comet", "lockon", "ward", "summon"};
@@ -1656,21 +1656,35 @@ static void alert_needs_alert_mode() {
     for (const char* m : {"scan.alert.low", "scan.alert.med", "scan.alert.high"})
         refuses(withAlert(alertBlk(std::string(",\"when\":\"") + m + "\"")), !strcmp(m, "scan.alert.low") ? "screen \"scan\": no alert block shows at MED"
                                                                                                            : "screen \"scan\": no alert block shows at LOW", std::string("alert_needs_alert_mode: ") + m + " alone is accepted as a mode");
-    refuses(withAlert("{\"type\":\"group\",\"rect\":[96,100,288,200],\"when\":\"scan.alert\",\"blocks\":[" + alertBlk("", "[0,0,288,200]") + "]}"),
+    refuses(withAlert("{\"type\":\"group\",\"rect\":[96,44,288,228],\"when\":\"scan.alert\",\"blocks\":[" + alertBlk("", "[0,0,288,228]") + "]}"),
             "screen \"scan\": block 10: alert: when must be an alert mode", "alert_needs_alert_mode: its group's when is not its own (the child is block 10)");
 }
 
+// Ruling R3: a block that can show at HIGH (scan.alert, scan.alert.high) meets the HIGH layout's floor; a LOW- or MED-only
+// one the LOW floor. The message gives the floor that applied.
 static void alert_too_small() {
-    int w = 0, h = 0;
-    alertMinSize(w, h);
-    printf("    alertMinSize = %dx%d\n", w, h);
-    expect(w > 0 && w <= 480 && h > 0 && h <= 320, "alert_too_small: alertMinSize is a size on the panel");
-    char want[96];
-    snprintf(want, sizeof want, "screen \"scan\": block 9: alert: rect too small for the alert words (min %dx%d)", w, h);
+    int lw = 0, lh = 0, hw = 0, hh = 0;
+    alertMinSize(lw, lh, false);
+    alertMinSize(hw, hh, true);
+    printf("    alertMinSize = %dx%d (LOW, MED), %dx%d (HIGH)\n", lw, lh, hw, hh);
+    expect(lw > 0 && lh > 0 && hw <= 480 && hh <= 320 && hw >= lw && hh > lh, "alert_too_small: both floors fit the panel, HIGH's taller");
     auto rect = [](int rw, int rh) { return "[0,0," + std::to_string(rw) + "," + std::to_string(rh) + "]"; };
-    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\"", rect(w - 1, h))), want, "alert_too_small: 1 px too narrow");
-    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\"", rect(w, h - 1))), want, "alert_too_small: 1 px too short");
-    loads(withAlert(alertBlk(",\"when\":\"scan.alert\"", rect(w, h))), "alert_too_small: exactly the minimum loads");
+    const std::string full = "[0,0,480,320]";
+    for (const char* m : {"scan.alert.low", "scan.alert.med", "scan.alert", "scan.alert.high"}) {
+        const bool high = !strcmp(m, "scan.alert") || !strcmp(m, "scan.alert.high");
+        const int w = high ? hw : lw, h = high ? hh : lh;
+        const std::string when = std::string(",\"when\":\"") + m + "\"";
+        // The other levels, full-screen and before or after it at levels it does not show at (coverage, never covering).
+        const std::string before = !strcmp(m, "scan.alert.high") ? alertBlk(",\"when\":\"scan.alert.low\"", full) + "," + alertBlk(",\"when\":\"scan.alert.med\"", full) + "," : "";
+        const std::string after = !strcmp(m, "scan.alert.low") ? "," + alertBlk(",\"when\":\"scan.alert.med\"", full) + "," + alertBlk(",\"when\":\"scan.alert.high\"", full)
+                                : !strcmp(m, "scan.alert.med") ? "," + alertBlk(",\"when\":\"scan.alert.low\"", full) + "," + alertBlk(",\"when\":\"scan.alert.high\"", full) : "";
+        const int at = before.empty() ? 9 : 11;
+        char want[112];
+        snprintf(want, sizeof want, "screen \"scan\": block %d: alert: rect too small for the alert words (min %dx%d)", at, w, h);
+        refuses(withAlert(before + alertBlk(when, rect(w - 1, h)) + after), want, std::string("alert_too_small: ") + m + " 1 px too narrow");
+        refuses(withAlert(before + alertBlk(when, rect(w, h - 1)) + after), want, std::string("alert_too_small: ") + m + " 1 px too short");
+        loads(withAlert(before + alertBlk(when, rect(w, h)) + after), std::string("alert_too_small: ") + m + " exactly its floor loads");
+    }
 }
 
 static void alert_scan_only() {
@@ -1682,15 +1696,15 @@ static void alert_coverage() {
     refuses(withAlert(alertBlk(",\"when\":\"scan.alert.low\"")), "screen \"scan\": no alert block shows at MED", "alert_coverage: LOW only");
     refuses(withAlert(alertBlk(",\"when\":\"scan.alert.low\"") + "," + alertBlk(",\"when\":\"scan.alert.med\"", "[96,100,288,100]")),
             "screen \"scan\": no alert block shows at HIGH", "alert_coverage: LOW and MED");
-    refuses(withAlert("{\"type\":\"group\",\"rect\":[96,100,288,200],\"when\":\"!scan.alert.high\",\"blocks\":[" +
-                      alertBlk(",\"when\":\"scan.alert\"", "[0,0,288,200]") + "]}"),
+    refuses(withAlert("{\"type\":\"group\",\"rect\":[96,44,288,228],\"when\":\"!scan.alert.high\",\"blocks\":[" +
+                      alertBlk(",\"when\":\"scan.alert\"", "[0,0,288,228]") + "]}"),
             "screen \"scan\": no alert block shows at HIGH", "alert_coverage: a group's !scan.alert.high hides it at HIGH");
-    loads(withAlert("{\"type\":\"group\",\"rect\":[96,100,288,200],\"when\":\"scan.alert\",\"blocks\":[" + alertBlk(",\"when\":\"scan.alert\"", "[0,0,288,200]") + "]}"),
+    loads(withAlert("{\"type\":\"group\",\"rect\":[96,44,288,228],\"when\":\"scan.alert\",\"blocks\":[" + alertBlk(",\"when\":\"scan.alert\"", "[0,0,288,228]") + "]}"),
           "alert_coverage: inside a group shown at every level");
     loads(withAlert(alertBlk(",\"when\":\"scan.alert.low\"") + "," + alertBlk(",\"when\":\"scan.alert.med\"") + "," +
                     alertBlk(",\"when\":\"scan.alert.high\"", "[0,0,480,320]")),
           "alert_coverage: one block per level (each shown alone, so none covers another)");
-    loads(withAlert(alertBlk(",\"when\":\"scan.alert.high\"", "[0,100,200,200]") + "," + alertBlk(",\"when\":\"scan.alert\"", "[240,100,200,200]")),
+    loads(withAlert(alertBlk(",\"when\":\"scan.alert.high\"", "[0,44,200,228]") + "," + alertBlk(",\"when\":\"scan.alert\"", "[240,44,200,228]")),
           "alert_coverage: two blocks side by side, both shown at HIGH");
 }
 
