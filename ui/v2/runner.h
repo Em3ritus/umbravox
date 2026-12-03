@@ -229,6 +229,22 @@ public:
                 if (flip && v2draw::shownUnder(*theme_, bi, wasBits)) mark(b.r);   // turned off: its rect repaints
                 memset(&st_[i], 0, sizeof st_[i]); continue;
             }   // (turned on: its sig 0 differs, so it is marked below)
+            if (b.type == v2theme::B_ALERT) {   // 2.0 alerts: animated while it settles, then only what still moves (as v1's takeover)
+                v2draw::BlockState n = st_[i];
+                const scanr::AlertScene* al = d.sc.scan ? &d.sc.scan->alert : nullptr;
+                const bool wasOn = st_[i].sig != 0;
+                n.sig = 1;
+                // A clip block's settled regions are not alertRegions' (its picture is the block's own, not the card's): the whole rect.
+                const bool clip = b.art < v2lim::MAX_ART_FILES;
+                if (al && wasOn && !clip && !presentPending_ && havePrevAlert_ && scanpres::sameAlert(prevAlert_, *al) &&
+                    scanr::alertSettled(prevAlert_) && scanr::alertSettled(*al)) {
+                    uieng::Rect rg[8];
+                    const int nr = scanr::alertRegions(toRect(b.r), *al, d.sc.scan->theme, rg, 8, v2lim::PANEL_W, b.rite == v2theme::kRiteTheme ? -1 : (int)b.rite);
+                    for (int k = 0; k < nr; ++k) markRect(rg[k]);
+                } else mark(b.r);
+                st_[i] = n;
+                continue;
+            }
             v2draw::BlockState n = st_[i];
             v2draw::stateOf(*theme_, screen_, bi, d, n);
             n.pressed = down && b.type == v2theme::B_BUTTON && x >= b.r.x && x < b.r.x + b.r.w && y >= b.r.y && y < b.r.y + b.r.h;
@@ -257,6 +273,8 @@ public:
             else if (n.motion != st_[i].motion) { markSweep(b, d.sc.scan, st_[i].at, clk); n.at = clk; }
             st_[i] = n;
         }
+        if (d.sc.scan) prevAlert_ = d.sc.scan->alert; else prevAlert_ = scanr::AlertScene{};
+        havePrevAlert_ = true;
         v2draw::Ring ring{false, 0, 0, 0};
         int rx, ry;
         uint32_t held;
@@ -339,6 +357,20 @@ public:
         constexpr int CAP = (int)(sizeof h.items / sizeof h.items[0]);
         h.count = 0;
         const v2theme::Screen& sc = theme_->screens[screen_];
+        // 2.0 alerts: a shown alert block is an AlertDismiss target, hit before every other block (so it wins where they
+        // overlap); while a HIGH alert shows, one whole-screen target replaces all the others (v1's rule: a tap anywhere).
+        int nAlert = 0;
+        for (int i = 0; i < sc.n; ++i) nAlert += theme_->blocks[sc.first + i].type == v2theme::B_ALERT && v2draw::shownUnder(*theme_, sc.first + i, modeBits_);
+        if (nAlert && (modeBits_ >> v2data::M_SCAN_ALERT_HIGH & 1)) {
+            h.count = 0;
+            h.add("alert", uieng::Rect{0, 0, v2lim::PANEL_W, v2lim::PANEL_H}, uieng::Action::AlertDismiss, 0, nullptr, "Dismiss the alert");
+            return;
+        }
+        for (int i = sc.n - 1; i >= 0 && h.count < CAP; --i) {
+            const v2theme::Block& b = theme_->blocks[sc.first + i];
+            if (b.type == v2theme::B_ALERT && v2draw::shownUnder(*theme_, sc.first + i, modeBits_))
+                h.add("alert", uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}, uieng::Action::AlertDismiss, 0, nullptr, "Dismiss the alert");
+        }
         for (int i = sc.n - 1; i >= 0 && h.count < CAP; --i) {
             const v2theme::Block& b = theme_->blocks[sc.first + i];
             if (!b.tap.kind && !b.hold.kind) continue;
@@ -424,6 +456,7 @@ private:
         const int w = theme_->wraps(s);                      // an engine screen: the router is on its v1 screen
         if (w >= 0) lastV1Screen_ = w;
         memset(st_, 0, sizeof st_);
+        havePrevAlert_ = false;
         ring_ = v2draw::Ring{false, 0, 0, 0};
         sched_.reset(v2lim::PANEL_H);
         invalidateAll();
@@ -705,6 +738,8 @@ private:
     aspr::ControlText aspectText_{};    // stage 6b: the Aspect text of the last present (PSRAM, as settingsText_)
     bool aspectOk_ = false;             // aspectText_ was formatted from an Aspect scene
     uint64_t modeBits_ = 1;      // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
+    scanr::AlertScene prevAlert_;   // 2.0 alerts: the alert of the last present (its blocks repaint only what moves once settled)
+    bool havePrevAlert_ = false;
     uint8_t modeGen_ = 0;        // stage 4b: mode flips so far (in "v2" hit payloads: a hit from before a flip is refused)
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";
     uint8_t pressBand_ = 0, tapBand_ = 0;
