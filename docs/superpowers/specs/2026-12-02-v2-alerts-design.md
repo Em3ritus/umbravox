@@ -92,7 +92,7 @@ runner gets the four mode bits from `alertShown(s)` and `s.alertConf`; the hit m
 
 ### Built-in theme
 Scan gets: its radar/centre blocks `when: "!scan.alert"` inside a group `when: "!scan.alert.high"`; an alert block at the
-radar rect (`COL_R_X, DIAL_Y, COL_R_W, DIAL_H`) `when: "scan.alert"` inside that group; a full-screen alert block
+hero rect (`when: "scan.alert"`; the v1 alert card's whole area, so the pixels match v1: ruling R5; not the radar rect) inside that group; a full-screen alert block
 `when: "scan.alert.high"`. The v1 HIGH takeover is checked against this in `sim/test_v2_pixels.cpp` (existing alert test
 at line ~798 flips from "v1 chrome" to "blocks", same pixels). Any difference is listed for the owner, not absorbed.
 

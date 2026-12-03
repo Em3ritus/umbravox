@@ -59,6 +59,7 @@ middle, nine-slice), `on_tap`, `on_hold` (actions), `when` (a screen mode, see E
 | `button` | `label`, `icon`, `pressed`, `selected` + text keys | `on_tap` required |
 | `group` | `blocks` | children's rects are relative to the group and inside it; no group in a group |
 | `count` `badge` `channel` `radar` `spectrum` | see Scan blocks | the scan engine screen only |
+| `alert` | `rite`, `clip`, `when`; see The alert block | the scan engine screen only |
 | `list` | `source`, `row_h`, `rows`, `empty_y`, `empty_y2`, `ink`, `ink2`, `scrollbar` | see Lists; an engine screen with a list source |
 | `para` | `source`, `line_h`, `lines`, `align`, `text_x`, `scale`, `fit`, `ink`, `font` | firmware multi-line text (see Para blocks); takes no tap or hold and no `valign`, `text_y` or `underline`; the omens, files or mesh engine screen |
 | `map` | `inks` | see The map block; the domain engine screen only |
@@ -97,15 +98,15 @@ Every theme has exactly one engine screen for each of the 11 engine ids (`scan d
 a theme without one is refused (`engine screen "x" missing`), and so is a second (`engine screen "x" twice`). Every screen holds at
 least one block (otherwise `no blocks`). The old `classic` block, which drew one of today's screens inside a rect, is retired: it is
 refused, in any key order and inside a group or a set, with `screen "x": block N: the classic block is retired; use "engine"` (a set says
-`set "x"`). Detail is reached only through a list's `open` rows; `go:detail` is refused. While a Scan alert is shown, or a v1 layout pack is
+`set "x"`). Detail is reached only through a list's `open` rows; `go:detail` is refused. While a Scan alert is shown on a Scan screen with no alert block, or a v1 layout pack is
 active, today's header and footer show instead of the blocks (an alert is never covered).
 
 ### Scan blocks (stage 3)
 
 A screen with `"engine": "scan"` is today's Scan made of blocks: it is Scan's one engine screen. The device keeps
 today's Scan running underneath (scene, contacts, fx history, touch gate) and draws the screen from its blocks, each
-repainting only its own rect (the radar only the sweep's wedge when nothing else moved). While a Scan alert shows, or
-a v1 layout pack is active, today's whole Scan shows instead (the alert is never covered).
+repainting only its own rect (the radar only the sweep's wedge when nothing else moved). While a Scan alert shows on a
+Scan screen with no alert block, or a v1 layout pack is active, today's whole Scan shows instead (see The alert block).
 
 | type | keys | size | draws |
 |---|---|---|---|
@@ -117,6 +118,39 @@ a v1 layout pack is active, today's whole Scan shows instead (the alert is never
 
 All take the common keys. Everything they draw stays inside their rect. Scan blocks and the scan sources are refused
 on any other screen (`... needs the scan screen`).
+
+### The alert block
+
+`{"type": "alert", "rect": [96, 44, 288, 228], "rite": "ward", "when": "scan.alert"}`: today's alert takeover (the
+fill, the rite, then the firmware's words: the eye rune, the threat name, the why, the device name, the confidence),
+drawn in its rect while its `when` is on. It is for the `scan` engine screen only (`alert needs the scan screen`).
+It takes `rite`, `clip` and `when` only. It takes no colour keys: the words and their edge colour are the firmware's,
+so they stay readable. `when` is required and must be one of `scan.alert` (any level), `scan.alert.low`,
+`scan.alert.med` or `scan.alert.high`, with no `!` (`alert: when must be an alert mode`).
+
+- `rite` (optional): `supernova`, `vortex`, `comet`, `lockon`, `ward` or `summon`. Left out, the rite is today's choice
+  (by the Aspect theme and its alert style), so the ALERT setting keeps working.
+- `clip` (optional, not with `rite`; `alert: rite and clip are exclusive`): a picture listed in `art`, played in place of
+  the rite under the words, never scaled, centred. It must fit inside the rect (`alert: clip does not fit the rect`). An
+  animated clip counts against the screen's 25600 px of animation (see Pictures and fonts), so it cannot fill a block
+  that can show at HIGH; a still picture can.
+- Size: a block that can show at HIGH (its `when` is `scan.alert` or `scan.alert.high`) is at least 153x216; a block
+  for LOW or MED only is at least 153x100. Smaller is refused (`alert: rect too small for the alert words (min WxH)`).
+- A tap on a shown alert block dismisses the alert, ahead of every other block's tap. At HIGH a tap anywhere dismisses.
+  Other blocks stay tappable at LOW and MED.
+
+A Scan screen with an alert block must show one at every level: for each of LOW, MED and HIGH, at least one alert
+block whose `when` (and its group's `when`) is on (`scan: no alert block shows at HIGH`). No block after an alert block
+in file order may overlap it while both are shown at the same level (`block 7: covers the alert block`). A Scan screen
+with no alert block keeps today's built-in alert look, so older themes still load; the designer shows the note "alerts
+use the built-in look" on such a screen. The built-in theme puts one alert block at the hero rect (the v1 alert card's
+area) for LOW and MED, inside a group that hides the radar, and one full-screen block for HIGH.
+
+```json
+{"type": "alert", "rect": [8, 52, 464, 216], "rite": "ward", "when": "scan.alert"}
+```
+
+The speed meter charges the alert at its worst level and the designer shows it as "Alert (worst)" (see The speed meter).
 
 ### Lists (stages 4 and 4b)
 
@@ -449,6 +483,10 @@ of the frames that composed something, with the sweep animated) is over the buil
 
 The meter never converts to milliseconds. It compares costs: predicted % = the theme's average frame / the built-in's, on
 the same screen.
+
+A Scan screen with an alert block also gets an "Alert (worst)" figure: the alert block's pixels at its worst level, each
+charged as 4.2 scan pixels at LOW and MED and 2.2 at HIGH (the ratios measured on the Waveshare against the built-in
+theme's alert frames), judged like the average frame. Like the rest it errs high.
 
 The weights are in `ui/v2/meter_weights.inc`. They were measured on the Waveshare 3.5" on 2026-12-02 with
 `tools/meterfit_v2.py` (see the file header). `kWeightFrame` is the fixed cost of a frame that composed anything. Full-screen

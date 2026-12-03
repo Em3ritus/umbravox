@@ -11,12 +11,12 @@ import { NEW_BLOCK } from '../v2/js/newblock.js';
 import { loadModule, walk } from './_v2wasm.mjs';
 
 const DOC = fs.readFileSync(path.join(ROOT, 'docs/v2/format.md'), 'utf8');
-const TYPES = ['text', 'value', 'picture', 'button', 'group', 'count', 'badge', 'channel', 'radar', 'spectrum', 'list', 'para', 'map', 'chart', 'touchpad'];
+const TYPES = ['text', 'value', 'picture', 'button', 'group', 'count', 'badge', 'channel', 'radar', 'spectrum', 'list', 'para', 'map', 'chart', 'touchpad', 'alert'];
 const names = (list) => list.map((p) => p.key).sort();
 const set = (a) => [...new Set(a)].sort();
 
 test('table shape: every type, unique keys, kinds, ranges, help, samples', () => {
-  assert.deepEqual(Object.keys(PROPS).sort(), [...TYPES, 'alert'].sort());   // alert: its own tests below (docs/v2/format.md does not name it yet)
+  assert.deepEqual(Object.keys(PROPS).sort(), TYPES.slice().sort());
   const KINDS = ['int', 'colour', 'text', 'enum', 'art', 'font', 'source', 'json'];
   for (const [t, list] of Object.entries(PROPS)) {
     assert.equal(new Set(names(list)).size, list.length, `${t}: duplicate key`);
@@ -74,6 +74,7 @@ function docKeys(type) {
   if (['count', 'badge', 'channel', 'radar', 'spectrum'].includes(type)) keys = [...docCommon, ...scanKeys(type)];
   else if (type === 'map') keys = keysIn(sentenceAfter(between('### The map block', '\n```'), /It takes (.*?) only/s));
   else if (type === 'chart') keys = keysIn(sentenceAfter(between('### The chart block', '\n```'), /It takes (.*?) only/s));
+  else if (type === 'alert') keys = keysIn(sentenceAfter(between('### The alert block', '\n- `rite`'), /It takes (.*?) only/s));
   else if (type === 'touchpad') keys = keysIn(sentenceAfter(between('**The touchpad block.**', '\n```'), /It takes (.*?) only/s));
   else {
     keys = [...docCommon, ...keysIn(r.keys.replace(/\+ text keys/, '')), ...(r.text ? docText : [])];
@@ -135,25 +136,27 @@ const baseFiles = () => {
   return m;
 };
 // Where each type's block is added (the screen whose engine takes it) and the rect and keys it needs.
-const HOST = { list: 'codex', para: 'omens', map: 'domain', chart: 'detail', touchpad: 'aspect' };
+const HOST = { list: 'codex', para: 'omens', map: 'domain', chart: 'detail', touchpad: 'aspect', alert: 'scan' };
 const WHEN = { menu: 'labels.brand', scan: 'labels.brand', codex: 'labels.brand', omens: 'omens.detail', domain: 'domain.empty', detail: 'detail.page0', aspect: 'aspect.pad' };
 const SAMPLE = { 'list.on_tap': 'open' };   // a list's tap must be open (or select on Files)
 const SCAN = ['count', 'badge', 'channel', 'radar', 'spectrum'];
-const ONE = ['radar', 'list', 'para', 'map', 'chart', 'touchpad'];
+const ONE = ['radar', 'list', 'para', 'map', 'chart', 'touchpad', 'alert'];
 // Where each type's base block sits (its size and keys are newblock.js's).
 const POS = {
   text: [0, 60], value: [0, 60], picture: [0, 60], button: [0, 60], group: [0, 60], count: [0, 60], badge: [0, 60], channel: [0, 60],
-  radar: [0, 60], spectrum: [0, 60], list: [8, 52], para: [8, 60], map: [8, 52], chart: [8, 52], touchpad: [88, 84],
+  radar: [0, 60], spectrum: [0, 60], list: [8, 52], para: [8, 60], map: [8, 52], chart: [8, 52], touchpad: [88, 84], alert: [124, 52],
 };
-const BASEBLOCK = Object.fromEntries(Object.entries(NEW_BLOCK).filter(([t]) => t in POS).map(([t, { w, h, ...keys }]) => [t, { rect: [...POS[t], w, h], ...keys }]));
+const BASEBLOCK = Object.fromEntries(Object.entries(NEW_BLOCK).filter(([t]) => t in POS).map(([t, { w, h, at, ...keys }]) => [t, { rect: [...POS[t], w, h], ...keys }]));
 // Load the demo theme with one block of `type` carrying `extra`; the loader's problems naming that block (or an unknown key).
 function trial(type, extra) {
   const files = baseFiles();
   const sid = HOST[type] || (SCAN.includes(type) ? 'scan' : 'menu'), p = `screens/${sid}.json`;
   const f = JSON.parse(dec.decode(files.get(p).bytes));
   if (ONE.includes(type)) f.blocks = f.blocks.filter((b) => b.type !== type);   // one per screen: swap the demo's own
-  const item = f.blocks.length;
-  f.blocks.push({ type, ...BASEBLOCK[type], ...extra });
+  // the demo's scan ends with its alert block, and nothing may follow (cover) it: a block under test goes in before it
+  const at = type === 'alert' ? -1 : f.blocks.findIndex((b) => b.type === 'alert');
+  const item = at < 0 ? f.blocks.length : at;
+  f.blocks.splice(item, 0, { type, ...BASEBLOCK[type], ...extra });
   const b = enc.encode(JSON.stringify(f));
   files.set(p, { bytes: b, size: b.length });
   const r = v2.load(files);
@@ -163,7 +166,7 @@ function trial(type, extra) {
 for (const type of TYPES) {
   test(`loader check: ${type} takes each table key (${PROPS[type].map((p) => p.key).join(' ')})`, () => {
     for (const p of PROPS[type]) {
-      const r = trial(type, { [p.key]: p.key === 'when' ? WHEN[HOST[type] || (SCAN.includes(type) ? 'scan' : 'menu')] : `${type}.${p.key}` in SAMPLE ? SAMPLE[`${type}.${p.key}`] : p.sample });
+      const r = trial(type, { [p.key]: p.key === 'when' && type !== 'alert' ? WHEN[HOST[type] || (SCAN.includes(type) ? 'scan' : 'menu')] : `${type}.${p.key}` in SAMPLE ? SAMPLE[`${type}.${p.key}`] : p.sample });
       // `when` takes a mode of its own screen's engine; scan and codex have no mode a block could name, so its answer is that refusal.
       if (p.key === 'when' && r.mine.length && (SCAN.includes(type) || type === 'list')) { assert.match(r.mine[0].reason, /needs the \w+ screen/); continue; }
       assert.deepEqual(r.mine, [], `${type}.${p.key} = ${JSON.stringify(p.sample)} was refused: ${JSON.stringify(r.mine)}`);

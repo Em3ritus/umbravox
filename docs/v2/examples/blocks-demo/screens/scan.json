@@ -10,6 +10,7 @@
     {"type": "count", "rect": [372, 196, 100, 68], "source": "ble.count", "label": "BLE", "accent": "amber", "on_tap": "filter:ble"},
     {"type": "spectrum", "rect": [168, 196, 196, 72]},
     {"type": "group", "rect": [8, 52, 356, 44], "on_tap": "open:threat"},
-    {"include": "bars"}
+    {"include": "bars"},
+    {"type": "alert", "rect": [96, 44, 288, 228], "rite": "ward", "when": "scan.alert"}
   ]
 }

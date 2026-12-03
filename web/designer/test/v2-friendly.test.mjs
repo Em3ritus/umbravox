@@ -53,8 +53,9 @@ function onScreen(sid, block, base = {}) {
   const files = baseFiles(), p = `screens/${sid}.json`;
   const f = JSON.parse(dec.decode(files.get(p).bytes));
   if (block.type === 'list' || block.type === 'para') f.blocks = f.blocks.filter((b) => b.type !== block.type);
-  const item = f.blocks.length;
-  f.blocks.push({ ...base, ...block });
+  const at = f.blocks.findIndex((b) => b.type === 'alert');   // the demo's scan ends with an alert block that nothing may follow
+  const item = at < 0 ? f.blocks.length : at;
+  f.blocks.splice(item, 0, { ...base, ...block });
   const b = enc.encode(JSON.stringify(f));
   files.set(p, { bytes: b, size: b.length });
   const r = v2.load(files);
