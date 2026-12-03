@@ -466,7 +466,10 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
     }
 #if defined(UMBRAVOX_V2)
     if (v2_) {
-        const bool v1 = (cur_ == uinav::Screen::Scan && alertShown(s)) || uieng::activeLayout() != nullptr;
+        // 2.0 alerts: an alert on a Scan screen with its own alert block is the blocks' (the scan.alert modes, from the
+        // projected scene's alert = alertShown(s) and s.alertConf); with none, today's takeover (the fallback).
+        const bool v1 = v2draw::v1ChromeFor(cur_ == uinav::Screen::Scan && alertShown(s), v2_->alertBlocks && v2_->alertBlocks(),
+                                            uieng::activeLayout() != nullptr);
         if (v1 != v1Chrome_) { v1Chrome_ = v1; themeChanged(); }   // the blocks give way to today's chrome, or come back: repaint
         scanr::ChromeState cs;
         switch (cur_) {
@@ -693,7 +696,13 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
     switch (cur_) {
         case uinav::Screen::Scan:
             if (s.alertActive) ctx.matchKey = kAlert;
-            ctx.alertTakeover = alertShown(s) ? (s.alertConf == ui::CONF_HIGH ? 2 : 1) : 0;   // an alert on screen: a tap clears it
+            {
+                bool blocksAlert = false;   // 2.0 alerts: the runner draws Scan, so its alert blocks are the dismiss targets (hits)
+#if defined(UMBRAVOX_V2)
+                blocksAlert = v2Owned();
+#endif
+                ctx.alertTakeover = alertShown(s) && !blocksAlert ? (s.alertConf == ui::CONF_HIGH ? 2 : 1) : 0;   // the fallback: a tap clears it
+            }
             if (ctx.alertTakeover == 1)                                    // a theme's LOW/MED card (plan 5a) is the dismiss target
                 if (const uieng::AlertCard* c = scanr::alertCard(W_, s.alertConf)) if (c->r.w > 0) ctx.alertRect = c->r;
             h = uieng::scanHits(W_, H_, ctx);

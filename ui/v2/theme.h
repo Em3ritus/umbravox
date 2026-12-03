@@ -158,6 +158,10 @@ struct Theme {
     const char* str(uint16_t i) const { return i < nStrings ? strings + i : ""; }
 };
 
+// 2.0 alerts: screen `screen` holds an alert block (its groups' children included). A Scan screen without one keeps
+// today's v1 takeover (spec loader rule 3); false for an out-of-range screen.
+bool screenHasAlert(const Theme& t, int screen);
+
 // A colour: a v1 role name ("void" ... "red", themepack::ROLE_KEYS), "#rrggbb" or "mix:<role>,<role>,<n>/<d>"
 // (1 <= n < d <= 8). "band" (a cell's, or a block's ink) is read by the loader, not here.
 bool colourFrom(const char* s, Color& out);

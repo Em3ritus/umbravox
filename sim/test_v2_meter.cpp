@@ -324,7 +324,10 @@ int main() {
                 std::vector<uint32_t> tc(builtin.screens[s].n + 1, 0);
                 const uint32_t calls = v2meter::detail::passes(shp[i], builtin, s, tc.data());
                 uint64_t pass = (uint64_t)v2meter::kWeightPass * calls;
-                for (int k = 0; k < builtin.screens[s].n; ++k) pass += (uint64_t)v2meter::kPass[builtin.blocks[builtin.screens[s].first + k].type] * tc[k];
+                for (int k = 0; k < builtin.screens[s].n; ++k) {
+                    const int ty = builtin.blocks[builtin.screens[s].first + k].type;
+                    if (ty <= v2theme::B_TOUCHPAD) pass += (uint64_t)v2meter::kPass[ty] * tc[k];   // the alert block: not charged yet (Task 6)
+                }
                 const uint64_t want = v2meter::detail::pixelCost(shp[i], builtin, s) / 1000 + pass;
                 const uint32_t got = v2meter::detail::frameCost(shp[i], builtin, s);
                 if (pass) anyPass = true;

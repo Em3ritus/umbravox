@@ -1159,6 +1159,13 @@ bool kindFrom(const char* name, ScreenKind& out) {
     return false;
 }
 
+bool screenHasAlert(const Theme& t, int screen) {
+    if (screen < 0 || screen >= t.nScreens) return false;
+    const Screen& sc = t.screens[screen];
+    for (int i = 0; i < sc.n; ++i) if (t.blocks[sc.first + i].type == B_ALERT) return true;
+    return false;
+}
+
 int Theme::screenFor(ScreenKind c) const {
     for (int i = 0; i < nScreens; ++i) if (wraps(i) == (int)c) return i;
     return -1;
