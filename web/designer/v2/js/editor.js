@@ -413,7 +413,7 @@ export function createEditor(entries, v2) {
     const p = screenPath(screen);
     if (!p || !files.has(p)) return fail('no such screen');
     if (!setIds().includes(id)) return fail(`there is no set "${id}"`);
-    return apply(p, (o) => { o.blocks.push({ include: id }); });
+    return apply(p, (o) => { o.blocks.splice(insertIndex(o.blocks, 'include'), 0, { include: id }); });   // before the alert block
   }
 
   function detach(screen, k) {
