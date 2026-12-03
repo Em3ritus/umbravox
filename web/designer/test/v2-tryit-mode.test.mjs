@@ -12,6 +12,7 @@ function rig(answers = []) {
     step: (now, down, x, y) => { calls.push(['step', now, down ? 1 : 0, x, y]); return answers.length ? answers.shift() : 'none'; },
     frame: () => new Uint16Array(4), screen: () => 2, ring: () => false, canBack: () => true,
     note: () => 'turn logging on or off',
+    alert: (level, now) => calls.push(['alert', level, now]),
     back: () => calls.push(['back']), restart: () => calls.push(['restart']), end: () => calls.push(['end']),
   };
   const doc = {
@@ -142,4 +143,26 @@ test('changes_are_drawn_at_once', () => {
   const base = r.drawn.length;
   r.tick(); r.tick(); r.tick(); r.tick();
   assert.ok(r.drawn.length - base >= 2, 'moved and device results draw on their tick');
+});
+
+// ---- alerts-v2, task 7: the fire-alert control ----
+test('fire_alert_reaches_the_driver_and_the_state', () => {
+  const r = rig(), rr = rig();
+  rr.ti.start(0);
+  assert.equal(rr.ti.alert('high'), true, 'a running try takes it');
+  assert.equal(rr.states.at(-1).alert, 'high');
+  rr.ti.alert('off');
+  assert.equal(rr.states.at(-1).alert, 'off');
+  assert.equal(r.ti.alert('low'), false, 'nothing runs: nothing to fire');
+});
+test('fire_alert_levels_and_restart', () => {
+  const r = rig();
+  r.ti.start(0);
+  for (const [name, n] of [['low', 0], ['med', 1], ['high', 2], ['off', -1]]) {
+    r.ti.alert(name);
+    assert.deepEqual(r.calls.filter((c) => c[0] === 'alert').at(-1), ['alert', n, r.calls.filter((c) => c[0] === 'alert').at(-1)[2]], name);
+  }
+  r.ti.alert('med'); r.ti.restart();
+  assert.equal(r.states.at(-1).alert, 'off', 'a restart puts the sample scene back');
+  assert.equal(r.ti.alert('nonsense'), false);
 });

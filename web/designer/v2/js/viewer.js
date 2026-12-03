@@ -10,7 +10,7 @@ import { PROPS } from './props.js';
 import { initTabs } from './tabs.js';
 import { layoutMap, drawMap } from './map.js';
 import { createTryIt } from './tryit.js';
-import { checksTable, meterText } from './checks.js';
+import { checksTable, meterText, alertNote } from './checks.js';
 import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
 import { installV2, installGate, canInstall, installFailNote, planV2Install, defaultFolder } from './v2install.js';
 import { wrapWebSerial, usbSupported, folderOk, Cancelled, ESP_NATIVE_USB, BAUD } from '../../js/usbinstall.js';
@@ -20,10 +20,11 @@ const LABEL = { green: 'fast enough', amber: 'near the limit', red: 'too slow' }
 let autosave = null;                                 // set in boot(): IndexedDB, or memory when the browser has none
 let showLeft = () => {}, showRight = () => {}, lastSelK = null;
 let v2 = null, theme = null, sel = 0, ed = null, overlay = null, focusKey = null;
-let meters = [], navNow = null;                      // the meters and navigation of the loaded theme: computed once per refresh (computeMeters)
+let meters = [], alerts = [], navNow = null;                      // the meters and navigation of the loaded theme: computed once per refresh (computeMeters)
 let tryMode = null;                                  // Try it (tryit.js), made in boot()
 let rowOverlay = null, rowKey = '', rowSize = { w: 480, h: 44 }, rowFocus = null;   // the row template editor (a list's first row)
 
+const ALERT_TYPE = 16;                               // the loader's block type number for alert (blocks(): theme.h B_ALERT)
 const verdict = (text, cls) => { const e = $('verdict'); e.textContent = text; e.className = 'verdict ' + (cls || ''); };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const heading = (text) => { $('themehead').textContent = text || ''; };
@@ -38,6 +39,20 @@ function syncMode() {                                // the box lists the screen
   for (const m of ms) { const o = el('option', '', m); o.value = m; box.append(o); }
   box.value = ms.includes(keep) ? keep : '';
   modeFor = id; $('modewrap').hidden = ms.length === 0;
+  syncFire(ms);
+}
+
+const FIRE_MODE = { low: 'scan.alert.low', med: 'scan.alert.med', high: 'scan.alert.high' };
+function syncFire(ms) {                              // Fire alert: Scan screens only; it is the Mode box's alert modes under another name
+  const scan = ms.includes('scan.alert'), box = $('firealert'), cur = $('mode').value;
+  $('firewrap').hidden = !scan;
+  box.value = Object.keys(FIRE_MODE).find((k) => FIRE_MODE[k] === cur) || 'off';
+}
+function fireAlertEdit() {                           // off puts the Mode box back to As sampled, only when it showed an alert
+  const v = $('firealert').value, m = $('mode'), cur = m.value;
+  if (v !== 'off') m.value = FIRE_MODE[v]; else if (Object.values(FIRE_MODE).includes(cur) || cur === 'scan.alert') m.value = '';
+  if (theme) { drawFrame(); if (overlay) overlay.render(); }
+  syncFire(v2.modes(sel));
 }
 
 function showIgnored(list) {
@@ -72,6 +87,11 @@ function drawSelected() {
   const m = meters[sel] || null;
   const set = (id, v) => { $(id).textContent = v === undefined ? '' : String(v); };
   set('m-entry', m && m.entry); set('m-avg', m && m.avg); set('m-slow', m && m.slow);
+  const al = alerts[sel] || null;
+  $('m-alertrow').hidden = !al;
+  set('m-alert', al && `~${al.worst}`); set('m-balert', al && al.budgetAvg);
+  const isScan = v2.modes(sel).includes('scan.alert');
+  $('m-alertnote').textContent = alertNote(isScan, v2.blocks(sel).some((b) => b.type === ALERT_TYPE));
   set('m-bentry', m && m.budgetEntry); set('m-bavg', m && m.budgetAvg); set('m-bslow', m && m.budgetSlow);
   $('m-status').textContent = m ? `${m.status}: ${LABEL[m.status]}` : 'No meter for this screen.';
   for (const b of $('screens').querySelectorAll('button')) b.setAttribute('aria-current', String(+b.dataset.i === sel));
@@ -81,6 +101,7 @@ function drawSelected() {
 
 function computeMeters() {                           // the only uv2_meter / uv2_reachable calls per refresh; the list, tooltips, gate and checks share them
   meters = theme && v2 ? theme.screens.map((_, i) => v2.meter(i, palette())) : [];
+  alerts = theme && v2 ? theme.screens.map((_, i) => v2.alertMeter(i, palette())) : [];
   navNow = theme && v2 ? v2.nav() : null;
 }
 
@@ -88,7 +109,7 @@ const DOT_TEXT = { green: 'fast enough', amber: 'near the limit', red: 'too slow
 function buildChecks() {                             // the Checks tab: a header and one row per screen (checks.js decides, this draws)
   const head = $('checkhead'), body = $('checkbody'); body.replaceChildren();
   if (!theme) { head.textContent = ''; return; }
-  const t = checksTable(theme, meters, navNow ? navNow.reachable : []);
+  const t = checksTable(theme, meters, navNow ? navNow.reachable : [], alerts);
   head.textContent = t.header; head.className = 'checkhead ' + (t.ready ? 'ok' : 'bad');
   for (const r of t.rows) {
     const tr = el('tr', r.screen >= 0 ? 'clickable' : '');
@@ -96,7 +117,7 @@ function buildChecks() {                             // the Checks tab: a header
     if (r.screen >= 0) b.addEventListener('click', () => { if (tryMode && tryMode.running()) return; sel = r.screen; if (overlay) overlay.select(null); showView(false); drawSelected(); });
     name.append(b);
     const st = el('td'); st.append(el('span', 'dot ' + r.status), el('span', 'lbl ' + r.status, DOT_TEXT[r.status]));
-    tr.append(name, st, el('td', 'num', meterText(r.entryPct)), el('td', 'num', meterText(r.avgPct)), el('td', 'num', meterText(r.slowPct)),
+    tr.append(name, st, el('td', 'num', meterText(r.entryPct)), el('td', 'num', meterText(r.avgPct)), el('td', 'num', meterText(r.slowPct)), el('td', 'num', meterText(r.alertPct)),
       el('td', r.reachable ? '' : 'warn', r.reachable ? 'yes' : 'no'), el('td', r.problems ? 'warn' : '', String(r.problems)));
     body.append(tr);
   }
@@ -686,11 +707,12 @@ function tryState(s) {
   $('modeedit').setAttribute('aria-pressed', String(!on)); $('modetry').setAttribute('aria-pressed', String(on));
   $('trystrip').hidden = !on;
   for (const c of document.querySelectorAll('.wscol, .tools')) c.inert = on;
-  for (const id of ['palette', 'mode', 'viewscreen', 'viewmap']) $(id).disabled = on;
+  for (const id of ['palette', 'mode', 'firealert', 'viewscreen', 'viewmap']) $(id).disabled = on;
   if (on) {
     const sc = theme && theme.screens[s.screenId];
     $('tryscreen').textContent = sc ? sc.id : '';
     $('tryback').hidden = !s.canBack;
+    $('tryfirewrap').hidden = !(sc && v2.modes(s.screenId).includes('scan.alert')); $('tryfire').value = s.alert;
     $('trypal').textContent = $('palette').selectedOptions[0] ? $('palette').selectedOptions[0].textContent : '';
     $('trynote').textContent = s.note ? `On the board this would: ${s.note}` : '';
   } else if (theme && v2) {                          // back to what was shown before Try it began
@@ -720,6 +742,7 @@ function setupTry() {
   c.addEventListener('contextmenu', (e) => { if (tryMode.running()) e.preventDefault(); });
   $('modeedit').addEventListener('click', leaveTry); $('modetry').addEventListener('click', enterTry);
   $('tryback').addEventListener('click', () => tryMode.back()); $('tryrestart').addEventListener('click', () => tryMode.restart());
+  $('tryfire').addEventListener('change', () => tryMode.alert($('tryfire').value));
 }
 
 async function boot() {
@@ -735,7 +758,8 @@ async function boot() {
   setupTry(); setupInstall();
   const sel_ = $('palette');
   v2.palettes().forEach((n, i) => { const o = el('option', '', n); o.value = i; sel_.append(o); });
-  $('mode').addEventListener('change', () => { if (theme) { drawFrame(); if (overlay) overlay.render(); } });
+  $('mode').addEventListener('change', () => { syncFire(v2.modes(sel)); if (theme) { drawFrame(); if (overlay) overlay.render(); } });
+  $('firealert').addEventListener('change', fireAlertEdit);
   sel_.addEventListener('change', () => { if (theme) { buildList(); drawSelected(); updateTools(); } });
   $('builtin').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../builtin/', import.meta.url).href); if (current()) show(m, []); }));
   $('blank').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../blank/', import.meta.url).href); if (current()) show(m, []); }));

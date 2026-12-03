@@ -80,6 +80,10 @@ const RAW = {
   map: [INKS('Colours (each optional): panel edge grid ring text dim.', { ring: 'witchHi' })],
   chart: [...pick('when'), INKS('Colours (each optional): panel edge text.', { edge: 'witch' })],
   touchpad: [...pick('when'), INKS('Colours (each optional): edge cross dot.', { cross: 'amber' })],
+  // 2.0 alerts: the Scan alert takeover. No colour keys and no taps (the firmware dismisses). rite and clip are exclusive (the loader says so).
+  alert: [e('when', 'text', 'The alert level this block shows at: scan.alert (any), scan.alert.low, .med or .high; every level needs one.', { sample: 'scan.alert.low' }),
+    e('rite', 'enum', 'The animation (default: the theme\'s own choice). Not with a clip.', { values: ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon'], sample: 'comet' }),
+    e('clip', 'art', 'A picture of the theme played in place of a rite (it must fit inside the rect). Not with a rite.', { sample: 'a.art' })],
 };
 
 // ---- the friendly layer: labels, everyday groups, sub-forms ----
@@ -91,13 +95,13 @@ const LABEL = {
   disabled: 'While disabled', blocks: 'Child blocks', accent: 'Accent colour', row_h: 'Row height', rows: 'Row layout', empty_y: 'Empty text top',
   empty_y2: 'Second empty line top', ink2: 'Second line colour', scrollbar: 'Scroll bar', line_h: 'Line spacing', lines: 'Lines per page', inks: 'Colours',
 };
-const LABEL_T = { 'list.ink': 'Empty-list colour', 'button.label': 'Button words', 'count.label': 'Tile label', 'para.fit': 'Shrink lines to fit' };
+const LABEL_T = { 'alert.when': 'Shows at', 'alert.rite': 'Alert animation', 'alert.clip': 'Picture instead of an animation', 'list.ink': 'Empty-list colour', 'button.label': 'Button words', 'count.label': 'Tile label', 'para.fit': 'Shrink lines to fit' };
 const MAIN = {
   text: ['bg', 'on_tap', 'text', 'ink', 'scale', 'align'], value: ['source', 'template', 'ink', 'scale'], picture: ['art', 'on_tap'],
   button: ['label', 'on_tap', 'ink', 'bg', 'edge'], group: ['bg', 'on_tap'], count: ['source', 'label', 'accent'],
   badge: ['bg', 'on_tap'], channel: ['bg', 'on_tap'], radar: ['bg', 'on_tap'], spectrum: ['bg', 'on_tap'],
   list: ['bg', 'on_tap', 'source', 'row_h', 'rows'], para: ['source', 'line_h', 'lines', 'scale', 'ink', 'align'],
-  map: ['inks'], chart: ['when', 'inks'], touchpad: ['when', 'inks'],
+  map: ['inks'], chart: ['when', 'inks'], touchpad: ['when', 'inks'], alert: ['when', 'rite', 'clip'],
 };
 const FORM = { underline: 'underline', pressed: 'look', selected: 'look', disabled: 'look', tones: 'tones', frame: 'frame', scrollbar: 'scrollbar', inks: 'inks' };
 export const PROPS = Object.fromEntries(Object.entries(RAW).map(([t, list]) => [t, list.map((x) => ({

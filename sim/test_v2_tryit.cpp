@@ -377,6 +377,36 @@ static void example_theme_walks() {
     expect(all && tried >= 10, "example_theme_walks: every go: block of blocks-demo reaches its target (" + std::to_string(tried) + " taps)");
 }
 
+// alerts-v2 task 7: the designer's fire-alert control. A fired alert switches the scan alert modes on in the sample scene
+// (HIGH replaces the screen), grows older with the clock (the rite animates), and an out-of-range level turns it off.
+static void fire_alert_switches_modes() {
+    printf("fire alert\n");
+    Driver d;
+    d.begin(&B, &B, nullptr, pal::TH_UMBRAVOX);
+    expect(d.screen() == B.start, "starts on the start screen");
+    d.step(1000, false, -1, -1);
+    const std::vector<uint16_t> calm(d.frame(), d.frame() + 480 * 320);
+    d.fireAlert(2, 1000);
+    d.step(1100, false, -1, -1);
+    const std::vector<uint16_t> young(d.frame(), d.frame() + 480 * 320);
+    d.step(6000, false, -1, -1);
+    const std::vector<uint16_t> old(d.frame(), d.frame() + 480 * 320);
+    expect(young != calm, "a HIGH alert changes the frame");
+    expect(old != young, "the rite animates as the alert ages");
+    d.fireAlert(-1, 6100);
+    d.step(6200, false, -1, -1);
+    expect(std::vector<uint16_t>(d.frame(), d.frame() + 480 * 320) != old, "off takes the alert down");
+    d.fireAlert(0, 6300);
+    d.step(6400, false, -1, -1);
+    const std::vector<uint16_t> low(d.frame(), d.frame() + 480 * 320);
+    d.fireAlert(2, 6300);
+    d.step(6400, false, -1, -1);
+    expect(low != std::vector<uint16_t>(d.frame(), d.frame() + 480 * 320), "LOW and HIGH differ");
+    d.restart();
+    d.step(7000, false, -1, -1);
+    expect(d.frame()[0] == calm[0], "a restart puts the calm scene back");
+}
+
 int main(int, char** argv) {
     pal::setTheme(pal::TH_UMBRAVOX);
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
@@ -403,6 +433,7 @@ int main(int, char** argv) {
     bridge_chip_tap_and_hold();
     every_action_has_a_note();
     example_theme_walks();
+    fire_alert_switches_modes();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

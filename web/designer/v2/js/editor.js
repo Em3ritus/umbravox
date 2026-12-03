@@ -470,7 +470,7 @@ export function createEditor(entries, v2) {
   function candidates(screen, type) {
     const base = NEW_BLOCK[type], p = screenPath(screen);
     if (!base || !p || !files.has(p)) return { err: 'no such screen or block type' };
-    const { w, h, ...keys } = base;
+    const { w, h, at: fixed, ...keys } = base;
     let cw = w, ch = h;
     let list = [keys];
     if (type === 'picture') {
@@ -482,7 +482,7 @@ export function createEditor(entries, v2) {
     } else if (sourcesFor(type).length) {
       list = sourcesFor(type).map((source) => ({ ...keys, source }));
     }
-    return { p, w: cw, h: ch, list };
+    return { p, w: cw, h: ch, list, fixed };
   }
   // Try the candidates through `run(path, blockObject)` -> {ok, reason}; the first accepted wins, else the first reason.
   function tryCandidates(screen, type, run) {
@@ -492,8 +492,8 @@ export function createEditor(entries, v2) {
     if (!o || !Array.isArray(o.blocks)) return { ok: false, reason: `${c.p} is not a usable screen file` };
     const taken = blocks(screen).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }));
     // The free spot first; an engine screen's body starts at 8, 52, so a block the loader refuses there is tried from that corner.
-    const spots = [freeSpot(c.w, c.h, taken), freeSpot(c.w, c.h, taken, [8, 52])];
-    if (spots[1][0] === spots[0][0] && spots[1][1] === spots[0][1]) spots.pop();
+    const spots = c.fixed ? [c.fixed] : [freeSpot(c.w, c.h, taken), freeSpot(c.w, c.h, taken, [8, 52])];
+    if (spots.length > 1 && spots[1][0] === spots[0][0] && spots[1][1] === spots[0][1]) spots.pop();
     let first = null;
     for (const keys of c.list) {
       for (const at of spots) {

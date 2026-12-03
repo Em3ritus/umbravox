@@ -10,6 +10,8 @@ export const NEW_BLOCK = {
   radar: { w: 100, h: 100 }, spectrum: { w: 100, h: 44 },
   list: { w: 300, h: 200, source: 'codex.filtered', row_h: 44 }, para: { w: 300, h: 100, source: 'omens.detail', line_h: 12, lines: 8 },
   map: { w: 224, h: 168 }, chart: { w: 300, h: 40 }, touchpad: { w: 304, h: 128 },
+  // 2.0 alerts: the hero card (where the built-in alert draws), shown at any alert level. `at` is where it goes (not a free spot).
+  alert: { w: 340, h: 216, at: [124, 52], when: 'scan.alert' },
 };
 
 export const sourcesFor = (type) => SUGGEST.source[type] || [];

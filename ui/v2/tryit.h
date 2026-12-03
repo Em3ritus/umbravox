@@ -115,6 +115,7 @@ public:
         q_ = inputevents::PressQueue();
         pending_ = inputevents::PendingHit();
         router_ = uinav::Router();
+        fire_ = false; fireAt_ = 0;
         holdToBridge_ = false; wasDown_ = false; downs_ = 0; scroll_ = 0; lastNow_ = 0;
         lastHit_ = kNoHit; lastKey_[0] = 0; lastNote_ = "";
         // v2dev::tick's first pass: the theme's start screen.
@@ -127,11 +128,24 @@ public:
     }
     void restart() { begin(t_, builtin_, a_, palette_); }
 
+    // The designer's fire-alert control (2.0 alerts): level 0 LOW, 1 MED, 2 HIGH puts a shown alert into the sample scene at `now`
+    // (the scan.alert modes read it; its age follows the clock so the rite plays), any other level takes it down. Takes effect at the
+    // next step. A restart (begin) puts the sample scene back.
+    void fireAlert(int level, uint32_t now) {
+        if (!set_) return;
+        scanr::AlertScene& a = set_->scan.alert;
+        if (level < 0 || level > 2) { fire_ = false; a.active = false; a.age = 0; return; }
+        fire_ = true; fireAt_ = now;
+        a.active = true; a.age = 0;
+        a.conf = level == 0 ? ui::CONF_LOW : level == 1 ? ui::CONF_MED : ui::CONF_HIGH;
+    }
+
     // One touch sample (panel coordinates; up: down false). R_MOVED: the screen or theme changed (or the runner re-entered
     // its screen); R_DEVICE: a hit that only the board can carry out (lastHit, lastNote); R_NONE: nothing to tell.
     Result step(uint32_t now, bool down, int x, int y) {
         pal::setTheme(palette_);
         lastNow_ = now;
+        if (fire_) { const uint32_t age = now - fireAt_; set_->scan.alert.age = age > 0xFFFF ? 0xFFFF : (uint16_t)age; }
         const v2theme::Theme* theme0 = &r_->theme();
         const int screen0 = r_->screen();
         const uinav::Screen nav0 = nav_;
@@ -372,7 +386,8 @@ private:
     uinav::Router router_;
     uinav::Screen nav_ = uinav::Screen::Scan, lastNav_ = uinav::Screen::Scan, engPrev_ = uinav::Screen::Scan;
     bool holdToBridge_ = false, wasDown_ = false, moved_ = false, device_ = false, took_ = false;
-    uint32_t downs_ = 0, lastNow_ = 0;
+    uint32_t downs_ = 0, lastNow_ = 0, fireAt_ = 0;
+    bool fire_ = false;
     int scroll_ = 0;
     uieng::Hit lastHit_ = kNoHit;
     char lastKey_[64] = "";

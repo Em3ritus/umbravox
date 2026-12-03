@@ -79,3 +79,18 @@ test('meter percentages read as estimates to the nearest 5 (the meter is within 
   assert.equal(meterText(118), '~120%');
   assert.equal(meterText(0), '~0%');
 });
+
+// ---- alerts-v2, task 7: the alert figure and the built-in-look note ----
+import { alertNote } from '../v2/js/checks.js';
+test('alert_figure_per_scan_screen', () => {
+  const al = { low: 90, med: 95, high: 60, worst: 95 };
+  const t = checksTable(ok, [green, green, green], [true, true, true], [al, null, null]);
+  assert.equal(t.rows[0].alertPct, 95);          // worst / budget average (100)
+  assert.equal(t.rows[1].alertPct, null);
+  assert.equal(checksTable(ok, [green, green, green], [true, true, true]).rows[0].alertPct, null);
+});
+test('alert_note_only_on_a_scan_screen_without_an_alert_block', () => {
+  assert.equal(alertNote(true, false), 'Alerts use the built-in look on this screen: add an alert block to design them.');
+  assert.equal(alertNote(true, true), '');
+  assert.equal(alertNote(false, false), '');
+});

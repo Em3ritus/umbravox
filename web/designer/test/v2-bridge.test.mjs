@@ -276,7 +276,7 @@ test('an unlinked screen is unreachable', () => {
 test('modes: omens lists omens.detail, a plain screen none', () => {
   const { v2, r } = loadDir('ui/v2/builtin');
   assert.ok(v2.modes(idx(r, 'omens')).includes('omens.detail'));
-  assert.deepEqual(v2.modes(idx(r, 'scan')), []);
+  assert.deepEqual(v2.modes(idx(r, 'scan')), ['scan.alert', 'scan.alert.low', 'scan.alert.med', 'scan.alert.high']);   // alerts-v2
   assert.deepEqual(v2.modes(999), []);
 });
 
@@ -309,4 +309,44 @@ test('listFields: the codex list names the Codex fields; a non-list block has no
   assert.deepEqual(v2.listFields(c, li), ['name', 'hidden', 'chan', 'rssi', 'band', 'threat']);
   assert.deepEqual(v2.listFields(c, 0), []);
   assert.deepEqual(v2.listFields(c, 9999), []);
+});
+
+// ---- alerts-v2, task 7: the fire-alert control and the alert meter ----
+function builtinFiles() { return new Map(Object.entries(walk(path.join(ROOT, 'ui/v2/builtin'))).map(([p, d]) => [p, { bytes: new Uint8Array(d), size: d.length }])); }
+test('fire_alert_high: the wasm try turns scan.alert.high on and off', () => {
+  const v2 = createV2(M), info = v2.load(builtinFiles());
+  const scan = info.screens.findIndex((s) => s.id === 'scan');
+  const shown = v2.shown(scan, 0, 'scan.alert.high'), blocks = v2.blocks(scan);
+  const hi = blocks.findIndex((b) => b.w === 480 && b.h === 320);
+  assert.ok(hi >= 0 && shown[hi] === true, 'the full-screen alert block shows under scan.alert.high');
+  const t = v2.tryit;
+  assert.equal(t.begin(0), true);
+  assert.equal(t.screen(), scan);
+  t.step(1000, false, -1, -1);
+  const calm = Array.from(t.frame());
+  assert.equal(typeof t.alert, 'function');
+  assert.equal(t.alert(2, 1100), true);
+  t.step(3000, false, -1, -1);
+  const high = Array.from(t.frame());
+  assert.notDeepEqual(high, calm, 'the HIGH alert replaces the screen');
+  const full = Array.from(v2.renderMode(scan, 0, 'scan.alert.high').data.filter((_, i) => i % 4 === 0));   // red bytes of the forced render
+  assert.equal(high[0] === calm[0] && high[100] === calm[100] && high[479] === calm[479], false);
+  assert.equal(t.alert(-1, 3100), true);
+  t.step(3200, false, -1, -1);
+  assert.notDeepEqual(Array.from(t.frame()), high, 'off puts the scan back');
+  assert.equal(t.alert(3, 0), false); assert.equal(t.alert(-2, 0), false);
+  t.end();
+  assert.equal(t.alert(1, 0), false, 'no try runs');
+  assert.ok(full.length > 0);
+});
+test('alert_meter: per level, worst of them, null where it does not apply', () => {
+  const v2 = createV2(M), info = v2.load(builtinFiles());
+  const scan = info.screens.findIndex((s) => s.id === 'scan'), menu = info.screens.findIndex((s) => s.id === 'menu');
+  const a = v2.alertMeter(scan, 0);
+  assert.ok(a && a.low > 0 && a.med > 0 && a.high > 0);
+  assert.equal(a.worst, Math.max(a.low, a.med, a.high));
+  const m = v2.meter(scan, 0);
+  assert.ok(a.worst >= m.avg, 'an alert frame costs at least the calm one');
+  assert.equal(v2.alertMeter(menu, 0), null, 'not a Scan screen');
+  assert.equal(v2.alertMeter(99, 0), null);
 });

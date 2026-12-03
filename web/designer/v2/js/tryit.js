@@ -1,11 +1,12 @@
 // Designer 2.0: Try it. Feeds pointer samples to the device's touch loop (v2.tryit) once per animation frame and paints
 // what the device draws. Everything the browser supplies (raf, clock, document) is injected so node tests can drive it.
+const LEVELS = { off: -1, low: 0, med: 1, high: 2 };
 export function createTryIt({ tryit, draw, onState, raf, caf, now, doc }) {
-  let on = false, id = 0, down = false, x = 0, y = 0, note = '', last = '';
+  let on = false, fired = 'off', id = 0, down = false, x = 0, y = 0, note = '', last = '';
   let latch = null, wasDown = false, lastRing = false, lastDraw = -Infinity;   // latch: a press that came and went inside one frame
   const IDLE_MS = 100;                       // nothing happening: repaint at 10 Hz (the radar still moves), not at the display rate
   const emit = () => {
-    const s = { screenId: on ? tryit.screen() : -1, note, ring: on && tryit.ring(), running: on, canBack: on && tryit.canBack() };
+    const s = { screenId: on ? tryit.screen() : -1, note, ring: on && tryit.ring(), running: on, alert: on ? fired : 'off', canBack: on && tryit.canBack() };
     const k = JSON.stringify(s);
     if (k !== last) { last = k; onState(s); }
   };
@@ -39,7 +40,7 @@ export function createTryIt({ tryit, draw, onState, raf, caf, now, doc }) {
   function start(palette) {
     stop();
     if (!tryit.begin(palette)) return false;
-    on = true; down = false; latch = null; wasDown = false; lastRing = false; lastDraw = now(); note = ''; last = '';
+    on = true; down = false; latch = null; wasDown = false; lastRing = false; lastDraw = now(); note = ''; last = ''; fired = 'off';
     doc.addEventListener('visibilitychange', hide);
     const f = tryit.frame(); if (f) draw(f);
     emit();
@@ -49,7 +50,7 @@ export function createTryIt({ tryit, draw, onState, raf, caf, now, doc }) {
   function stop() {
     if (!on) return;
     on = false; caf(id); doc.removeEventListener('visibilitychange', hide);
-    tryit.end(); note = ''; down = false; latch = null;
+    tryit.end(); fired = 'off'; note = ''; down = false; latch = null;
     emit();
   }
   return {
@@ -64,7 +65,15 @@ export function createTryIt({ tryit, draw, onState, raf, caf, now, doc }) {
       else if (type === 'cancel') { down = false; latch = null; }
     },
     back() { if (on) { tryit.back(); note = ''; emit(); } },
-    restart() { if (on) { tryit.restart(); note = ''; emit(); } },
+    restart() { if (on) { tryit.restart(); note = ''; fired = 'off'; emit(); } },
+    // The fire-alert control: off | low | med | high puts that alert into the sample scene (the screen must be Scan to show it).
+    alert(name) {
+      const level = LEVELS[name];
+      if (!on || level === undefined) return false;
+      if (!tryit.alert(level, now())) return false;
+      fired = name; lastDraw = -Infinity; emit();
+      return true;
+    },
     running: () => on,
   };
 }

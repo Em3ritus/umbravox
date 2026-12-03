@@ -82,7 +82,7 @@
         <div class="tabpanel" id="tp-checks" role="tabpanel" aria-labelledby="tab-checks" hidden>
           <p id="checkhead" class="checkhead" role="status"></p>
           <table class="checks" aria-label="Checks for every screen">
-            <thead><tr><th>Screen</th><th>Speed</th><th title="Estimates: the meter is within about 10 points of the board">Entry</th><th>Average frame</th><th>Slowest frame (info)</th><th>Reach</th><th>Fix</th></tr></thead>
+            <thead><tr><th>Screen</th><th>Speed</th><th title="Estimates: the meter is within about 10 points of the board">Entry</th><th>Average frame</th><th>Slowest frame (info)</th><th title="Estimate: the worst alert level of a Scan screen that has an alert block, against the average-frame budget">Alert (worst)</th><th>Reach</th><th>Fix</th></tr></thead>
             <tbody id="checkbody"></tbody>
           </table>
         </div>
@@ -96,6 +96,7 @@
         <div class="cardhead"><h3 id="shown">Screen</h3>
           <label class="mini">Palette <select id="palette"></select></label>
           <label class="mini" id="modewrap" hidden>Mode <select id="mode"></select></label>
+          <label class="mini" id="firewrap" hidden>Fire alert <select id="firealert"><option value="off">Off</option><option value="low">LOW</option><option value="med">MED</option><option value="high">HIGH</option></select></label>
           <span class="viewtoggle" role="group" aria-label="Show the screen or the navigation map">
             <button type="button" class="btn small" id="viewscreen" aria-pressed="true">Screen</button>
             <button type="button" class="btn small" id="viewmap" aria-pressed="false">Map</button></span></div>
@@ -136,6 +137,7 @@
           <span class="trywhere">Screen <b id="tryscreen"></b></span>
           <button type="button" class="btn small" id="tryback">Back</button>
           <button type="button" class="btn small" id="tryrestart">Restart</button>
+          <label class="mini" id="tryfirewrap">Fire alert <select id="tryfire"><option value="off">Off</option><option value="low">LOW</option><option value="med">MED</option><option value="high">HIGH</option></select></label>
           <span class="trypal">Palette <span id="trypal"></span></span>
           <span class="trynote" id="trynote"></span>
         </div>
@@ -167,9 +169,11 @@
               <tr><th>Entry</th><td id="m-entry"></td><td id="m-bentry"></td></tr>
               <tr><th>Average frame</th><td id="m-avg"></td><td id="m-bavg"></td></tr>
               <tr><th>Slowest frame (info)</th><td id="m-slow"></td><td id="m-bslow"></td></tr>
+              <tr id="m-alertrow" hidden><th title="Estimate (~): the worst of LOW, MED and HIGH">Alert, worst level (~)</th><td id="m-alert"></td><td id="m-balert"></td></tr>
             </tbody>
           </table>
           <p id="m-status" class="msg"></p>
+          <p id="m-alertnote" class="msg tiny" role="note"></p>
         </div>
       </div>
       <div class="wscol wsright">

@@ -58,6 +58,14 @@ export function createV2(M) {
     return { status: STATUS[s], entry, slow, avg, budgetEntry, budgetSlow, budgetAvg };
   }
 
+  // The alert estimate of Scan screen i (bridge uv2_alert_meter, the board meter's ~ ratios): {low, med, high, worst, budgetAvg}; null
+  // for a screen that is not a Scan screen or holds no alert block.
+  function alertMeter(i, palette) {
+    if (M._uv2_alert_meter(i, palette) !== 1) return null;
+    const [low, med, high, worst, budgetAvg] = [0, 1, 2, 3, 4].map((k) => M._uv2_alert_value(k));
+    return { low, med, high, worst, budgetAvg };
+  }
+
   function palettes() {
     return Array.from({ length: M._uv2_palette_count() }, (_, i) => str(M._uv2_palette_name(i)));
   }
@@ -130,7 +138,9 @@ export function createV2(M) {
     back: () => M._uv2_try_back(),
     restart: () => M._uv2_try_restart(),
     end: () => M._uv2_try_end(),
+    // Fire an alert in the sample scene: level 0 LOW, 1 MED, 2 HIGH, -1 off; `now` is the clock of step. False for a bad level or no try.
+    alert: (level, now) => M._uv2_try_alert(level | 0, now >>> 0) === 1,
   };
 
-  return { load, render, tryit, meter, palettes, blocks, roleColours, nav, modes, renderMode, shown, listFields };
+  return { load, render, tryit, meter, alertMeter, palettes, blocks, roleColours, nav, modes, renderMode, shown, listFields };
 }

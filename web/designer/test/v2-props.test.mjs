@@ -16,7 +16,7 @@ const names = (list) => list.map((p) => p.key).sort();
 const set = (a) => [...new Set(a)].sort();
 
 test('table shape: every type, unique keys, kinds, ranges, help, samples', () => {
-  assert.deepEqual(Object.keys(PROPS).sort(), [...TYPES].sort());
+  assert.deepEqual(Object.keys(PROPS).sort(), [...TYPES, 'alert'].sort());   // alert: its own tests below (docs/v2/format.md does not name it yet)
   const KINDS = ['int', 'colour', 'text', 'enum', 'art', 'font', 'source', 'json'];
   for (const [t, list] of Object.entries(PROPS)) {
     assert.equal(new Set(names(list)).size, list.length, `${t}: duplicate key`);
@@ -145,7 +145,7 @@ const POS = {
   text: [0, 60], value: [0, 60], picture: [0, 60], button: [0, 60], group: [0, 60], count: [0, 60], badge: [0, 60], channel: [0, 60],
   radar: [0, 60], spectrum: [0, 60], list: [8, 52], para: [8, 60], map: [8, 52], chart: [8, 52], touchpad: [88, 84],
 };
-const BASEBLOCK = Object.fromEntries(Object.entries(NEW_BLOCK).map(([t, { w, h, ...keys }]) => [t, { rect: [...POS[t], w, h], ...keys }]));
+const BASEBLOCK = Object.fromEntries(Object.entries(NEW_BLOCK).filter(([t]) => t in POS).map(([t, { w, h, ...keys }]) => [t, { rect: [...POS[t], w, h], ...keys }]));
 // Load the demo theme with one block of `type` carrying `extra`; the loader's problems naming that block (or an unknown key).
 function trial(type, extra) {
   const files = baseFiles();
@@ -220,4 +220,47 @@ test('when suggestions come from the screen\'s modes (ctx.modes), each with its 
   const when = PROPS.text.find((x) => x.key === 'when');
   assert.deepEqual(sugg7('text', when, { modes: ['omens.detail'] }), ['omens.detail', '!omens.detail']);
   assert.deepEqual(sugg7('text', when, { modes: [], engine: 'omens' }), []);
+});
+
+// ---- alerts-v2, task 7: the alert block ----
+import { createEditor } from '../v2/js/editor.js';
+import { fieldsFor } from '../v2/js/panel.js';
+const RITES = ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon'];
+const blankEd = () => createEditor(new Map(Object.entries(walk(path.join(ROOT, 'docs/v2/examples/blank'))).map(([p, d]) => [p, { bytes: new Uint8Array(d), size: d.length }])), v2);
+const scanJson = (ed) => JSON.parse(dec.decode(ed.files().get('screens/scan.json').bytes));
+test('alert: the table has when, rite (theme\'s choice + six) and clip (a picture); no colour keys', () => {
+  assert.deepEqual(names(PROPS.alert), ['clip', 'rite', 'when']);
+  const rite = PROPS.alert.find((p) => p.key === 'rite'), clip = PROPS.alert.find((p) => p.key === 'clip');
+  assert.deepEqual(rite.values, RITES); assert.equal(rite.kind, 'enum');
+  assert.equal(clip.kind, 'art');
+  assert.equal(PROPS.alert.find((p) => p.key === 'when').sample, 'scan.alert.low');
+});
+test('alert: props round-trip an alert block unchanged', () => {
+  const ed = blankEd(), s = ed.result.screens.findIndex((x) => x.id === 'scan');
+  assert.equal(ed.addBlock(s, 'alert').ok, true);
+  const k = ed.blocks(s).findIndex((b) => b.label.startsWith('alert'));
+  assert.ok(k >= 0);
+  for (const rite of RITES) assert.equal(ed.setKey(s, k, 'rite', rite).ok, true, rite);
+  assert.equal(ed.setKey(s, k, 'rite', 'comet').ok, true);
+  const before = JSON.stringify(scanJson(ed));
+  const item = scanJson(ed).blocks.at(-1);
+  assert.deepEqual(item, { type: 'alert', rect: [124, 52, 340, 216], when: 'scan.alert', rite: 'comet' });
+  const f = fieldsFor('alert', item);
+  assert.deepEqual(f.map((x) => [x.key, x.value]).filter(([, v]) => v !== '' && v !== undefined).sort(), [['rite', 'comet'], ['when', 'scan.alert']]);
+  for (const x of f) if (x.value !== '') assert.equal(ed.setKey(s, k, x.key, x.value).changed, false, `${x.key} set to what it is`);
+  assert.equal(JSON.stringify(scanJson(ed)), before);
+  assert.equal(ed.setKey(s, k, 'rite', undefined).ok, true);   // theme's choice: the key goes
+  assert.equal('rite' in scanJson(ed).blocks.at(-1), false);
+});
+test('alert: the loader judges when, rite with clip, and the size floor', () => {
+  const ed = blankEd(), s = ed.result.screens.findIndex((x) => x.id === 'scan');
+  ed.addBlock(s, 'alert');
+  const k = ed.blocks(s).findIndex((b) => b.label.startsWith('alert'));
+  const low = ed.setKey(s, k, 'when', 'scan.alert.low');
+  assert.equal(low.ok, false); assert.match(low.reason, /no alert block shows at/);
+  assert.equal(ed.setKey(s, k, 'when', 'scan.alert.high').ok, false);
+  assert.equal(ed.setKey(s, k, 'clip', 'nothing.art').ok, false);
+  const small = ed.setRect(s, k, [124, 52, 100, 60]);
+  assert.equal(small.ok, false); assert.match(small.reason, /too small/);
+  assert.equal(scanJson(ed).blocks.at(-1).when, 'scan.alert');
 });

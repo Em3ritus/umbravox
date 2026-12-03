@@ -149,3 +149,17 @@ test('freeSpot: skips taken rects; falls back to [8,48]', () => {
   const [x, y] = freeSpot(60, 60, [{ x: 3, y: 50, w: 10, h: 10 }]);
   assert.ok(x % 4 === 0 && y % 4 === 0);
 });
+
+// ---- alerts-v2, task 7 ----
+test('alert: a new alert block is the hero card, when scan.alert; only a scan screen takes it', () => {
+  const ed = blank(), s = at(ed, 'scan');
+  assert.deepEqual(NEW_BLOCK.alert, { w: 340, h: 216, at: [124, 52], when: 'scan.alert' });
+  assert.equal(ed.canAdd(s, 'alert').ok, true, ed.canAdd(s, 'alert').reason);
+  const r = ed.addBlock(s, 'alert');
+  assert.equal(r.ok, true, r.reason);
+  const o = JSON.parse(new TextDecoder().decode(ed.files().get('screens/scan.json').bytes));
+  assert.deepEqual(o.blocks.at(-1), { type: 'alert', rect: [124, 52, 340, 216], when: 'scan.alert' });
+  const m = ed.canAdd(at(ed, 'menu'), 'alert');
+  assert.equal(m.ok, false);
+  assert.match(m.reason, /needs the scan screen/);
+});

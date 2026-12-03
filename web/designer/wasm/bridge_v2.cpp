@@ -49,6 +49,7 @@ bool g_haveBudget[v2theme::C_N + 1];
 int g_budgetPal = -1;
 int g_edgeN = 0;
 v2meter::Cost g_cost{0, 0, 0};
+v2meter::AlertCost g_alert{0, 0, 0, 0};
 v2meter::Budget g_lastBudget{0, 0, 0};
 
 const VFile* find(const char* p) { for (const VFile& f : g_files) if (f.path == p) return &f; return nullptr; }
@@ -81,7 +82,7 @@ void forget() {                  // the theme, its pictures, the frame and the m
     memset(&g_assets, 0, sizeof g_assets);
     memset(&g_theme, 0, sizeof g_theme);
     memset(g_fb, 0, sizeof g_fb);
-    g_cost = {0, 0, 0};
+    g_cost = {0, 0, 0}; g_alert = {0, 0, 0, 0};
     g_lastBudget = {0, 0, 0};
     memset(g_haveBudget, 0, sizeof g_haveBudget);
     g_budgetPal = -1;
@@ -347,6 +348,21 @@ EMSCRIPTEN_KEEPALIVE uint32_t uv2_meter_value(int k) {
     switch (k) { case 0: return g_cost.entry; case 1: return g_cost.slow; case 2: return g_lastBudget.entry; case 3: return g_lastBudget.slow; case 4: return g_cost.avg; case 5: return g_lastBudget.avg; default: return 0; }
 }
 
+// The alert estimate of a Scan screen (v2meter::alertEstimate; the same ~ ratios as the board's meter, not a refit): 1 and then
+// uv2_alert_value(k) (0 LOW, 1 MED, 2 HIGH, 3 worst, 4 the screen's average-frame budget); 0 when the screen is not a Scan screen or
+// holds no alert block (the built-in takeover then draws and is not modelled), -1 on bad arguments.
+EMSCRIPTEN_KEEPALIVE int uv2_alert_meter(int screen, int palette) {
+    if (!screenOk(screen) || !palOk(palette) || !builtin()) return -1;
+    if (g_theme.wraps(screen) != v2theme::C_SCAN || !v2theme::screenHasAlert(g_theme, screen)) return 0;
+    pal::setTheme((uint8_t)palette);
+    uv2_meter(screen, palette);   // the budget of this engine screen (g_lastBudget)
+    g_alert = v2meter::alertEstimate(g_theme, g_builtin, screen, (uint8_t)palette);
+    return 1;
+}
+EMSCRIPTEN_KEEPALIVE uint32_t uv2_alert_value(int k) {
+    switch (k) { case 0: return g_alert.low; case 1: return g_alert.med; case 2: return g_alert.high; case 3: return g_alert.worst; case 4: return g_lastBudget.avg; default: return 0; }
+}
+
 // Try it. begin: 1 when the loaded theme is drawable and the try started on its start screen; 0 otherwise (and none runs).
 EMSCRIPTEN_KEEPALIVE int uv2_try_begin(int palette) {
     g_trying = false;
@@ -366,6 +382,12 @@ EMSCRIPTEN_KEEPALIVE int uv2_try_can_back() { return g_trying && g_try.canBack()
 EMSCRIPTEN_KEEPALIVE const char* uv2_try_note() { return g_trying ? g_try.lastNote() : ""; }
 EMSCRIPTEN_KEEPALIVE void uv2_try_back() { if (g_trying) g_try.back(); }
 EMSCRIPTEN_KEEPALIVE void uv2_try_restart() { if (g_trying) g_try.restart(); }
+// The fire-alert control: level 0 LOW, 1 MED, 2 HIGH, -1 off, at the clock `now` of uv2_try_step; 1 done, 0 for a bad level or no try.
+EMSCRIPTEN_KEEPALIVE int uv2_try_alert(int level, uint32_t now) {
+    if (!g_trying || level < -1 || level > 2) return 0;
+    g_try.fireAlert(level, now);
+    return 1;
+}
 EMSCRIPTEN_KEEPALIVE void uv2_try_end() { g_trying = false; }
 
 }  // extern "C"
