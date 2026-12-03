@@ -726,8 +726,15 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
 void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data::Ctx& d, const Assets& a, uint64_t modes) {
     const Block& b = t.blocks[bi];
     if (b.type == B_NONE) return;   // never loaded (the retired classic slot): nothing to draw
-    if (b.type == B_ALERT) return;  // 2.0 alerts: drawn from alerts-v2 Task 3 on; nothing yet (the loader accepts it)
     if (!shownUnder(t, bi, modes)) return;
+    if (b.type == B_ALERT) {   // 2.0 alerts: v1's takeover in the block's rect, clipped to it; its rite (kRiteTheme: the theme's) or its clip
+        if (!d.sc.scan) return;
+        S s = clipTo(s0, b.r);
+        if (s.h <= 0 || s.hi <= s.lo) return;
+        const artpack::Art* clip = b.art < v2lim::MAX_ART_FILES ? a.art[b.art] : nullptr;
+        scanr::drawAlertTakeover(s, *d.sc.scan, urect(b.r), b.rite == kRiteTheme ? -1 : (int)b.rite, clip);
+        return;
+    }
     if (b.type == B_LIST) {
         v2listdraw::list(s0, t, b, d, b.frame.art < v2lim::MAX_ART_FILES ? a.art[b.frame.art] : nullptr);
         return;

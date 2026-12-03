@@ -375,8 +375,10 @@ inline uint16_t alertEdge(uint8_t conf) {
                                  : ui::safeEdge(pal::WITCH, ui::SAFE_LOW, pal::VOID, pal::PANEL);
 }
 
-// Overlay the takeover rectangle `area` onto the strip.
-inline void drawAlertTakeover(S& s, const ScanScene& sc, const uieng::Rect& area) {
+// Overlay the takeover rectangle `area` onto the strip. riteOverride (a Rite value; -1 = the theme's choice, riteFor) and
+// clip (a picture played in place of the rite, at alertClipRect's placement; null = the v1 card's, if any) are an alert
+// block's (2.0 alerts); with neither the takeover is today's.
+inline void drawAlertTakeover(S& s, const ScanScene& sc, const uieng::Rect& area, int riteOverride = -1, const artpack::Art* clip = nullptr) {
     const AlertScene& a = sc.alert;
     if (area.y >= s.y0 + s.h || area.y + area.h <= s.y0) return;
     const bool hi = alertLevel(a) == 2; const Beat b = beatFor(hi); const int age = a.age;
@@ -385,10 +387,11 @@ inline void drawAlertTakeover(S& s, const ScanScene& sc, const uieng::Rect& area
     const AlertGeom gm = alertGeom(area, hi); const int mx = gm.mx, my = gm.my, R = gm.R;
     const bool strobe = hi && age < 360 && ((age / 60) & 1) == 0;
     afill(r, area.x, area.y, area.w, area.h, strobe ? ui::Canvas::mix(pal::VOID, edge, 1, 4) : pal::VOID);
-    if (const artpack::Art* pic = alertClip(s.W, a.conf, area)) {     // the theme's picture plays instead of the rite
+    const artpack::Art* pic = clip ? clip : riteOverride < 0 ? alertClip(s.W, a.conf, area) : nullptr;
+    if (pic) {                                                         // the theme's picture plays instead of the rite
         const uieng::Rect pr = alertClipRect(*pic, area, hi);
         artInto(s, *pic, pr.x, pr.y, decorFrame(*pic, (uint32_t)age, s.W));
-    } else switch (riteFor(sc.theme, a.style)) {
+    } else switch (riteOverride >= 0 ? (Rite)riteOverride : riteFor(sc.theme, a.style)) {
         case RITE_SUMMON: riteSummon(r, sc, edge, age, b, mx, my, R); break;
         case RITE_SUPERNOVA: riteSupernova(r, sc, edge, age, b, mx, my, R); break;
         case RITE_VORTEX: riteVortex(r, sc, edge, age, b, mx, my, R); break;
