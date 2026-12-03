@@ -365,6 +365,11 @@ bool modeOn(Mode m, const Ctx& d) {
     case M_ATTUNE_C0_LIVE: case M_ATTUNE_C1_LIVE: case M_ATTUNE_C2_LIVE: case M_ATTUNE_C3_LIVE: return attuneMode(m, d);
     case M_ASPECT_CARDS: case M_ASPECT_EDITOR: case M_ASPECT_PAD: case M_ASPECT_C0_ENABLED: case M_ASPECT_C1_ENABLED: case M_ASPECT_C2_ENABLED:
     case M_ASPECT_C3_ENABLED: case M_ASPECT_C0_TAP: case M_ASPECT_C1_TAP: case M_ASPECT_C2_TAP: case M_ASPECT_C3_TAP: return aspectMode(m, d);
+    // The alert gate (a dismissed alert) is already folded into the scene by uiproj::scan(..., showAlert): no gate here.
+    case M_SCAN_ALERT: return d.sc.scan && d.sc.scan->alert.active;
+    case M_SCAN_ALERT_LOW: return d.sc.scan && d.sc.scan->alert.active && d.sc.scan->alert.conf == ui::CONF_LOW;
+    case M_SCAN_ALERT_MED: return d.sc.scan && d.sc.scan->alert.active && d.sc.scan->alert.conf == ui::CONF_MED;
+    case M_SCAN_ALERT_HIGH: return d.sc.scan && d.sc.scan->alert.active && d.sc.scan->alert.conf == ui::CONF_HIGH;
     default: return false;
     }
 }

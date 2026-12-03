@@ -1435,7 +1435,7 @@ static void aspect_names() {
         expect(v2data::modeFrom(modes[i], m) && m == v2data::M_ASPECT_CARDS + i && v2data::engineOf(m) == C_ASPECT && !strcmp(v2data::modeName(m), modes[i]),
                std::string("aspect_names: ") + modes[i] + " names its mode, on aspect");
     }
-    expect(v2data::M_ASPECT_C3_TAP + 1 == v2data::M_N && v2data::M_N == 48, "aspect_names: the aspect modes end the list, M_N is 48");
+    expect(v2data::M_ASPECT_C3_TAP + 1 == v2data::M_SCAN_ALERT && v2data::M_SCAN_ALERT_HIGH + 1 == v2data::M_N && v2data::M_N == 52, "aspect_names: the aspect modes are followed by the four scan alert modes, M_N is 52");
     const char* ids[] = {"scan"};
     const char* acts[] = {"display:tab=0", "display:tab=1", "display:tab=2", "display:card=0", "display:card=1", "display:card=2", "display:card=3",
                           "display:minus", "display:plus", "display:default", "display:done"};
