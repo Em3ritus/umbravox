@@ -120,13 +120,9 @@ void hookInvalidateRect(int x0, int y0, int x1, int y1, int parts) { live_->runn
 // Aspect's touch-test rect (plan decision 8): the touchpad block's when the runner owns the screen (by the last snapshot's
 // v1Chrome), a zero rect when it has none; false (the v1 Aspect, the fallback) leaves the adapter's l.pad.
 bool hookPadRect(uieng::Rect& out) { return v2run::padRectFor(&live_->runner, live_->v1Chrome, out); }
-// 2.0 alerts: the Scan screen the runner shows (or, off Scan, the theme's) has an alert block, so an alert is drawn by the
-// blocks and not by v1's takeover (spec: device; loader rule 3).
-bool hookAlertBlocks() {
-    const v2theme::Theme& t = live_->runner.theme();
-    const int sc = t.wraps(live_->runner.screen()) == v2theme::C_SCAN ? live_->runner.screen() : t.screenFor(v2theme::C_SCAN);
-    return v2theme::screenHasAlert(t, sc);
-}
+// 2.0 alerts: the runner's own screen is the scan-engine screen and has an alert block, so an alert is drawn by the blocks
+// and not by v1's takeover (spec: device; loader rule 3). A plain screen falls back to the takeover (v2run::alertBlocksFor).
+bool hookAlertBlocks() { return v2run::alertBlocksFor(&live_->runner); }
 const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold,
                                        &hookEngine, &hookRegions, &hookCompose, &hookListPress, &hookTakeScroll, &hookTakeListTap,
                                        &hookListRows, &hookEntryShown, &hookParaLines, &hookParaCols, &hookMapRadius, &hookInvalidate, &hookPadRect, &hookInvalidateRect,

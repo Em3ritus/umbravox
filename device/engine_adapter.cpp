@@ -473,8 +473,8 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
     if (v2_) {
         // 2.0 alerts: an alert on a Scan screen with its own alert block is the blocks' (the scan.alert modes, from the
         // projected scene's alert = alertShown(s) and s.alertConf); with none, today's takeover (the fallback).
-        const bool v1 = v2draw::v1ChromeFor(cur_ == uinav::Screen::Scan && alertShown(s), v2_->alertBlocks && v2_->alertBlocks(),
-                                            uieng::activeLayout() != nullptr);
+        const bool shown = cur_ == uinav::Screen::Scan && alertShown(s);   // the hook walks the blocks only while one shows
+        const bool v1 = v2draw::v1ChromeFor(shown, shown && v2_->alertBlocks && v2_->alertBlocks(), uieng::activeLayout() != nullptr);
         if (v1 != v1Chrome_) { v1Chrome_ = v1; themeChanged(); }   // the blocks give way to today's chrome, or come back: repaint
         scanr::ChromeState cs;
         switch (cur_) {

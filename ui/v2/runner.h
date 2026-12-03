@@ -758,4 +758,14 @@ inline bool padRectFor(const Runner* r, bool v1Chrome, uieng::Rect& out) {
     return true;
 }
 
+// 2.0 alerts (the device's alertBlocks hook): true when an alert is drawn by the runner's alert blocks, not by v1's takeover:
+// only when the runner's own screen is the scan-engine screen and holds an alert block. A plain block screen (one left from
+// Scan by go:, or a plain start screen) keeps v1Screen() == Scan but cannot hold an alert block, so the fallback (v1's
+// takeover, as before 2.0 alerts) shows the alert there (final review Important 1: a theme never hides an alert).
+inline bool alertBlocksFor(const Runner* r) {
+    if (!r) return false;
+    const int sc = r->screen();
+    return r->theme().wraps(sc) == v2theme::C_SCAN && v2theme::screenHasAlert(r->theme(), sc);
+}
+
 }  // namespace v2run

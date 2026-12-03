@@ -2750,6 +2750,77 @@ static void alert_dirty_settled() {
         expect(h.r.pending() && eq, (std::string("alert_dirty_settled: settled -> dirty rects == alertRegions (") + (*rite ? rite : "theme rite") + ", " + std::to_string(n) + " vs " + std::to_string(nw) + ")").c_str());
     }
 }
+// Final review Important 1: the alert blocks own an alert only on the runner's own scan-engine screen. A plain block
+// screen left from Scan (go:themes) or a plain start screen keeps v1Screen() == Scan, but it cannot hold an alert block,
+// so the v1 takeover (the fallback, as on main) shows the alert there and the dismiss is v1's (the runner adds no hits).
+static v2theme::Theme alertGoTh, alertStartTh;
+static bool loadAlertStart(v2theme::Theme& t, const std::string& scanJson, const char* start) {
+    if (!loadWithScan(t, scanJson)) return false;
+    if (!*start) return true;
+    Files f;
+    const v2theme::Source b = v2builtin::source();
+    std::vector<char> buf(v2lim::MAX_SCREEN_FILE);
+    const char* ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files", "themes"};
+    auto get = [&](const std::string& path) { const long n = b.read(b.ctx, path.c_str(), buf.data(), buf.size()); return std::string(buf.data(), n > 0 ? (size_t)n : 0); };
+    std::string man = get("theme.json");
+    const size_t at = man.find("\"start\": \"scan\"");
+    if (at == std::string::npos) { printf("    start key not found in the built-in theme.json\n"); return false; }
+    man.replace(at, strlen("\"start\": \"scan\""), std::string("\"start\": \"") + start + "\"");
+    f["theme.json"] = man;
+    f["sets/bars.json"] = get("sets/bars.json");
+    for (const char* id : ids) f[std::string("screens/") + id + ".json"] = get(std::string("screens/") + id + ".json");
+    f["screens/scan.json"] = scanJson;
+    char why[96] = "";
+    const bool ok = v2theme::load(v2theme::Source{&readMem, &f}, t, buf.data(), buf.size(), why, sizeof why);
+    if (!ok) printf("    start theme: %s\n", why);
+    return ok;
+}
+static void alert_plain_screen_falls_back() {
+    const std::string js = "{\"engine\":\"scan\",\"blocks\":[" + btn(0, 276, "THEMES", "go:themes") + "," +
+        "{\"type\":\"alert\",\"rect\":[0,0," + std::to_string(W) + "," + std::to_string(H) + "],\"when\":\"scan.alert\"}]}";
+    if (!loadAlertStart(alertGoTh, js, "") || !loadAlertStart(alertStartTh, js, "themes")) { expect(false, "alert_plain_screen_falls_back: themes load"); return; }
+    v2esc::Detector esc;
+    const int scan = idx(alertGoTh, "scan"), themes = idx(alertGoTh, "themes");
+    {   Harness h; h.r.begin(&alertGoTh, &alertGoTh);
+        h.scan.alert = alertOf(ui::CONF_LOW, 3000);
+        bool v1 = v2draw::v1ChromeFor(true, v2run::alertBlocksFor(&h.r), false);
+        h.r.present(h.c(), 5000, false, -1, -1, v1, esc); h.drain(v1);
+        uieng::HitList hl; h.r.hits(hl, v1);
+        bool dismiss = false, go = false; int goPayload = 0;
+        for (int i = 0; i < hl.count; ++i) {
+            dismiss |= hl.items[i].action == uieng::Action::AlertDismiss;
+            if (!strcmp(hl.items[i].slot, "v2")) { go = true; goPayload = hl.items[i].payload; }
+        }
+        expect(h.r.screen() == scan && !v1 && dismiss, "alert_plain_screen_falls_back: on Scan the alert block owns the alert (no fallback, its AlertDismiss hit)");
+        // Leave the alert for a moment to reach THEMES by its go: (the alert covers it), then raise it again on THEMES.
+        h.scan.alert = scanr::AlertScene{};
+        v1 = v2draw::v1ChromeFor(false, v2run::alertBlocksFor(&h.r), false);
+        h.r.present(h.c(), 5016, false, -1, -1, v1, esc); h.drain(v1);
+        hl = uieng::HitList{}; h.r.hits(hl, v1);
+        go = false; for (int i = 0; i < hl.count; ++i) if (!strcmp(hl.items[i].slot, "v2")) { go = true; goPayload = hl.items[i].payload; }
+        uieng::Hit out{};
+        if (go) h.r.tapHit(goPayload, h.c(), out);
+        h.scan.alert = alertOf(ui::CONF_LOW, 3000);
+        v1 = v2draw::v1ChromeFor(true, v2run::alertBlocksFor(&h.r), false);
+        h.r.present(h.c(), 5032, false, -1, -1, v1, esc); h.drain(v1);
+        hl = uieng::HitList{}; h.r.hits(hl, v1);
+        expect(go && h.r.screen() == themes && h.r.v1Screen() == Screen::Scan && v1 && hl.count == 0,
+               "alert_plain_screen_falls_back: on THEMES reached by go: from Scan (v1 screen still Scan) the alert is v1's takeover, and the runner adds no hit (v1's dismiss)");
+    }
+    {   Harness h; h.r.begin(&alertStartTh, &alertStartTh);
+        h.scan.alert = alertOf(ui::CONF_HIGH, 3000);
+        const bool v1 = v2draw::v1ChromeFor(true, v2run::alertBlocksFor(&h.r), false);
+        h.r.present(h.c(), 5000, false, -1, -1, v1, esc); h.drain(v1);
+        uieng::HitList hl; h.r.hits(hl, v1);
+        expect(h.r.screen() == idx(alertStartTh, "themes") && h.r.v1Screen() == Screen::Scan && v1 && hl.count == 0,
+               "alert_plain_screen_falls_back: a plain start screen (v1 screen Scan) shows the alert as v1's takeover");
+        h.r.go(idx(alertStartTh, "scan"));
+        const bool v1b = v2draw::v1ChromeFor(true, v2run::alertBlocksFor(&h.r), false);
+        expect(!v1b, "alert_plain_screen_falls_back: on its Scan the blocks own the alert again");
+    }
+    {   const bool none = !v2run::alertBlocksFor(nullptr);
+        expect(none, "alert_plain_screen_falls_back: no runner -> no alert blocks"); }
+}
 static void alert_modes_off_when_dismissed() {
     if (!makeAlertTheme()) { expect(false, "alert_modes_off_when_dismissed: theme loads"); return; }
     Harness h; h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
@@ -2851,7 +2922,7 @@ int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     runner_tests(); escape_tests(); boot_choice_tests();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
-    alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full(); alert_clip_settled();
+    alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full(); alert_clip_settled(); alert_plain_screen_falls_back();
     present_marks_changed_rows(); invalidate_rows_composes_only_the_band(); invalidate_rect_composes_one_region(); invalidate_rect_parts_are_regions(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_fallback_untouched();
     hits_block_taps_only(); v1_screen_stays_on_plain_screen(); hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
     if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }
