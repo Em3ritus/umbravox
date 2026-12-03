@@ -4,7 +4,8 @@
 // Untrusted SD input: every file is measured with Source::size before it is read and refused over
 // its cap; the art a theme lists is capped in total (artpack::MAX_ART_TOTAL). The parsed views
 // point into the bytes, which live until release(). Picture blocks must be exactly their art's
-// size, and a screen's animated pictures cover at most 25600 px (v1 animAreaMax at 480 wide).
+// size, an alert block's clip must fit inside its rect, and a screen's animated pictures (clips too) cover at most
+// 25600 px (v1 animAreaMax at 480 wide).
 // Any failure frees everything and refuses the theme with a one-line reason.
 #pragma once
 #include <stddef.h>

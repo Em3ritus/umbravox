@@ -142,6 +142,36 @@ static void anim_area() {
     expect(ok, std::string("anim_area: one animated 160x100 loads (") + why + ")");
 }
 
+// alerts-v2: an alert block's clip plays unscaled inside its rect (refused larger) and shares the animated budget.
+static Fake alertTheme(const std::string& rect, const std::string& extraBlocks = "") {
+    Fake k = theme("{\"type\":\"text\",\"rect\":[0,0,100,20],\"text\":\"A\"}", ",\"art\":[\"a.art\"]");
+    k.f["screens/scan.json"] = v2min::engineFile("scan", v2min::scanGo() + ",{\"type\":\"alert\",\"rect\":" + rect +
+                                                             ",\"clip\":\"a.art\",\"when\":\"scan.alert\"}" + extraBlocks);
+    return k;
+}
+static void alert_clip() {
+    int mw = 0, mh = 0;
+    alertMinSize(mw, mh);
+    const std::string rect = "[0,100," + std::to_string(mw + 10) + "," + std::to_string(mh) + "]";
+    Fake k = alertTheme(rect);
+    k.f["art/a.art"] = bytes(artfix::make(mw + 11, 10, 1, false));
+    refuses(k, "screen \"scan\": block 9: alert: clip does not fit the rect", "alert_clip_too_big: 1 px wider than the rect");
+    Fake tall = alertTheme(rect);
+    tall.f["art/a.art"] = bytes(artfix::make(10, mh + 1, 1, false));
+    refuses(tall, "screen \"scan\": block 9: alert: clip does not fit the rect", "alert_clip_too_big: 1 px taller than the rect");
+    Fake fits = alertTheme(rect);
+    fits.f["art/a.art"] = bytes(artfix::make(mw + 10, mh, 2, false));
+    char why[96] = "";
+    const bool themeOk = loadTheme(fits);
+    const bool ok = themeOk && loadAssets(fits, why);
+    if (ok) v2assets::release(L, &countFree);
+    expect(ok, std::string("alert_clip: exactly the rect's size loads, never scaled (") + why + ")");
+    // The budget: the alert's animated clip and a picture on the same screen add up.
+    Fake both = alertTheme("[0,100,160,120]", ",{\"type\":\"picture\",\"rect\":[300,10,160,100],\"art\":\"a.art\",\"when\":\"!scan.alert\"}");
+    both.f["art/a.art"] = bytes(artfix::make(160, 100, 2, false));
+    refuses(both, "screen \"scan\": animated pictures over 25600 px", "alert_clip: shares the screen's animated budget");
+}
+
 static void alloc_fails() {
     Fake k = theme(picture(10, 10, 16, 12, "a.art") + "," + picture(40, 10, 16, 12, "b.art"), ",\"art\":[\"a.art\",\"b.art\"]");
     k.f["art/a.art"] = k.f["art/b.art"] = bytes(artfix::make(16, 12, 1, false));
@@ -177,7 +207,7 @@ static void builtin_has_no_assets() {
 
 int main() {
     picture_loads(); font_loads(); art_missing(); art_size_checked_before_read(); art_total(); picture_wrong_size(); anim_area();
-    alloc_fails(); every_prefix_refused(); builtin_has_no_assets();
+    alloc_fails(); every_prefix_refused(); builtin_has_no_assets(); alert_clip();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

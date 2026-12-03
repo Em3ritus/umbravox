@@ -5,6 +5,7 @@
 #include "../ui/themepack.h"
 #include "../ui/v2/nav.h"
 #include "../ui/v2/data.h"
+#include "../ui/scan_render.h"   // scanr::Rite (an alert block's rite holds its value)
 #include "v2_min_fixture.h"
 #include <algorithm>
 #include <cstdio>
@@ -1593,6 +1594,126 @@ static std::string taps(int n) {
     return s;
 }
 
+// ---- alerts-v2: the alert block (spec docs/superpowers/specs/2026-12-02-v2-alerts-design.md, "The alert block", "Loader rules") ----
+// The scan screen with its nine go: buttons FIRST (y 52..96), then `blocks` from index 9 (so the buttons never draw after them).
+static Files withAlert(const std::string& blocks, const std::string& extra = "") {
+    Files f = valid();
+    if (!extra.empty()) f["theme.json"] = manifest(allIds(), extra);
+    f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[" + v2min::scanGo() + "," + blocks + "]}";
+    return f;
+}
+static std::string alertBlk(const std::string& extra, const std::string& rect = "[96,100,288,200]") {
+    return "{\"type\":\"alert\",\"rect\":" + rect + extra + "}";
+}
+static const Block& scanAt(int i) { return T.blocks[T.screens[indexOf("scan")].first + i]; }
+static const std::string kArtA = ",\"art\":[\"a.art\"]";
+
+static void alert_block_loads() {
+    if (loads(withAlert(alertBlk(",\"rite\":\"vortex\",\"when\":\"scan.alert\"")), "alert_block_loads: loads")) {
+        const Block& b = scanAt(9);
+        expect(b.type == B_ALERT && b.rite == scanr::RITE_VORTEX && b.art == 0xFF && b.mode == v2data::M_SCAN_ALERT && !b.modeNot &&
+                   rectIs(b.r, 96, 100, 288, 200),
+               "alert_block_loads: type alert, rite vortex, no clip, when scan.alert, its rect");
+    }
+    const char* const names[6] = {"supernova", "vortex", "comet", "lockon", "ward", "summon"};
+    const int want[6] = {scanr::RITE_SUPERNOVA, scanr::RITE_VORTEX, scanr::RITE_COMET, scanr::RITE_LOCKON, scanr::RITE_WARD, scanr::RITE_SUMMON};
+    for (int i = 0; i < 6; ++i)
+        if (loads(withAlert(alertBlk(std::string(",\"rite\":\"") + names[i] + "\",\"when\":\"scan.alert\"")), std::string("alert_block_loads: rite ") + names[i]))
+            expect(scanAt(9).rite == want[i], std::string("alert_block_loads: rite ") + names[i] + " is scanr's value");
+    refuses(withAlert(alertBlk(",\"rite\":\"nova\",\"when\":\"scan.alert\"")), "screen \"scan\": block 9: bad rite", "alert_block_loads: unknown rite");
+    refuses(withAlert(alertBlk(",\"rite\":\"ward\",\"when\":\"scan.alert\",\"bg\":\"void\"")), "screens/scan.json: unknown key \"bg\"", "alert_block_loads: no colour keys");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"on_tap\":\"menu\"")), "screens/scan.json: unknown key \"on_tap\"", "alert_block_loads: no on_tap (the firmware dismisses)");
+    refuses(withAlert(blk("text", 0, 100, 100, 20, ",\"text\":\"A\",\"rite\":\"ward\"")), "screens/scan.json: unknown key \"rite\"", "alert_block_loads: rite on a text block");
+}
+
+static void alert_rite_default() {
+    if (loads(withAlert(alertBlk(",\"when\":\"scan.alert\"")), "alert_rite_default: loads"))
+        expect(scanAt(9).rite == kRiteTheme && kRiteTheme == 0xFF && scanAt(9).art == 0xFF, "alert_rite_default: no rite -> kRiteTheme (the theme's choice), no clip");
+}
+
+static void alert_rite_and_clip_refused() {
+    refuses(withAlert(alertBlk(",\"rite\":\"ward\",\"clip\":\"a.art\",\"when\":\"scan.alert\""), kArtA), "screen \"scan\": block 9: alert: rite and clip are exclusive",
+            "alert_rite_and_clip_refused: rite then clip");
+    refuses(withAlert(alertBlk(",\"clip\":\"a.art\",\"rite\":\"ward\",\"when\":\"scan.alert\""), kArtA), "screen \"scan\": block 9: alert: rite and clip are exclusive",
+            "alert_rite_and_clip_refused: clip then rite");
+}
+
+static void alert_clip() {
+    if (loads(withAlert(alertBlk(",\"clip\":\"a.art\",\"when\":\"scan.alert\""), kArtA), "alert_clip: a listed picture loads"))
+        expect(scanAt(9).art == 0 && scanAt(9).rite == kRiteTheme, "alert_clip: the picture's index, rite left to the theme");
+    refuses(withAlert(alertBlk(",\"clip\":\"b.art\",\"when\":\"scan.alert\""), kArtA), "art \"b.art\" not listed", "alert_clip_unlisted");
+    refuses(withAlert(alertBlk(",\"clip\":12,\"when\":\"scan.alert\""), kArtA), "screen \"scan\": block 9: bad clip", "alert_clip: a number is a value's clip");
+    refuses(withDetail(blk("value", 8, 52, 100, 20, ",\"source\":\"detail.fact0\",\"clip\":\"a.art\"")), "screen \"detail\": block 0: bad clip",
+            "alert_clip: a value's clip is not a picture");
+    // alert_clip_too_big (art larger than the rect) needs the art's size: v2assets checks it (sim/test_v2_assets).
+}
+
+static void alert_needs_alert_mode() {
+    const char* want = "screen \"scan\": block 9: alert: when must be an alert mode";
+    refuses(withAlert(alertBlk("")), want, "alert_needs_alert_mode: no when");
+    refuses(withAlert(alertBlk(",\"when\":\"!scan.alert\"")), want, "alert_needs_alert_mode: !scan.alert");
+    refuses(withAlert(alertBlk(",\"when\":\"!scan.alert.low\"")), want, "alert_needs_alert_mode: !scan.alert.low");
+    for (const char* m : {"scan.alert.low", "scan.alert.med", "scan.alert.high"})
+        refuses(withAlert(alertBlk(std::string(",\"when\":\"") + m + "\"")), !strcmp(m, "scan.alert.low") ? "screen \"scan\": no alert block shows at MED"
+                                                                                                           : "screen \"scan\": no alert block shows at LOW", std::string("alert_needs_alert_mode: ") + m + " alone is accepted as a mode");
+    refuses(withAlert("{\"type\":\"group\",\"rect\":[96,100,288,200],\"when\":\"scan.alert\",\"blocks\":[" + alertBlk("", "[0,0,288,200]") + "]}"),
+            "screen \"scan\": block 10: alert: when must be an alert mode", "alert_needs_alert_mode: its group's when is not its own (the child is block 10)");
+}
+
+static void alert_too_small() {
+    int w = 0, h = 0;
+    alertMinSize(w, h);
+    printf("    alertMinSize = %dx%d\n", w, h);
+    expect(w > 0 && w <= 480 && h > 0 && h <= 320, "alert_too_small: alertMinSize is a size on the panel");
+    char want[96];
+    snprintf(want, sizeof want, "screen \"scan\": block 9: alert: rect too small for the alert words (min %dx%d)", w, h);
+    auto rect = [](int rw, int rh) { return "[0,0," + std::to_string(rw) + "," + std::to_string(rh) + "]"; };
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\"", rect(w - 1, h))), want, "alert_too_small: 1 px too narrow");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\"", rect(w, h - 1))), want, "alert_too_small: 1 px too short");
+    loads(withAlert(alertBlk(",\"when\":\"scan.alert\"", rect(w, h))), "alert_too_small: exactly the minimum loads");
+}
+
+static void alert_scan_only() {
+    refuses(withOmens(alertBlk(",\"when\":\"scan.alert\"")), "screen \"omens\": block 0: alert needs the scan screen", "alert_scan_only: on the omens screen");
+    refuses(withX(alertBlk(",\"when\":\"scan.alert\"")), "screen \"x\": block 0: alert needs the scan screen", "alert_scan_only: on a plain screen");
+}
+
+static void alert_coverage() {
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert.low\"")), "screen \"scan\": no alert block shows at MED", "alert_coverage: LOW only");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert.low\"") + "," + alertBlk(",\"when\":\"scan.alert.med\"", "[96,100,288,100]")),
+            "screen \"scan\": no alert block shows at HIGH", "alert_coverage: LOW and MED");
+    refuses(withAlert("{\"type\":\"group\",\"rect\":[96,100,288,200],\"when\":\"!scan.alert.high\",\"blocks\":[" +
+                      alertBlk(",\"when\":\"scan.alert\"", "[0,0,288,200]") + "]}"),
+            "screen \"scan\": no alert block shows at HIGH", "alert_coverage: a group's !scan.alert.high hides it at HIGH");
+    loads(withAlert("{\"type\":\"group\",\"rect\":[96,100,288,200],\"when\":\"scan.alert\",\"blocks\":[" + alertBlk(",\"when\":\"scan.alert\"", "[0,0,288,200]") + "]}"),
+          "alert_coverage: inside a group shown at every level");
+    loads(withAlert(alertBlk(",\"when\":\"scan.alert.low\"") + "," + alertBlk(",\"when\":\"scan.alert.med\"") + "," +
+                    alertBlk(",\"when\":\"scan.alert.high\"", "[0,0,480,320]")),
+          "alert_coverage: one block per level (each shown alone, so none covers another)");
+    loads(withAlert(alertBlk(",\"when\":\"scan.alert.high\"", "[0,100,200,200]") + "," + alertBlk(",\"when\":\"scan.alert\"", "[240,100,200,200]")),
+          "alert_coverage: two blocks side by side, both shown at HIGH");
+}
+
+static void alert_covered() {
+    const std::string a = alertBlk(",\"when\":\"scan.alert\"");
+    refuses(withAlert(a + "," + text(100, 120, 100, 20, "A")), "screen \"scan\": block 10: covers the alert block", "alert_covered: a text after it, always shown");
+    loads(withAlert(a + "," + text(100, 120, 100, 20, "A", ",\"when\":\"!scan.alert\"")), "alert_covered: hidden while the alert is up");
+    loads(withAlert(text(100, 120, 100, 20, "A") + "," + a), "alert_covered: a block before it is under it");
+    loads(withAlert(a + "," + text(0, 100, 96, 20, "A")), "alert_covered: a block after it that does not overlap");
+    const std::string perLevel = alertBlk(",\"when\":\"scan.alert.low\"") + "," + alertBlk(",\"when\":\"scan.alert.med\"") + "," +
+                                 alertBlk(",\"when\":\"scan.alert.high\"");
+    for (const char* m : {"scan.alert.low", "scan.alert.med", "scan.alert.high"})
+        refuses(withAlert(perLevel + "," + text(100, 120, 100, 20, "A", std::string(",\"when\":\"") + m + "\"")),
+                "screen \"scan\": block 12: covers the alert block", std::string("alert_covered: shown at its level (") + m + ") over that level's block");
+    refuses(withAlert(a + ",{\"type\":\"group\",\"rect\":[0,100,480,40],\"when\":\"!scan.alert.low\",\"blocks\":[" + text(0, 0, 60, 20, "A") + "]}"),
+            "screen \"scan\": block 10: covers the alert block", "alert_covered: a group shown at MED over it");
+    refuses(withAlert(a + "," + alertBlk(",\"when\":\"scan.alert\"")), "screen \"scan\": block 10: covers the alert block", "alert_covered: a second alert block over the first");
+}
+
+static void scan_without_alert_loads() {
+    loads(withAlert(text(100, 120, 100, 20, "A")), "scan_without_alert_loads: no alert block: the built-in takeover (rule 3)");
+}
+
 // B_NONE (BlockType 0, the retired classic slot) is never loaded: no type string picks it.
 static void none_never_picked() {
     refuses(withX("{\"type\":\"\",\"rect\":[0,0,100,20]}"), "screen \"x\": unknown block type \"\"", "none_never_picked: an empty type");
@@ -1966,6 +2087,18 @@ static void draft_engine_twice_listed() {
            "draft_engine_twice_listed: dup listed at its engine key, kept, then unreachable (got" + problems() + ")");
 }
 
+// Draft mode: the alert coverage rule is a screen's, listed once (no item), nothing dropped; a covering block is dropped.
+static void draft_alert_coverage_listed() {
+    Files f = withAlert(alertBlk(",\"when\":\"scan.alert.low\"") + "," + text(100, 120, 100, 20, "A"));
+    char why[96]; const bool ok = run(f, why);
+    const bool drawable = draftOf(f);
+    const int s = 0;   // scan is screen 0
+    expect(!ok && drawable && D.n == 2 && !strcmp(D.p[0].reason, why) && !strcmp(why, "screen \"scan\": block 10: covers the alert block") &&
+               isProblem(0, "screens/scan.json", 10, -1, "") && !strcmp(D.p[1].reason, "screen \"scan\": no alert block shows at MED") &&
+               isProblem(1, "screens/scan.json", -1, -1, "") && TD.screens[s].n == 10 && TD.blocks[TD.screens[s].first + 9].type == B_ALERT,
+           "draft_alert_coverage_listed: the covering text dropped, then the screen's coverage listed, the alert kept (got" + problems() + ")");
+}
+
 int main() {
     valid_theme_loads(); min_fixture_loads(); start_not_first(); kind_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
@@ -1986,6 +2119,8 @@ int main() {
     draft_problem_cap(); draft_include_unknown_set(); draft_wrong_type_skipped();
     draft_engine_rule_drops(); draft_engine_rule_drops_group(); draft_taps_listed_not_dropped(); draft_all_missing_engines();
     draft_all_unreachable(); draft_engine_twice_listed();
+    alert_block_loads(); alert_rite_default(); alert_rite_and_clip_refused(); alert_clip(); alert_needs_alert_mode(); alert_too_small();
+    alert_scan_only(); alert_coverage(); alert_covered(); scan_without_alert_loads(); draft_alert_coverage_listed();
     expect(drafts > 400, "draft invariant checked on " + std::to_string(drafts) + " loads");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

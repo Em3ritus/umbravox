@@ -275,30 +275,7 @@ bool containsCI(const char* hay, const char* needle) {
 
 } // namespace
 
-// No `default:` on purpose. With -Wswitch, adding a Threat and forgetting
-// to name it becomes a build error instead of an alert card that draws a
-// blank where the threat should be -- which is exactly what TH_DEAUTH and
-// TH_ROGUE did when they were added to the enum and not to this table.
-const char* threatName(uint8_t t) {
-    switch ((Threat)t) {
-        case TH_FLOCK:   return "FLOCK";
-        case TH_ALPR:    return "ALPR";
-        case TH_BODYCAM: return "BODYCAM";
-        case TH_CAMERA:  return "CAMERA";
-        case TH_GLASSES: return "GLASSES";
-        case TH_TRACKER: return "TRACKER";
-        case TH_SKIMMER: return "SKIMMER";
-        case TH_DRONE:   return "DRONE";
-        case TH_RAVEN:   return "RAVEN";
-        case TH_PENTEST: return "PENTEST";
-        case TH_DEAUTH:  return "DEAUTH";
-        case TH_ROGUE:   return "ROGUE";
-        case TH_FOLLOW:  return "FOLLOW";
-        case TH_NONE:
-        case TH_COUNT:   break;
-    }
-    return "";
-}
+// threatName is inline in signatures.h (the v2 loader sizes the alert block from it without linking this file).
 
 const char* confName(uint8_t c) {
     switch (c) {

@@ -114,12 +114,29 @@ inline void pentagramTrace(Rc& r, int cx, int cy, int rad, uint16_t col, int p, 
 struct Beat { bool hi; int flare, trace, charMs; };
 inline Beat beatFor(bool hi) { return hi ? Beat{true, 200, 700, 80} : Beat{false, 90, 300, 55}; }
 
+// Where alertText puts the words in a rect of height H at Y, given the name's and the detail lines' line heights: the
+// name's top (ny), the eye's centre and scale, the first detail line's top (y1) and the step between detail lines. One
+// source for the drawing and the alert block's floor (alertWordsMin). The name's scale is at most alertNameScaleMax and
+// leaves alertNameMargin px of the width free; each detail line leaves kAlertDetailMargin.
+struct AlertWords { int ny, eyeY, eyeSc, y1, step; };
+inline AlertWords alertWords(int Y, int H, int nameLH, int detailLH, bool hi) {
+    const int ny = Y + (hi ? H * 13 / 100 : H * 17 / 100);     // HIGH: the name rides the top, the details ride the bottom, the rite owns the middle
+    const int step = detailLH + 5;
+    return {ny, ny - (hi ? 18 : 12), hi ? 4 : 2, hi ? Y + H - 14 - detailLH - 2 * step : ny + nameLH + 8, step};
+}
+inline int alertNameMargin(bool hi) { return hi ? 40 : 24; }
+inline int alertNameScaleMax(bool hi) { return hi ? 6 : 3; }
+constexpr int kAlertDetailMargin = 16;
+inline const char* alertConfWord(uint8_t conf) { return conf == ui::CONF_HIGH ? "HIGH" : conf == ui::CONF_MED ? "MED" : "LOW"; }
+
 // Threat name resolving out of runes, then the supporting detail, shared by every rite.
 inline void alertText(Rc& r, const AlertScene& a, uint16_t edge, int age, const Beat& b) {
     const int cx = r.X + r.W / 2;
-    const int ns = fitScale(a.label, r.W - (b.hi ? 40 : 24), b.hi ? 6 : 3);
-    const int ny = r.Y + (b.hi ? r.H * 13 / 100 : r.H * 17 / 100);     // HIGH: the name rides the top, the details ride the bottom, the rite owns the middle
-    arune(r, 0, cx, ny - (b.hi ? 18 : 12), b.hi ? 4 : 2, edge);                      // the eye
+    const int ns = fitScale(a.label, r.W - alertNameMargin(b.hi), alertNameScaleMax(b.hi));
+    const int ds = activeFont() ? 1 : 2;   // a card font draws the details at its own size
+    const AlertWords w = alertWords(r.Y, r.H, scanr::lineH(ns), scanr::lineH(ds), b.hi);
+    const int ny = w.ny;
+    arune(r, 0, cx, w.eyeY, w.eyeSc, edge);                      // the eye
     int n = 0; while (a.label[n]) n++;
     const int startX = cx - scanr::textW(a.label, ns) / 2, settle = b.trace;
     int gx = startX;
@@ -128,15 +145,34 @@ inline void alertText(Rc& r, const AlertScene& a, uint16_t edge, int age, const 
         if (age >= lockAt) { const char ch[2] = { a.label[i], 0 }; if (ny + scanr::lineH(ns) > r.s.y0 && ny < r.s.y0 + r.s.h) txt(r.s, gx, ny, ch, ns, pal::BRIGHT); }
         else arune(r, int(anoise(uint32_t(age / 70), uint32_t(i)) % 16), gx + scanr::glyphW(a.label[i], ns) / 2, ny + scanr::lineH(ns) / 2, std::max(1, ns / 2), edge);
     }
-    const int ds = activeFont() ? 1 : 2, tail = settle + n * b.charMs, step = scanr::lineH(ds) + 5;   // a card font draws the details at its own size
-    const int y1 = b.hi ? r.Y + r.H - 14 - scanr::lineH(ds) - 2 * step : ny + scanr::lineH(ns) + 8;
+    const int tail = settle + n * b.charMs, step = w.step, y1 = w.y1;
     // The detail lines fit the card at no more than ds (a card's scale sizes the label only), so they keep `step` apart
     // and stay inside the card on the narrow CYD hero too.
-    auto fit = [&](const char* t) { return std::min(ds, fitScale(t, r.W - 16, ds)); };
-    const char* confW = a.conf == ui::CONF_HIGH ? "HIGH" : a.conf == ui::CONF_MED ? "MED" : "LOW";
+    auto fit = [&](const char* t) { return std::min(ds, fitScale(t, r.W - kAlertDetailMargin, ds)); };
+    const char* confW = alertConfWord(a.conf);
     if (age > tail)       centered(r.s, cx, y1, a.why, fit(a.why), pal::DIM);
     if (age > tail + 80 && a.name[0]) centered(r.s, cx, y1 + step, a.name, fit(a.name), pal::TEXT);
     if (age > tail + 160) centered(r.s, cx, y1 + 2 * step, confW, fit(confW), edge);
+}
+
+// The smallest rect the LOW beat's words fit in, with the built-in 5x7 (v2theme::alertMinSize: the v2 alert block's floor):
+// the eye, the longest threat name at scale 2 (ui::threatName), and the three detail lines at the scale fit() keeps them at
+// when the text is long (1 for the longest why and device name the scene can hold, 2 for the confidence word). Height:
+// the eye's top and the last detail line's bottom inside, with the name at its largest scale (the most room it can take).
+inline void alertWordsMin(int& w, int& h) {
+    const bool hi = false;
+    int name = 0;
+    for (int t = ui::TH_NONE + 1; t < ui::TH_COUNT; ++t) name = std::max(name, Font::width(ui::threatName((uint8_t)t), 2));
+    char why[sizeof(AlertScene::why)], dev[sizeof(AlertScene::name)];   // the longest the scene can hold (any glyph: the 5x7 is fixed width)
+    memset(why, 'W', sizeof why - 1); why[sizeof why - 1] = 0;
+    memset(dev, 'W', sizeof dev - 1); dev[sizeof dev - 1] = 0;
+    w = std::max({name + alertNameMargin(hi), Font::width(why, 1) + kAlertDetailMargin, Font::width(dev, 1) + kAlertDetailMargin,
+                  Font::width(alertConfWord(ui::CONF_HIGH), 2) + kAlertDetailMargin, Font::width(alertConfWord(ui::CONF_MED), 2) + kAlertDetailMargin,
+                  Font::width(alertConfWord(ui::CONF_LOW), 2) + kAlertDetailMargin});
+    for (h = 1; h < 1000; ++h) {   // (bounded: a formula change that never fits shows as an absurd floor, not a hang)
+        const AlertWords k = alertWords(0, h, Font::H * alertNameScaleMax(hi), Font::H * 2, hi);
+        if (k.eyeY - ui::RUNE_S * k.eyeSc / 2 >= 0 && k.y1 + 2 * k.step + Font::H * 2 <= h) return;
+    }
 }
 
 inline void riteMotif(Rc& r, uint8_t theme, uint16_t edge, int mx, int my, int rm, int opacity) {

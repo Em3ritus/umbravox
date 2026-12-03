@@ -56,15 +56,18 @@ bool loadAll(const v2theme::Source& src, const v2theme::Theme& t, Loaded& out, A
         if (!fontpack::parse(static_cast<const uint8_t*>(slot), (size_t)got, out.font[i], &r)) return say(why, cap, "%s: %s", path, r ? r : "bad font");
         out.view.font[i] = &out.font[i];
     }
-    // Pictures: exactly their art's size; a screen's animated ones within the v1 budget.
+    // Pictures: exactly their art's size; an alert block's clip (2.0 alerts) inside its rect, never scaled; a screen's
+    // animated ones within the v1 budget.
     for (int s = 0; s < t.nScreens; ++s) {
         const v2theme::Screen& sc = t.screens[s];
         long anim = 0;
         for (int k = 0; k < sc.n; ++k) {
             const v2theme::Block& b = t.blocks[sc.first + k];
-            if (b.type != v2theme::B_PICTURE || b.art >= t.nArt) continue;
+            const bool clip = b.type == v2theme::B_ALERT;
+            if ((b.type != v2theme::B_PICTURE && !clip) || b.art >= t.nArt) continue;
             const artpack::Art& a = out.art[b.art];
-            if (b.r.w != a.w || b.r.h != a.h) return say(why, cap, "screen \"%s\": block %d: picture must be %dx%d", sc.id, k, (int)a.w, (int)a.h);
+            if (clip && (a.w > b.r.w || a.h > b.r.h)) return say(why, cap, "screen \"%s\": block %d: alert: clip does not fit the rect", sc.id, k);
+            if (!clip && (b.r.w != a.w || b.r.h != a.h)) return say(why, cap, "screen \"%s\": block %d: picture must be %dx%d", sc.id, k, (int)a.w, (int)a.h);
             if (artpack::animated(a)) anim += (long)a.w * a.h;
         }
         if (anim > ANIM_AREA_MAX) return say(why, cap, "screen \"%s\": animated pictures over %d px", sc.id, ANIM_AREA_MAX);

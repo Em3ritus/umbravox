@@ -78,6 +78,7 @@ inline uint32_t passes(const v2loop::Shape& sh, const v2theme::Theme& t, int scr
 // with "fit" set picks its scale per line at draw time (scanr::fitScale), which is not modelled: it keeps kWeight. The tables are
 // parameters so a test can give them different values.
 inline uint16_t blockWeight(const v2theme::Block& b, const uint16_t* w1 = kWeight, const uint16_t* w2 = kWeightX2) {
+    if (b.type > B_TOUCHPAD) return 0;   // the alert block: not charged yet (alerts-v2 Task 6)
     return (b.scale >= 2 && !b.fit) ? w2[b.type] : w1[b.type];
 }
 
@@ -118,6 +119,7 @@ inline void frameFeatures(const v2loop::Shape& sh, const v2theme::Theme& t, int 
         add.bgPx += (double)((uint64_t)g.w * (uint64_t)g.h);
         for (int k = 0; k < sc.n; ++k) {
             const v2theme::Block& b = t.blocks[sc.first + k];
+            if (b.type > B_TOUCHPAD) continue;   // the alert block (2.0 alerts): not charged yet (alerts-v2 Task 6 adds its weight)
             double* px = (b.scale >= 2 && !b.fit) ? add.px2 : add.px1;
             if (ink && textLike(b)) {
                 px[b.type] += (double)overlap(g, ink[k]);
@@ -128,7 +130,8 @@ inline void frameFeatures(const v2loop::Shape& sh, const v2theme::Theme& t, int 
     if (n > 0) add.frames += 1;
     uint32_t touch[v2lim::MAX_BLOCKS_PER_SCREEN] = {};   // a screen has at most this many blocks (the loader's limit)
     add.passes += (double)passes(sh, t, screen, touch);
-    for (int k = 0; k < sc.n; ++k) add.touch[t.blocks[sc.first + k].type] += (double)touch[k];
+    for (int k = 0; k < sc.n; ++k)
+        if (t.blocks[sc.first + k].type <= B_TOUCHPAD) add.touch[t.blocks[sc.first + k].type] += (double)touch[k];   // as above
 }
 
 // The pixel part of the cost (everything but the pass term), thousandths of a meter unit.
