@@ -30,3 +30,14 @@ export function freeSpot(w, h, taken, from = [0, TOP], bounds = [PANEL_W, PANEL_
   }
   return [8, 48];
 }
+
+// Where a new block of `type` goes in a screen file's top-level `blocks` (items): the loader refuses a block drawn after an alert
+// block that overlaps it while both show, so a new block goes BEFORE the first item that is, or holds, an alert block (the
+// built-in Scan has a group holding the alert, then a full-screen HIGH alert last). A new alert block, and a screen with no alert,
+// append: nothing follows an alert then. The shape is judged by the loader, not here.
+export function insertIndex(items, type) {
+  if (type === 'alert' || !Array.isArray(items)) return Array.isArray(items) ? items.length : 0;
+  const holds = (b) => b && typeof b === 'object' && (b.type === 'alert' || (b.type === 'group' && Array.isArray(b.blocks) && b.blocks.some((c) => c && c.type === 'alert')));
+  const i = items.findIndex(holds);
+  return i < 0 ? items.length : i;
+}

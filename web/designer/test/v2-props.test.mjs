@@ -7,7 +7,7 @@ import path from 'node:path';
 import { ROOT } from './_util.mjs';
 import { createV2 } from '../v2/js/bridge.js';
 import { COMMON, TEXT_KEYS, PROPS, CELL_PROPS } from '../v2/js/props.js';
-import { NEW_BLOCK } from '../v2/js/newblock.js';
+import { NEW_BLOCK, insertIndex } from '../v2/js/newblock.js';
 import { loadModule, walk } from './_v2wasm.mjs';
 
 const DOC = fs.readFileSync(path.join(ROOT, 'docs/v2/format.md'), 'utf8');
@@ -153,9 +153,8 @@ function trial(type, extra) {
   const sid = HOST[type] || (SCAN.includes(type) ? 'scan' : 'menu'), p = `screens/${sid}.json`;
   const f = JSON.parse(dec.decode(files.get(p).bytes));
   if (ONE.includes(type)) f.blocks = f.blocks.filter((b) => b.type !== type);   // one per screen: swap the demo's own
-  // the demo's scan ends with its alert block, and nothing may follow (cover) it: a block under test goes in before it
-  const at = type === 'alert' ? -1 : f.blocks.findIndex((b) => b.type === 'alert');
-  const item = at < 0 ? f.blocks.length : at;
+  // the demo's scan ends with its alert block, and nothing may follow (cover) it: a block under test goes in where the editor puts it
+  const item = insertIndex(f.blocks, type);   // the editor's own place (newblock.js insertIndex)
   f.blocks.splice(item, 0, { type, ...BASEBLOCK[type], ...extra });
   const b = enc.encode(JSON.stringify(f));
   files.set(p, { bytes: b, size: b.length });

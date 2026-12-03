@@ -4,7 +4,7 @@
 import { problemLine } from './bridge.js';
 import { makeZip } from '../../js/zip.js';
 import { CAP } from './files.js';
-import { NEW_BLOCK, sourcesFor, freeSpot } from './newblock.js';
+import { NEW_BLOCK, sourcesFor, freeSpot, insertIndex } from './newblock.js';
 import { SUGGEST } from './props.js';
 
 const UNDO_DEPTH = 100, DUP_OFFSET = 8;
@@ -498,9 +498,10 @@ export function createEditor(entries, v2) {
     for (const keys of c.list) {
       for (const at of spots) {
         const o2 = JSON.parse(JSON.stringify(o));
-        o2.blocks.push({ type, rect: [at[0], at[1], c.w, c.h], ...keys });
+        const item = insertIndex(o2.blocks, type);   // before the alert block, so nothing covers it
+        o2.blocks.splice(item, 0, { type, rect: [at[0], at[1], c.w, c.h], ...keys });
         const r = run(c.p, o2);
-        if (r.ok) return { ...r, item: o.blocks.length };
+        if (r.ok) return { ...r, item };
         if (first === null) first = r.reason;
       }
     }

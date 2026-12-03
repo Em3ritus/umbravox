@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './_util.mjs';
 import { createV2 } from '../v2/js/bridge.js';
+import { insertIndex } from '../v2/js/newblock.js';
 import { PROPS, SUGGEST, suggestions } from '../v2/js/props.js';
 import { FORMS, formFor, formFits, formToTexts, formFromTexts, fieldsFor, splitGroups } from '../v2/js/panel.js';
 import { ROLES } from '../js/palette.js';
@@ -53,8 +54,7 @@ function onScreen(sid, block, base = {}) {
   const files = baseFiles(), p = `screens/${sid}.json`;
   const f = JSON.parse(dec.decode(files.get(p).bytes));
   if (block.type === 'list' || block.type === 'para') f.blocks = f.blocks.filter((b) => b.type !== block.type);
-  const at = f.blocks.findIndex((b) => b.type === 'alert');   // the demo's scan ends with an alert block that nothing may follow
-  const item = at < 0 ? f.blocks.length : at;
+  const item = insertIndex(f.blocks, block.type);   // where the editor adds it: before the alert block (newblock.js insertIndex)
   f.blocks.splice(item, 0, { ...base, ...block });
   const b = enc.encode(JSON.stringify(f));
   files.set(p, { bytes: b, size: b.length });
