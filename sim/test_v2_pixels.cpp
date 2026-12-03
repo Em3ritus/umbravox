@@ -1034,6 +1034,59 @@ static void scan_hits_match_v1() {
     expect(matched == 4, "scan_hits_match_v1: the 3 tiles filter:* and the threat band open:threat (" + std::to_string(matched) + "/4)");
 }
 
+// alerts-v2 Task 5 fix round 1: the built-in's alert taps now come from the runner's blocks, not v1's takeover hit
+// context. At LOW, MED and HIGH, a press at representative points resolves (first match, as inputevents::PendingHit) to
+// the same action and payload as v1's scanHits with ctx.alertTakeover (1 = the hero, 2 = the whole screen) and
+// matchKey "alert" (as the device sets them while an alert is active): inside the card, its corners, just outside it,
+// the tiles, header and footer, and anywhere at HIGH. A runner "v2" hit is resolved through tapHit to its v1 hit.
+static void alert_hits_match_v1() {
+    struct Res { int action = -1, payload = 0; };
+    auto first = [](const uieng::HitList& h, int x, int y) -> const uieng::Hit* {
+        for (int i = 0; i < h.count; ++i) { const uieng::Rect& r = h.items[i].rect; if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return &h.items[i]; }
+        return nullptr;
+    };
+    static const int pts[][2] = {
+        {294, 160}, {124, 52}, {463, 267}, {124, 267}, {463, 52},   // inside the card (LOW/MED: the hero), its four corners
+        {123, 160}, {294, 51}, {294, 268}, {464, 160}, {470, 60},   // just outside it: left gap, above, below, right, right margin
+        {20, 60}, {60, 160}, {100, 260},                            // the three count tiles
+        {20, 20}, {230, 20}, {290, 20}, {340, 20}, {400, 20}, {450, 20},   // header: MENU, GPS, NODES, BRIDGE, SD, power
+        {40, 300}, {140, 300}, {240, 300}, {330, 300}, {430, 300},  // footer: SCAN, DOMAIN, CODEX, POI, REC/STOP
+        {0, 0}, {479, 319}, {240, 47}, {8, 140}};                   // screen corners, the header/hero gap, the left margin
+    const int np = (int)(sizeof pts / sizeof pts[0]);
+    int n = 0, same = 0;
+    for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_MED, (uint8_t)ui::CONF_HIGH}) {
+        scanr::ScanScene sc = scanfix::demo(pal::TH_UMBRAVOX);
+        sc.alert = alert(conf); sc.alert.age = 900;
+        const scanr::ChromeState chrome = v2draw::chromeOf(sc);
+        const v2data::Ctx c{&chrome, {&sc}, nullptr};
+        uieng::HitCtx hc; hc.matchKey = "alert"; hc.alertTakeover = conf == ui::CONF_HIGH ? 2 : 1;   // device: alertShown, no theme card
+        const uieng::HitList v1 = uieng::scanHits(W, H, hc);
+        for (int p = 0; p < np; ++p) {
+            const int x = pts[p][0], y = pts[p][1];
+            std::unique_ptr<v2run::Runner> r(new v2run::Runner());   // fresh per press: a go/menu tap moves the runner
+            r->begin(&builtin, &builtin); r->go(builtin.screenFor(C_SCAN));
+            v2esc::Detector esc;
+            r->present(c, 5000, false, -1, -1, false, esc, 0);
+            uieng::HitList h = uieng::scanHits(W, H, uieng::HitCtx{});   // what the device hands the runner (dropped by hits())
+            r->hits(h, false);
+            Res a, b;
+            if (const uieng::Hit* v = first(v1, x, y)) { a.action = (int)v->action; a.payload = v->payload; }
+            if (const uieng::Hit* v = first(h, x, y)) {
+                if (!strcmp(v->slot, "v2")) { uieng::Hit out{}; if (r->tapHit(v->payload, c, out)) { b.action = (int)out.action; b.payload = out.payload; } }
+                else { b.action = (int)v->action; b.payload = v->payload; }
+            }
+            // MENU: the bars' button is 45 wide where v1's cell is 44 (scan_hits_match_v1): x 44 is not sampled.
+            // NODES: v1's OpenMesh and the bars' go:mesh (Nav Mesh) both open Mesh (router.h); not an alert difference.
+            if (a.action == (int)uieng::Action::OpenMesh) { a.action = (int)uieng::Action::Nav; a.payload = (int)uieng::ScreenId::Mesh; }
+            ++n;
+            if (a.action == b.action && a.payload == b.payload) ++same;
+            else printf("    conf %d (%d,%d): v1 action %d payload %d, blocks action %d payload %d\n", conf, x, y, a.action, a.payload, b.action, b.payload);
+        }
+    }
+    expect(n == 3 * np && same == n, "alert_hits_match_v1: " + std::to_string(same) + "/" + std::to_string(n) +
+           " presses at LOW/MED/HIGH resolve as v1's takeover hit context (card, its edges, outside it, tiles, header, footer, anywhere at HIGH)");
+}
+
 // ---- stage 4: Codex and Echoes from list blocks ----
 static void codex_live_matches_v1() {
     const auto compose = [](scanr::S& s, int w, int h, const codr::CodexScene& x) { codr::composeStrip(s, w, h, x); };
@@ -1272,7 +1325,7 @@ static void alert_block_level_flip() {
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
-    builtin_no_classic_scan(); over_equals_compose(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); aspect_matches_v1(); aspect_alert_live_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_from_blocks(); v1_layout_falls_back();
+    builtin_no_classic_scan(); over_equals_compose(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); aspect_matches_v1(); aspect_alert_live_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_from_blocks(); alert_hits_match_v1(); v1_layout_falls_back();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     alert_block_matches_takeover(); alert_block_rite_override(); alert_block_clip(); alert_block_level_flip();
     printf("%d/%d checks passed\n", checks - fails, checks);
