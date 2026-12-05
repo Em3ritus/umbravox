@@ -140,6 +140,8 @@ export function createV2(M) {
     end: () => M._uv2_try_end(),
     // Fire an alert in the sample scene: level 0 LOW, 1 MED, 2 HIGH, -1 off; `now` is the clock of step. False for a bad level or no try.
     alert: (level, now) => M._uv2_try_alert(level | 0, now >>> 0) === 1,
+    // True while a fired alert is up (a tap on it takes it down, as the board dismisses it).
+    alertOn: () => M._uv2_try_alert_on() === 1,
   };
 
   return { load, render, tryit, meter, alertMeter, palettes, blocks, roleColours, nav, modes, renderMode, shown, listFields };

@@ -18,7 +18,8 @@
 //
 // The scene is v2sample::demo(palette) and never changes: no rows arrive, settings and radios are not touched. What the
 // board would do beyond moving (log, pair, change a setting, write the theme choice) is reported as R_DEVICE with the hit
-// and a plain note (noteFor). v1Chrome is always false (2.0 is Waveshare only) and the idle period is 0.
+// and a plain note (noteFor). v1Chrome is the board's alert fallback only (an alert on a Scan screen
+// with no alert block: v1's takeover, dismissed by a tap; 2.0 is Waveshare only, so no v1 layout pack) and the idle period is 0.
 #pragma once
 #include "runner.h"
 #include "escape.h"
@@ -139,6 +140,9 @@ public:
         a.active = true; a.age = 0;
         a.conf = level == 0 ? ui::CONF_LOW : level == 1 ? ui::CONF_MED : ui::CONF_HIGH;
     }
+
+    // True while a fired alert is in the sample scene (a tap on it, or fireAlert(-1), takes it down).
+    bool alertOn() const { return set_ && set_->scan.alert.active; }
 
     // One touch sample (panel coordinates; up: down false). R_MOVED: the screen or theme changed (or the runner re-entered
     // its screen); R_DEVICE: a hit that only the board can carry out (lastHit, lastNote); R_NONE: nothing to tell.
@@ -267,13 +271,17 @@ private:
     void present(uint32_t now, bool down, int x, int y) {
         if (r_->pending()) return;   // main.cpp snapshots only while no frame is pending (never true here: each frame is composed whole)
         project();
-        r_->present(ctx(), now, down, x, y, false, esc_, downs_);
+        // engineadapter's snapshot: an alert on Scan with no alert block of the screen's own is today's takeover (the v1-chrome
+        // fallback: v1 draws the whole Scan, the runner only its ring over it).
+        v1_ = v2draw::v1ChromeFor(nav_ == uinav::Screen::Scan && set_->scan.alert.active, v2run::alertBlocksFor(r_.get()), false);
+        r_->present(ctx(), now, down, x, y, v1_, esc_, downs_);
         if (!r_->pending()) return;
         for (int i = 0; i < 64 && r_->pending(); ++i) if (r_->nextSlice(W / 16).done) break;   // hand the frame out (entryShown)
         const v2data::Ctx d = ctx();
         for (int sy = 0; sy < H; sy += 16) {
             scanr::S s{fb_.data() + (size_t)sy * W, W, sy, 16};
-            r_->compose(s, d);
+            if (v1_) { scanr::composeStrip(s, W, H, set_->scan); r_->over(s, d, true); }
+            else r_->compose(s, d);
         }
     }
 
@@ -308,7 +316,16 @@ private:
         const v2data::Ctx d = ctx();
         uieng::HitList h;
         h.count = 0;
-        r_->hits(h, false);   // the runner drops v1's hits and lists its tap blocks
+        r_->hits(h, v1_);   // the runner drops v1's hits and lists its tap blocks (none in the fallback)
+        if (v1_) {   // the fallback: v1's Scan hits for the takeover (engineadapter: HIGH the whole panel, LOW/MED the card or the hero)
+            uieng::HitCtx c;
+            c.alertTakeover = set_->scan.alert.conf == ui::CONF_HIGH ? 2 : 1;
+            if (c.alertTakeover == 1)
+                if (const uieng::AlertCard* card = scanr::alertCard(W, set_->scan.alert.conf)) if (card->r.w > 0) c.alertRect = card->r;
+            const uieng::HitList v1 = uieng::scanHits(W, H, c);
+            for (int i = 0; i < v1.count; ++i)
+                if (v1.items[i].action == uieng::Action::AlertDismiss) h.items[h.count++] = v1.items[i];   // only the dismiss: the sample has no v1 chrome
+        }
         if (!pending_.pending()) {
             inputevents::Press p;
             if (q_.pop(p) && p.epoch == q_.epoch()) {
@@ -365,7 +382,10 @@ private:
         // R_DEVICE: the board pushes the test alert and plays it on Scan; Try it only goes there.
         case A::AlertTest: router_.setScreen(uinav::Screen::Scan); nav_ = uinav::Screen::Scan; scroll_ = 0; cancelInput(); break;
         // R_DEVICE: settings, display controls, alert detail, refresh, the card: the scene is the sample's and stays.
-        case A::SettingsControl: case A::DisplayControl: case A::AlertOpen: case A::AlertClose: case A::AlertDismiss: case A::FileRefresh:
+        // The board's alert gate hides a dismissed alert until a different one shows; the sample has only the one fired, so a
+        // tap takes it down (as fireAlert off). Carried out here: not a device action.
+        case A::AlertDismiss: fireAlert(-1, lastNow_); done = true; cancelInput(); break;
+        case A::SettingsControl: case A::DisplayControl: case A::AlertOpen: case A::AlertClose: case A::FileRefresh:
             cancelInput(); break;
         default: break;
         }
@@ -379,6 +399,7 @@ private:
     const v2draw::Assets* a_ = nullptr;
     uint8_t palette_ = 0;
     std::unique_ptr<v2run::Runner> r_;
+    bool v1_ = false;   // the last present's v1-chrome fallback (an alert on a Scan screen with no alert block)
     std::unique_ptr<v2sample::Set> set_;
     v2esc::Detector esc_;
     inputevents::PressQueue q_;

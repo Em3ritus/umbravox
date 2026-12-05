@@ -26,6 +26,7 @@ export function createTryIt({ tryit, draw, onState, raf, caf, now, doc }) {
       if (RANK[r2] > RANK[r]) r = r2;
     } else r = feed(t, down, x, y);
     latch = null;
+    if (fired !== 'off' && !tryit.alertOn()) { fired = 'off'; note = ''; }   // a tap dismissed the alert (the board's alert gate)
     const ring = tryit.ring();
     if (r !== 'none' || down || wasDown || ring || lastRing || t - lastDraw >= IDLE_MS) {
       const f = tryit.frame();

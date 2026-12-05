@@ -388,6 +388,8 @@ EMSCRIPTEN_KEEPALIVE int uv2_try_alert(int level, uint32_t now) {
     g_try.fireAlert(level, now);
     return 1;
 }
+// 1 while a fired alert is up (a tap on it takes it down); 0 otherwise or with no try.
+EMSCRIPTEN_KEEPALIVE int uv2_try_alert_on() { return g_trying && g_try.alertOn() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE void uv2_try_end() { g_trying = false; }
 
 }  // extern "C"
