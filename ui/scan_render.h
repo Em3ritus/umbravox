@@ -1373,6 +1373,33 @@ inline void videoInto(S& s, const RadarVideo& v, uint32_t now, int cx, int cy, i
     }
 }
 
+// The clip drawn 2x filling `area` (alert videos; frame w,h = area.w/2, area.h/2). Grey (v1) takes the theme's colours as
+// videoInto does, a palette (v2) is used as is. With a mask, only the 2x2 cells whose mask byte (row-major, `maskStride`
+// bytes a row, one per source pixel) is non-zero are drawn; the others keep what was there. Writes only inside the strip
+// and `area`, and each pixel depends on the clip and the clock alone, so any slicing gives the same pixels.
+template <class Surf>
+inline void videoRectInto(Surf& s, const RadarVideo& v, uint32_t ms, const uieng::Rect& area,
+                          const uint8_t* cellMask = nullptr, int maskStride = 0) {
+    uint16_t lut[16];
+    for (int g = 0; g < 16; g++)
+        lut[g] = v.pal ? (uint16_t)(v.pal[2 * g] | (v.pal[2 * g + 1] << 8)) : ui::Canvas::mix(pal::VOID, pal::BRIGHT, g, 15);
+    const uint8_t* fr = v.px + (size_t)videoFrame(v, ms) * size_t((v.w * v.h + 1) / 2);
+    const int y0 = area.y > s.y0 ? area.y : s.y0, y1 = area.y + area.h < s.y0 + s.h ? area.y + area.h : s.y0 + s.h;
+    const int x0 = area.x > s.lo ? area.x : s.lo, x1 = area.x + area.w < s.hi ? area.x + area.w : s.hi;
+    for (int y = y0; y < y1; y++) {
+        const int sy = (y - area.y) >> 1; if (sy >= v.h) continue;
+        uint16_t* row = s.px + (y - s.y0) * s.stride - s.lo;
+        const uint8_t* mrow = cellMask ? cellMask + (size_t)sy * maskStride : nullptr;
+        for (int x = x0; x < x1; x++) {
+            const int sx = (x - area.x) >> 1; if (sx >= v.w) break;
+            if (mrow && !mrow[sx]) continue;
+            const size_t i = (size_t)sy * v.w + sx;
+            const uint8_t b = fr[i >> 1];
+            row[x] = lut[(i & 1) ? (b & 15) : (b >> 4)];
+        }
+    }
+}
+
 // --- compose one strip completely from the scene ------------------------------
 }  // namespace scanr
 #include "scan_alert.h"
