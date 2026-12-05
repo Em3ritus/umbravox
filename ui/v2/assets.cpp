@@ -58,9 +58,10 @@ bool loadAll(const v2theme::Source& src, const v2theme::Theme& t, Loaded& out, A
         if (!fontpack::parse(static_cast<const uint8_t*>(slot), (size_t)got, out.font[i], &r)) return say(why, cap, "%s: %s", path, r ? r : "bad font");
         out.view.font[i] = &out.font[i];
     }
-    // Videos (2.0 alerts, layer 2; plan decisions 1, 2): each at the size of the first alert block that names it (its rect
-    // halved), every other block naming it the same; one named by no block is not read. Measured before reading; all of a
-    // theme's videos together at most MAX_VIDEO_TOTAL bytes. Not held to the animated budget below (the meter charges them).
+    // Videos (2.0 alerts, layer 2; plan decisions 1, 2): every listed video is measured before anything is read, a missing one
+    // refused, and all of them together (named or not: what the theme ships) at most MAX_VIDEO_TOTAL bytes. Only one an alert
+    // block names is read and parsed: at the size of the first such block (its rect halved), every other block naming it the
+    // same. Not held to the animated budget below (the meter charges them).
     size_t vtotal = 0;
     for (int i = 0; i < t.nVideos; ++i) {
         const v2theme::Block* first = nullptr;
@@ -68,11 +69,15 @@ bool loadAll(const v2theme::Source& src, const v2theme::Theme& t, Loaded& out, A
             const v2theme::Block& b = t.blocks[k];
             if (b.type == v2theme::B_ALERT && b.alertX < t.nAlertX && t.alertX[b.alertX].video == i) first = &b;
         }
-        if (!first) continue;
         char path[40];
         snprintf(path, sizeof path, "video/%.23s", t.videos[i]);
         const long n = src.size ? src.size(src.ctx, path) : -1;
         if (n >= 0 && (size_t)n > v2lim::MAX_VIDEO_TOTAL - vtotal) return say(why, cap, "video: over %u bytes in all", (unsigned)v2lim::MAX_VIDEO_TOTAL);
+        if (!first) {   // listed, named by no block: charged, never read
+            if (n < 0) return say(why, cap, "%s missing", path);   // readOne's
+            vtotal += (size_t)n;
+            continue;
+        }
         long got = 0;
         void*& slot = out.bytes[v2lim::MAX_ART_FILES + v2lim::MAX_FONT_FILES + i];
         if (!readOne(src, path, v2lim::MAX_VIDEO_TOTAL - vtotal, alloc, slot, got, why, cap)) return false;

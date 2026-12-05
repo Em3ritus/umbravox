@@ -969,13 +969,14 @@ bool overlaps(const Rect16& a, const Rect16& b) {
 
 // Draft mode: one top-level item of a file's "blocks" (its index: item) at blocks[c.first + n]. Kept: its blocks' origins
 // are recorded (a screen's; a set's blocks are moved and cleared later, so they carry none) and true. Failing a rule (the
-// item is valid JSON): recorded, everything it wrote to the Theme (blocks, strings, cells) undone, the item skipped and true.
+// item is valid JSON): recorded, everything it wrote to the Theme (blocks, strings, cells, alertX slots) undone, the item skipped and true.
 // A syntax error: recorded once, the partial item undone and false (the file ends, keeping the blocks before it).
 // Out of line so the Reader copy (the mark) is on the draft path's stack only.
 __attribute__((noinline)) bool draftItem(Ctx& c, v2json::Reader& r, int& n, int item) {
     const v2json::Reader mark = r;
     const int at = n;
     const uint16_t strings = c.out.nStrings, cells = c.out.nCells;
+    const uint8_t alertXs = c.out.nAlertX;
     c.d->w.failKey[0] = 0;
     c.d->w.failChild = -1;
     c.d->w.included = false;
@@ -992,6 +993,8 @@ __attribute__((noinline)) bool draftItem(Ctx& c, v2json::Reader& r, int& n, int 
     const int cellEnd = c.out.nCells < v2lim::MAX_CELLS ? c.out.nCells + 1 : v2lim::MAX_CELLS;   // readCells fills cells[nCells] first
     memset(c.out.cells + cells, 0, (size_t)(cellEnd - cells) * sizeof c.out.cells[0]);
     c.out.nCells = cells;
+    memset(c.out.alertX + alertXs, 0, (size_t)(c.out.nAlertX - alertXs) * sizeof c.out.alertX[0]);   // layer 2: a dropped alert's slot
+    c.out.nAlertX = alertXs;
     const bool syntax = !r.ok();
     r = mark;
     if (r.skip()) return true;                     // valid JSON (a wrong type or a too-long string counts): carry on

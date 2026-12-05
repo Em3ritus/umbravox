@@ -199,12 +199,22 @@ static void video_loads() {
            L.view.video[1] == nullptr, std::string("video_loads: 144x114 for a 288x228 block, one allocation (") + why + ")");
     if (ok) v2assets::release(L, &countFree);
     expect(live == 0 && L.view.video[0] == nullptr, "video_loads: release frees it");
-    // A listed video no alert block names is not read (nothing could draw it).
+    // A listed video no alert block names is measured and charged against the total, but never read or parsed.
     Fake spare = videoTheme(vidAlert("omen.vid"), "[\"omen.vid\",\"spare.vid\"]");
     spare.f["video/omen.vid"] = vidBytes(144, 114, 1);
+    spare.f["video/spare.vid"] = "not a video at all";
+    spare.reads = 0;
     const bool ok2 = loadTheme(spare) && loadAssets(spare, why);
-    expect(ok2 && L.view.video[0] && L.view.video[1] == nullptr && live == 1, std::string("video_loads: a listed video no block names is not read (") + why + ")");
+    expect(ok2 && L.view.video[0] && L.view.video[1] == nullptr && live == 1 && spare.reads == 1,
+           std::string("video_loads: a listed video no block names loads unread and unparsed (") + why + ")");
     if (ok2) v2assets::release(L, &countFree);
+    Fake gone = videoTheme(vidAlert("omen.vid"), "[\"omen.vid\",\"spare.vid\"]");
+    gone.f["video/omen.vid"] = vidBytes(144, 114, 1);
+    refuses(gone, "video/spare.vid missing", "video_loads: a listed video no block names must still be there");
+    Fake heavy = videoTheme(vidAlert("omen.vid"), "[\"spare.vid\",\"omen.vid\"]");
+    heavy.f["video/omen.vid"] = vidBytes(144, 114, 1);
+    heavy.f["video/spare.vid"] = std::string(2097152 - 100, 'x');   // within the cap alone; omen.vid then passes it
+    refuses(heavy, "video: over 2097152 bytes in all", "video_loads: a listed video no block names is charged against the total");
 }
 static void video_wrong_size() {
     Fake k = videoTheme(vidAlert("omen.vid"));
@@ -224,7 +234,6 @@ static void video_over_total() {
     Fake k = videoTheme(vidAlert("a.vid", "scan.alert.low") + "," + vidAlert("b.vid", "scan.alert.med") + "," + vidAlert("c.vid", "scan.alert.high"),
                         "[\"a.vid\",\"b.vid\",\"c.vid\"]");
     k.f["video/a.vid"] = k.f["video/b.vid"] = k.f["video/c.vid"] = vidBytes(144, 114, 127);
-    printf("    one video: %zu bytes\n", k.f["video/a.vid"].size());
     k.reads = 0;
     refuses(k, "video: over 2097152 bytes in all", "video_over_total: three ~1 MB videos");
     // Measured before it is read: one file over the whole cap is never read.

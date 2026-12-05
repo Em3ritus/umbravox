@@ -1978,6 +1978,17 @@ static bool isProblem(int i, const char* file, int item, int child, const char* 
     return i < D.n && !strcmp(D.p[i].file, file) && D.p[i].item == item && D.p[i].child == child && !strcmp(D.p[i].key, key);
 }
 
+// Layer 2: a dropped item gives back the alertX slot its video alert block took (a group whose later child fails).
+static void draft_alert_x_restored() {
+    const std::string grp = "{\"type\":\"group\",\"rect\":[96,44,288,228],\"when\":\"scan.alert\",\"blocks\":[" +
+                            alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"", "[0,0,288,228]") + "," +
+                            text(0, 0, 60, 12, "B", ",\"colour\":1") + "]}";
+    Files f = withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"") + "," + grp, kVid);
+    const bool drawable = draftOf(f);
+    expect(drawable && D.n >= 1 && TD.nAlertX == 1 && TD.alertX[0].video == 0 && TD.alertX[1].inMs == 0,
+           "draft_alert_x_restored: the dropped group's slot is given back (nAlertX " + std::to_string(TD.nAlertX) + problems() + ")");
+}
+
 static void draft_bad_block_dropped() {
     Files f = withScan(text(8, 8, 60, 12, "A") + "," + text(8, 24, 60, 12, "B", ",\"colour\":1") + "," + goGroup());
     char why[160]; const bool ok = run(f, why, sizeof why);
@@ -2230,6 +2241,7 @@ int main() {
     alert_scan_only(); alert_coverage(); alert_covered(); scan_without_alert_loads(); draft_alert_coverage_listed();
     fx_names_roundtrip(); alert_video_loads(); alert_video_manifest(); alert_video_exclusive(); alert_fx_needs_video(); alert_fx_unknown();
     alert_fx_ms_range(); alert_video_unlisted(); alert_video_odd_rect(); alert_x_count();
+    draft_alert_x_restored();
     expect(drafts > 400, "draft invariant checked on " + std::to_string(drafts) + " loads");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
