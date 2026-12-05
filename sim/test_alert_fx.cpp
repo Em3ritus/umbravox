@@ -18,7 +18,7 @@ constexpr uint16_t MARK = 0xA5A5, SENT = 0xF81F;
 using Fb = std::vector<uint16_t>;
 using alertfx::Fx;
 
-static const Fx kFx[] = {alertfx::FX_CUT};
+static const Fx kFx[] = {alertfx::FX_CUT, alertfx::FX_BLEED, alertfx::FX_GIBSON};
 
 // A 2-frame 16-colour clip, w x h, with the sentinel as palette entry 15 and every entry unlike VOID.
 struct Clip {
@@ -51,16 +51,40 @@ static Fb stripped(const alertfx::Play& p, int nstrips, int lo, int hi) {   // f
     }
     return out;
 }
+// Strips at the given row boundaries (odd ones split a 2x2 cell between two strips; one is a single row).
+static Fb strippedAt(const alertfx::Play& p, const int* cuts, int ncuts) {
+    Fb out = blank();
+    for (int k = 0; k + 1 < ncuts; k++) {
+        const int y0 = cuts[k], sh = cuts[k + 1] - cuts[k];
+        Fb buf((size_t)W * sh, MARK);
+        scanr::S s(buf.data(), W, y0, sh);
+        alertfx::draw(s, p);
+        for (int y = 0; y < sh; y++) for (int x = 0; x < W; x++) out[(size_t)(y0 + y) * W + x] = buf[(size_t)y * W + x];
+    }
+    return out;
+}
 static Fb rectOnly(const scanr::RadarVideo& v, const uieng::Rect& a, uint32_t ms) {
     Fb fb = blank(); scanr::S s(fb.data(), W, 0, H); scanr::videoRectInto(s, v, ms, a); return fb;
 }
+// The rect's part on the panel (a rect may lie partly off it).
+static void onPanel(const uieng::Rect& a, int& x0, int& y0, int& x1, int& y1) {
+    x0 = a.x < 0 ? 0 : a.x; y0 = a.y < 0 ? 0 : a.y;
+    x1 = a.x + a.w > W ? W : a.x + a.w; y1 = a.y + a.h > H ? H : a.y + a.h;
+}
 static bool anyEq(const Fb& fb, const uieng::Rect& a, uint16_t c) {
-    for (int y = a.y; y < a.y + a.h; y++) for (int x = a.x; x < a.x + a.w; x++) if (fb[(size_t)y * W + x] == c) return true;
+    int x0, y0, x1, y1; onPanel(a, x0, y0, x1, y1);
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) if (fb[(size_t)y * W + x] == c) return true;
     return false;
 }
 static bool allEq(const Fb& fb, const uieng::Rect& a, uint16_t c) {
-    for (int y = a.y; y < a.y + a.h; y++) for (int x = a.x; x < a.x + a.w; x++) if (fb[(size_t)y * W + x] != c) return false;
+    int x0, y0, x1, y1; onPanel(a, x0, y0, x1, y1);
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) if (fb[(size_t)y * W + x] != c) return false;
     return true;
+}
+static int countEq(const Fb& fb, const uieng::Rect& a, uint16_t c) {
+    int x0, y0, x1, y1, n = 0; onPanel(a, x0, y0, x1, y1);
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) n += fb[(size_t)y * W + x] == c;
+    return n;
 }
 static bool outsideIsMark(const Fb& fb, const uieng::Rect& a) {
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
@@ -111,6 +135,8 @@ static void testFx(Fx fx, bool out, int t, const uieng::Rect& a, const Clip& c, 
     Fb whole = blank(); render(whole, p);
     expect(outsideIsMark(whole, a), "fx_stays_in_rect " + n);
     expect(stripped(p, 4, 0, W) == whole, "fx_strips_match rows " + n);
+    { static const int cuts[] = {0, 1, 37, 38, 101, 159, 160, 233, 319, 320};
+      expect(strippedAt(p, cuts, 10) == whole, "fx_strips_match odd rows " + n); }
     { // column window: compare only the window's columns
         Fb cw = stripped(p, 4, 37, 301); bool ok = true;
         for (int y = 0; y < H && ok; y++) for (int x = 37; x < 301; x++) if (cw[(size_t)y * W + x] != whole[(size_t)y * W + x]) { ok = false; break; }
@@ -125,15 +151,76 @@ static void testFx(Fx fx, bool out, int t, const uieng::Rect& a, const Clip& c, 
     if (out && t == 1024) expect(allEq(whole, a, pal::VOID), "fx_out_end_black " + n);
 }
 
+// Bleed: a real pour (blood and the picture both on screen mid-way), each cell tested only against its column's drips.
+static void testBleed(const uieng::Rect& a, const Clip& c) {
+    const alertfx::Ink k = alertfx::inkFor(alertfx::FX_BLEED, 0);
+    alertfx::Play p{a, &c.v, 0, alertfx::FX_BLEED, false, 512, 600, 99u, 1200};
+    Fb fb = blank();
+#if !defined(ARDUINO)
+    alertfx::dbg::dripTests = 0;
+#endif
+    render(fb, p);
+#if !defined(ARDUINO)
+    const uint32_t cells = (uint32_t)((a.w + 1) / 2) * (uint32_t)((a.h + 1) / 2);
+    const uint32_t bound = cells + (uint32_t)alertfx::kBleedDrips * (uint32_t)alertfx::kBleedDripCols;
+    printf("       bleed drip tests %u (bound %u, naive %u)\n", (unsigned)alertfx::dbg::dripTests, (unsigned)bound, (unsigned)(cells * alertfx::kBleedDrips));
+    expect(alertfx::dbg::dripTests > 0 && alertfx::dbg::dripTests <= bound, "bleed_drip_cost: cells + drips x columns, not cells x drips");
+#endif
+    expect(anyEq(fb, a, SENT), "bleed in 512: the picture shows behind the front");
+    expect(anyEq(fb, a, k.c[alertfx::ink::BLEED_BLOOD]), "bleed in 512: blood on screen");
+    expect(anyEq(fb, a, k.c[alertfx::ink::BLEED_GLOSS]), "bleed in 512: a glossy edge");
+    expect(anyEq(fb, a, pal::VOID), "bleed in 512: dark ahead of the pour");
+    p.out = true; fb = blank(); render(fb, p);
+    expect(anyEq(fb, a, SENT) && anyEq(fb, a, k.c[alertfx::ink::BLEED_CLOT]), "bleed out 512: the second pour drowns the top, the picture below");
+    // splatter darkens with ms: the same frame later in time has fewer fresh-blood pixels
+    alertfx::Play e{a, &c.v, 0, alertfx::FX_BLEED, false, 700, 820, 99u, 1200}, l = e; l.ms = 2400; l.len = 3000;
+    Fb fe = blank(), fl = blank(); render(fe, e); render(fl, l);
+    expect(countEq(fl, a, k.c[alertfx::ink::BLEED_CLOT]) > countEq(fe, a, k.c[alertfx::ink::BLEED_CLOT]), "bleed splatter dries darker with ms");
+}
+
+// Gibson: the pager's window and box, and a real city (grid, neon) before the flood.
+static void testGibson(const uieng::Rect& a, const Clip& c) {
+    const alertfx::Ink k = alertfx::inkFor(alertfx::FX_GIBSON, 0);
+    auto at = [&](bool out, uint32_t ms, uint32_t len) {
+        return alertfx::Play{a, &c.v, 0, alertfx::FX_GIBSON, out, (int)(ms * 1024 / len), ms, 7u, len};
+    };
+    expect(alertfx::gibsonPagerShown(at(false, 600, 1200)) && alertfx::gibsonPagerShown(at(false, 900, 1200)), "gibson_pager_window: shown at 600 and 900 ms");
+    expect(!alertfx::gibsonPagerShown(at(false, 590, 1200)) && !alertfx::gibsonPagerShown(at(false, 940, 1200)), "gibson_pager_window: hidden at 590 and 940 ms");
+    bool anyOut = false;
+    for (uint32_t ms = 0; ms <= 1200; ms += 10) anyOut |= alertfx::gibsonPagerShown(at(true, ms, 1200));
+    expect(!anyOut, "gibson_pager_window: never on the way out");
+    bool shortShown = false;
+    for (uint32_t ms = 0; ms <= 400; ms += 5) shortShown |= alertfx::gibsonPagerShown(at(false, ms, 400));
+    expect(shortShown, "gibson_pager_window: clamped inside a 400 ms in");
+    uieng::Rect box{0, 0, 0, 0};
+    const bool has = alertfx::gibsonPagerBox(at(false, 700, 1200), box);
+    expect(has && box.w > 2 && box.h > 2, "gibson_pager_drawn: the pager has a box at 700 ms");
+    Fb f7 = blank(); render(f7, at(false, 700, 1200));
+    Fb f10 = blank(); render(f10, at(false, 1000, 1200));
+    expect(has && anyEq(f7, box, k.c[alertfx::ink::GIBSON_PAGER]), "gibson_pager_drawn: amber inside the pager's box at 700 ms");
+    expect(has && !anyEq(f10, box, k.c[alertfx::ink::GIBSON_PAGER]), "gibson_pager_drawn: none there at 1000 ms");
+    Fb f3 = blank(); render(f3, at(false, 360, 1200));
+    expect(anyEq(f3, a, k.c[alertfx::ink::GIBSON_GRID]) && !anyEq(f3, a, SENT), "gibson in 30%: the grid, no picture yet");
+    int neon = 0; for (int i = 0; i < 5; i++) neon += anyEq(f3, a, k.c[alertfx::ink::GIBSON_NEON0 + i]) ? 1 : 0;
+    expect(neon >= 3, "gibson in 30%: towers in at least three neon colours");
+    Fb fo = blank(); render(fo, at(true, 300, 1200));
+    int neonOut = 0; for (int i = 0; i < 5; i++) neonOut += anyEq(fo, a, k.c[alertfx::ink::GIBSON_NEON0 + i]) ? 1 : 0;
+    expect(anyEq(fo, a, SENT) && neonOut >= 2, "gibson out 25%: the picture shrinks into the city");
+}
+
 int main() {
     printf("alert_fx\n");
     testVideoRect();
     pal::setTheme(0);
-    const uieng::Rect rects[2] = {{96, 44, 288, 228}, {0, 0, 480, 320}};
-    Clip clips[2] = {Clip(144, 114, false), Clip(240, 160, false)};
+    // inset, full panel, odd-sized, partly off the panel (bottom right, top left)
+    const uieng::Rect rects[5] = {{96, 44, 288, 228}, {0, 0, 480, 320}, {97, 45, 287, 227}, {300, 200, 288, 228}, {-41, -29, 288, 228}};
+    Clip clips[5] = {Clip(144, 114, false), Clip(240, 160, false), Clip(143, 113, false), Clip(144, 114, false), Clip(144, 114, false)};
+    const char* tags[5] = {"inset", "full", "odd", "offpanel-br", "offpanel-tl"};
     const int ts[] = {0, 128, 512, 896, 1024};
-    for (Fx fx : kFx) for (int r = 0; r < 2; r++) for (int out = 0; out < 2; out++) for (int t : ts)
-        testFx(fx, out != 0, t, rects[r], clips[r], r ? "full" : "inset");
+    for (Fx fx : kFx) for (int r = 0; r < 5; r++) for (int out = 0; out < 2; out++) for (int t : ts)
+        testFx(fx, out != 0, t, rects[r], clips[r], tags[r]);
+    testBleed(rects[1], clips[1]);
+    testGibson(rects[1], clips[1]);
     // Cut: black in between, and the ink table is filled for every transition
     {
         Fb fb = blank(); alertfx::Play p{rects[0], &clips[0].v, 0, alertfx::FX_CUT, false, 1023, 1023, 1};

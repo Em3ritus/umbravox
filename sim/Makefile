@@ -33,7 +33,7 @@ sheet: $(BIN)
 	./$(BIN) sheet.png --sheet 6
 
 clean:
-	rm -f $(BIN) ws_preview_png v2_goldens v2_areas v2_features $(TESTS) sdcmd_console snd_check bench_draw bench_art bench_alert_fx *.png
+	rm -f $(BIN) ws_preview_png v2_goldens v2_areas v2_features $(TESTS) sdcmd_console snd_check bench_draw bench_art bench_alert_fx alert_fx_sheet *.png
 
 # The host tests each carry their own main(), so each links as its own
 # binary. They are listed explicitly rather than globbed: a test that stops
@@ -575,6 +575,9 @@ test_alert_fx: test_alert_fx.cpp ../ui/alert_fx.h ../ui/scan_render.h ../ui/pale
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_alert_fx.cpp $(PAL_DEPS) -lm
 
 # Per-transition host draw time at 480x320, t = 512, and its ratio to the plain video rect (not part of `test`).
+alert_fx_sheet: alert_fx_sheet.cpp png_writer.h ../ui/alert_fx.h ../ui/scan_render.h $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ alert_fx_sheet.cpp $(PAL_DEPS) -lm
+
 bench_alert_fx: bench_alert_fx.cpp ../ui/alert_fx.h ../ui/scan_render.h $(PAL_DEPS)
 	$(CXX) $(CXXFLAGS) -o $@ bench_alert_fx.cpp $(PAL_DEPS) -lm
 
