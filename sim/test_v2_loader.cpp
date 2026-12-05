@@ -6,6 +6,7 @@
 #include "../ui/v2/nav.h"
 #include "../ui/v2/data.h"
 #include "../ui/scan_render.h"   // scanr::Rite (an alert block's rite holds its value)
+#include "../ui/alert_fx.h"      // alertfx::Fx (an alert block's in and out hold its values)
 #include "v2_min_fixture.h"
 #include <algorithm>
 #include <cstdio>
@@ -1728,6 +1729,98 @@ static void scan_without_alert_loads() {
     loads(withAlert(text(100, 120, 100, 20, "A")), "scan_without_alert_loads: no alert block: the built-in takeover (rule 3)");
 }
 
+// ---- alerts layer 2: video files and the alert block's new keys (spec 2026-12-05-alert-video-transitions-design.md) ----
+static const std::string kVid = ",\"videos\":[\"omen.vid\"]";
+static void fx_names_roundtrip() {
+    static const char* const names[] = {"cut", "bleed", "runerain", "hexdecode", "cascade", "sigil", "tube", "possession", "burn", "invocation", "gibson"};
+    bool all = alertfx::FX_N == 11;
+    for (int i = 0; i < 11; ++i) {
+        alertfx::Fx f = alertfx::FX_N;
+        if (!alertfx::fxFrom(names[i], f) || f != (alertfx::Fx)i || strcmp(alertfx::fxName(f), names[i])) { all = false; printf("    %s\n", names[i]); }
+    }
+    alertfx::Fx f = alertfx::FX_CUT;
+    expect(all && alertfx::FX_BLEED == 1 && alertfx::FX_GIBSON == 10, "fx_names_roundtrip: all eleven names, in the loader's order");
+    expect(!alertfx::fxFrom("fade", f) && !alertfx::fxFrom("", f) && !alertfx::fxFrom("Bleed", f) && !alertfx::fxFrom("bleedx", f),
+           "fx_names_roundtrip: fade, empty, a capital and a longer name are not transitions");
+    expect(!strcmp(alertfx::fxName(alertfx::FX_N), "") && !strcmp(alertfx::fxName((alertfx::Fx)200), ""), "fx_names_roundtrip: out of range names nothing");
+}
+static void alert_video_loads() {
+    if (loads(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"in\":\"bleed\",\"in_ms\":2600,\"out\":\"gibson\""), kVid), "alert_video_loads: loads")) {
+        const Block& b = scanAt(9);
+        expect(T.nVideos == 1 && !strcmp(T.videos[0], "omen.vid") && T.nAlertX == 1 && b.alertX == 0, "alert_video_loads: the video listed, one alertX slot");
+        const AlertX& x = T.alertX[0];
+        expect(x.video == 0 && x.fxIn == alertfx::FX_BLEED && x.inMs == 2600 && x.fxOut == alertfx::FX_GIBSON && x.outMs == 800 && !x.words,
+               "alert_video_loads: video 0, in bleed 2600 ms, out gibson at its default 800 ms, no words");
+        expect(b.rite == kRiteTheme && b.art == 0xFF, "alert_video_loads: no rite, no clip");
+    }
+    if (loads(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"out_ms\":3000,\"in_ms\":100"), kVid), "alert_video_loads: video alone")) {
+        const AlertX& x = T.alertX[scanAt(9).alertX];
+        expect(T.nAlertX == 1 && x.fxIn == alertfx::FX_CUT && x.fxOut == alertfx::FX_CUT && x.inMs == 100 && x.outMs == 3000,
+               "alert_video_loads: in and out default to cut; 100 and 3000 ms are in range");
+    }
+    if (loads(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\""), kVid), "alert_video_loads: defaults"))
+        expect(T.alertX[0].inMs == 1200 && T.alertX[0].outMs == 800, "alert_video_loads: in_ms 1200 and out_ms 800 by default");
+    if (loads(withAlert(alertBlk(",\"when\":\"scan.alert\",\"rite\":\"ward\""), kVid), "alert_video_loads: a rite block beside a listed video"))
+        expect(scanAt(9).alertX == 0xFF && T.nAlertX == 0 && T.nVideos == 1, "alert_video_loads: a rite block has no alertX slot");
+    refuses(withAlert(blk("text", 0, 100, 100, 20, ",\"text\":\"A\",\"video\":\"omen.vid\""), kVid), "screens/scan.json: unknown key \"video\"", "alert_video_loads: video on a text block");
+    refusesPrefix(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":7"), kVid), "screens/scan.json: ", "alert_video_loads: a number is not a video name");
+}
+static void alert_video_manifest() {
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[\"omen.mp4\"]"), "bad video file \"omen.mp4\"", "alert_video_manifest: .vid only");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[\"Omen.vid\"]"), "bad video file \"Omen.vid\"", "alert_video_manifest: the art name rule");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[\"a.vid\",\"a.vid\"]"), "video \"a.vid\" listed twice", "alert_video_manifest: twice");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[\"a.vid\",\"b.vid\",\"c.vid\",\"d.vid\",\"e.vid\"]"), "too many videos", "alert_video_manifest: five");
+    loads(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[\"a.vid\",\"b.vid\",\"c.vid\",\"d.vid\"]"), "alert_video_manifest: four");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[],\"videos\":[]"), "key \"videos\" twice", "alert_video_manifest: key twice");
+}
+static void alert_video_exclusive() {
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"rite\":\"ward\""), kVid), "screen \"scan\": block 9: alert: video and rite are exclusive",
+            "alert_video_exclusive: video with rite");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"clip\":\"a.art\",\"video\":\"omen.vid\""), kVid + kArtA), "screen \"scan\": block 9: alert: video and clip are exclusive",
+            "alert_video_exclusive: video with clip");
+}
+static void alert_fx_needs_video() {
+    const char* want = "screen \"scan\": block 9: alert: in and out need a video";
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"rite\":\"ward\",\"in\":\"bleed\"")), want, "alert_fx_needs_video: in on a rite block");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"clip\":\"a.art\",\"out\":\"burn\""), kArtA), want, "alert_fx_needs_video: out on a clip block");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"in\":\"cut\"")), want, "alert_fx_needs_video: in cut with no video");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"out_ms\":900")), want, "alert_fx_needs_video: out_ms with no video");
+}
+static void alert_fx_unknown() {
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"in\":\"fade\""), kVid), "screen \"scan\": block 9: bad in", "alert_fx_unknown: in fade");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"out\":\"Bleed\""), kVid), "screen \"scan\": block 9: bad out", "alert_fx_unknown: out Bleed");
+    refusesPrefix(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"in\":3"), kVid), "screens/scan.json: ", "alert_fx_unknown: a number (as readChoice: not a string)");
+}
+static void alert_fx_ms_range() {
+    for (const char* k : {"in_ms", "out_ms"})
+        for (const char* v : {"99", "3001", "0", "-5", "65636", "1200.5", "\"1200\""}) {
+            const std::string want = std::string("screen \"scan\": block 9: bad ") + k;
+            refuses(withAlert(alertBlk(std::string(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"") + k + "\":" + v), kVid), want.c_str(),
+                    std::string("alert_fx_ms_range: ") + k + " " + v);
+        }
+}
+static void alert_video_unlisted() {
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"x.vid\""), kVid), "video \"x.vid\" not listed", "alert_video_unlisted: another name");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"")), "video \"omen.vid\" not listed", "alert_video_unlisted: no videos at all");
+}
+static void alert_video_odd_rect() {
+    const char* want = "screen \"scan\": block 9: alert: video needs an even rect";
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"", "[96,44,287,228]"), kVid), want, "alert_video_odd_rect: 287 wide");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"", "[96,44,288,227]"), kVid), want, "alert_video_odd_rect: 227 tall");
+    loads(withAlert(alertBlk(",\"when\":\"scan.alert\",\"rite\":\"ward\"", "[96,44,287,227]"), kVid), "alert_video_odd_rect: a rite block may be odd");
+}
+static void alert_x_count() {
+    // Nine alert blocks with video: the ninth is refused while its file is parsed (before any screen rule).
+    std::string nine, eight;
+    for (int i = 0; i < 9; ++i) {
+        const std::string a = alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"");
+        nine += (i ? "," : "") + a;
+        if (i < 8) eight += (i ? "," : "") + a;
+    }
+    refuses(withAlert(nine, kVid), "screen \"scan\": block 17: alert: more than 8 alert blocks with video or words", "alert_x_count: nine");
+    refuses(withAlert(eight, kVid), "screen \"scan\": block 10: covers the alert block", "alert_x_count: eight get past the count (then overlap)");
+}
+
 // B_NONE (BlockType 0, the retired classic slot) is never loaded: no type string picks it.
 static void none_never_picked() {
     refuses(withX("{\"type\":\"\",\"rect\":[0,0,100,20]}"), "screen \"x\": unknown block type \"\"", "none_never_picked: an empty type");
@@ -2135,6 +2228,8 @@ int main() {
     draft_all_unreachable(); draft_engine_twice_listed();
     alert_block_loads(); alert_rite_default(); alert_rite_and_clip_refused(); alert_clip(); alert_needs_alert_mode(); alert_too_small();
     alert_scan_only(); alert_coverage(); alert_covered(); scan_without_alert_loads(); draft_alert_coverage_listed();
+    fx_names_roundtrip(); alert_video_loads(); alert_video_manifest(); alert_video_exclusive(); alert_fx_needs_video(); alert_fx_unknown();
+    alert_fx_ms_range(); alert_video_unlisted(); alert_video_odd_rect(); alert_x_count();
     expect(drafts > 400, "draft invariant checked on " + std::to_string(drafts) + " loads");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

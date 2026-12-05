@@ -23,7 +23,9 @@ namespace v2draw {
 // panel at scale 1, so a Detail line is never cut before it leaves the panel. The runner's 64 states are in PSRAM (v2dev Live).
 constexpr int TEXT_CAP = v2lim::MAX_CLIP + 1;
 struct BlockState { uint32_t sig; char text[TEXT_CAP]; uint8_t tone; bool pressed, selected, on, disabled; uint8_t frame; uint32_t motion, at; };
-struct Assets { const artpack::Art* art[v2lim::MAX_ART_FILES]; const fontpack::Font* font[v2lim::MAX_FONT_FILES]; };
+// video (2.0 alerts, layer 2): Theme::videos' parsed frames, null for one no alert block names (never read).
+struct Assets { const artpack::Art* art[v2lim::MAX_ART_FILES]; const fontpack::Font* font[v2lim::MAX_FONT_FILES];
+                const scanr::RadarVideo* video[v2lim::MAX_VIDEO_FILES]; };
 
 // The same buffer narrowed to the rows and columns of r (stride kept); empty (h 0) when disjoint.
 scanr::S clipTo(const scanr::S& s, const v2theme::Rect16& r);

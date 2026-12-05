@@ -24,7 +24,7 @@ constexpr int MAX_SETS = 4;
 constexpr unsigned MAX_SET_FILE = 16384;     // sets/<id>.json bytes
 constexpr int MAX_ART_FILES = 16;
 constexpr int MAX_FONT_FILES = 4;
-constexpr int MAX_FILE = 23;                 // art/font file name chars: [a-z0-9_-]{1,19} + ".art"/".fnt"
+constexpr int MAX_FILE = 23;                 // art/font/video file name chars: [a-z0-9_-]{1,19} + ".art"/".fnt"/".vid"
 constexpr int HISTORY = 8;                   // back stack depth
 constexpr int MIN_TAP = 44;                  // a block with on_tap/on_hold
 constexpr int MAX_TAPS = 22;                 // tap blocks on every screen (uieng::HitList holds 22); stage 6b (plan
@@ -62,4 +62,12 @@ constexpr int MAX_CLIP = 95;
 // Stage 6b (plan Names): the touchpad block's least size.
 constexpr int MIN_PAD_W = 64;
 constexpr int MIN_PAD_H = 64;
+// 2.0 alerts, layer 2 (plan decisions 1, 2, 4): an alert block's video (video/<name>.vid, listed in "videos"), all of a
+// theme's videos together in bytes (PROVISIONAL: replaced in Task 5 by the board's free PSRAM measurement), the alert blocks
+// with a video or words (each holds a Theme::alertX slot), and a transition's length in ms.
+constexpr int MAX_VIDEO_FILES = 4;
+constexpr unsigned MAX_VIDEO_TOTAL = 2097152;
+constexpr int MAX_ALERT_X = 8;
+constexpr int MIN_FX_MS = 100;
+constexpr int MAX_FX_MS = 3000;
 }  // namespace v2lim

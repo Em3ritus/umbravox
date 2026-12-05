@@ -1,5 +1,6 @@
 // assets.cpp -- see assets.h.
 #include "assets.h"
+#include "../themepack.h"   // themepack::parseVideo (2.0 alerts, layer 2)
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,6 +9,7 @@ namespace v2assets {
 namespace {
 
 static_assert(ANIM_AREA_MAX == 25600 && artpack::MAX_ART_TOTAL == 393216, "the numbers in the reasons below");
+static_assert(v2lim::MAX_VIDEO_TOTAL == 2097152, "the number in the tests' reasons");
 
 bool say(char* why, size_t cap, const char* fmt, ...) {
     if (why && cap) {
@@ -55,6 +57,37 @@ bool loadAll(const v2theme::Source& src, const v2theme::Theme& t, Loaded& out, A
         const char* r = nullptr;
         if (!fontpack::parse(static_cast<const uint8_t*>(slot), (size_t)got, out.font[i], &r)) return say(why, cap, "%s: %s", path, r ? r : "bad font");
         out.view.font[i] = &out.font[i];
+    }
+    // Videos (2.0 alerts, layer 2; plan decisions 1, 2): each at the size of the first alert block that names it (its rect
+    // halved), every other block naming it the same; one named by no block is not read. Measured before reading; all of a
+    // theme's videos together at most MAX_VIDEO_TOTAL bytes. Not held to the animated budget below (the meter charges them).
+    size_t vtotal = 0;
+    for (int i = 0; i < t.nVideos; ++i) {
+        const v2theme::Block* first = nullptr;
+        for (int k = 0; k < t.nBlocks && !first; ++k) {
+            const v2theme::Block& b = t.blocks[k];
+            if (b.type == v2theme::B_ALERT && b.alertX < t.nAlertX && t.alertX[b.alertX].video == i) first = &b;
+        }
+        if (!first) continue;
+        char path[40];
+        snprintf(path, sizeof path, "video/%.23s", t.videos[i]);
+        const long n = src.size ? src.size(src.ctx, path) : -1;
+        if (n >= 0 && (size_t)n > v2lim::MAX_VIDEO_TOTAL - vtotal) return say(why, cap, "video: over %u bytes in all", (unsigned)v2lim::MAX_VIDEO_TOTAL);
+        long got = 0;
+        void*& slot = out.bytes[v2lim::MAX_ART_FILES + v2lim::MAX_FONT_FILES + i];
+        if (!readOne(src, path, v2lim::MAX_VIDEO_TOTAL - vtotal, alloc, slot, got, why, cap)) return false;
+        vtotal += (size_t)got;
+        themepack::Clip c{};
+        char r[64];
+        if (!themepack::parseVideo(static_cast<const uint8_t*>(slot), (size_t)got, c, first->r.w / 2, first->r.h / 2, r, sizeof r))
+            return say(why, cap, "%s: %s", path, r);
+        for (int k = 0; k < t.nBlocks; ++k) {
+            const v2theme::Block& b = t.blocks[k];
+            if (b.type != v2theme::B_ALERT || b.alertX >= t.nAlertX || t.alertX[b.alertX].video != i) continue;
+            if (b.r.w / 2 != c.w || b.r.h / 2 != c.h) return say(why, cap, "%s: video is %dx%d, the block needs %dx%d", path, c.w, c.h, b.r.w / 2, b.r.h / 2);
+        }
+        out.video[i] = scanr::RadarVideo{c.w, c.h, c.frames, c.fps, c.px, c.pal};
+        out.view.video[i] = &out.video[i];
     }
     // Pictures: exactly their art's size; an alert block's clip (2.0 alerts) inside its rect, never scaled; a screen's
     // animated ones within the v1 budget.

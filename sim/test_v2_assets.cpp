@@ -22,14 +22,14 @@ static long readMem(void* ctx, const char* path, char* buf, size_t cap) {
     Fake& k = *static_cast<Fake*>(ctx);
     auto it = k.f.find(path);
     if (it == k.f.end()) return -1;
-    if (strncmp(path, "art/", 4) == 0 || strncmp(path, "fonts/", 6) == 0) ++k.reads;
+    if (strncmp(path, "art/", 4) == 0 || strncmp(path, "fonts/", 6) == 0 || strncmp(path, "video/", 6) == 0) ++k.reads;
     if (it->second.size() > cap) return -2;
     memcpy(buf, it->second.data(), it->second.size());
     return (long)it->second.size();
 }
 static long sizeMem(void* ctx, const char* path) {
     Fake& k = *static_cast<Fake*>(ctx);
-    if (k.forceSize >= 0 && (strncmp(path, "art/", 4) == 0)) return k.forceSize;
+    if (k.forceSize >= 0 && (strncmp(path, "art/", 4) == 0 || strncmp(path, "video/", 6) == 0)) return k.forceSize;
     auto it = k.f.find(path);
     return it == k.f.end() ? -1 : (long)it->second.size();
 }
@@ -172,6 +172,91 @@ static void alert_clip() {
     refuses(both, "screen \"scan\": animated pictures over 25600 px", "alert_clip: shares the screen's animated budget");
 }
 
+// alerts layer 2: an alert block's video, read from video/<name> at its rect halved; videos share one byte cap and are not
+// held to the animated budget.
+static std::string vidBytes(int w, int h, int frames) {
+    const size_t fb = ((size_t)w * h + 1) / 2;
+    std::string v(12 + 32 + (size_t)frames * fb, '\0');
+    v[0] = 'U'; v[1] = 'V'; v[2] = 'R'; v[3] = 'V'; v[4] = 2; v[5] = (char)w; v[6] = (char)h; v[7] = 12;
+    v[8] = (char)(frames & 255); v[9] = (char)(frames >> 8);
+    return v;
+}
+static Fake videoTheme(const std::string& alerts, const std::string& videos = "[\"omen.vid\"]") {
+    Fake k = theme("{\"type\":\"text\",\"rect\":[0,0,100,20],\"text\":\"A\"}", ",\"videos\":" + videos);
+    k.f["screens/scan.json"] = v2min::engineFile("scan", v2min::scanGo() + "," + alerts);
+    return k;
+}
+static std::string vidAlert(const char* name, const char* when = "scan.alert", const char* rect = "[96,44,288,228]") {
+    return std::string("{\"type\":\"alert\",\"rect\":") + rect + ",\"when\":\"" + when + "\",\"video\":\"" + name + "\"}";
+}
+static void video_loads() {
+    Fake k = videoTheme(vidAlert("omen.vid"));
+    k.f["video/omen.vid"] = vidBytes(144, 114, 3);
+    char why[96] = "";
+    const bool ok = loadTheme(k) && loadAssets(k, why);
+    const scanr::RadarVideo* v = L.view.video[0];
+    expect(ok && v == &L.video[0] && v->w == 144 && v->h == 114 && v->frames == 3 && v->fps == 12 && v->pal && v->px && live == 1 &&
+           L.view.video[1] == nullptr, std::string("video_loads: 144x114 for a 288x228 block, one allocation (") + why + ")");
+    if (ok) v2assets::release(L, &countFree);
+    expect(live == 0 && L.view.video[0] == nullptr, "video_loads: release frees it");
+    // A listed video no alert block names is not read (nothing could draw it).
+    Fake spare = videoTheme(vidAlert("omen.vid"), "[\"omen.vid\",\"spare.vid\"]");
+    spare.f["video/omen.vid"] = vidBytes(144, 114, 1);
+    const bool ok2 = loadTheme(spare) && loadAssets(spare, why);
+    expect(ok2 && L.view.video[0] && L.view.video[1] == nullptr && live == 1, std::string("video_loads: a listed video no block names is not read (") + why + ")");
+    if (ok2) v2assets::release(L, &countFree);
+}
+static void video_wrong_size() {
+    Fake k = videoTheme(vidAlert("omen.vid"));
+    k.f["video/omen.vid"] = vidBytes(102, 102, 1);
+    refuses(k, "video/omen.vid: video is 102x102, the block needs 144x114", "video_wrong_size: 102x102 for a 288x228 block");
+    // Two blocks naming one video must want the same size (the first block's is what it is parsed at).
+    Fake two = videoTheme(vidAlert("omen.vid", "scan.alert.low") + "," + vidAlert("omen.vid", "scan.alert.med") + "," +
+                          vidAlert("omen.vid", "scan.alert.high", "[0,0,480,320]"));
+    two.f["video/omen.vid"] = vidBytes(144, 114, 1);
+    refuses(two, "video/omen.vid: video is 144x114, the block needs 240x160", "video_wrong_size: a second block wanting another size");
+}
+static void video_missing() {
+    refuses(videoTheme(vidAlert("omen.vid")), "video/omen.vid missing", "video_missing");
+}
+static void video_over_total() {
+    // Three ~1 MB videos, one block each (LOW, MED, HIGH: each shown alone).
+    Fake k = videoTheme(vidAlert("a.vid", "scan.alert.low") + "," + vidAlert("b.vid", "scan.alert.med") + "," + vidAlert("c.vid", "scan.alert.high"),
+                        "[\"a.vid\",\"b.vid\",\"c.vid\"]");
+    k.f["video/a.vid"] = k.f["video/b.vid"] = k.f["video/c.vid"] = vidBytes(144, 114, 127);
+    printf("    one video: %zu bytes\n", k.f["video/a.vid"].size());
+    k.reads = 0;
+    refuses(k, "video: over 2097152 bytes in all", "video_over_total: three ~1 MB videos");
+    // Measured before it is read: one file over the whole cap is never read.
+    Fake big = videoTheme(vidAlert("omen.vid"));
+    big.f["video/omen.vid"] = vidBytes(144, 114, 1);
+    big.forceSize = 2097153;
+    refuses(big, "video: over 2097152 bytes in all", "video_over_total: one file over the cap (by its size)");
+    Fake b2 = big; loadTheme(b2); char why[96]; b2.reads = 0; loadAssets(b2, why); v2assets::release(L, &countFree);
+    expect(b2.reads == 0, "video_over_total: read never called");
+}
+static void video_not_anim_capped() {
+    Fake k = videoTheme(vidAlert("omen.vid", "scan.alert", "[0,0,480,320]"));
+    k.f["video/omen.vid"] = vidBytes(240, 160, 4);
+    char why[96] = "";
+    const bool ok = loadTheme(k) && loadAssets(k, why);
+    expect(ok && L.view.video[0] && L.view.video[0]->w == 240, std::string("video_not_anim_capped: a 480x320 HIGH video block loads (") + why + ")");
+    if (ok) v2assets::release(L, &countFree);
+}
+static void video_every_prefix_refused() {
+    const std::string full = vidBytes(144, 114, 2);
+    bool all = true;
+    for (size_t n = 0; n < full.size(); n += n < 64 ? 1 : 257) {
+        Fake k = videoTheme(vidAlert("omen.vid", "scan.alert", "[96,44,288,228]"));
+        k.f["video/omen.vid"] = full.substr(0, n);
+        if (!loadTheme(k)) all = false;
+        char why[96] = "";
+        if (loadAssets(k, why)) { v2assets::release(L, &countFree); all = false; }
+        if (live) all = false;
+    }
+    expect(all, "video_every_prefix_refused: nothing accepted, nothing leaked");
+}
+
 static void alloc_fails() {
     Fake k = theme(picture(10, 10, 16, 12, "a.art") + "," + picture(40, 10, 16, 12, "b.art"), ",\"art\":[\"a.art\",\"b.art\"]");
     k.f["art/a.art"] = k.f["art/b.art"] = bytes(artfix::make(16, 12, 1, false));
@@ -208,6 +293,7 @@ static void builtin_has_no_assets() {
 int main() {
     picture_loads(); font_loads(); art_missing(); art_size_checked_before_read(); art_total(); picture_wrong_size(); anim_area();
     alloc_fails(); every_prefix_refused(); builtin_has_no_assets(); alert_clip();
+    video_loads(); video_wrong_size(); video_missing(); video_over_total(); video_not_anim_capped(); video_every_prefix_refused();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
