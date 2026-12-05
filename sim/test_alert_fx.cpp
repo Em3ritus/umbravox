@@ -137,6 +137,8 @@ static void testFx(Fx fx, bool out, int t, const uieng::Rect& a, const Clip& c, 
     expect(stripped(p, 4, 0, W) == whole, "fx_strips_match rows " + n);
     { static const int cuts[] = {0, 1, 37, 38, 101, 159, 160, 233, 319, 320};
       expect(strippedAt(p, cuts, 10) == whole, "fx_strips_match odd rows " + n); }
+    { int cuts16[H / 16 + 1]; for (int i = 0; i <= H / 16; i++) cuts16[i] = i * 16;   // the firmware's strips
+      expect(strippedAt(p, cuts16, H / 16 + 1) == whole, "fx_strips_match 16-row strips " + n); }
     { // column window: compare only the window's columns
         Fb cw = stripped(p, 4, 37, 301); bool ok = true;
         for (int y = 0; y < H && ok; y++) for (int x = 37; x < 301; x++) if (cw[(size_t)y * W + x] != whole[(size_t)y * W + x]) { ok = false; break; }

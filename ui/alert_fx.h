@@ -90,6 +90,9 @@ struct Play {
 
 // Provisional density caps (plan decision 8; Task 5 tunes them on the board).
 constexpr int kBleedDrips = 24, kBleedDripCols = 16;   // drips; the most 2x2 cell columns one drip spans
+// A drip is at most 20 px wide at a 480-wide area (5..20 px scaled by area.w / 480), so with its tip (radius w/2 + 2)
+// it spans at most 14 cell columns; kBleedDripCols clamps silently, so it holds only while no area is wider than 480.
+static_assert(scanr::Compositor::MAXW <= 480 && 2 * (20 / 2 + 2) / 2 + 2 <= kBleedDripCols, "Bleed's drip column clamp assumes areas up to 480 wide");
 constexpr int kGibsonTowers = 28;
 #if !defined(ARDUINO)
 namespace dbg { inline uint32_t dripTests = 0; }       // host only: Bleed's per-frame drip tests (sim/test_alert_fx.cpp)
@@ -118,6 +121,17 @@ inline int vnoise(int x, int sc, uint32_t seed) {
     const int a = h10(seed, (uint32_t)g), b = h10(seed, (uint32_t)(g + 1));
     return a + (b - a) * u / 1024;
 }
+// vnoise along increasing x with the lattice hashes kept between calls (a memo: the same values as vnoise).
+struct VNoise {
+    int sc; uint32_t seed; int g = -0x7FFFFFFF, a = 0, b = 0;
+    VNoise(int s, uint32_t sd) : sc(s), seed(sd) {}
+    int at(int x) {
+        const int gg = x >= 0 ? x / sc : -((-x + sc - 1) / sc);
+        if (gg != g) { a = gg == g + 1 ? b : h10(seed, (uint32_t)gg); b = h10(seed, (uint32_t)(gg + 1)); g = gg; }
+        const int f = (x - g * sc) * 1024 / sc, u = f * f / 1024 * (3072 - 2 * f) / 1024;
+        return a + (b - a) * u / 1024;
+    }
+};
 inline constexpr uint8_t kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 inline int bayer(int x, int y) { return kBayer[((y & 3) << 2) | (x & 3)]; }   // 0..15
 // s narrowed to the rect (same buffer and stride; every primitive then clips to both). False if they do not meet.
@@ -168,7 +182,10 @@ inline void ellipse(scanr::S& c, int cx, int cy, int rx, int ry, uint16_t col) {
     for (int y = y0; y <= y1; y++) { const int dy = y - cy, half = rx * scanr::isqrt(ry * ry - dy * dy) / ry; scanr::box(c, cx - half, y, 2 * half + 1, 1, col); }
 }
 // The transition's length in ms: Play::len, else from t and ms, else the in's default.
-inline uint32_t lenOf(const Play& p) { return p.len ? p.len : p.t > 0 ? (uint32_t)((uint64_t)p.ms * 1024u / (uint32_t)p.t) : 1200u; }
+inline uint32_t lenOf(const Play& p) {
+    const uint32_t l = p.len ? p.len : p.t > 0 ? (uint32_t)((uint64_t)p.ms * 1024u / (uint32_t)p.t) : 1200u;
+    return l ? l : 1200u;
+}
 // The end frames every transition shares: the video (in end, out start) or black (out end). True if drawn.
 inline bool ends(scanr::S& s, const Play& p) {
     const bool video = p.out ? p.t <= 0 : p.t >= 1024, black = p.out && p.t >= 1024;
@@ -191,18 +208,19 @@ struct Drip { int cx, w, r, rr, f0, ty, by; };
 enum : uint8_t { C_VIDEO, C_VOID, C_RAMP0, C_GLOSS = C_RAMP0 + 8, C_DROWN0, C_TRAIL = C_DROWN0 + 4, C_POOL, C_POOL_EDGE, C_N };
 inline int ky(int n, int ah) { return n * ah / 320; }
 // The pour's front (rows from the area's top) at area column x for progress q.
-inline int front(int x, int q, uint32_t seed, int aw, int ah, bool out) {
+inline int front(int x, int q, int aw, int ah, fxi::VNoise& n40, fxi::VNoise& n11) {
     const int xn = x * 480 / (aw > 0 ? aw : 1);
     const int span = ah + ky(140, ah);
-    return q * span / 1024 - ky(70, ah) + ky(12 * fxi::vnoise(xn, 40, seed) + 5 * fxi::vnoise(xn, 11, seed + 1), ah) / 1024;
+    return q * span / 1024 - ky(70, ah) + ky(12 * n40.at(xn) + 5 * n11.at(xn), ah) / 1024;
 }
-inline Drip drip(uint32_t seed, int k, int q, int aw, int ah, bool out) {
+inline int front(int x, int q, uint32_t seed, int aw, int ah) { fxi::VNoise a(40, seed), b(11, seed + 1); return front(x, q, aw, ah, a, b); }
+inline Drip drip(uint32_t seed, int k, int q, int aw, int ah) {
     Drip d;
     d.cx = fxi::h10(seed, (uint32_t)(k * 3 + 1)) * aw / 1024;
     d.w = fxi::imax(3, (5 + fxi::h10(seed, (uint32_t)(k * 5 + 2)) * 16 / 1024) * aw / 480);
     d.r = fxi::imax(1, d.w / 2); d.rr = d.r + 2;
     const int sp = 307 + fxi::h10(seed, (uint32_t)(k * 7 + 3)) * 717 / 1024;
-    d.f0 = front(d.cx, q, seed, aw, ah, out);
+    d.f0 = front(d.cx, q, seed, aw, ah);
     const int run = fxi::imin(1024, q * 1434 / 1024);
     d.ty = d.f0 + (int)((int64_t)run * ky(192, ah) * sp / (1024 * 1024));   // 0.6 H
     d.by = d.ty - d.r - 1;
@@ -230,7 +248,7 @@ inline void drawBleed(scanr::S& s, const Play& p) {
     col[bleed::C_TRAIL] = col[bleed::C_RAMP0 + 4]; col[bleed::C_POOL] = ui::Canvas::mix(clot, pal::VOID, 1, 3); col[bleed::C_POOL_EDGE] = col[bleed::C_RAMP0 + 6];
     const int sheet = ky(out ? 22 : 28, ah), endFade = q > 920 && !out ? (1024 - q) * 1024 / 104 : 1024;
     bleed::Drip dr[kBleedDrips];
-    for (int i = 0; i < kBleedDrips; i++) dr[i] = bleed::drip(seed, i, q, aw, ah, out);
+    for (int i = 0; i < kBleedDrips; i++) dr[i] = bleed::drip(seed, i, q, aw, ah);
     uint16_t lut[16]; const uint8_t* fr = nullptr;
     if (p.v) { videoLut(*p.v, lut); fr = p.v->px + (size_t)scanr::videoFrame(*p.v, p.videoMs) * size_t((p.v->w * p.v->h + 1) / 2); }
     // pool (in only): rises once the drips reach the bottom, sinks away at the very end
@@ -244,14 +262,20 @@ inline void drawBleed(scanr::S& s, const Play& p) {
         const int ce = imin(cxb, cc + CH - 1), n = ce - cc + 1;
         int16_t fcol[CH], top[CH], bot[CH], dby[CH], body[CH], dx2[CH], rr2[CH], pool[CH];
         uint8_t gl[CH], trail[CH];
+        // the slice's cell centres reach down to row yhi (area rows); the pool cannot reach above ah - poolH - waves.
+        // (No drip cull by rows: a column keeps the deepest drip's span and shading, so every drip must be seen.)
+        const int yhi = 2 * cy1 + 1;
+        const bool poolHere = poolFr > 0 && yhi >= ah - poolH - ky(7, ah) - 2;
+        VNoise n40(40, seed), n11(11, seed + 1), n30(30, seed + 12);
         for (int i = 0; i < n; i++) {
             const int x = 2 * (cc + i) + 1;
-            fcol[i] = (int16_t)bleed::front(x, q, seed, aw, ah, out);
+            fcol[i] = (int16_t)bleed::front(x, q, aw, ah, n40, n11);
             top[i] = 0x7FFF; bot[i] = -0x7FFF; trail[i] = 0; gl[i] = 0;
-            if (poolFr > 0) {
+            if (poolHere) {
                 const int xn = x * 480 / (aw > 0 ? aw : 1);
-                const int wave = ky(4 * vnoise(xn, 30, seed + 12), ah) / 1024 + ky(3 * scanr::isin(xn * 1024 / 107 + (int)(p.ms * 326 / 1000)), ah) / 1024;
-                pool[i] = (int16_t)(ah - (poolH + wave) * endFade / 1024);
+                const int wave = ky(4 * n30.at(xn), ah) / 1024 + ky(3 * scanr::isin(xn * 1024 / 107 + (int)(p.ms * 326 / 1000)), ah) / 1024;
+                const int ph = (poolH + wave) * endFade / 1024;
+                pool[i] = (int16_t)(ph > 0 ? ah - ph : 0x7FFF);   // a drained pool is none (an odd area's last cell row is at yc = ah)
             } else pool[i] = 0x7FFF;
         }
         for (int di = 0; di < kBleedDrips; di++) {
@@ -347,7 +371,9 @@ inline void drawBleed(scanr::S& s, const Play& p) {
     if (!out) {
         const uint32_t L = lenOf(p);
         for (int i = 0; i < 28; i++) {
-            const int sx = h10(seed + 21, (uint32_t)(i * 19 + 1)) * aw / 1024, sy = h10(seed + 21, (uint32_t)(i * 23 + 2)) * ah * 9 / 10240;
+            const int sy = h10(seed + 21, (uint32_t)(i * 23 + 2)) * ah * 9 / 10240;
+            if (a.y + sy + 24 < c.y0 || a.y + sy - 24 >= c.y0 + c.h) continue;   // spot and satellites stay within 2r + 12 <= 24 rows
+            const int sx = h10(seed + 21, (uint32_t)(i * 19 + 1)) * aw / 1024;
             const int show = sy * 1024 / imax(1, ah + ky(140, ah)) + 82;
             if (q < show) continue;
             int r = (1536 + h10(seed + 21, (uint32_t)(i * 29 + 3)) * 5) / 1024 * aw / 480;
@@ -432,29 +458,34 @@ inline void drawGibson(scanr::S& s, const Play& p) {
     const Ink k = inkFor(FX_GIBSON, 0);
     const uint16_t flood = C::mix(k.c[ink::GIBSON_NEON0], pal::BRIGHT, 1, 2);
     auto lit = [&](uint16_t col) { return fa > 0 ? C::mix(col, flood, fa, 1024) : col; };
-    uint16_t neonL[5][9], tint[5][9], gridL[9];
-    for (int l = 0; l <= 8; l++) {
-        for (int i = 0; i < 5; i++) { neonL[i][l] = lit(C::mix(pal::VOID, k.c[ink::GIBSON_NEON0 + i], l, 8)); tint[i][l] = lit(C::mix(pal::VOID, k.c[ink::GIBSON_NEON0 + i], l * 3, 8 * 16)); }
-        gridL[l] = lit(C::mix(pal::VOID, k.c[ink::GIBSON_GRID], l, 8));
-    }
+    // depth-fade levels of each neon (and its dark tint) and of the grid, mixed only when a strip first needs one
+    uint16_t neonT[5][9], tintT[5][9], gridT[9]; uint64_t haveN = 0, haveT = 0; uint16_t haveG = 0;
+    auto neonL = [&](int i, int l) { const uint64_t b = 1ull << (i * 9 + l);
+        if (!(haveN & b)) { neonT[i][l] = lit(C::mix(pal::VOID, k.c[ink::GIBSON_NEON0 + i], l, 8)); haveN |= b; } return neonT[i][l]; };
+    auto tint = [&](int i, int l) { const uint64_t b = 1ull << (i * 9 + l);
+        if (!(haveT & b)) { tintT[i][l] = lit(C::mix(pal::VOID, k.c[ink::GIBSON_NEON0 + i], l * 3, 8 * 16)); haveT |= b; } return tintT[i][l]; };
+    auto gridL = [&](int l) { if (!(haveG & (1u << l))) { gridT[l] = lit(C::mix(pal::VOID, k.c[ink::GIBSON_GRID], l, 8)); haveG |= (uint16_t)(1u << l); } return gridT[l]; };
+    // the slice's rows in proto px x16, with a margin for the mapping's rounding (a culled shape must miss the slice)
+    const int top16 = (c.y0 - a.y) * 320 * 16 / a.h - 48, bot16 = (c.y0 + c.h - a.y) * 320 * 16 / a.h + 48;
     scanr::box(c, a.x, a.y, a.w, a.h, lit(pal::VOID));
     // the grid floor: rows rushing toward the camera, and the lines into the vanishing point
     for (int gz = (cam + 39) / 40 * 40; gz < cam + 1000; gz += 40) {
         const int dz = gz - cam; if (dz < 4) continue;
         const int y16 = HZ * 16 + 60 * F * 16 / dz; if (y16 >= 320 * 16) continue;
         const int lv = (alpha * clamp1k(1024 - dz * 1024 / 1000) / 1024 * 8 + 512) / 1024;
-        if (lv > 0) scanr::box(c, a.x, mapY(a, y16), a.w, 1, gridL[lv]);
+        if (lv > 0) scanr::box(c, a.x, mapY(a, y16), a.w, 1, gridL(lv));
     }
     {
         const int lv = (alpha * 6 / 10 * 8 + 512) / 1024;
         if (lv > 0) for (int gx = -1200; gx <= 1200; gx += 60)
             rline(c, mapX(a, VX * 16 + gx * F * 16 / 1000), mapY(a, HZ * 16 + 60 * F * 16 / 1000),
-                  mapX(a, VX * 16 + gx * (320 - HZ) * 16 / 60), mapY(a, 320 * 16), gridL[lv]);
+                  mapX(a, VX * 16 + gx * (320 - HZ) * 16 / 60), mapY(a, 320 * 16), gridL(lv));
     }
     // the towers, far to near
+    Tower tw[kGibsonTowers];
     int ord[kGibsonTowers], dzs[kGibsonTowers], nv = 0;
     for (int i = 0; i < kGibsonTowers; i++) {
-        const Tower t = tower(p.seed * 2654435761u + 77u, i);
+        const Tower& t = tw[i] = tower(p.seed * 2654435761u + 77u, i);
         const int dz = ((t.z - cam) % Z + Z) % Z; if (dz <= 8) continue;
         int j = nv++; while (j > 0 && dzs[j - 1] < dz) { dzs[j] = dzs[j - 1]; ord[j] = ord[j - 1]; j--; }
         dzs[j] = dz; ord[j] = i;
@@ -462,7 +493,7 @@ inline void drawGibson(scanr::S& s, const Play& p) {
     const int flick = (int)(p.ms * 6 / 1000);
     for (int n = 0; n < nv; n++) {
         const int i = ord[n], dz = dzs[n];
-        const Tower t = tower(p.seed * 2654435761u + 77u, i);
+        const Tower& t = tw[i];
         const int ht = t.h * clamp1k(rise * 1434 / 1024 - t.rise * 410 / 1024) / 1024;
         const int x016 = VX * 16 + (t.x - t.w / 2) * F * 16 / dz, x116 = VX * 16 + (t.x + t.w / 2) * F * 16 / dz;
         const int yb16 = HZ * 16 + 60 * F * 16 / dz, yt16 = yb16 - ht * F * 16 / dz;
@@ -470,22 +501,29 @@ inline void drawGibson(scanr::S& s, const Play& p) {
         const int fade = alpha * clamp1k((1024 - dz * 1024 / Z) * 16 / 10) / 1024 * clamp1k(dz * 1024 / 40) / 1024;
         const int lv = (fade * 8 + 512) / 1024; if (lv <= 0) continue;
         const int X0 = mapX(a, x016), X1 = imax(X0 + 1, mapX(a, x116)), YT = mapY(a, yt16), YB = imax(YT + 1, mapY(a, yb16));
-        const uint16_t nc = neonL[t.c][lv];
-        scanr::box(c, X0, YT, X1 - X0, YB - YT, tint[t.c][lv]);
-        // data cells: lit windows flickering in rows
+        // the depth edge's far end, between the tower and the vanishing point (its top is above YT for a tower lower
+        // than the eye, so the edge's own rows count in the cull)
+        const int dz2 = dz + t.w, ex16 = VX * 16 + (t.x > 0 ? t.x - t.w / 2 : t.x + t.w / 2) * F * 16 / dz2;
+        const int eb16 = HZ * 16 + 60 * F * 16 / dz2, et16 = eb16 - ht * F * 16 / dz2;
+        const int sx = t.x > 0 ? X0 : X1 - 1, ex = mapX(a, ex16), ET = mapY(a, et16);
+        // cull: everything this tower draws lies in rows min(YT-1, ET, top data row)..YB and columns
+        // min(X0-1, ex)..max(X1, ex) (the top row of data cells can stand up to one cell above YT)
         const int cw16 = (x116 - x016) / 6, ch16 = imax(16, 8 * F * 16 / dz);
-        for (int r = 0; r * ch16 < yb16 - yt16 - 16 && r < 48; r++) for (int cc = 0; cc < 5; cc++) {
+        const int top = imin(imin(YT - 1, ET), mapY(a, yt16 - ch16) - 1);
+        if (YB < c.y0 || top >= c.y0 + c.h || imax(X1, ex) < c.lo || imin(X0 - 1, ex) >= c.hi) continue;
+        const uint16_t nc = neonL(t.c, lv);
+        scanr::box(c, X0, YT, X1 - X0, YB - YT, tint(t.c, lv));
+        // data cells: lit windows flickering in rows; only the rows that can reach the slice
+        const int rlo = imax(0, (yb16 - bot16) / ch16 - 2), rhi = (yb16 - top16) / ch16 + 1;
+        for (int r = rlo; r <= rhi && r * ch16 < yb16 - yt16 - 16 && r < 48; r++) for (int cc = 0; cc < 5; cc++) {
             if (h10(p.seed + (uint32_t)i * 97u, (uint32_t)(r * 13 + cc * 7 + flick + (r + cc) * 3 / 10)) <= 563) continue;
             const int fx16 = x016 + cw16 / 2 + cc * cw16, fy16 = yb16 - (r + 1) * ch16 + ch16 / 5;
             const int bx = mapX(a, fx16), by = mapY(a, fy16);
             scanr::box(c, bx, by, imax(1, mapX(a, fx16 + cw16 * 6 / 10) - bx), imax(1, mapY(a, fy16 + ch16 * 6 / 10) - by), nc);
         }
-        if (lv >= 3) scanr::frame(c, X0 - 1, YT - 1, X1 - X0 + 2, YB - YT + 2, neonL[t.c][lv / 3]);   // the glow
+        if (lv >= 3) scanr::frame(c, X0 - 1, YT - 1, X1 - X0 + 2, YB - YT + 2, neonL(t.c, lv / 3));   // the glow
         scanr::frame(c, X0, YT, X1 - X0, YB - YT, nc);
-        // the depth edge toward the vanishing point
-        const int dz2 = dz + t.w, ex16 = VX * 16 + (t.x > 0 ? t.x - t.w / 2 : t.x + t.w / 2) * F * 16 / dz2;
-        const int eb16 = HZ * 16 + 60 * F * 16 / dz2, et16 = eb16 - ht * F * 16 / dz2;
-        const int sx = t.x > 0 ? X0 : X1 - 1, ex = mapX(a, ex16);
+        // the depth edges toward the vanishing point
         rline(c, sx, YT, ex, mapY(a, et16), nc);
         rline(c, ex, mapY(a, et16), ex, mapY(a, eb16), nc);
         rline(c, sx, YB - 1, ex, mapY(a, eb16), nc);
