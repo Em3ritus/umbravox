@@ -114,8 +114,13 @@ menpres::MenuEngine   eMenu_;
 mshpres::MeshEngine   eMesh_;
 omnpres::OmenEngine   eOmens_;
 ui::Omen alertDetail_;
-alertgate::Gate alertGate_;       // a tap dismisses the alert takeover; it stays hidden while the same alert is re-detected
-bool alertShown(const ui::State& s) { return alertGate_.shows(s.alertActive && s.alertThreat != ui::TH_NONE, s.alertThreat, s.alertName); }
+alertgate::Latch alert_;         // a tap dismisses the alert takeover; it stays hidden while the same alert is re-detected
+// The snapshot's alert (a filled State): feeds the gate and latches what the screen shows. Touch dispatch reads the latch
+// (alert_.takeover/dismiss), never this: main.cpp dispatches touch once before it fills the State's alert, and an empty
+// State fed to the gate reads as "the alert ended" and undoes a dismissal (ui/alert_gate.h).
+bool alertShown(const ui::State& s) {
+    return alert_.frame(alertgate::Alert{s.alertActive, s.alertThreat, s.alertConf == ui::CONF_HIGH, s.alertName, s.alertConf});
+}
 bool alertDetailOpen_=false;
 int alertDetailPage_=0;
 echpres::EchoEngine   eEchoes_;
@@ -466,7 +471,10 @@ void snapshot(const ui::Nav& nav, const ui::State& s, const scanr::GnssFix& gps,
     }
 #if defined(UMBRAVOX_V2)
     if (v2_) {
-        const bool v1 = (cur_ == uinav::Screen::Scan && alertShown(s)) || uieng::activeLayout() != nullptr;
+        // 2.0 alerts: an alert on a Scan screen with its own alert block is the blocks' (the scan.alert modes, from the
+        // projected scene's alert = alertShown(s) and s.alertConf); with none, today's takeover (the fallback).
+        const bool shown = cur_ == uinav::Screen::Scan && alertShown(s);   // the hook walks the blocks only while one shows
+        const bool v1 = v2draw::v1ChromeFor(shown, shown && v2_->alertBlocks && v2_->alertBlocks(), uieng::activeLayout() != nullptr);
         if (v1 != v1Chrome_) { v1Chrome_ = v1; themeChanged(); }   // the blocks give way to today's chrome, or come back: repaint
         scanr::ChromeState cs;
         switch (cur_) {
@@ -667,7 +675,7 @@ bool service(int budgetStrips) {
     return done;
 }
 
-void alertNewEpisode() { alertGate_.dismissed = false; }
+void alertNewEpisode() { alert_.gate.dismissed = false; }
 alertrepeat::Table* alertRepeatTable() { return buffered_ ? reinterpret_cast<alertrepeat::Table*>(flogState() + 1) : nullptr; }
 
 bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
@@ -693,9 +701,15 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
     switch (cur_) {
         case uinav::Screen::Scan:
             if (s.alertActive) ctx.matchKey = kAlert;
-            ctx.alertTakeover = alertShown(s) ? (s.alertConf == ui::CONF_HIGH ? 2 : 1) : 0;   // an alert on screen: a tap clears it
+            {
+                bool blocksAlert = false;   // 2.0 alerts: the runner draws Scan, so its alert blocks are the dismiss targets (hits)
+#if defined(UMBRAVOX_V2)
+                blocksAlert = v2Owned();
+#endif
+                ctx.alertTakeover = blocksAlert ? 0 : (uint8_t)alert_.takeover();   // the fallback: a tap clears it (the alert on screen)
+            }
             if (ctx.alertTakeover == 1)                                    // a theme's LOW/MED card (plan 5a) is the dismiss target
-                if (const uieng::AlertCard* c = scanr::alertCard(W_, s.alertConf)) if (c->r.w > 0) ctx.alertRect = c->r;
+                if (const uieng::AlertCard* c = scanr::alertCard(W_, alert_.conf)) if (c->r.w > 0) ctx.alertRect = c->r;
             h = uieng::scanHits(W_, H_, ctx);
             break;
         case uinav::Screen::Domain:
@@ -864,7 +878,7 @@ bool dispatchTouch(ui::Nav& nav, ui::Settings& set, const ui::State& s) {
                 alertDetailOpen_=alertlog::find(id,millis(),alertDetail_);alertDetailPage_=0;cancelInput();break;
             }
             case uieng::Action::AlertClose:alertDetailOpen_=false;cancelInput();break;
-            case uieng::Action::AlertDismiss:alertGate_.dismiss(s.alertThreat,s.alertName);if(auto* t=alertRepeatTable())t->dismissCurrent(millis());cancelInput();break;
+            case uieng::Action::AlertDismiss:alert_.dismiss();if(auto* t=alertRepeatTable())t->dismissCurrent(millis());cancelInput();break;
             case uieng::Action::AlertPage: {if(alertDetailOpen_){
 #if defined(UMBRAVOX_V2)
                 if (v2_ && v2_->paraLines() > 0) {   // the theme's detail: its para block's pages (columns, lines)

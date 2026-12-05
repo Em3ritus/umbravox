@@ -1215,12 +1215,37 @@ static void touchpad_moved() {
     expect(framed && dotted, "touchpad_moved: its frame and an inside dot are drawn at the moved rect");
 }
 
+// Alerts v2 task 1: the Scan alert modes follow the scene's alert (the dismissed gate is already folded into the scene).
+static void scan_alert_modes() {
+    using namespace v2data;
+    scanr::ScanScene sc;
+    Ctx d{}; d.sc.scan = &sc;
+    const Mode all[4] = {M_SCAN_ALERT, M_SCAN_ALERT_LOW, M_SCAN_ALERT_MED, M_SCAN_ALERT_HIGH};
+    sc.alert.active = true; sc.alert.conf = ui::CONF_MED;
+    expect(modeOn(M_SCAN_ALERT, d) && modeOn(M_SCAN_ALERT_MED, d) && !modeOn(M_SCAN_ALERT_LOW, d) && !modeOn(M_SCAN_ALERT_HIGH, d),
+           "scan_alert_modes: active MED turns on scan.alert and scan.alert.med only");
+    sc.alert.conf = ui::CONF_LOW;
+    expect(modeOn(M_SCAN_ALERT_LOW, d) && !modeOn(M_SCAN_ALERT_MED, d), "scan_alert_modes: LOW");
+    sc.alert.conf = ui::CONF_HIGH;
+    expect(modeOn(M_SCAN_ALERT_HIGH, d) && !modeOn(M_SCAN_ALERT_LOW, d), "scan_alert_modes: HIGH");
+    sc.alert.active = false;
+    bool off = true; for (Mode m : all) if (modeOn(m, d)) off = false;
+    expect(off, "scan_alert_modes: an inactive alert turns all four off");
+    Ctx none{};
+    off = true; for (Mode m : all) if (modeOn(m, none)) off = false;
+    expect(off, "scan_alert_modes: no Scan scene turns all four off");
+    Mode m = M_NONE;
+    expect(modeFrom("scan.alert.high", m) && m == M_SCAN_ALERT_HIGH && modeFrom("scan.alert", m) && m == M_SCAN_ALERT, "scan_alert_modes: modeFrom");
+    bool eng = true; for (Mode k : all) if (engineOf(k) != v2theme::C_SCAN) eng = false;
+    expect(eng && !strcmp(modeName(M_SCAN_ALERT_LOW), "scan.alert.low") && !strcmp(modeName(M_SCAN_ALERT_MED), "scan.alert.med"), "scan_alert_modes: names and engine");
+}
+
 int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     sources_text_and_tone(); text_align(); text_clipped_to_rect(); underline_when(); button_looks(); picture_frames(); ring_steps();
     hidden_block_draws_nothing(); para_page(); para_align();
     map_block_equals_v1(); map_block_inks(); map_block_moved(); para_fit(); mode16(); mode64();
-    detail_sources_per_state(); menu_modes(); detail_longest_strings(); attune_sources_per_state(); attune_modes_per_state(); attune_longest_strings(); aspect_sources_per_state(); aspect_modes_per_state(); aspect_longest_strings(); projection_matches_v1();
+    detail_sources_per_state(); menu_modes(); detail_longest_strings(); attune_sources_per_state(); attune_modes_per_state(); attune_longest_strings(); aspect_sources_per_state(); aspect_modes_per_state(); aspect_longest_strings(); scan_alert_modes(); projection_matches_v1();
     chart_block_equals_v1(); chart_block_moved(); band_ink(); value_clip();
     touchpad_equals_v1(); touchpad_moved();
     printf("%d/%d checks passed\n", checks - fails, checks);

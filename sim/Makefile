@@ -94,7 +94,7 @@ test_fontpack: test_fontpack.cpp fontfix.h ../ui/fontpack.cpp ../ui/fontpack.h
 test_v2_json: test_v2_json.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/json.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_json.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-test_v2_loader: test_v2_loader.cpp v2_min_fixture.h $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/json.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/themepack.cpp ../ui/themepack.h
+test_v2_loader: test_v2_loader.cpp v2_min_fixture.h $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/json.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/themepack.cpp ../ui/themepack.h ../ui/scan_render.h ../ui/scan_alert.h ../ui/signatures.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_loader.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
 test_v2_cases: test_v2_cases.cpp ../ui/v2/theme.h ../ui/v2/assets.h $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/json.h ../ui/v2/limits.h ../ui/v2/data.h ../ui/v2/nav.h $(shell find v2_cases -type f)

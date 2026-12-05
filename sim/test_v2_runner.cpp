@@ -12,6 +12,7 @@
 #include "../ui/menu_render.h"
 #include "../ui/project.h"
 #include "scan_fixture.h"
+#include "artfix.h"
 #include "menu_fixture.h"
 #include "codex_fixture.h"
 #include "echoes_fixture.h"
@@ -2663,12 +2664,265 @@ static void navigation() {
     }
 }
 
+// ---- 2.0 alerts (Task 4): the alert block's repaint and its taps ----
+static v2theme::Theme alertTh;
+static bool makeAlertTheme(const std::string& rite = "") {
+    const uieng::Rect c = scanr::alertCardRect(W, H, ui::CONF_LOW);
+    auto r = [](int x, int y, int w, int h) { return "[" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(w) + "," + std::to_string(h) + "]"; };
+    // AWAY: always shown, outside the card. OVER: always shown and under the LOW card. UNDER: only while no alert.
+    const std::string js = "{\"engine\":\"scan\",\"blocks\":[" + btn(0, 276, "AWAY", "go:menu") + "," +
+        "{\"type\":\"button\",\"rect\":" + r(c.x, c.y, 48, 44) + ",\"label\":\"OVER\",\"on_tap\":\"go:menu\"}," +
+        "{\"type\":\"button\",\"rect\":" + r(c.x + 60, c.y, 48, 44) + ",\"label\":\"UNDER\",\"on_tap\":\"go:menu\",\"when\":\"!scan.alert\"}," +
+        "{\"type\":\"group\",\"rect\":" + r(c.x, c.y, c.w, c.h) + ",\"when\":\"!scan.alert.high\",\"blocks\":[{\"type\":\"alert\",\"rect\":" + r(0, 0, c.w, c.h) + rite + ",\"when\":\"scan.alert\"}]}," +
+        "{\"type\":\"alert\",\"rect\":" + r(0, 0, W, H) + rite + ",\"when\":\"scan.alert.high\"}]}";
+    return loadWithScan(alertTh, js);
+}
+static scanr::AlertScene alertOf(uint8_t conf, uint16_t age) {
+    scanr::AlertScene a; a.active = true; a.threat = 2; a.conf = conf; a.age = age;
+    snprintf(a.label, sizeof a.label, "DRONE"); snprintf(a.name, sizeof a.name, "AA:BB:CC:DD"); snprintf(a.why, sizeof a.why, "DRONEID");
+    return a;
+}
+static const uieng::Hit* firstAt(const uieng::HitList& h, int x, int y) {
+    for (int i = 0; i < h.count; ++i) { const uieng::Rect& r = h.items[i].rect; if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return &h.items[i]; }
+    return nullptr;
+}
+static void alert_tap_dismisses() {
+    if (!makeAlertTheme()) { expect(false, "alert_tap_dismisses: theme loads"); return; }
+    Harness h; h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
+    v2esc::Detector esc;
+    h.scan.alert = alertOf(ui::CONF_LOW, 3000);
+    h.r.present(h.c(), 5000, false, -1, -1, false, esc);
+    uieng::HitList hl; h.r.hits(hl, false);
+    const uieng::Rect c = scanr::alertCardRect(W, H, ui::CONF_LOW);
+    const uieng::Hit* in = firstAt(hl, c.x + 5, c.y + 5);          // over OVER's rect: the alert wins
+    const uieng::Hit* mid = firstAt(hl, c.x + c.w / 2, c.y + c.h / 2);
+    const uieng::Hit* out = firstAt(hl, 10, 290);                   // AWAY
+    expect(in && in->action == uieng::Action::AlertDismiss && mid && mid->action == uieng::Action::AlertDismiss, "alert_tap_dismisses: a tap in the shown alert block -> AlertDismiss, before the block under it");
+    expect(out && out->action == uieng::Action::OrientToggle && !strcmp(out->slot, "v2"), "alert_tap_dismisses: outside the card at LOW -> the block there");
+    h.scan.alert = alertOf(ui::CONF_MED, 3000);
+    h.r.present(h.c(), 5016, false, -1, -1, false, esc);
+    hl = uieng::HitList{}; h.r.hits(hl, false);
+    expect(firstAt(hl, c.x + 5, c.y + 5) && firstAt(hl, c.x + 5, c.y + 5)->action == uieng::Action::AlertDismiss && firstAt(hl, 10, 290) && firstAt(hl, 10, 290)->action == uieng::Action::OrientToggle,
+           "alert_tap_dismisses: the same at MED");
+    h.scan.alert = scanr::AlertScene{};
+    h.r.present(h.c(), 5032, false, -1, -1, false, esc);
+    hl = uieng::HitList{}; h.r.hits(hl, false);
+    bool any = false; for (int i = 0; i < hl.count; ++i) any |= hl.items[i].action == uieng::Action::AlertDismiss;
+    expect(!any, "alert_tap_dismisses: no alert -> no AlertDismiss target");
+}
+static void alert_high_tap_anywhere() {
+    if (!makeAlertTheme()) { expect(false, "alert_high_tap_anywhere: theme loads"); return; }
+    Harness h; h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
+    v2esc::Detector esc;
+    h.scan.alert = alertOf(ui::CONF_HIGH, 3000);
+    h.r.present(h.c(), 5000, false, -1, -1, false, esc);
+    uieng::HitList hl; for (int i = 0; i < 5; ++i) hl.add("v1", uieng::Rect{i * 50, 50, 44, 44}, uieng::Action::Nav, i, nullptr, "");
+    h.r.hits(hl, false);
+    const uieng::Hit* a = firstAt(hl, 10, 290), *b = firstAt(hl, 470, 5), *c = firstAt(hl, 240, 160);
+    expect(hl.count == 1 && a && b && c && a == b && a == c && a->action == uieng::Action::AlertDismiss && a->rect.w == W && a->rect.h == H,
+           ("alert_high_tap_anywhere: one whole-screen AlertDismiss target replaces all others (" + std::to_string(hl.count) + ")").c_str());
+}
+static void alert_dirty_settled() {
+    if (!makeAlertTheme()) { expect(false, "alert_dirty_settled: theme loads"); return; }
+    for (const char* rite : {"", ",\"rite\":\"ward\"", ",\"rite\":\"lockon\""}) {
+        if (!makeAlertTheme(rite)) { expect(false, "alert_dirty_settled: theme loads"); return; }
+        Harness h; h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
+        v2esc::Detector esc;
+        const uieng::Rect c = scanr::alertCardRect(W, H, ui::CONF_LOW);
+        h.scan.alert = alertOf(ui::CONF_LOW, 100);
+        h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain();
+        // Animating: a new age repaints the whole block.
+        h.scan.alert.age = 160;
+        h.r.present(h.c(), 5016, false, -1, -1, false, esc);
+        uieng::Rect rg[v2run::Runner::MAX_REGIONS]; int n = h.r.regions(rg, v2run::Runner::MAX_REGIONS);
+        bool whole = false; for (int i = 0; i < n; ++i) whole |= rg[i].x <= c.x && rg[i].y <= c.y && rg[i].x + rg[i].w >= c.x + c.w && rg[i].y + rg[i].h >= c.y + c.h;
+        expect(h.r.pending() && whole, "alert_dirty_settled: an unsettled alert repaints the whole block each frame");
+        h.drain();
+        h.scan.alert.age = 3000; h.r.present(h.c(), 5032, false, -1, -1, false, esc); h.drain();
+        // Settled, next frame: only alertRegions (with the block's effective rite).
+        h.scan.alert.age = 3040;
+        h.r.present(h.c(), 5048, false, -1, -1, false, esc);
+        n = h.r.regions(rg, v2run::Runner::MAX_REGIONS);
+        uieng::Rect want[8];
+        const int ov = !*rite ? -1 : strstr(rite, "ward") ? (int)scanr::RITE_WARD : (int)scanr::RITE_LOCKON;
+        const int nw = scanr::alertRegions(c, h.scan.alert, h.scan.theme, want, 8, ov < 0 ? W : 0, ov);
+        bool eq = n == nw; for (int i = 0; eq && i < n; ++i) eq = rg[i].x == want[i].x && rg[i].y == want[i].y && rg[i].w == want[i].w && rg[i].h == want[i].h;
+        expect(h.r.pending() && eq, (std::string("alert_dirty_settled: settled -> dirty rects == alertRegions (") + (*rite ? rite : "theme rite") + ", " + std::to_string(n) + " vs " + std::to_string(nw) + ")").c_str());
+    }
+}
+// Final review Important 1: the alert blocks own an alert only on the runner's own scan-engine screen. A plain block
+// screen left from Scan (go:themes) or a plain start screen keeps v1Screen() == Scan, but it cannot hold an alert block,
+// so the v1 takeover (the fallback, as on main) shows the alert there and the dismiss is v1's (the runner adds no hits).
+static v2theme::Theme alertGoTh, alertStartTh;
+static bool loadAlertStart(v2theme::Theme& t, const std::string& scanJson, const char* start) {
+    if (!loadWithScan(t, scanJson)) return false;
+    if (!*start) return true;
+    Files f;
+    const v2theme::Source b = v2builtin::source();
+    std::vector<char> buf(v2lim::MAX_SCREEN_FILE);
+    const char* ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files", "themes"};
+    auto get = [&](const std::string& path) { const long n = b.read(b.ctx, path.c_str(), buf.data(), buf.size()); return std::string(buf.data(), n > 0 ? (size_t)n : 0); };
+    std::string man = get("theme.json");
+    const size_t at = man.find("\"start\": \"scan\"");
+    if (at == std::string::npos) { printf("    start key not found in the built-in theme.json\n"); return false; }
+    man.replace(at, strlen("\"start\": \"scan\""), std::string("\"start\": \"") + start + "\"");
+    f["theme.json"] = man;
+    f["sets/bars.json"] = get("sets/bars.json");
+    for (const char* id : ids) f[std::string("screens/") + id + ".json"] = get(std::string("screens/") + id + ".json");
+    f["screens/scan.json"] = scanJson;
+    char why[96] = "";
+    const bool ok = v2theme::load(v2theme::Source{&readMem, &f}, t, buf.data(), buf.size(), why, sizeof why);
+    if (!ok) printf("    start theme: %s\n", why);
+    return ok;
+}
+static void alert_plain_screen_falls_back() {
+    const std::string js = "{\"engine\":\"scan\",\"blocks\":[" + btn(0, 276, "THEMES", "go:themes") + "," +
+        "{\"type\":\"alert\",\"rect\":[0,0," + std::to_string(W) + "," + std::to_string(H) + "],\"when\":\"scan.alert\"}]}";
+    if (!loadAlertStart(alertGoTh, js, "") || !loadAlertStart(alertStartTh, js, "themes")) { expect(false, "alert_plain_screen_falls_back: themes load"); return; }
+    v2esc::Detector esc;
+    const int scan = idx(alertGoTh, "scan"), themes = idx(alertGoTh, "themes");
+    {   Harness h; h.r.begin(&alertGoTh, &alertGoTh);
+        h.scan.alert = alertOf(ui::CONF_LOW, 3000);
+        bool v1 = v2draw::v1ChromeFor(true, v2run::alertBlocksFor(&h.r), false);
+        h.r.present(h.c(), 5000, false, -1, -1, v1, esc); h.drain(v1);
+        uieng::HitList hl; h.r.hits(hl, v1);
+        bool dismiss = false, go = false; int goPayload = 0;
+        for (int i = 0; i < hl.count; ++i) {
+            dismiss |= hl.items[i].action == uieng::Action::AlertDismiss;
+            if (!strcmp(hl.items[i].slot, "v2")) { go = true; goPayload = hl.items[i].payload; }
+        }
+        expect(h.r.screen() == scan && !v1 && dismiss, "alert_plain_screen_falls_back: on Scan the alert block owns the alert (no fallback, its AlertDismiss hit)");
+        // Leave the alert for a moment to reach THEMES by its go: (the alert covers it), then raise it again on THEMES.
+        h.scan.alert = scanr::AlertScene{};
+        v1 = v2draw::v1ChromeFor(false, v2run::alertBlocksFor(&h.r), false);
+        h.r.present(h.c(), 5016, false, -1, -1, v1, esc); h.drain(v1);
+        hl = uieng::HitList{}; h.r.hits(hl, v1);
+        go = false; for (int i = 0; i < hl.count; ++i) if (!strcmp(hl.items[i].slot, "v2")) { go = true; goPayload = hl.items[i].payload; }
+        uieng::Hit out{};
+        if (go) h.r.tapHit(goPayload, h.c(), out);
+        h.scan.alert = alertOf(ui::CONF_LOW, 3000);
+        v1 = v2draw::v1ChromeFor(true, v2run::alertBlocksFor(&h.r), false);
+        h.r.present(h.c(), 5032, false, -1, -1, v1, esc); h.drain(v1);
+        hl = uieng::HitList{}; h.r.hits(hl, v1);
+        expect(go && h.r.screen() == themes && h.r.v1Screen() == Screen::Scan && v1 && hl.count == 0,
+               "alert_plain_screen_falls_back: on THEMES reached by go: from Scan (v1 screen still Scan) the alert is v1's takeover, and the runner adds no hit (v1's dismiss)");
+    }
+    {   Harness h; h.r.begin(&alertStartTh, &alertStartTh);
+        h.scan.alert = alertOf(ui::CONF_HIGH, 3000);
+        const bool v1 = v2draw::v1ChromeFor(true, v2run::alertBlocksFor(&h.r), false);
+        h.r.present(h.c(), 5000, false, -1, -1, v1, esc); h.drain(v1);
+        uieng::HitList hl; h.r.hits(hl, v1);
+        expect(h.r.screen() == idx(alertStartTh, "themes") && h.r.v1Screen() == Screen::Scan && v1 && hl.count == 0,
+               "alert_plain_screen_falls_back: a plain start screen (v1 screen Scan) shows the alert as v1's takeover");
+        h.r.go(idx(alertStartTh, "scan"));
+        const bool v1b = v2draw::v1ChromeFor(true, v2run::alertBlocksFor(&h.r), false);
+        expect(!v1b, "alert_plain_screen_falls_back: on its Scan the blocks own the alert again");
+    }
+    {   const bool none = !v2run::alertBlocksFor(nullptr);
+        expect(none, "alert_plain_screen_falls_back: no runner -> no alert blocks"); }
+}
+static void alert_modes_off_when_dismissed() {
+    if (!makeAlertTheme()) { expect(false, "alert_modes_off_when_dismissed: theme loads"); return; }
+    Harness h; h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
+    v2esc::Detector esc;
+    h.scan.alert = alertOf(ui::CONF_LOW, 3000);
+    h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain();
+    uieng::HitList hl; h.r.hits(hl, false);
+    bool was = false; for (int i = 0; i < hl.count; ++i) was |= hl.items[i].action == uieng::Action::AlertDismiss;
+    h.scan.alert.active = false;   // the gate folded a dismissed alert into an inactive scene
+    h.r.present(h.c(), 5016, false, -1, -1, false, esc);
+    hl = uieng::HitList{}; h.r.hits(hl, false);
+    bool now = false; for (int i = 0; i < hl.count; ++i) now |= hl.items[i].action == uieng::Action::AlertDismiss;
+    const uieng::Rect c = scanr::alertCardRect(W, H, ui::CONF_LOW);
+    const uieng::Hit* u = firstAt(hl, c.x + 75, c.y + 5);   // UNDER is back
+    expect(was && !now && u && !strcmp(u->slot, "v2") && h.r.pending(), "alert_modes_off_when_dismissed: inactive scene -> block hidden, no dismiss target, the hidden block is back, the card repaints");
+    h.drain();
+    expect(h.inc == h.full(), "alert_modes_off_when_dismissed: the repaint equals a whole frame");
+}
+static void alert_cancels_press() {
+    if (!makeAlertTheme()) { expect(false, "alert_cancels_press: theme loads"); return; }
+    Harness h; h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
+    v2esc::Detector esc;
+    const uieng::Rect c = scanr::alertCardRect(W, H, ui::CONF_LOW);
+    h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain();
+    uieng::HitList hl; h.r.hits(hl, false);
+    const uieng::Hit* u = firstAt(hl, c.x + 75, c.y + 5);       // press on UNDER (shown while no alert)
+    const int payload = u ? u->payload : -1;
+    h.r.present(h.c(), 5016, true, c.x + 75, c.y + 5, false, esc);
+    h.scan.alert = alertOf(ui::CONF_LOW, 0);                     // the alert arrives mid-press: UNDER is hidden
+    h.r.present(h.c(), 5032, true, c.x + 75, c.y + 5, false, esc);
+    h.r.present(h.c(), 5048, false, -1, -1, false, esc);        // lift
+    uieng::Hit out;
+    const bool fired = h.r.tapHit(payload, h.c(), out);
+    expect(u && !fired, "alert_cancels_press: a press on a block the alert hides does nothing on lift");
+    {   // control: the same press with no alert arriving fires on lift
+        Harness g; g.r.begin(&alertTh, &alertTh); g.r.go(idx(alertTh, "scan"));
+        g.r.present(g.c(), 5000, false, -1, -1, false, esc); g.drain();
+        uieng::HitList gl; g.r.hits(gl, false);
+        const uieng::Hit* gu = firstAt(gl, c.x + 75, c.y + 5);
+        g.r.present(g.c(), 5016, true, c.x + 75, c.y + 5, false, esc);
+        g.r.present(g.c(), 5032, true, c.x + 75, c.y + 5, false, esc);
+        g.r.present(g.c(), 5048, false, -1, -1, false, esc);
+        uieng::Hit o2;
+        expect(gu && g.r.tapHit(gu->payload, g.c(), o2), "alert_cancels_press: control: without the alert the same press fires on lift");
+    }
+}
+static void alert_incremental_equals_full() {
+    for (const char* rite : {"", ",\"rite\":\"lockon\""}) for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
+        if (!makeAlertTheme(rite)) { expect(false, "alert_incremental_equals_full: theme loads"); return; }
+        Harness h; h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
+        v2esc::Detector esc;
+        h.r.present(h.c(), 1000, false, -1, -1, false, esc); h.drain(); h.inc = h.full();
+        int bad = 0, frames = 0;
+        for (int age = 0; age <= 3600; age += 60) {
+            h.scan.alert = alertOf(conf, (uint16_t)age);
+            h.r.present(h.c(), 1000 + age, false, -1, -1, false, esc); h.drain();
+            ++frames; bad += h.inc != h.full();
+        }
+        h.scan.alert = scanr::AlertScene{};
+        h.r.present(h.c(), 9000, false, -1, -1, false, esc); h.drain();
+        ++frames; bad += h.inc != h.full();
+        expect(bad == 0, (std::string("alert_incremental_equals_full: ") + std::to_string(frames) + " frames, conf " + std::to_string(conf) + (*rite ? ", lockon" : ", theme rite") + ", " + std::to_string(bad) + " differ").c_str());
+    }
+}
+// A clip block: its picture (the block's art, here index 0) plays in place of the rite; settled, only the picture and the border move.
+static void alert_clip_settled() {
+    if (!makeAlertTheme()) { expect(false, "alert_clip_settled: theme loads"); return; }
+    for (int i = 0; i < alertTh.nBlocks; ++i) if (alertTh.blocks[i].type == v2theme::B_ALERT) alertTh.blocks[i].art = 0;
+    static const std::vector<uint8_t> bytes = artfix::make(80, 60, 3, false);
+    static artpack::Art art; const char* why = nullptr;
+    if (!artpack::parse(bytes.data(), bytes.size(), art, &why)) { expect(false, "alert_clip_settled: fixture parses"); return; }
+    v2draw::Assets as = {}; as.art[0] = &art;
+    for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
+        Harness h; h.r.setAssets(&as); h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
+        v2esc::Detector esc;
+        const uieng::Rect area = conf == ui::CONF_HIGH ? uieng::Rect{0, 0, W, H} : scanr::alertCardRect(W, H, ui::CONF_LOW);
+        h.scan.alert = alertOf(conf, 3000);
+        h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain(); h.inc = h.full();
+        int bad = 0;
+        for (int k = 1; k <= 6; ++k) {
+            h.scan.alert.age = (uint16_t)(3000 + 40 * k);
+            h.r.present(h.c(), 5000 + 40 * k, false, -1, -1, false, esc);
+            if (k == 1) {
+                uieng::Rect rg[v2run::Runner::MAX_REGIONS]; const int n = h.r.regions(rg, v2run::Runner::MAX_REGIONS);
+                uieng::Rect want[8]; const int nw = scanr::alertRegions(area, h.scan.alert, h.scan.theme, want, 8, W, -1, &art);
+                bool eq = n == nw; for (int i = 0; eq && i < n; ++i) eq = rg[i].x == want[i].x && rg[i].y == want[i].y && rg[i].w == want[i].w && rg[i].h == want[i].h;
+                expect(eq && nw > 0, ("alert_clip_settled: conf " + std::to_string(conf) + ": settled clip block dirty rects == alertRegions(..., clip) (" + std::to_string(n) + " vs " + std::to_string(nw) + ")").c_str());
+            }
+            h.drain(); bad += h.inc != h.full();
+        }
+        expect(bad == 0, ("alert_clip_settled: conf " + std::to_string(conf) + ": incremental frames equal a full redraw with the clip, " + std::to_string(bad) + " differ").c_str());
+    }
+    for (int i = 0; i < alertTh.nBlocks; ++i) if (alertTh.blocks[i].type == v2theme::B_ALERT) alertTh.blocks[i].art = 0xFF;
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
     pal::setTheme(pal::TH_UMBRAVOX);
     runner_tests(); escape_tests(); boot_choice_tests();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
+    alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full(); alert_clip_settled(); alert_plain_screen_falls_back();
     present_marks_changed_rows(); invalidate_rows_composes_only_the_band(); invalidate_rect_composes_one_region(); invalidate_rect_parts_are_regions(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_fallback_untouched();
     hits_block_taps_only(); v1_screen_stays_on_plain_screen(); hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
     if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }

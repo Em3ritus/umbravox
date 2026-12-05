@@ -80,6 +80,11 @@ inline bool withMode(Set& s, v2data::Mode m) {
         else if (m == M_ASPECT_PAD) s.aspect.control.editor = 4;
         else s.aspect.control.tab = 2;   // the appearance tab: all four cards enabled and tapped (tabs 0 and 1 have dead slots)
         break;
+    case M_SCAN_ALERT: case M_SCAN_ALERT_LOW: case M_SCAN_ALERT_MED: case M_SCAN_ALERT_HIGH:
+        s.scan = scanfix::demo(s.scan.theme, now);
+        s.scan.alert.active = true;   // the scene a shown (not dismissed) alert gives; the any-level mode reads MED
+        s.scan.alert.conf = m == M_SCAN_ALERT_LOW ? ui::CONF_LOW : m == M_SCAN_ALERT_HIGH ? ui::CONF_HIGH : ui::CONF_MED;
+        break;
     default: return false;
     }
     return true;

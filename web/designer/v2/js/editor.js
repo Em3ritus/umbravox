@@ -4,7 +4,7 @@
 import { problemLine } from './bridge.js';
 import { makeZip } from '../../js/zip.js';
 import { CAP } from './files.js';
-import { NEW_BLOCK, sourcesFor, freeSpot } from './newblock.js';
+import { NEW_BLOCK, sourcesFor, freeSpot, insertIndex } from './newblock.js';
 import { SUGGEST } from './props.js';
 
 const UNDO_DEPTH = 100, DUP_OFFSET = 8;
@@ -413,7 +413,7 @@ export function createEditor(entries, v2) {
     const p = screenPath(screen);
     if (!p || !files.has(p)) return fail('no such screen');
     if (!setIds().includes(id)) return fail(`there is no set "${id}"`);
-    return apply(p, (o) => { o.blocks.push({ include: id }); });
+    return apply(p, (o) => { o.blocks.splice(insertIndex(o.blocks, 'include'), 0, { include: id }); });   // before the alert block
   }
 
   function detach(screen, k) {
@@ -470,7 +470,7 @@ export function createEditor(entries, v2) {
   function candidates(screen, type) {
     const base = NEW_BLOCK[type], p = screenPath(screen);
     if (!base || !p || !files.has(p)) return { err: 'no such screen or block type' };
-    const { w, h, ...keys } = base;
+    const { w, h, at: fixed, ...keys } = base;
     let cw = w, ch = h;
     let list = [keys];
     if (type === 'picture') {
@@ -482,7 +482,7 @@ export function createEditor(entries, v2) {
     } else if (sourcesFor(type).length) {
       list = sourcesFor(type).map((source) => ({ ...keys, source }));
     }
-    return { p, w: cw, h: ch, list };
+    return { p, w: cw, h: ch, list, fixed };
   }
   // Try the candidates through `run(path, blockObject)` -> {ok, reason}; the first accepted wins, else the first reason.
   function tryCandidates(screen, type, run) {
@@ -492,15 +492,16 @@ export function createEditor(entries, v2) {
     if (!o || !Array.isArray(o.blocks)) return { ok: false, reason: `${c.p} is not a usable screen file` };
     const taken = blocks(screen).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }));
     // The free spot first; an engine screen's body starts at 8, 52, so a block the loader refuses there is tried from that corner.
-    const spots = [freeSpot(c.w, c.h, taken), freeSpot(c.w, c.h, taken, [8, 52])];
-    if (spots[1][0] === spots[0][0] && spots[1][1] === spots[0][1]) spots.pop();
+    const spots = c.fixed ? [c.fixed] : [freeSpot(c.w, c.h, taken), freeSpot(c.w, c.h, taken, [8, 52])];
+    if (spots.length > 1 && spots[1][0] === spots[0][0] && spots[1][1] === spots[0][1]) spots.pop();
     let first = null;
     for (const keys of c.list) {
       for (const at of spots) {
         const o2 = JSON.parse(JSON.stringify(o));
-        o2.blocks.push({ type, rect: [at[0], at[1], c.w, c.h], ...keys });
+        const item = insertIndex(o2.blocks, type);   // before the alert block, so nothing covers it
+        o2.blocks.splice(item, 0, { type, rect: [at[0], at[1], c.w, c.h], ...keys });
         const r = run(c.p, o2);
-        if (r.ok) return { ...r, item: o.blocks.length };
+        if (r.ok) return { ...r, item };
         if (first === null) first = r.reason;
       }
     }

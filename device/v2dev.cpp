@@ -120,9 +120,13 @@ void hookInvalidateRect(int x0, int y0, int x1, int y1, int parts) { live_->runn
 // Aspect's touch-test rect (plan decision 8): the touchpad block's when the runner owns the screen (by the last snapshot's
 // v1Chrome), a zero rect when it has none; false (the v1 Aspect, the fallback) leaves the adapter's l.pad.
 bool hookPadRect(uieng::Rect& out) { return v2run::padRectFor(&live_->runner, live_->v1Chrome, out); }
+// 2.0 alerts: the runner's own screen is the scan-engine screen and has an alert block, so an alert is drawn by the blocks
+// and not by v1's takeover (spec: device; loader rule 3). A plain screen falls back to the takeover (v2run::alertBlocksFor).
+bool hookAlertBlocks() { return v2run::alertBlocksFor(&live_->runner); }
 const engineadapter::V2Hooks kHooks = {&hookSnapshot, &hookOver, &hookPending, &hookNextSlice, &hookHits, &hookTap, &hookHold,
                                        &hookEngine, &hookRegions, &hookCompose, &hookListPress, &hookTakeScroll, &hookTakeListTap,
-                                       &hookListRows, &hookEntryShown, &hookParaLines, &hookParaCols, &hookMapRadius, &hookInvalidate, &hookPadRect, &hookInvalidateRect};
+                                       &hookListRows, &hookEntryShown, &hookParaLines, &hookParaCols, &hookMapRadius, &hookInvalidate, &hookPadRect, &hookInvalidateRect,
+                                       &hookAlertBlocks};
 
 // --- the theme picker (MENU > THEMES): list the card, write the choice ---
 struct Listing { char (*names)[v2pick::NAME]; int n, cap; };

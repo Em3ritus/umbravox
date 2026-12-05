@@ -7,16 +7,16 @@ import path from 'node:path';
 import { ROOT } from './_util.mjs';
 import { createV2 } from '../v2/js/bridge.js';
 import { COMMON, TEXT_KEYS, PROPS, CELL_PROPS } from '../v2/js/props.js';
-import { NEW_BLOCK } from '../v2/js/newblock.js';
+import { NEW_BLOCK, insertIndex } from '../v2/js/newblock.js';
 import { loadModule, walk } from './_v2wasm.mjs';
 
 const DOC = fs.readFileSync(path.join(ROOT, 'docs/v2/format.md'), 'utf8');
-const TYPES = ['text', 'value', 'picture', 'button', 'group', 'count', 'badge', 'channel', 'radar', 'spectrum', 'list', 'para', 'map', 'chart', 'touchpad'];
+const TYPES = ['text', 'value', 'picture', 'button', 'group', 'count', 'badge', 'channel', 'radar', 'spectrum', 'list', 'para', 'map', 'chart', 'touchpad', 'alert'];
 const names = (list) => list.map((p) => p.key).sort();
 const set = (a) => [...new Set(a)].sort();
 
 test('table shape: every type, unique keys, kinds, ranges, help, samples', () => {
-  assert.deepEqual(Object.keys(PROPS).sort(), [...TYPES].sort());
+  assert.deepEqual(Object.keys(PROPS).sort(), TYPES.slice().sort());
   const KINDS = ['int', 'colour', 'text', 'enum', 'art', 'font', 'source', 'json'];
   for (const [t, list] of Object.entries(PROPS)) {
     assert.equal(new Set(names(list)).size, list.length, `${t}: duplicate key`);
@@ -74,6 +74,7 @@ function docKeys(type) {
   if (['count', 'badge', 'channel', 'radar', 'spectrum'].includes(type)) keys = [...docCommon, ...scanKeys(type)];
   else if (type === 'map') keys = keysIn(sentenceAfter(between('### The map block', '\n```'), /It takes (.*?) only/s));
   else if (type === 'chart') keys = keysIn(sentenceAfter(between('### The chart block', '\n```'), /It takes (.*?) only/s));
+  else if (type === 'alert') keys = keysIn(sentenceAfter(between('### The alert block', '\n- `rite`'), /It takes (.*?) only/s));
   else if (type === 'touchpad') keys = keysIn(sentenceAfter(between('**The touchpad block.**', '\n```'), /It takes (.*?) only/s));
   else {
     keys = [...docCommon, ...keysIn(r.keys.replace(/\+ text keys/, '')), ...(r.text ? docText : [])];
@@ -135,25 +136,26 @@ const baseFiles = () => {
   return m;
 };
 // Where each type's block is added (the screen whose engine takes it) and the rect and keys it needs.
-const HOST = { list: 'codex', para: 'omens', map: 'domain', chart: 'detail', touchpad: 'aspect' };
+const HOST = { list: 'codex', para: 'omens', map: 'domain', chart: 'detail', touchpad: 'aspect', alert: 'scan' };
 const WHEN = { menu: 'labels.brand', scan: 'labels.brand', codex: 'labels.brand', omens: 'omens.detail', domain: 'domain.empty', detail: 'detail.page0', aspect: 'aspect.pad' };
 const SAMPLE = { 'list.on_tap': 'open' };   // a list's tap must be open (or select on Files)
 const SCAN = ['count', 'badge', 'channel', 'radar', 'spectrum'];
-const ONE = ['radar', 'list', 'para', 'map', 'chart', 'touchpad'];
+const ONE = ['radar', 'list', 'para', 'map', 'chart', 'touchpad', 'alert'];
 // Where each type's base block sits (its size and keys are newblock.js's).
 const POS = {
   text: [0, 60], value: [0, 60], picture: [0, 60], button: [0, 60], group: [0, 60], count: [0, 60], badge: [0, 60], channel: [0, 60],
-  radar: [0, 60], spectrum: [0, 60], list: [8, 52], para: [8, 60], map: [8, 52], chart: [8, 52], touchpad: [88, 84],
+  radar: [0, 60], spectrum: [0, 60], list: [8, 52], para: [8, 60], map: [8, 52], chart: [8, 52], touchpad: [88, 84], alert: [124, 52],
 };
-const BASEBLOCK = Object.fromEntries(Object.entries(NEW_BLOCK).map(([t, { w, h, ...keys }]) => [t, { rect: [...POS[t], w, h], ...keys }]));
+const BASEBLOCK = Object.fromEntries(Object.entries(NEW_BLOCK).filter(([t]) => t in POS).map(([t, { w, h, at, ...keys }]) => [t, { rect: [...POS[t], w, h], ...keys }]));
 // Load the demo theme with one block of `type` carrying `extra`; the loader's problems naming that block (or an unknown key).
 function trial(type, extra) {
   const files = baseFiles();
   const sid = HOST[type] || (SCAN.includes(type) ? 'scan' : 'menu'), p = `screens/${sid}.json`;
   const f = JSON.parse(dec.decode(files.get(p).bytes));
   if (ONE.includes(type)) f.blocks = f.blocks.filter((b) => b.type !== type);   // one per screen: swap the demo's own
-  const item = f.blocks.length;
-  f.blocks.push({ type, ...BASEBLOCK[type], ...extra });
+  // the demo's scan ends with its alert block, and nothing may follow (cover) it: a block under test goes in where the editor puts it
+  const item = insertIndex(f.blocks, type);   // the editor's own place (newblock.js insertIndex)
+  f.blocks.splice(item, 0, { type, ...BASEBLOCK[type], ...extra });
   const b = enc.encode(JSON.stringify(f));
   files.set(p, { bytes: b, size: b.length });
   const r = v2.load(files);
@@ -163,7 +165,7 @@ function trial(type, extra) {
 for (const type of TYPES) {
   test(`loader check: ${type} takes each table key (${PROPS[type].map((p) => p.key).join(' ')})`, () => {
     for (const p of PROPS[type]) {
-      const r = trial(type, { [p.key]: p.key === 'when' ? WHEN[HOST[type] || (SCAN.includes(type) ? 'scan' : 'menu')] : `${type}.${p.key}` in SAMPLE ? SAMPLE[`${type}.${p.key}`] : p.sample });
+      const r = trial(type, { [p.key]: p.key === 'when' && type !== 'alert' ? WHEN[HOST[type] || (SCAN.includes(type) ? 'scan' : 'menu')] : `${type}.${p.key}` in SAMPLE ? SAMPLE[`${type}.${p.key}`] : p.sample });
       // `when` takes a mode of its own screen's engine; scan and codex have no mode a block could name, so its answer is that refusal.
       if (p.key === 'when' && r.mine.length && (SCAN.includes(type) || type === 'list')) { assert.match(r.mine[0].reason, /needs the \w+ screen/); continue; }
       assert.deepEqual(r.mine, [], `${type}.${p.key} = ${JSON.stringify(p.sample)} was refused: ${JSON.stringify(r.mine)}`);
@@ -220,4 +222,47 @@ test('when suggestions come from the screen\'s modes (ctx.modes), each with its 
   const when = PROPS.text.find((x) => x.key === 'when');
   assert.deepEqual(sugg7('text', when, { modes: ['omens.detail'] }), ['omens.detail', '!omens.detail']);
   assert.deepEqual(sugg7('text', when, { modes: [], engine: 'omens' }), []);
+});
+
+// ---- alerts-v2, task 7: the alert block ----
+import { createEditor } from '../v2/js/editor.js';
+import { fieldsFor } from '../v2/js/panel.js';
+const RITES = ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon'];
+const blankEd = () => createEditor(new Map(Object.entries(walk(path.join(ROOT, 'docs/v2/examples/blank'))).map(([p, d]) => [p, { bytes: new Uint8Array(d), size: d.length }])), v2);
+const scanJson = (ed) => JSON.parse(dec.decode(ed.files().get('screens/scan.json').bytes));
+test('alert: the table has when, rite (theme\'s choice + six) and clip (a picture); no colour keys', () => {
+  assert.deepEqual(names(PROPS.alert), ['clip', 'rite', 'when']);
+  const rite = PROPS.alert.find((p) => p.key === 'rite'), clip = PROPS.alert.find((p) => p.key === 'clip');
+  assert.deepEqual(rite.values, RITES); assert.equal(rite.kind, 'enum');
+  assert.equal(clip.kind, 'art');
+  assert.equal(PROPS.alert.find((p) => p.key === 'when').sample, 'scan.alert.low');
+});
+test('alert: props round-trip an alert block unchanged', () => {
+  const ed = blankEd(), s = ed.result.screens.findIndex((x) => x.id === 'scan');
+  assert.equal(ed.addBlock(s, 'alert').ok, true);
+  const k = ed.blocks(s).findIndex((b) => b.label.startsWith('alert'));
+  assert.ok(k >= 0);
+  for (const rite of RITES) assert.equal(ed.setKey(s, k, 'rite', rite).ok, true, rite);
+  assert.equal(ed.setKey(s, k, 'rite', 'comet').ok, true);
+  const before = JSON.stringify(scanJson(ed));
+  const item = scanJson(ed).blocks.at(-1);
+  assert.deepEqual(item, { type: 'alert', rect: [124, 52, 340, 216], when: 'scan.alert', rite: 'comet' });
+  const f = fieldsFor('alert', item);
+  assert.deepEqual(f.map((x) => [x.key, x.value]).filter(([, v]) => v !== '' && v !== undefined).sort(), [['rite', 'comet'], ['when', 'scan.alert']]);
+  for (const x of f) if (x.value !== '') assert.equal(ed.setKey(s, k, x.key, x.value).changed, false, `${x.key} set to what it is`);
+  assert.equal(JSON.stringify(scanJson(ed)), before);
+  assert.equal(ed.setKey(s, k, 'rite', undefined).ok, true);   // theme's choice: the key goes
+  assert.equal('rite' in scanJson(ed).blocks.at(-1), false);
+});
+test('alert: the loader judges when, rite with clip, and the size floor', () => {
+  const ed = blankEd(), s = ed.result.screens.findIndex((x) => x.id === 'scan');
+  ed.addBlock(s, 'alert');
+  const k = ed.blocks(s).findIndex((b) => b.label.startsWith('alert'));
+  const low = ed.setKey(s, k, 'when', 'scan.alert.low');
+  assert.equal(low.ok, false); assert.match(low.reason, /no alert block shows at/);
+  assert.equal(ed.setKey(s, k, 'when', 'scan.alert.high').ok, false);
+  assert.equal(ed.setKey(s, k, 'clip', 'nothing.art').ok, false);
+  const small = ed.setRect(s, k, [124, 52, 100, 60]);
+  assert.equal(small.ok, false); assert.match(small.reason, /too small/);
+  assert.equal(scanJson(ed).blocks.at(-1).when, 'scan.alert');
 });

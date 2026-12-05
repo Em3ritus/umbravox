@@ -6,12 +6,15 @@ import { createTryIt } from '../v2/js/tryit.js';
 function rig(answers = []) {
   const calls = [], states = [], drawn = [];
   let t = 1000, queue = [], nextId = 1, cancelled = [], hidden = false;
+  let alertUp = false;   // the driver's alert in the sample scene (a tap on it takes it down: dismiss())
   const listeners = new Map();
   const tryit = {
     begin: (p) => { calls.push(['begin', p]); return true; },
     step: (now, down, x, y) => { calls.push(['step', now, down ? 1 : 0, x, y]); return answers.length ? answers.shift() : 'none'; },
     frame: () => new Uint16Array(4), screen: () => 2, ring: () => false, canBack: () => true,
     note: () => 'turn logging on or off',
+    alert: (level, now) => { alertUp = level >= 0; return calls.push(['alert', level, now]); },
+    alertOn: () => alertUp,
     back: () => calls.push(['back']), restart: () => calls.push(['restart']), end: () => calls.push(['end']),
   };
   const doc = {
@@ -22,7 +25,7 @@ function rig(answers = []) {
   const caf = (id) => { cancelled.push(id); queue = queue.filter(([i]) => i !== id); };
   const tick = () => { t += 16; const q = queue; queue = []; for (const [, cb] of q) cb(t); };
   const ti = createTryIt({ tryit, draw: (f) => drawn.push(f), onState: (s) => states.push(s), raf, caf, now: () => t, doc });
-  return { ti, calls, states, drawn, tick, cancelled, listeners, hide: () => { hidden = true; listeners.get('visibilitychange')(); } };
+  return { ti, calls, states, drawn, tick, cancelled, listeners, hide: () => { hidden = true; listeners.get('visibilitychange')(); }, dismiss: () => { alertUp = false; } };
 }
 const steps = (r) => r.calls.filter((c) => c[0] === 'step');
 
@@ -142,4 +145,35 @@ test('changes_are_drawn_at_once', () => {
   const base = r.drawn.length;
   r.tick(); r.tick(); r.tick(); r.tick();
   assert.ok(r.drawn.length - base >= 2, 'moved and device results draw on their tick');
+});
+
+// ---- alerts-v2, task 7: the fire-alert control ----
+test('fire_alert_reaches_the_driver_and_the_state', () => {
+  const r = rig(), rr = rig();
+  rr.ti.start(0);
+  assert.equal(rr.ti.alert('high'), true, 'a running try takes it');
+  assert.equal(rr.states.at(-1).alert, 'high');
+  rr.ti.alert('off');
+  assert.equal(rr.states.at(-1).alert, 'off');
+  assert.equal(r.ti.alert('low'), false, 'nothing runs: nothing to fire');
+});
+test('fire_alert_levels_and_restart', () => {
+  const r = rig();
+  r.ti.start(0);
+  for (const [name, n] of [['low', 0], ['med', 1], ['high', 2], ['off', -1]]) {
+    r.ti.alert(name);
+    assert.deepEqual(r.calls.filter((c) => c[0] === 'alert').at(-1), ['alert', n, r.calls.filter((c) => c[0] === 'alert').at(-1)[2]], name);
+  }
+  r.ti.alert('med'); r.ti.restart();
+  assert.equal(r.states.at(-1).alert, 'off', 'a restart puts the sample scene back');
+  assert.equal(r.ti.alert('nonsense'), false);
+});
+test('tap_dismissed_alert_turns_the_control_off', () => {
+  const r = rig(['none', 'none']);
+  r.ti.start(0);
+  r.ti.alert('high'); r.tick();
+  assert.equal(r.states.at(-1).alert, 'high', 'still up before the tap');
+  r.ti.pointer('down', 240, 160); r.dismiss(); r.tick();   // the driver took the alert down on that tap
+  assert.equal(r.states.at(-1).alert, 'off', 'the fire-alert control follows the dismissed alert');
+  assert.equal(r.states.at(-1).note, '', 'no board-only note');
 });

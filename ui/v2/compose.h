@@ -1,7 +1,7 @@
 // compose.h -- one strip of a 2.0 screen: the screen's bg, its blocks in file order, then the escape ring.
 //
 // Every screen is drawn whole from its blocks (stage 6c: the classic block is retired). In the v1-chrome fallback (the
-// Scan alert takeover is shown, or a v1 layout pack is active) today's screen is drawn by v1 and over() adds only the
+// Scan alert takeover is shown on a Scan screen with no alert block, or a v1 layout pack is active) today's screen is drawn by v1 and over() adds only the
 // ring, so an alert is never covered.
 #pragma once
 #include <stdio.h>
@@ -17,7 +17,9 @@
 
 namespace v2draw {
 
-inline bool v1ChromeFor(bool alertShown, bool v1Layout) { return alertShown || v1Layout; }
+// The v1-chrome fallback: a v1 layout pack is active, or an alert shows on a Scan screen with no alert block of its own
+// (2.0 alerts, spec loader rule 3). A Scan screen with an alert block draws the alert itself (its scan.alert modes).
+inline bool v1ChromeFor(bool alertShown, bool alertBlocks, bool v1Layout) { return (alertShown && !alertBlocks) || v1Layout; }
 
 // tmpl with its first "{}" replaced by value, at most cap-1 chars.
 inline void applyTemplate(const char* tmpl, const char* value, char* out, size_t cap) {
@@ -93,9 +95,19 @@ inline void compose(scanr::S& s, const v2theme::Theme& t, int screen, const Bloc
                     const Assets& a, const Ring& ring) {
     scanr::resetText();
     const v2theme::Screen& sc = t.screens[screen];
-    scanr::box(s, s.lo, s.y0, s.hi - s.lo, s.h, colour(sc.bg, pal::VOID));
     const uint64_t modes = modeBits(d);   // once per strip, not per block
-    for (int i = 0; i < sc.n; ++i) {
+    // 2.0 alerts: a shown alert block fills its whole rect (drawAlertTakeover's opaque fill first), so in a strip or
+    // region it covers, the bg and every block before it are never seen: start at the last such block (the built-in's
+    // HIGH alert does not pay for the bars under it).
+    int from = -1;
+    if (d.sc.scan)
+        for (int i = sc.n - 1; i >= 0 && from < 0; --i) {
+            const v2theme::Block& b = t.blocks[sc.first + i];
+            if (b.type == v2theme::B_ALERT && b.r.x <= s.lo && b.r.x + b.r.w >= s.hi && b.r.y <= s.y0 && b.r.y + b.r.h >= s.y0 + s.h &&
+                shownUnder(t, sc.first + i, modes)) from = i;
+        }
+    if (from < 0) scanr::box(s, s.lo, s.y0, s.hi - s.lo, s.h, colour(sc.bg, pal::VOID));
+    for (int i = from < 0 ? 0 : from; i < sc.n; ++i) {
         const int bi = sc.first + i;
         const v2theme::Rect16& r = t.blocks[bi].r;
         if (r.y >= s.y0 + s.h || r.y + r.h <= s.y0 || r.x >= s.hi || r.x + r.w <= s.lo) continue;

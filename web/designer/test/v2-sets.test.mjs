@@ -256,3 +256,29 @@ test('a cell edit on a list inside a set goes to the set file', () => {
   assert.equal(ed.undo(), true);
   assert.equal(JSON.parse(text(ed, 'sets/lst.json')).blocks[0].rows[0].skip_first, undefined);
 });
+
+// ---- final review Minor 1: includeSet puts the include before the alert block, as addBlock does ----
+for (const [name, rel] of [['built-in', 'ui/v2/builtin'], ['blocks-demo', 'docs/v2/examples/blocks-demo']]) {
+  test(`${name} Scan (alert block present): includeSet goes before the alert and is accepted`, () => {
+    const ed = createEditor(entries(path.join(ROOT, rel)), v2), scan = idx(ed, 'scan');
+    if (name === 'built-in') {   // its bars set holds the screen's one on_hold, so a second copy is refused for that: a hold-free set
+      const th = idx(ed, 'themes'), k = ed.blocks(th).findIndex((b) => b.item === 0 && b.child < 0);
+      const m = ed.makeSet(th, [k], 'tiny');
+      assert.equal(m.ok, true, m.reason);
+    }
+    const ids = name === 'built-in' ? ['tiny'] : ed.setIds();
+    assert.ok(ids.length > 0, 'the theme has a set');
+    const holdsAlert = (b) => b && (b.type === 'alert' || (b.type === 'group' && (b.blocks || []).some((c) => c && c.type === 'alert')));
+    const items = () => JSON.parse(text(ed, 'screens/scan.json')).blocks;
+    assert.ok(items().findIndex(holdsAlert) >= 0, 'its Scan holds an alert block');
+    const before = snap(ed), n = items().length;
+    const r = ed.includeSet(scan, ids[0]);
+    assert.equal(r.ok, true, r.reason);
+    const after = items();
+    assert.equal(after.length, n + 1);
+    const inc = after.map((b, i) => (b.include === ids[0] ? i : -1)).filter((i) => i >= 0);
+    assert.ok(inc.at(-1) < after.findIndex(holdsAlert), `the new include (item ${inc.at(-1)}) is before the first item that holds an alert (${after.findIndex(holdsAlert)})`);
+    assert.equal(ed.undo(), true);
+    assert.deepEqual([...snap(ed)], [...before]);
+  });
+}

@@ -114,12 +114,29 @@ inline void pentagramTrace(Rc& r, int cx, int cy, int rad, uint16_t col, int p, 
 struct Beat { bool hi; int flare, trace, charMs; };
 inline Beat beatFor(bool hi) { return hi ? Beat{true, 200, 700, 80} : Beat{false, 90, 300, 55}; }
 
+// Where alertText puts the words in a rect of height H at Y, given the name's and the detail lines' line heights: the
+// name's top (ny), the eye's centre and scale, the first detail line's top (y1) and the step between detail lines. One
+// source for the drawing and the alert block's floor (alertWordsMin). The name's scale is at most alertNameScaleMax and
+// leaves alertNameMargin px of the width free; each detail line leaves kAlertDetailMargin.
+struct AlertWords { int ny, eyeY, eyeSc, y1, step; };
+inline AlertWords alertWords(int Y, int H, int nameLH, int detailLH, bool hi) {
+    const int ny = Y + (hi ? H * 13 / 100 : H * 17 / 100);     // HIGH: the name rides the top, the details ride the bottom, the rite owns the middle
+    const int step = detailLH + 5;
+    return {ny, ny - (hi ? 18 : 12), hi ? 4 : 2, hi ? Y + H - 14 - detailLH - 2 * step : ny + nameLH + 8, step};
+}
+inline int alertNameMargin(bool hi) { return hi ? 40 : 24; }
+inline int alertNameScaleMax(bool hi) { return hi ? 6 : 3; }
+constexpr int kAlertDetailMargin = 16;
+inline const char* alertConfWord(uint8_t conf) { return conf == ui::CONF_HIGH ? "HIGH" : conf == ui::CONF_MED ? "MED" : "LOW"; }
+
 // Threat name resolving out of runes, then the supporting detail, shared by every rite.
 inline void alertText(Rc& r, const AlertScene& a, uint16_t edge, int age, const Beat& b) {
     const int cx = r.X + r.W / 2;
-    const int ns = fitScale(a.label, r.W - (b.hi ? 40 : 24), b.hi ? 6 : 3);
-    const int ny = r.Y + (b.hi ? r.H * 13 / 100 : r.H * 17 / 100);     // HIGH: the name rides the top, the details ride the bottom, the rite owns the middle
-    arune(r, 0, cx, ny - (b.hi ? 18 : 12), b.hi ? 4 : 2, edge);                      // the eye
+    const int ns = fitScale(a.label, r.W - alertNameMargin(b.hi), alertNameScaleMax(b.hi));
+    const int ds = activeFont() ? 1 : 2;   // a card font draws the details at its own size
+    const AlertWords w = alertWords(r.Y, r.H, scanr::lineH(ns), scanr::lineH(ds), b.hi);
+    const int ny = w.ny;
+    arune(r, 0, cx, w.eyeY, w.eyeSc, edge);                      // the eye
     int n = 0; while (a.label[n]) n++;
     const int startX = cx - scanr::textW(a.label, ns) / 2, settle = b.trace;
     int gx = startX;
@@ -128,15 +145,35 @@ inline void alertText(Rc& r, const AlertScene& a, uint16_t edge, int age, const 
         if (age >= lockAt) { const char ch[2] = { a.label[i], 0 }; if (ny + scanr::lineH(ns) > r.s.y0 && ny < r.s.y0 + r.s.h) txt(r.s, gx, ny, ch, ns, pal::BRIGHT); }
         else arune(r, int(anoise(uint32_t(age / 70), uint32_t(i)) % 16), gx + scanr::glyphW(a.label[i], ns) / 2, ny + scanr::lineH(ns) / 2, std::max(1, ns / 2), edge);
     }
-    const int ds = activeFont() ? 1 : 2, tail = settle + n * b.charMs, step = scanr::lineH(ds) + 5;   // a card font draws the details at its own size
-    const int y1 = b.hi ? r.Y + r.H - 14 - scanr::lineH(ds) - 2 * step : ny + scanr::lineH(ns) + 8;
+    const int tail = settle + n * b.charMs, step = w.step, y1 = w.y1;
     // The detail lines fit the card at no more than ds (a card's scale sizes the label only), so they keep `step` apart
     // and stay inside the card on the narrow CYD hero too.
-    auto fit = [&](const char* t) { return std::min(ds, fitScale(t, r.W - 16, ds)); };
-    const char* confW = a.conf == ui::CONF_HIGH ? "HIGH" : a.conf == ui::CONF_MED ? "MED" : "LOW";
+    auto fit = [&](const char* t) { return std::min(ds, fitScale(t, r.W - kAlertDetailMargin, ds)); };
+    const char* confW = alertConfWord(a.conf);
     if (age > tail)       centered(r.s, cx, y1, a.why, fit(a.why), pal::DIM);
     if (age > tail + 80 && a.name[0]) centered(r.s, cx, y1 + step, a.name, fit(a.name), pal::TEXT);
     if (age > tail + 160) centered(r.s, cx, y1 + 2 * step, confW, fit(confW), edge);
+}
+
+// The smallest rect the words fit in with the built-in 5x7, in the LOW/MED layout or (hi) the HIGH one
+// (v2theme::alertMinSize: the v2 alert block's floor; ruling R3 picks hi for a block that can show at HIGH): the eye, the
+// longest threat name at scale 2 (ui::threatName), and the three detail lines at the scale fit() keeps them at when the text
+// is long (1 for the longest why and device name the scene can hold, 2 for the confidence word). Height: the eye's top
+// inside, the name (at its largest scale: the most room it can take) above the first detail line, the last one's bottom inside.
+inline void alertWordsMin(int& w, int& h, bool hi) {
+    int name = 0;
+    for (int t = ui::TH_NONE + 1; t < ui::TH_COUNT; ++t) name = std::max(name, Font::width(ui::threatName((uint8_t)t), 2));
+    char why[sizeof(AlertScene::why)], dev[sizeof(AlertScene::name)];   // the longest the scene can hold (any glyph: the 5x7 is fixed width)
+    memset(why, 'W', sizeof why - 1); why[sizeof why - 1] = 0;
+    memset(dev, 'W', sizeof dev - 1); dev[sizeof dev - 1] = 0;
+    w = std::max({name + alertNameMargin(hi), Font::width(why, 1) + kAlertDetailMargin, Font::width(dev, 1) + kAlertDetailMargin,
+                  Font::width(alertConfWord(ui::CONF_HIGH), 2) + kAlertDetailMargin, Font::width(alertConfWord(ui::CONF_MED), 2) + kAlertDetailMargin,
+                  Font::width(alertConfWord(ui::CONF_LOW), 2) + kAlertDetailMargin});
+    const int nameLH = Font::H * alertNameScaleMax(hi), detailLH = Font::H * 2;
+    for (h = 1; h < 1000; ++h) {   // (bounded: a formula change that never fits shows as an absurd floor, not a hang)
+        const AlertWords k = alertWords(0, h, nameLH, detailLH, hi);
+        if (k.eyeY - ui::RUNE_S * k.eyeSc / 2 >= 0 && k.ny + nameLH <= k.y1 && k.y1 + 2 * k.step + detailLH <= h) return;
+    }
 }
 
 inline void riteMotif(Rc& r, uint8_t theme, uint16_t edge, int mx, int my, int rm, int opacity) {
@@ -314,16 +351,19 @@ inline uieng::Rect alertClipRect(const artpack::Art& a, const uieng::Rect& card,
     return {x, y, a.w, a.h};
 }
 // The rectangles that can still change once the alert has settled: the rite square (or the card's picture) and four
-// border bands. W (0 = unknown) finds the card's picture.
-inline int alertRegions(const uieng::Rect& area, const AlertScene& a, uint8_t theme, uieng::Rect* out, int cap, int W = 0) {
+// border bands. W (0 = unknown) finds the card's picture (only when the rite is the theme's); pic (a block's own picture) replaces it; riteOverride (a Rite, -1 = the
+// theme's choice) is an alert block's own rite, as drawAlertTakeover takes it.
+inline int alertRegions(const uieng::Rect& area, const AlertScene& a, uint8_t theme, uieng::Rect* out, int cap, int W = 0, int riteOverride = -1, const artpack::Art* pic = nullptr) {
     if (cap < 5) { out[0] = area; return 1; }
     const bool hi = alertLevel(a) == 2; const AlertGeom g = alertGeom(area, hi);
-    const artpack::Art* clipArt = W ? alertClip(W, a.conf, area) : nullptr;
-    const int band = riteFor(theme, a.style) == RITE_WARD ? (hi ? 20 : 14) : 6;     // only the ward walks runes along the border; the rest draw a thin frame
+    const artpack::Art* clipArt = pic ? pic : W && riteOverride < 0 ? alertClip(W, a.conf, area) : nullptr;   // as drawAlertTakeover's pic
+    const int band = (riteOverride >= 0 ? riteOverride == RITE_WARD : riteFor(theme, a.style) == RITE_WARD) ? (hi ? 20 : 14) : 6;     // only the ward walks runes along the border; the rest draw a thin frame
     auto clip = [&](int x, int y, int w, int h) { const int x0 = std::max(x, area.x), y0 = std::max(y, area.y), x1 = std::min(x + w, area.x + area.w), y1 = std::min(y + h, area.y + area.h);
         return (x1 > x0 && y1 > y0) ? uieng::Rect{ x0, y0, x1 - x0, y1 - y0 } : uieng::Rect{ 0, 0, 0, 0 }; };
     int n = 0; uieng::Rect r;
-    r = clipArt ? alertClipRect(*clipArt, area, hi) : clip(g.mx - g.R - 3, g.my - g.R - 3, 2 * g.R + 7, 2 * g.R + 7); if (r.w) out[n++] = r;
+    if (clipArt) { const uieng::Rect q = alertClipRect(*clipArt, area, hi); r = clip(q.x, q.y, q.w, q.h); }   // (inside the card already for v1's picture)
+    else r = clip(g.mx - g.R - 3, g.my - g.R - 3, 2 * g.R + 7, 2 * g.R + 7);
+    if (r.w) out[n++] = r;
     r = clip(area.x, area.y, area.w, band);                              if (r.w) out[n++] = r;
     r = clip(area.x, area.y + area.h - band, area.w, band);              if (r.w) out[n++] = r;
     r = clip(area.x, area.y + band, band, area.h - 2 * band);            if (r.w) out[n++] = r;
@@ -338,8 +378,10 @@ inline uint16_t alertEdge(uint8_t conf) {
                                  : ui::safeEdge(pal::WITCH, ui::SAFE_LOW, pal::VOID, pal::PANEL);
 }
 
-// Overlay the takeover rectangle `area` onto the strip.
-inline void drawAlertTakeover(S& s, const ScanScene& sc, const uieng::Rect& area) {
+// Overlay the takeover rectangle `area` onto the strip. riteOverride (a Rite value; -1 = the theme's choice, riteFor) and
+// clip (a picture played in place of the rite, at alertClipRect's placement; null = the v1 card's, if any) are an alert
+// block's (2.0 alerts); with neither the takeover is today's.
+inline void drawAlertTakeover(S& s, const ScanScene& sc, const uieng::Rect& area, int riteOverride = -1, const artpack::Art* clip = nullptr) {
     const AlertScene& a = sc.alert;
     if (area.y >= s.y0 + s.h || area.y + area.h <= s.y0) return;
     const bool hi = alertLevel(a) == 2; const Beat b = beatFor(hi); const int age = a.age;
@@ -348,10 +390,11 @@ inline void drawAlertTakeover(S& s, const ScanScene& sc, const uieng::Rect& area
     const AlertGeom gm = alertGeom(area, hi); const int mx = gm.mx, my = gm.my, R = gm.R;
     const bool strobe = hi && age < 360 && ((age / 60) & 1) == 0;
     afill(r, area.x, area.y, area.w, area.h, strobe ? ui::Canvas::mix(pal::VOID, edge, 1, 4) : pal::VOID);
-    if (const artpack::Art* pic = alertClip(s.W, a.conf, area)) {     // the theme's picture plays instead of the rite
+    const artpack::Art* pic = clip ? clip : riteOverride < 0 ? alertClip(s.W, a.conf, area) : nullptr;
+    if (pic) {                                                         // the theme's picture plays instead of the rite
         const uieng::Rect pr = alertClipRect(*pic, area, hi);
         artInto(s, *pic, pr.x, pr.y, decorFrame(*pic, (uint32_t)age, s.W));
-    } else switch (riteFor(sc.theme, a.style)) {
+    } else switch (riteOverride >= 0 ? (Rite)riteOverride : riteFor(sc.theme, a.style)) {
         case RITE_SUMMON: riteSummon(r, sc, edge, age, b, mx, my, R); break;
         case RITE_SUPERNOVA: riteSupernova(r, sc, edge, age, b, mx, my, R); break;
         case RITE_VORTEX: riteVortex(r, sc, edge, age, b, mx, my, R); break;

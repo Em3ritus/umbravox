@@ -249,6 +249,35 @@ int main() {
         expect(ok == 5, "mode_sample_differs: 5 modes off in demo(0), on after withMode (" + std::to_string(ok) + ")");
     }
 
+    // Check 7 (alerts-v2): a Scan screen with no alert block previews a fired alert as the board draws it, today's whole
+    // Scan with v1's takeover (the v1-chrome fallback, spec loader rule 3), not the plain screen.
+    {
+        static Theme noAlert;
+        static char naScratch[v2lim::MAX_SCREEN_FILE];
+        v2min::Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"NOALERT\",\"author\":\"Em3ritus\",\"start\":\"scan\",\"screens\":[" + v2min::ids() + "]}");
+        char why[96] = {0};
+        const bool loaded = v2theme::load(v2theme::Source{&v2min::readMem, &f, nullptr}, noAlert, naScratch, sizeof naScratch, why, sizeof why);
+        expect(loaded, std::string("view_alert_fallback: the minimal theme loads ") + why);
+        if (loaded) {
+            const int sc = noAlert.screenFor(C_SCAN);
+            for (v2data::Mode m : {v2data::M_SCAN_ALERT_HIGH, v2data::M_SCAN_ALERT_LOW}) {
+                const std::string L = m == v2data::M_SCAN_ALERT_HIGH ? " (HIGH)" : " (LOW)";
+                std::unique_ptr<v2sample::Set> p(new v2sample::Set(v2sample::demo(0)));
+                v2view::draw(noAlert, builtin, sc, *p, a.data());
+                v2sample::withMode(*p, m);
+                v2view::draw(noAlert, builtin, sc, *p, b.data());
+                std::vector<uint16_t> v1((size_t)W * H), strip((size_t)W * 16);
+                for (int y = 0; y < H; y += 16) {
+                    scanr::S s(strip.data(), W, y, 16);
+                    scanr::composeStrip(s, W, H, p->scan);
+                    memcpy(v1.data() + (size_t)y * W, strip.data(), strip.size() * 2);
+                }
+                expect(a != b, "view_alert_fallback: the alert changes the preview" + L);
+                expect(b == v1, "view_alert_fallback: the preview is v1's alert frame of the same scene" + L);
+            }
+        }
+    }
+
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

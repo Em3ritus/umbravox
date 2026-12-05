@@ -17,6 +17,8 @@
 // history (v1's detr::drawChart) in its rect, on the detail engine screen only; a value's "clip"; the "band" ink.
 // Stage 6c: the loader refuses the retired "classic" block; each screen is an engine screen (ScreenKind, in
 // uinav::Screen order; ui/v2/runner.h asserts the match) or a plain block screen.
+// 2.0 alerts: alert draws the alert takeover in its rect, on the scan engine screen only, while its "when" (one of the four
+// scan.alert modes) is on; "rite" or "clip" (a listed picture), not both.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -48,7 +50,15 @@ enum BlockType : uint8_t { B_NONE,
                            B_PARA,                                              // stage 4b: a para source's lines, paged
                            B_MAP,                                               // stage 5: Domain's map (domain screen only)
                            B_CHART,                                             // stage 6a: Detail's chart (detail screen only)
-                           B_TOUCHPAD };                                        // stage 6b: Aspect's touch-test pad (aspect screen only)
+                           B_TOUCHPAD,                                          // stage 6b: Aspect's touch-test pad (aspect screen only)
+                           B_ALERT };                                           // 2.0 alerts: the alert takeover (scan screen only)
+// An alert block's rite when the theme names none: today's choice (the Aspect theme and its alert style, scanr::riteFor).
+// Any other value is a scanr::Rite (ui/scan_alert.h; this header does not include it).
+constexpr uint8_t kRiteTheme = 0xFF;
+// The smallest rect an alert block may have: what the words need (the eye, the threat name, three detail lines) in the
+// LOW/MED layout, or with high the HIGH layout (a block whose when can be on at HIGH: scan.alert, scan.alert.high; ruling
+// R3), from the drawing's own metrics (scanr::alertWordsMin in ui/scan_alert.h). Defined in loader.cpp.
+void alertMinSize(int& w, int& h, bool high);
 
 struct Rect16 { int16_t x, y, w, h; };
 // kind 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef), 3 mix (stage 4: "mix:a,b,n/d" = Canvas::mix of two
@@ -111,6 +121,8 @@ struct Block {
     uint16_t firstCell;
     uint8_t mode;                                    // stage 4b: v2data::Mode ("when"); v2data::M_NONE (0) = always shown
     bool modeNot;                                    // "!": shown while the mode is off
+    // 2.0 alerts: an alert block's rite (kRiteTheme, else a scanr::Rite value); its clip is art (the picture index, 0xFF none).
+    uint8_t rite;
 };
 // One cell of a list's row template, placed relative to the row. field / when: an index into the list source's fields
 // (v2data::fieldName), 0xFF none. when: drawn only when that field reads non-empty / true (whenNot: empty / false).
@@ -145,6 +157,10 @@ struct Theme {
     }
     const char* str(uint16_t i) const { return i < nStrings ? strings + i : ""; }
 };
+
+// 2.0 alerts: screen `screen` holds an alert block (its groups' children included). A Scan screen without one keeps
+// today's v1 takeover (spec loader rule 3); false for an out-of-range screen.
+bool screenHasAlert(const Theme& t, int screen);
 
 // A colour: a v1 role name ("void" ... "red", themepack::ROLE_KEYS), "#rrggbb" or "mix:<role>,<role>,<n>/<d>"
 // (1 <= n < d <= 8). "band" (a cell's, or a block's ink) is read by the loader, not here.

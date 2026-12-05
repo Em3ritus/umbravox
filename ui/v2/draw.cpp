@@ -365,6 +365,11 @@ bool modeOn(Mode m, const Ctx& d) {
     case M_ATTUNE_C0_LIVE: case M_ATTUNE_C1_LIVE: case M_ATTUNE_C2_LIVE: case M_ATTUNE_C3_LIVE: return attuneMode(m, d);
     case M_ASPECT_CARDS: case M_ASPECT_EDITOR: case M_ASPECT_PAD: case M_ASPECT_C0_ENABLED: case M_ASPECT_C1_ENABLED: case M_ASPECT_C2_ENABLED:
     case M_ASPECT_C3_ENABLED: case M_ASPECT_C0_TAP: case M_ASPECT_C1_TAP: case M_ASPECT_C2_TAP: case M_ASPECT_C3_TAP: return aspectMode(m, d);
+    // The alert gate (a dismissed alert) is already folded into the scene by uiproj::scan(..., showAlert): no gate here.
+    case M_SCAN_ALERT: return d.sc.scan && d.sc.scan->alert.active;
+    case M_SCAN_ALERT_LOW: return d.sc.scan && d.sc.scan->alert.active && d.sc.scan->alert.conf == ui::CONF_LOW;
+    case M_SCAN_ALERT_MED: return d.sc.scan && d.sc.scan->alert.active && d.sc.scan->alert.conf == ui::CONF_MED;
+    case M_SCAN_ALERT_HIGH: return d.sc.scan && d.sc.scan->alert.active && d.sc.scan->alert.conf == ui::CONF_HIGH;
     default: return false;
     }
 }
@@ -722,6 +727,14 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
     const Block& b = t.blocks[bi];
     if (b.type == B_NONE) return;   // never loaded (the retired classic slot): nothing to draw
     if (!shownUnder(t, bi, modes)) return;
+    if (b.type == B_ALERT) {   // 2.0 alerts: v1's takeover in the block's rect, clipped to it; its rite (kRiteTheme: the theme's) or its clip
+        if (!d.sc.scan) return;
+        S s = clipTo(s0, b.r);
+        if (s.h <= 0 || s.hi <= s.lo) return;
+        const artpack::Art* clip = b.art < v2lim::MAX_ART_FILES ? a.art[b.art] : nullptr;
+        scanr::drawAlertTakeover(s, *d.sc.scan, urect(b.r), b.rite == kRiteTheme ? -1 : (int)b.rite, clip);
+        return;
+    }
     if (b.type == B_LIST) {
         v2listdraw::list(s0, t, b, d, b.frame.art < v2lim::MAX_ART_FILES ? a.art[b.frame.art] : nullptr);
         return;

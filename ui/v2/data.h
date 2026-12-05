@@ -117,7 +117,8 @@ enum Mode : uint8_t { M_NONE, M_OMENS_DETAIL, M_FILES_CONFIRM,
                       M_ATTUNE_C0_LIVE, M_ATTUNE_C1_LIVE, M_ATTUNE_C2_LIVE, M_ATTUNE_C3_LIVE,
                       M_ASPECT_CARDS, M_ASPECT_EDITOR, M_ASPECT_PAD,
                       M_ASPECT_C0_ENABLED, M_ASPECT_C1_ENABLED, M_ASPECT_C2_ENABLED, M_ASPECT_C3_ENABLED,
-                      M_ASPECT_C0_TAP, M_ASPECT_C1_TAP, M_ASPECT_C2_TAP, M_ASPECT_C3_TAP, M_N };
+                      M_ASPECT_C0_TAP, M_ASPECT_C1_TAP, M_ASPECT_C2_TAP, M_ASPECT_C3_TAP,
+                      M_SCAN_ALERT, M_SCAN_ALERT_LOW, M_SCAN_ALERT_MED, M_SCAN_ALERT_HIGH, M_N };
 static_assert(M_N <= 64, "the runner's mode mask (modeBits) is 64 bits");
 inline const char* modeName(Mode m) {
     static const char* const k[M_N] = {"", "omens.detail", "files.confirm",
@@ -132,7 +133,8 @@ inline const char* modeName(Mode m) {
                                        "attune.card0.live", "attune.card1.live", "attune.card2.live", "attune.card3.live",
                                        "aspect.cards", "aspect.editor", "aspect.pad",
                                        "aspect.card0.enabled", "aspect.card1.enabled", "aspect.card2.enabled", "aspect.card3.enabled",
-                                       "aspect.card0.tap", "aspect.card1.tap", "aspect.card2.tap", "aspect.card3.tap"};
+                                       "aspect.card0.tap", "aspect.card1.tap", "aspect.card2.tap", "aspect.card3.tap",
+                                       "scan.alert", "scan.alert.low", "scan.alert.med", "scan.alert.high"};
     return m < M_N ? k[m] : "";
 }
 inline bool modeFrom(const char* name, Mode& out) {
@@ -149,6 +151,7 @@ inline v2theme::ScreenKind engineOf(Mode m) {
     if (m >= M_DETAIL_GONE && m <= M_DETAIL_CLIENT1) return v2theme::C_DETAIL;
     if (m >= M_ATTUNE_CARDS && m <= M_ATTUNE_C3_LIVE) return v2theme::C_ATTUNE;
     if (m >= M_ASPECT_CARDS && m <= M_ASPECT_C3_TAP) return v2theme::C_ASPECT;
+    if (m >= M_SCAN_ALERT && m <= M_SCAN_ALERT_HIGH) return v2theme::C_SCAN;
     return v2theme::C_N;
 }
 // The exclusive view a mode lives in (plan decision 4): a view mode is its own view; a mode that can be on only inside a

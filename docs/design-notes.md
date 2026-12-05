@@ -815,6 +815,14 @@ simulator. Settings are clamped as the device clamps them, so `--theme 0
 Always check `--scale 2` before believing a layout. Everything is legible at
 4x; the panel is not 4x.
 
+## Alerts in 2.0
+
+In 2.0 a theme owns the Scan alert: four scan modes (`scan.alert`, `.low`, `.med`, `.high`) say when it shows, and the
+`alert` block draws the takeover in its own rect (`docs/v2/format.md`, "The alert block"). A Scan screen with no alert
+block keeps the v1 takeover. The built-in theme's alert block sits at the hero rect, so it matches v1; the one known
+difference is in the UMBRAVOX palette, where the first ~5 ms of a LOW/MED alert differ from v1 by a few pixels just
+outside the hero, because v1 lets the opening frames spill past its card and the block clips to its rect.
+
 ## Speed meter (plan 5c)
 
 The engine builds draw SCAN in bounded 16-row slices and only what changed: the engine's dirty regions on wide

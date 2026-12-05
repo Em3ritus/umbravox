@@ -130,8 +130,8 @@ def generate(out):
     _write(out, "cal-empty", m, s, sets)
     scan = dict(screens["scan"])
     scan["blocks"] = list(scan["blocks"]) + [
-        {"type": "value", "rect": [190, 60 + 30 * i, 200, 24], "source": src, "scale": 2, "ink": "bright"}
-        for i, src in enumerate(STANDIN_SOURCES)]
+        {"type": "value", "rect": [190, 60 + 30 * i, 200, 24], "source": src, "scale": 2, "ink": "bright", "when": "!scan.alert"}
+        for i, src in enumerate(STANDIN_SOURCES)]   # hidden while an alert shows: they would cover the built-in's alert blocks
     m = copy.deepcopy(manifest)          # the whole built-in theme (chrome, every screen) plus the six values
     m["name"] = "STANDIN"
     s = dict(screens)

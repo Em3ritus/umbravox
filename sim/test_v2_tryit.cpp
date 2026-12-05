@@ -4,6 +4,7 @@
 #include "../ui/v2/tryit.h"
 #include "../ui/v2/builtin.h"
 #include "v2_frames.h"
+#include "v2_min_fixture.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -377,6 +378,90 @@ static void example_theme_walks() {
     expect(all && tried >= 10, "example_theme_walks: every go: block of blocks-demo reaches its target (" + std::to_string(tried) + " taps)");
 }
 
+// alerts-v2 task 7: the designer's fire-alert control. A fired alert switches the scan alert modes on in the sample scene
+// (HIGH replaces the screen), grows older with the clock (the rite animates), and an out-of-range level turns it off.
+static void fire_alert_switches_modes() {
+    printf("fire alert\n");
+    Driver d;
+    d.begin(&B, &B, nullptr, pal::TH_UMBRAVOX);
+    expect(d.screen() == B.start, "starts on the start screen");
+    d.step(1000, false, -1, -1);
+    const std::vector<uint16_t> calm(d.frame(), d.frame() + 480 * 320);
+    d.fireAlert(2, 1000);
+    d.step(1100, false, -1, -1);
+    const std::vector<uint16_t> young(d.frame(), d.frame() + 480 * 320);
+    d.step(6000, false, -1, -1);
+    const std::vector<uint16_t> old(d.frame(), d.frame() + 480 * 320);
+    expect(young != calm, "a HIGH alert changes the frame");
+    expect(old != young, "the rite animates as the alert ages");
+    d.fireAlert(-1, 6100);
+    d.step(6200, false, -1, -1);
+    expect(std::vector<uint16_t>(d.frame(), d.frame() + 480 * 320) != old, "off takes the alert down");
+    d.fireAlert(0, 6300);
+    d.step(6400, false, -1, -1);
+    const std::vector<uint16_t> low(d.frame(), d.frame() + 480 * 320);
+    d.fireAlert(2, 6300);
+    d.step(6400, false, -1, -1);
+    expect(low != std::vector<uint16_t>(d.frame(), d.frame() + 480 * 320), "LOW and HIGH differ");
+    d.restart();
+    d.step(7000, false, -1, -1);
+    expect(d.frame()[0] == calm[0], "a restart puts the calm scene back");
+}
+
+static void tap_dismisses_alert() {
+    printf("tap dismisses alert\n");
+    Rig r;
+    r.d->step(r.now, false, -1, -1);
+    r.d->fireAlert(2, r.now);
+    r.now += 3000;
+    r.d->step(r.now, false, -1, -1);
+    r.now += 100;
+    const std::vector<uint16_t> up(r.d->frame(), r.d->frame() + 480 * 320);
+    expect(r.d->alertOn(), "tap_dismisses_alert: a fired HIGH alert is on");
+    const Result res = r.tap(240, 160);
+    r.d->step(r.now, false, -1, -1);
+    expect(!r.d->alertOn(), "tap_dismisses_alert: a tap on the alert takes it down (as the board's alert gate)");
+    expect(res != v2try::R_DEVICE, "tap_dismisses_alert: not announced as a board-only action");
+    expect(r.d->screen() == B.start, "tap_dismisses_alert: the screen stays");
+    Rig calm;   // the same steps with no alert fired
+    calm.d->step(calm.now, false, -1, -1);
+    calm.now += 3000;
+    calm.d->step(calm.now, false, -1, -1);
+    calm.now += 100;
+    calm.tap(240, 160);
+    calm.d->step(calm.now, false, -1, -1);
+    (void)up;
+    expect(!memcmp(r.d->frame(), calm.d->frame(), 480 * 320 * 2), "tap_dismisses_alert: the frame is the calm scene's");
+}
+
+// Check 7: a Scan screen with no alert block shows a fired alert as the board does, with v1's takeover (the fallback,
+// spec loader rule 3), and a tap on it dismisses it there too.
+static v2theme::Theme NOALERT;
+static void no_block_falls_back_to_v1() {
+    printf("no alert block: v1 takeover\n");
+    v2min::Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"NOALERT\",\"author\":\"Em3ritus\",\"start\":\"scan\",\"screens\":[" + v2min::ids() + "]}");
+    static std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
+    char why[96] = {0};
+    if (!v2theme::load(v2theme::Source{&v2min::readMem, &f, nullptr}, NOALERT, scratch.data(), scratch.size(), why, sizeof why)) {
+        expect(false, std::string("no_block_falls_back_to_v1: the minimal theme loads: ") + why); return;
+    }
+    expect(!v2theme::screenHasAlert(NOALERT, NOALERT.screenFor(v2theme::C_SCAN)), "no_block_falls_back_to_v1: its Scan has no alert block");
+    for (int level : {2, 0}) {
+        const std::string L = level == 2 ? " (HIGH)" : " (LOW)";
+        Rig r(&NOALERT), calm(&NOALERT);
+        for (Rig* x : {&r, &calm}) x->d->step(x->now, false, -1, -1);
+        r.d->fireAlert(level, r.now);
+        for (Rig* x : {&r, &calm}) { x->now += 3000; x->d->step(x->now, false, -1, -1); }
+        expect(r.d->screen() == NOALERT.screenFor(v2theme::C_SCAN), "no_block_falls_back_to_v1: on Scan" + L);
+        expect(memcmp(r.d->frame(), calm.d->frame(), 480 * 320 * 2) != 0, "no_block_falls_back_to_v1: the alert is drawn (v1's takeover)" + L);
+        // HIGH covers the whole panel; LOW/MED the hero (the built-in look has no card): its centre is a dismiss target either way.
+        const uieng::Rect hero = uieng::scan(480, 320).hero;
+        const int tx = level == 2 ? 240 : hero.x + hero.w / 2, ty = level == 2 ? 160 : hero.y + hero.h / 2;
+        const Result res = r.tap(tx, ty);
+        expect(!r.d->alertOn() && res != v2try::R_DEVICE, "no_block_falls_back_to_v1: a tap on the takeover dismisses it" + L);
+    }
+}
+
 int main(int, char** argv) {
     pal::setTheme(pal::TH_UMBRAVOX);
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
@@ -403,6 +488,9 @@ int main(int, char** argv) {
     bridge_chip_tap_and_hold();
     every_action_has_a_note();
     example_theme_walks();
+    fire_alert_switches_modes();
+    tap_dismisses_alert();
+    no_block_falls_back_to_v1();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

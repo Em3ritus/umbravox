@@ -25,7 +25,7 @@
 "menu":{"fnv":"40b35e90","entry":151852,"slow":0,"avg":0,"status":"green"},
 "mesh":{"fnv":"71cf0309","entry":175578,"slow":0,"avg":0,"status":"green"},
 "omens":{"fnv":"118215c9","entry":120479,"slow":0,"avg":0,"status":"green"},
-"scan":{"fnv":"823f096f","entry":229424,"slow":72363,"avg":43218,"status":"green"},
+"scan":{"fnv":"823f096f","entry":250331,"slow":81838,"avg":47465,"status":"green"},
 "themes":{"fnv":"de1940e6","entry":103642,"slow":0,"avg":0,"status":"green"}
 }
 }}

@@ -149,3 +149,64 @@ test('freeSpot: skips taken rects; falls back to [8,48]', () => {
   const [x, y] = freeSpot(60, 60, [{ x: 3, y: 50, w: 10, h: 10 }]);
   assert.ok(x % 4 === 0 && y % 4 === 0);
 });
+
+// ---- alerts-v2, task 7 ----
+test('alert: a new alert block is the hero card, when scan.alert; only a scan screen takes it', () => {
+  const ed = blank(), s = at(ed, 'scan');
+  assert.deepEqual(NEW_BLOCK.alert, { w: 340, h: 216, at: [124, 52], when: 'scan.alert' });
+  assert.equal(ed.canAdd(s, 'alert').ok, true, ed.canAdd(s, 'alert').reason);
+  const r = ed.addBlock(s, 'alert');
+  assert.equal(r.ok, true, r.reason);
+  const o = JSON.parse(new TextDecoder().decode(ed.files().get('screens/scan.json').bytes));
+  assert.deepEqual(o.blocks.at(-1), { type: 'alert', rect: [124, 52, 340, 216], when: 'scan.alert' });
+  const m = ed.canAdd(at(ed, 'menu'), 'alert');
+  assert.equal(m.ok, false);
+  assert.match(m.reason, /needs the scan screen/);
+});
+
+// ---- fix(designer2): new blocks go before the alert block (the real editor path, not a test helper) ----
+const BUILTIN_DIR = path.join(ROOT, 'ui/v2/builtin'), DEMO_DIR = path.join(ROOT, 'docs/v2/examples/blocks-demo');
+const dec2 = new TextDecoder();
+const scanItems = (ed) => JSON.parse(dec2.decode(ed.files().get('screens/scan.json').bytes)).blocks;
+const holdsAlert = (b) => b.type === 'alert' || (b.type === 'group' && (b.blocks || []).some((c) => c.type === 'alert'));
+for (const [name, dir] of [['built-in', BUILTIN_DIR], ['blocks-demo', DEMO_DIR]]) {
+  test(`${name} Scan (alert block present): canAdd/addBlock take text, button, count, badge, group, spectrum, channel before the alert`, () => {
+    for (const type of ['text', 'button', 'count', 'badge', 'group', 'spectrum', 'channel']) {
+      const ed = createEditor(entries(dir), v2), s = at(ed, 'scan');
+      assert.equal(ed.canAdd(s, type).ok, true, `${type}: ${ed.canAdd(s, type).reason}`);
+      const before = snap(ed), n = scanItems(ed).length;
+      const r = ed.addBlock(s, type);
+      assert.equal(r.ok, true, `${type}: ${r.reason}`);
+      const items = scanItems(ed);
+      assert.equal(items.length, n + 1);
+      const mine = ed.blocks(s)[r.k];
+      assert.ok(mine && mine.item < items.findIndex(holdsAlert), `${type}: the new block is before the first item that holds an alert (item ${mine && mine.item})`);
+      assert.equal(items[mine.item].type, type);
+      assert.equal(ed.undo(), true);
+      assert.equal(snap(ed), before, `${type}: undo restores the file`);
+      assert.equal(ed.redo(), true);
+      assert.equal(scanItems(ed).length, n + 1);
+    }
+  });
+  test(`${name} Scan: a new alert block is appended and the loader judges it`, () => {
+    const ed = createEditor(entries(dir), v2), s = at(ed, 'scan');
+    const r = ed.addBlock(s, 'alert');
+    if (r.ok) assert.equal(scanItems(ed).at(-1).type, 'alert');
+    else assert.ok(r.reason.length > 0);
+  });
+  test(`${name} Scan: moving an overlapping block down past the alert is refused with the loader's message, nothing changes`, () => {
+    const ed = createEditor(entries(dir), v2), s = at(ed, 'scan');
+    assert.equal(ed.addBlock(s, 'text').ok, true);
+    const find = () => ed.blocks(s).findIndex((b) => b.child < 0 && b.group < 0 && scanItems(ed)[b.item].text === 'X');
+    const r = ed.setRect(s, find(), [200, 100, 40, 20]);   // inside the alert's rect: it must stay under the alert
+    assert.equal(r.ok, true, r.reason);
+    let refused = null, last = snap(ed);
+    for (let i = 0; i < 8 && !refused; i++) {
+      const m = ed.move(s, find(), 1);
+      if (!m.ok) { refused = m; assert.equal(snap(ed), last, 'the refused move changed nothing'); } else last = snap(ed);
+    }
+    assert.ok(refused, 'a move past the alert is refused');
+    assert.match(refused.reason, /covers the alert block/);
+    assert.ok(scanItems(ed).findIndex((b) => b.text === 'X') < scanItems(ed).findIndex(holdsAlert), 'still before the alert');
+  });
+}

@@ -33,6 +33,8 @@
 #include "v2_menu_detail_fixture.h"
 #include "../ui/v2/loop.h"
 #include "v2_settings_fixture.h"
+#include "v2_min_fixture.h"
+#include "artfix.h"
 #include <cstdio>
 #include <memory>
 #include <set>
@@ -67,7 +69,7 @@ static const v2draw::Ring kNoRing = {false, 0, 0, 0};
 // One frame: v1 (t null), the theme screen for engine screen cl composed whole, or (v1Chrome) the scene's own composeStrip
 // per strip with over()'s ring.
 template <class Scene, class Compose>
-static Fb frame(const Scene& sc, Compose compose, ScreenKind cl, const Theme* t, bool v1Chrome) {
+static Fb frame(const Scene& sc, Compose compose, ScreenKind cl, const Theme* t, bool v1Chrome, const v2draw::Assets& assets = kNoAssets) {
     Fb fb((size_t)W * H, 0);
     std::vector<uint16_t> buf((size_t)W * STRIP);
     v2draw::BlockState st[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
@@ -109,7 +111,7 @@ static Fb frame(const Scene& sc, Compose compose, ScreenKind cl, const Theme* t,
     for (int y = 0; y < H; y += STRIP) {
         scanr::S s(buf.data(), W, y, STRIP);
         if (whole) {
-            v2draw::compose(s, *t, screen, st, d, kNoAssets, kNoRing);
+            v2draw::compose(s, *t, screen, st, d, assets, kNoRing);
         } else {
             compose(s, W, H, sc);
             if (t) v2draw::over(s, *t, screen, st, d, kNoAssets, kNoRing, v1Chrome);
@@ -787,22 +789,84 @@ static scanr::AlertScene alert(uint8_t conf) {
     return a;
 }
 
-static Theme moved;   // the built-in with its header blocks moved down to the footer rows
+static const auto kScanComposeV1 = [](scanr::S& s, int w, int h, const scanr::ScanScene& x) { scanr::composeStrip(s, w, h, x); };
 
-static void alert_frame_is_v1() {
-    pal::setTheme(pal::TH_UMBRAVOX);
-    const auto compose = [](scanr::S& s, int w, int h, const scanr::ScanScene& x) { scanr::composeStrip(s, w, h, x); };
-    for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
-        scanr::ScanScene sc = scanfix::demo(pal::TH_UMBRAVOX);
-        sc.alert = alert(conf);
-        const bool v1Chrome = v2draw::v1ChromeFor(true, false);
-        const Fb v1 = frame(sc, compose, C_SCAN, nullptr, false);
-        const Fb b = frame(sc, compose, C_SCAN, &builtin, v1Chrome), m = frame(sc, compose, C_SCAN, &moved, v1Chrome);
-        firstDiff(v1, m, "alert, moved header");
-        expect(v1Chrome && v1 == b && v1 == m, std::string("alert_frame_is_v1: ") + (conf == ui::CONF_HIGH ? "HIGH" : "LOW") + " alert frame is v1's (built-in and moved header)");
-        const Fb notFallback = frame(sc, compose, C_SCAN, &moved, false);
-        expect(notFallback != v1, "alert_frame_is_v1: without the fallback the moved header would show (the test can fail)");
+// alerts-v2 Task 5: the built-in Scan draws its alerts from its alert blocks (no v1-chrome fallback), and the frame is
+// v1's takeover frame at LOW, MED and HIGH, at several ages, in every palette. A theme with no alert block on its Scan
+// keeps the fallback (spec loader rule 3): its alert frame is v1's through over().
+static Theme noAlert;   // the minimal set: a Scan with no alert block
+static std::vector<char> noAlertScratch(v2lim::MAX_SCREEN_FILE);
+// The named exception (alerts-v2 Task 5, for the owner to rule): v1's card on the built-in Waveshare is drawn unclipped
+// (drawAlertCard keeps today's bytes), so the ward's opening burst (palette UMBRAVOX, LOW and MED, ages 0..5 ms) lights
+// these pixels just outside the hero (rows 49..51 above it, 268..271 below it, columns 275..313). The alert block draws
+// clipped to its rect, so there the blocks leave the screen's void. Every other pixel, palette, level and age is equal.
+constexpr int kWardStrayAges = 6;
+struct StrayPx { int16_t age, x, y; };
+static const StrayPx kWardStray[] = {
+    {0, 294, 49}, {0, 285, 50}, {0, 294, 50}, {0, 303, 50}, {0, 275, 51}, {0, 294, 51}, {0, 313, 51},
+    {0, 275, 269}, {0, 313, 269}, {0, 285, 270}, {0, 303, 270}, {0, 294, 271},
+    {1, 294, 50}, {1, 285, 51}, {1, 294, 51}, {1, 303, 51}, {1, 275, 268}, {1, 313, 268}, {1, 285, 269}, {1, 303, 269}, {1, 294, 270},
+    {2, 294, 51}, {2, 285, 268}, {2, 303, 268}, {2, 294, 269},
+    {3, 294, 51}, {3, 285, 268}, {3, 303, 268}, {3, 294, 269},
+    {4, 294, 268}, {5, 294, 268},
+};
+// The two frames differ in exactly age's listed pixels, each outside the hero, with the screen's void in the blocks' frame.
+static bool onlyWardStray(const Fb& v1, const Fb& b, int age) {
+    const uieng::Rect hero = uieng::scan(W, H).hero;
+    int listed = 0;
+    for (const StrayPx& p : kWardStray) {
+        if (p.age != age) continue;
+        ++listed;
+        const size_t i = (size_t)p.y * W + p.x;
+        const bool inHero = p.x >= hero.x && p.x < hero.x + hero.w && p.y >= hero.y && p.y < hero.y + hero.h;
+        if (inHero || v1[i] == b[i] || b[i] != pal::VOID) return false;
     }
+    int diff = 0;
+    for (size_t i = 0; i < v1.size(); ++i) diff += v1[i] != b[i];
+    return listed > 0 && diff == listed;
+}
+
+static void alert_frame_from_blocks() {
+    const int scan = builtin.screenFor(C_SCAN);
+    const bool blocks = v2theme::screenHasAlert(builtin, scan);
+    expect(blocks && !v2draw::v1ChromeFor(true, blocks, false) && v2draw::v1ChromeFor(true, blocks, true),
+           "alert_frame_from_blocks: the built-in Scan has an alert block, so an alert is no fallback (a v1 layout still is)");
+    int n = 0, same = 0, stray = 0, strayBad = 0;
+    for (int th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_MED, (uint8_t)ui::CONF_HIGH})
+            for (int age : {0, 1, 2, 3, 4, 5, 6, 60, 150, 400, 900, 3000}) {
+                scanr::ScanScene sc = scanfix::demo((uint8_t)th);
+                sc.alert = alert(conf); sc.alert.age = (uint16_t)age;
+                const Fb v1 = frame(sc, kScanComposeV1, C_SCAN, nullptr, false), b = frame(sc, kScanComposeV1, C_SCAN, &builtin, false);
+                ++n;
+                if (v1 == b) { ++same; continue; }
+                if (th == pal::TH_UMBRAVOX && conf != ui::CONF_HIGH && age < kWardStrayAges) {   // the named exception below
+                    ++stray;
+                    strayBad += !onlyWardStray(v1, b, age);
+                    continue;
+                }
+                printf("  palette %d conf %d age %d:", th, conf, age); firstDiff(v1, b, "alert from blocks");
+            }
+    }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    expect(n == pal::TH_COUNT * 36 && same + stray == n && stray == 2 * kWardStrayAges && strayBad == 0,
+           "alert_frame_from_blocks: " + std::to_string(same) + "/" + std::to_string(n) + " built-in alert frames (LOW/MED/HIGH x ages 0..3000 x palettes) from blocks equal v1's frame; " +
+           std::to_string(stray) + " (UMBRAVOX's ward, LOW/MED, ages 0..5) differ only in v1's opening-frame stray pixels outside the hero (" +
+           std::to_string(strayBad) + " differ elsewhere)");
+    // The fallback: a Scan with no alert block.
+    v2min::Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"NOALERT\",\"author\":\"Em3ritus\",\"start\":\"scan\",\"screens\":[" + v2min::ids() + "]}");
+    char why[96] = {0};
+    if (!v2theme::load(v2theme::Source{&v2min::readMem, &f, nullptr}, noAlert, noAlertScratch.data(), noAlertScratch.size(), why, sizeof why)) {
+        expect(false, std::string("alert_frame_from_blocks: the minimal theme loads: ") + why); return;
+    }
+    const bool fb = v2draw::v1ChromeFor(true, v2theme::screenHasAlert(noAlert, noAlert.screenFor(C_SCAN)), false);
+    scanr::ScanScene sc = scanfix::demo(pal::TH_UMBRAVOX);
+    sc.alert = alert(ui::CONF_LOW);
+    const Fb v1 = frame(sc, kScanComposeV1, C_SCAN, nullptr, false), m = frame(sc, kScanComposeV1, C_SCAN, &noAlert, fb);
+    firstDiff(v1, m, "alert, no alert block");
+    expect(fb && v1 == m && frame(sc, kScanComposeV1, C_SCAN, &noAlert, false) != v1,
+           "alert_frame_from_blocks: a Scan with no alert block falls back to v1's alert frame (and would differ without it)");
 }
 
 static uieng::ChromeOverride ov;
@@ -830,7 +894,7 @@ static void v1_layout_falls_back() {
         pal::setTheme(pal::TH_UMBRAVOX);
         uieng::activeLayout() = &lo;
         withScene(screen, pal::TH_UMBRAVOX, [&](const auto& sc, auto compose, ScreenKind cl) {
-            const bool v1Chrome = v2draw::v1ChromeFor(false, uieng::activeLayout() != nullptr);
+            const bool v1Chrome = v2draw::v1ChromeFor(false, false, uieng::activeLayout() != nullptr);
             const Fb a = frame(sc, compose, cl, nullptr, false), b = frame(sc, compose, cl, &builtin, v1Chrome);
             firstDiff(a, b, kindName(cl));
             all &= v1Chrome && a == b;
@@ -970,6 +1034,59 @@ static void scan_hits_match_v1() {
     expect(matched == 4, "scan_hits_match_v1: the 3 tiles filter:* and the threat band open:threat (" + std::to_string(matched) + "/4)");
 }
 
+// alerts-v2 Task 5 fix round 1: the built-in's alert taps now come from the runner's blocks, not v1's takeover hit
+// context. At LOW, MED and HIGH, a press at representative points resolves (first match, as inputevents::PendingHit) to
+// the same action and payload as v1's scanHits with ctx.alertTakeover (1 = the hero, 2 = the whole screen) and
+// matchKey "alert" (as the device sets them while an alert is active): inside the card, its corners, just outside it,
+// the tiles, header and footer, and anywhere at HIGH. A runner "v2" hit is resolved through tapHit to its v1 hit.
+static void alert_hits_match_v1() {
+    struct Res { int action = -1, payload = 0; };
+    auto first = [](const uieng::HitList& h, int x, int y) -> const uieng::Hit* {
+        for (int i = 0; i < h.count; ++i) { const uieng::Rect& r = h.items[i].rect; if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return &h.items[i]; }
+        return nullptr;
+    };
+    static const int pts[][2] = {
+        {294, 160}, {124, 52}, {463, 267}, {124, 267}, {463, 52},   // inside the card (LOW/MED: the hero), its four corners
+        {123, 160}, {294, 51}, {294, 268}, {464, 160}, {470, 60},   // just outside it: left gap, above, below, right, right margin
+        {20, 60}, {60, 160}, {100, 260},                            // the three count tiles
+        {20, 20}, {230, 20}, {290, 20}, {340, 20}, {400, 20}, {450, 20},   // header: MENU, GPS, NODES, BRIDGE, SD, power
+        {40, 300}, {140, 300}, {240, 300}, {330, 300}, {430, 300},  // footer: SCAN, DOMAIN, CODEX, POI, REC/STOP
+        {0, 0}, {479, 319}, {240, 47}, {8, 140}};                   // screen corners, the header/hero gap, the left margin
+    const int np = (int)(sizeof pts / sizeof pts[0]);
+    int n = 0, same = 0;
+    for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_MED, (uint8_t)ui::CONF_HIGH}) {
+        scanr::ScanScene sc = scanfix::demo(pal::TH_UMBRAVOX);
+        sc.alert = alert(conf); sc.alert.age = 900;
+        const scanr::ChromeState chrome = v2draw::chromeOf(sc);
+        const v2data::Ctx c{&chrome, {&sc}, nullptr};
+        uieng::HitCtx hc; hc.matchKey = "alert"; hc.alertTakeover = conf == ui::CONF_HIGH ? 2 : 1;   // device: alertShown, no theme card
+        const uieng::HitList v1 = uieng::scanHits(W, H, hc);
+        for (int p = 0; p < np; ++p) {
+            const int x = pts[p][0], y = pts[p][1];
+            std::unique_ptr<v2run::Runner> r(new v2run::Runner());   // fresh per press: a go/menu tap moves the runner
+            r->begin(&builtin, &builtin); r->go(builtin.screenFor(C_SCAN));
+            v2esc::Detector esc;
+            r->present(c, 5000, false, -1, -1, false, esc, 0);
+            uieng::HitList h = uieng::scanHits(W, H, uieng::HitCtx{});   // what the device hands the runner (dropped by hits())
+            r->hits(h, false);
+            Res a, b;
+            if (const uieng::Hit* v = first(v1, x, y)) { a.action = (int)v->action; a.payload = v->payload; }
+            if (const uieng::Hit* v = first(h, x, y)) {
+                if (!strcmp(v->slot, "v2")) { uieng::Hit out{}; if (r->tapHit(v->payload, c, out)) { b.action = (int)out.action; b.payload = out.payload; } }
+                else { b.action = (int)v->action; b.payload = v->payload; }
+            }
+            // MENU: the bars' button is 45 wide where v1's cell is 44 (scan_hits_match_v1): x 44 is not sampled.
+            // NODES: v1's OpenMesh and the bars' go:mesh (Nav Mesh) both open Mesh (router.h); not an alert difference.
+            if (a.action == (int)uieng::Action::OpenMesh) { a.action = (int)uieng::Action::Nav; a.payload = (int)uieng::ScreenId::Mesh; }
+            ++n;
+            if (a.action == b.action && a.payload == b.payload) ++same;
+            else printf("    conf %d (%d,%d): v1 action %d payload %d, blocks action %d payload %d\n", conf, x, y, a.action, a.payload, b.action, b.payload);
+        }
+    }
+    expect(n == 3 * np && same == n, "alert_hits_match_v1: " + std::to_string(same) + "/" + std::to_string(n) +
+           " presses at LOW/MED/HIGH resolve as v1's takeover hit context (card, its edges, outside it, tiles, header, footer, anywhere at HIGH)");
+}
+
 // ---- stage 4: Codex and Echoes from list blocks ----
 static void codex_live_matches_v1() {
     const auto compose = [](scanr::S& s, int w, int h, const codr::CodexScene& x) { codr::composeStrip(s, w, h, x); };
@@ -1063,13 +1180,154 @@ static void codex_hits_match_v1() {
     expect(diffs == 0 && a.size() == b.size(), "codex_hits_match_v1: the runner's taps and rows equal codexHits as a set, same actions (" + std::to_string(b.size()) + ")");
 }
 
+// alerts-v2 Task 3: the alert block draws drawAlertTakeover in its rect. The theme: the minimal set's Scan with a group
+// "!scan.alert.high" holding an alert block "scan.alert" at the LOW card rect, then a full-screen block "scan.alert.high".
+static Theme alertT;
+static std::vector<char> alertScratch(v2lim::MAX_SCREEN_FILE);
+static bool loadAlertTheme(Theme& t, const std::string& extra) {
+    const uieng::Rect c = scanr::alertCardRect(W, H, ui::CONF_LOW);
+    auto r = [](int x, int y, int w, int h) { return "[" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(w) + "," + std::to_string(h) + "]"; };
+    v2min::Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"ALERT\",\"author\":\"Em3ritus\",\"start\":\"scan\",\"screens\":[" + v2min::ids() + "]}");
+    f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[" + v2min::scanGo() +
+        ",{\"type\":\"group\",\"rect\":" + r(c.x, c.y, c.w, c.h) + ",\"when\":\"!scan.alert.high\",\"blocks\":[{\"type\":\"alert\",\"rect\":" + r(0, 0, c.w, c.h) +
+        extra + ",\"when\":\"scan.alert\"}]},{\"type\":\"alert\",\"rect\":" + r(0, 0, W, H) + extra + ",\"when\":\"scan.alert.high\"}]}";
+    char why[96] = {0};
+    const bool ok = v2theme::load(v2theme::Source{&v2min::readMem, &f, nullptr}, t, alertScratch.data(), alertScratch.size(), why, sizeof why);
+    if (!ok) printf("  alert theme refused: %s\n", why);
+    return ok;
+}
+// v1's takeover alone, drawn into a blank panel strip by strip.
+static Fb takeoverFrame(const scanr::ScanScene& sc, const uieng::Rect& area, int rite = -1, const artpack::Art* clip = nullptr) {
+    Fb fb((size_t)W * H, 0);
+    std::vector<uint16_t> buf((size_t)W * STRIP);
+    for (int y = 0; y < H; y += STRIP) {
+        std::fill(buf.begin(), buf.end(), 0);
+        scanr::S s(buf.data(), W, y, STRIP);
+        scanr::drawAlertTakeover(s, sc, area, rite, clip);
+        memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
+    }
+    return fb;
+}
+static int diffIn(const Fb& a, const Fb& b, const uieng::Rect& r) {
+    int n = 0;
+    for (int y = r.y; y < r.y + r.h; ++y) for (int x = r.x; x < r.x + r.w; ++x) n += a[(size_t)y * W + x] != b[(size_t)y * W + x];
+    return n;
+}
+static uieng::Rect alertArea(uint8_t conf) { return conf == ui::CONF_HIGH ? uieng::Rect{0, 0, W, H} : scanr::alertCardRect(W, H, ui::CONF_LOW); }
+static const auto kScanCompose = [](scanr::S& s, int w, int h, const scanr::ScanScene& x) { scanr::composeStrip(s, w, h, x); };
+
+static void alert_block_matches_takeover() {
+    if (!loadAlertTheme(alertT, "")) { expect(false, "alert_block_matches_takeover: theme loads"); return; }
+    int n = 0, same = 0;
+    for (int th = 0; th < pal::TH_COUNT; ++th) {
+        pal::setTheme((uint8_t)th);
+        for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_MED, (uint8_t)ui::CONF_HIGH})
+            for (int age : {0, 150, 900, 3000}) {
+                scanr::ScanScene sc = scanfix::demo((uint8_t)th);
+                sc.alert = alert(conf); sc.alert.age = (uint16_t)age;
+                const uieng::Rect area = alertArea(conf);
+                const Fb blocks = frame(sc, kScanCompose, C_SCAN, &alertT, false), want = takeoverFrame(sc, area);
+                ++n;
+                const int d = diffIn(blocks, want, area);
+                if (d == 0) ++same;
+                else printf("  palette %d conf %d age %d: %d px differ in the rect\n", th, conf, age, d);
+            }
+    }
+    expect(n == pal::TH_COUNT * 12 && same == n, "alert_block_matches_takeover: " + std::to_string(same) + "/" + std::to_string(n) +
+           " LOW/MED/HIGH x ages 0,150,900,3000 x palettes equal drawAlertTakeover in the block's rect");
+}
+
+static void alert_block_rite_override() {
+    static Theme t;
+    if (!loadAlertTheme(t, ",\"rite\":\"lockon\"")) { expect(false, "alert_block_rite_override: theme loads"); return; }
+    pal::setTheme(pal::TH_UMBRAVOX);   // its own rite is the ward: lockon is an override
+    int n = 0, same = 0, notWard = 0;
+    for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_MED, (uint8_t)ui::CONF_HIGH})
+        for (int age : {150, 900, 3000}) {
+            scanr::ScanScene sc = scanfix::demo(pal::TH_UMBRAVOX);
+            sc.alert = alert(conf); sc.alert.age = (uint16_t)age;
+            const uieng::Rect area = alertArea(conf);
+            const Fb blocks = frame(sc, kScanCompose, C_SCAN, &t, false);
+            ++n;
+            same += diffIn(blocks, takeoverFrame(sc, area, scanr::RITE_LOCKON), area) == 0;
+            notWard += diffIn(blocks, takeoverFrame(sc, area), area) != 0;
+        }
+    expect(n == 9 && same == n && notWard == n, "alert_block_rite_override: rite lockon equals drawAlertTakeover(..., RITE_LOCKON) in " + std::to_string(same) + "/" +
+           std::to_string(n) + " frames, and differs from the palette's ward in " + std::to_string(notWard));
+}
+
+// The clip plays the picture in place of the rite, at alertClipRect's placement (the block's art is the picture's index).
+static void alert_block_clip() {
+    static Theme t;
+    if (!loadAlertTheme(t, "")) { expect(false, "alert_block_clip: theme loads"); return; }
+    for (int i = 0; i < t.nBlocks; ++i) if (t.blocks[i].type == B_ALERT) t.blocks[i].art = 0;
+    static const std::vector<uint8_t> bytes = artfix::make(80, 60, 3, false);
+    static artpack::Art art; const char* why = nullptr;
+    if (!artpack::parse(bytes.data(), bytes.size(), art, &why)) { expect(false, "alert_block_clip: fixture parses"); return; }
+    v2draw::Assets a = kNoAssets; a.art[0] = &art;
+    pal::setTheme(pal::TH_UMBRAVOX);
+    int n = 0, same = 0, notRite = 0;
+    for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH})
+        for (int age : {150, 900, 3000}) {
+            scanr::ScanScene sc = scanfix::demo(pal::TH_UMBRAVOX);
+            sc.alert = alert(conf); sc.alert.age = (uint16_t)age;
+            const uieng::Rect area = alertArea(conf);
+            const Fb blocks = frame(sc, kScanCompose, C_SCAN, &t, false, a);
+            ++n;
+            same += diffIn(blocks, takeoverFrame(sc, area, -1, &art), area) == 0;
+            notRite += diffIn(blocks, takeoverFrame(sc, area), area) != 0;
+        }
+    expect(n == 6 && same == n && notRite == n, "alert_block_clip: the clip equals drawAlertTakeover(..., clip) in " + std::to_string(same) + "/" + std::to_string(n) +
+           " frames, and differs from the rite in " + std::to_string(notRite));
+}
+
+// Review Focus 3: through the board's loop (regions and strips into the panel mirror), no alert, MED, HIGH, MED, none:
+// after each frame the mirror equals that state's fresh whole-panel frame (a level flip leaves nothing of the last level).
+struct AlertFeed {
+    v2run::Runner* r;
+    std::vector<scanr::ScanScene> sc;
+    v2loop::Mirror* mirror = nullptr;
+    scanr::ChromeState chrome;
+    int i = 0, bad = 0, checked = 0, last = 0;
+    v2esc::Detector esc;
+    bool present(v2run::Runner& run) {
+        if (i > 0 && i != last && mirror->valid) {
+            last = i;
+            const Fb want = frame(sc[i - 1], kScanCompose, C_SCAN, &alertT, false);
+            ++checked;
+            if (memcmp(want.data(), mirror->px.data(), want.size() * 2) != 0) { ++bad; firstDiff(want, mirror->px, ("alert_block_level_flip state " + std::to_string(i - 1)).c_str()); }
+        }
+        if ((size_t)i >= sc.size()) return false;
+        chrome = v2draw::chromeOf(sc[i]);
+        ++i;
+        run.present(ctx(), 5000, false, -1, -1, false, esc, 0);
+        return true;
+    }
+    v2data::Ctx ctx() { return v2data::Ctx{&chrome, {&sc[(size_t)(i ? i - 1 : 0)]}, nullptr}; }
+};
+static void alert_block_level_flip() {
+    if (!loadAlertTheme(alertT, "")) { expect(false, "alert_block_level_flip: theme loads"); return; }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    AlertFeed f; v2loop::Mirror m; f.mirror = &m;
+    const int conf[] = {-1, ui::CONF_MED, ui::CONF_HIGH, ui::CONF_MED, -1};
+    for (int c : conf) {
+        scanr::ScanScene sc = scanfix::demo(pal::TH_UMBRAVOX);
+        if (c >= 0) { sc.alert = alert((uint8_t)c); sc.alert.age = 900; }
+        f.sc.push_back(sc);
+    }
+    std::unique_ptr<v2run::Runner> r(new v2run::Runner()); f.r = r.get();
+    r->begin(&alertT, &builtin); r->go(alertT.screenFor(C_SCAN));
+    v2loop::run(*r, f, 400, 4, &m);
+    expect(f.bad == 0 && f.checked == 5, "alert_block_level_flip: " + std::to_string(f.checked) + " frames (none, MED, HIGH, MED, none), " +
+           std::to_string(f.bad) + " differ from a fresh whole-panel frame");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
-    moved = builtin;
-    for (int i = 0; i < moved.nBlocks; ++i) if (moved.blocks[i].r.y < 44) moved.blocks[i].r.y = (int16_t)(moved.blocks[i].r.y + 276);
-    builtin_no_classic_scan(); over_equals_compose(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); aspect_matches_v1(); aspect_alert_live_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_is_v1(); v1_layout_falls_back();
+    builtin_no_classic_scan(); over_equals_compose(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); aspect_matches_v1(); aspect_alert_live_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_from_blocks(); alert_hits_match_v1(); v1_layout_falls_back();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
+    alert_block_matches_takeover(); alert_block_rite_override(); alert_block_clip(); alert_block_level_flip();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

@@ -116,6 +116,8 @@ struct V2Hooks {
     bool (*padRect)(uieng::Rect& out);                               // stage 6b: Aspect's touch-test rect when the runner owns the screen
                                                                      // (its touchpad block's, or zero: none); false keeps out (l.pad)
     void (*invalidateRect)(int x0, int y0, int x1, int y1, int parts);          // bench: repaint columns x0..x1-1 of rows y0..y1-1 only (V2REDRAW 1 y0 y1 [x0 x1 [n]]; n equal column regions)
+    bool (*alertBlocks)();                                           // 2.0 alerts: the runner is on its Scan screen and it has an alert block (it draws
+                                                                     // the alert itself); false keeps today's v1 takeover (the fallback)
 };
 void setV2(const V2Hooks* h);   // nullptr: today's behaviour
 #endif

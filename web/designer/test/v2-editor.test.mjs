@@ -43,7 +43,7 @@ function group(ed) {
   for (let s = 0; s < ed.result.screens.length; s++) {
     const f = jsonOf(e, `screens/${ed.result.screens[s].id}.json`);
     const bl = ed.blocks(s);
-    const g = bl.findIndex((b) => b.child < 0 && b.group < 0 && f.blocks[b.item] && f.blocks[b.item].type === 'group' && !f.blocks[b.item].include && f.blocks[b.item].blocks && f.blocks[b.item].blocks.length);
+    const g = bl.findIndex((b) => b.child < 0 && b.group < 0 && f.blocks[b.item] && f.blocks[b.item].type === 'group' && !f.blocks[b.item].include && f.blocks[b.item].blocks && f.blocks[b.item].blocks.length && ['text', 'value', 'button'].includes(f.blocks[b.item].blocks[0].type));   // a first child that takes `scale`
     if (g >= 0) {
       const c = bl.findIndex((b) => b.group === g && b.child === 0);
       return { screen: s, g, c, file: f };
@@ -163,7 +163,7 @@ test('a theme that is already refused can still be edited, unless the edit adds 
 test('a screen file that is not valid JSON is refused without throwing', () => {
   const e = entries(BUILTIN);
   const good = dec.decode(e.get('screens/scan.json').bytes);
-  const cut = good.slice(0, good.indexOf('{"type": "badge"') + 16);              // cut inside the second item
+  const cut = good.slice(0, good.indexOf('{"type": "group", "rect": [124') + 16);   // cut inside the second item (the first, a group, is whole)
   put(e, 'screens/scan.json', cut);
   const ed = createEditor(e, v2);
   assert.equal(ed.result.ok, false);
@@ -313,7 +313,7 @@ test('every block has a readable label from its own JSON: type, then its words o
   const scan = screenIndex(ed, 'scan');
   const f = jsonOf(ed.files(), 'screens/scan.json');
   const bl = ed.blocks(scan);
-  const first = bl.find((b) => b.item === 0);
+  const first = bl.find((b) => b.item === 0 && b.child === 0);   // the first count, inside the first group
   assert.match(first.label, /^count/);
   assert.match(first.label, /wifi\.count/);
   assert.match(bl.find((b) => f.blocks[b.item].type === 'group' && b.group < 0).label, /^group/);

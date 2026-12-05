@@ -8,6 +8,7 @@
 #include "data.h"
 #include "nav.h"
 #include "../layout_engine.h"   // uieng::builtinChrome: the map block's body bound (stage 5)
+#include "../scan_render.h"     // scanr::Rite and scanr::alertWordsMin (ui/scan_alert.h): the alert block (2.0 alerts)
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -119,19 +120,21 @@ enum Key : uint64_t {
     K_INKS = 1ull << 40,
     // stage 6a
     K_CLIP = 1ull << 41,
+    // 2.0 alerts
+    K_RITE = 1ull << 42,
 };
 const char* const kKeys[] = {"type", "rect", "screen", "bg", "frame", "on_tap", "on_hold", "text", "ink", "font", "scale",
                              "fit", "align", "valign", "underline", "source", "template", "tones", "show", "art", "label",
                              "icon", "pressed", "selected", "blocks", "include", "text_y", "accent",
                              "row_h", "rows", "empty_y", "edge", "disabled", "text_x",
                              "when", "line_h", "lines", "empty_y2", "ink2", "scrollbar",
-                             "inks", "clip"};
+                             "inks", "clip", "rite"};
 constexpr int kNKeys = sizeof kKeys / sizeof kKeys[0];
 static_assert(kNKeys <= 64, "one bit per key");
 constexpr uint64_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD | K_WHEN;
 constexpr uint64_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE | K_TEXT_Y | K_TEXT_X;
 const char* const kTypes[] = {nullptr, "text", "value", "picture", "button", "group",   // BlockType order (B_NONE: no name, never picked)
-                               "count", "badge", "channel", "radar", "spectrum", "list", "para", "map", "chart", "touchpad"};
+                               "count", "badge", "channel", "radar", "spectrum", "list", "para", "map", "chart", "touchpad", "alert"};
 constexpr int kNTypes = sizeof kTypes / sizeof kTypes[0];
 const uint64_t kAllowed[] = {0, COMMON | TEXTF | K_TEXT | K_EDGE,   // B_NONE: nothing
                              COMMON | TEXTF | K_SOURCE | K_TEMPLATE | K_TONES | K_SHOW | K_CLIP, COMMON | K_ART,
@@ -141,8 +144,17 @@ const uint64_t kAllowed[] = {0, COMMON | TEXTF | K_TEXT | K_EDGE,   // B_NONE: n
                              K_TYPE | K_RECT | K_BG | K_FRAME | K_WHEN | K_SOURCE | K_INK | K_FONT | K_SCALE | K_FIT | K_TEXT_X | K_LINE_H | K_LINES | K_ALIGN,
                              K_TYPE | K_RECT | K_INKS,    // map (plan decision 9): its rect and its inks only
                              K_TYPE | K_RECT | K_WHEN | K_INKS,    // chart (stage 6a, plan decision 4): likewise, and a mode (Detail hides it on the clients page)
-                             K_TYPE | K_RECT | K_WHEN | K_INKS};   // touchpad (stage 6b, plan Names): as the chart
-static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_TOUCHPAD + 1, "one key set per block type");
+                             K_TYPE | K_RECT | K_WHEN | K_INKS,    // touchpad (stage 6b, plan Names): as the chart
+                             K_TYPE | K_RECT | K_WHEN | K_RITE | K_CLIP};   // alert (2.0 alerts): no colour keys, no taps (the firmware dismisses)
+static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_ALERT + 1, "one key set per block type");
+// An alert's "rite" names, in scanr::Rite order (the Block holds the value; theme.h does not include scan_alert.h, ruling R1).
+const char* const kRites[] = {"supernova", "vortex", "comet", "lockon", "ward", "summon"};
+static_assert(scanr::RITE_SUPERNOVA == 0 && scanr::RITE_VORTEX == 1 && scanr::RITE_COMET == 2 && scanr::RITE_LOCKON == 3 &&
+              scanr::RITE_WARD == 4 && scanr::RITE_SUMMON == 5 && sizeof kRites / sizeof kRites[0] == 6, "kRites is scanr::Rite's order");
+static_assert(kRiteTheme > scanr::RITE_SUMMON, "kRiteTheme is no rite");
+static_assert(v2data::M_SCAN_ALERT_MED == v2data::M_SCAN_ALERT_LOW + 1 && v2data::M_SCAN_ALERT_HIGH == v2data::M_SCAN_ALERT_LOW + 2,
+              "alert levels 0..2 are M_SCAN_ALERT_LOW + level");
+const char* const kAlertLevel[3] = {"LOW", "MED", "HIGH"};
 // Scan's parts (stage 3, plan decision 5): the smallest w x h each draws in (the radar: square, MIN..MAX_RADAR_BOX).
 struct MinSize { uint8_t w, h; };
 constexpr MinSize kScanMin[5] = {{48, 44}, {24, 24}, {100, 24}, {v2lim::MIN_RADAR_BOX, v2lim::MIN_RADAR_BOX}, {42, 22}};
@@ -188,6 +200,8 @@ struct Ctx {
     uint8_t inks = 0;                              // the block being parsed: the "inks" names it gave (bit i: panel, edge, grid, ring, text, dim,
                                                    // cross, dot)
     Color padInk[2] = {};                          // ... and its cross and dot (a touchpad's only; the map's inks hold the other six)
+    bool clipPic = false;                          // the block being parsed: its "clip" was a string (an alert's picture, named in clipArt;
+    char clipArt[32] = {};                         // parseBlock resolves it once the type is known: a value's clip is a number)
 #if UV2_DRAFT
     Draft* d = nullptr;                            // draft mode only (loadDraft); nullptr for load(). Draft-only state lives in
                                                    // d->w, not here, so load()'s stack grows by this pointer only
@@ -208,12 +222,24 @@ const char* const kRowColour[2] = {"band", "conf"};
 // decisions 5, 11; stage 4, plan decisions 8, 16). Stage 5 (plan decision 9): one map, on the domain screen only. Stage 6a
 // (plan decisions 3, 4): one chart, on the detail screen only; the "band" ink on the detail screen only. Stage 6b (plan
 // Names): one touchpad, on the aspect screen only.
-// One block's engine rules (i: screen-relative). engineRules: every block in order, then the totals.
+bool overlaps(const Rect16& a, const Rect16& b);
+// Whether theme block bi shows while the alert is up at level 0..2 (LOW, MED, HIGH): every "when" on its way (the block, then
+// its group) holds with scan.alert and scan.alert.<level> on and every other mode off.
+bool alertShownAt(const Theme& t, int bi, int level) {
+    for (int k = bi; k >= 0; k = t.blocks[k].group) {
+        const Block& b = t.blocks[k];
+        if (b.mode == v2data::M_NONE) continue;
+        const bool on = b.mode == v2data::M_SCAN_ALERT || b.mode == v2data::M_SCAN_ALERT_LOW + level;
+        if (on == b.modeNot) return false;
+    }
+    return true;
+}
+// One block's engine rules (i: screen-relative). engineRules: every block in order, then the totals, then the alert coverage.
 bool engineBlock(Ctx& c, const Screen& sc, int i) {
     const Block& b = c.out.blocks[sc.first + i];
     const v2data::Src src = (v2data::Src)b.source;
     const bool part = b.type >= B_COUNT && b.type <= B_SPECTRUM;
-    if (part && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
+    if ((part || b.type == B_ALERT) && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
     if (b.type == B_MAP && sc.engine != C_DOMAIN) return say(c.why, c.whyCap, "%s: block %d: map needs the domain screen", c.label, i);
     if (b.type == B_CHART && sc.engine != C_DETAIL) return say(c.why, c.whyCap, "%s: block %d: chart needs the detail screen", c.label, i);
     if (b.type == B_TOUCHPAD && sc.engine != C_ASPECT) return say(c.why, c.whyCap, "%s: block %d: touchpad needs the aspect screen", c.label, i);
@@ -237,6 +263,26 @@ bool engineBlock(Ctx& c, const Screen& sc, int i) {
         if (need < C_N && need != sc.engine)
             return say(c.why, c.whyCap, "%s: block %d: %s needs the %s screen", c.label, i, v2nav::actionName(a.kind, a.arg), kKinds[need]);
     }
+    // 2.0 alerts, loader rule 2: nothing after an alert block in draw order overlaps it while both show, at any level.
+    for (int j = 0; j < i; ++j) {
+        const Block& a = c.out.blocks[sc.first + j];
+        if (a.type != B_ALERT || !overlaps(a.r, b.r)) continue;
+        for (int level = 0; level < 3; ++level)
+            if (alertShownAt(c.out, sc.first + j, level) && alertShownAt(c.out, sc.first + i, level))
+                return say(c.why, c.whyCap, "%s: block %d: covers the alert block", c.label, i);
+    }
+    return true;
+}
+// 2.0 alerts, loader rule 1: a screen with an alert block shows one at every level (rule 3: with none, the built-in takeover).
+bool alertCoverage(Ctx& c, const Screen& sc) {
+    bool any = false, shown[3] = {};
+    for (int i = 0; i < sc.n; ++i) {
+        if (c.out.blocks[sc.first + i].type != B_ALERT) continue;
+        any = true;
+        for (int level = 0; level < 3; ++level) shown[level] = shown[level] || alertShownAt(c.out, sc.first + i, level);
+    }
+    for (int level = 0; any && level < 3; ++level)
+        if (!shown[level]) return say(c.why, c.whyCap, "%s: no alert block shows at %s", c.label, kAlertLevel[level]);
     return true;
 }
 // One radar, list, map, chart and touchpad per screen, checked in that order. On false, bad = the screen-relative index of
@@ -260,7 +306,7 @@ bool engineTotals(Ctx& c, const Screen& sc, int& bad) {
 bool engineRules(Ctx& c, const Screen& sc) {
     for (int i = 0; i < sc.n; ++i) if (!engineBlock(c, sc, i)) return false;
     int bad = -1;
-    return engineTotals(c, sc, bad);
+    return engineTotals(c, sc, bad) && alertCoverage(c, sc);
 }
 
 // Draft mode: removes the screen's block i (and its children when it is a group) from the Theme: later blocks, their
@@ -296,6 +342,7 @@ __attribute__((noinline)) void draftEngine(Ctx& c, Screen& sc) {
         else drop(i);
     }
     for (int bad = -1; !engineTotals(c, sc, bad);) drop(bad);
+    if (!alertCoverage(c, sc)) note(*c.d, c.why, c.path, c.d->w.screen, -1, -1, "");   // the screen's: listed, nothing dropped
 }
 
 bool addString(Ctx& c, const char* s, uint16_t& at) {
@@ -567,7 +614,13 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
         c.inks = (uint8_t)got;
         return r.ok() || jsonFail(c.why, c.whyCap, c.path, r);
     }
-    case K_CLIP: return readSmall(c, r, bi, "clip", v2lim::MIN_CLIP, v2lim::MAX_CLIP, b.value.clip);   // stage 6a, plan decision 1
+    case K_CLIP:   // stage 6a, plan decision 1: a value's, a number; 2.0 alerts: an alert's, a picture's name (parseBlock resolves it)
+        if (r.peek() == '"') {
+            c.clipPic = true;
+            return r.str(c.clipArt, sizeof c.clipArt) || jsonFail(c.why, c.whyCap, c.path, r);
+        }
+        return readSmall(c, r, bi, "clip", v2lim::MIN_CLIP, v2lim::MAX_CLIP, b.value.clip);
+    case K_RITE: return readChoice(c, r, bi, "rite", kRites, 6, b.rite);
     case K_ROW_H: {
         long v;
         if (!r.integer(v) || v < v2lim::MIN_ROW_H || v > v2lim::MAX_ROW_H)
@@ -709,6 +762,8 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     memset(&b, 0, sizeof b);
     b.group = -1; b.str = 0xFFFF; b.font = 0xFF; b.scale = 1; b.align = AL_CENTER; b.valign = VA_MIDDLE;
     b.art = 0xFF; b.frame.art = 0xFF; b.ink = Color{1, R_TEXT}; b.textY = 0xFF; b.textX = 0xFF;   // mode: 0 = M_NONE
+    b.rite = kRiteTheme;
+    c.clipPic = false; c.clipArt[0] = 0;
     ++n;
     char key[32], type[32] = "", cls[32] = "", include[32] = "";
     uint64_t seen = 0;
@@ -759,6 +814,21 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     if (b.type == B_TEXT && !(seen & K_TEXT)) return say(c.why, c.whyCap, "%s: block %d: missing \"text\"", c.label, bi);
     if (b.type == B_VALUE && !(seen & K_SOURCE)) return say(c.why, c.whyCap, "%s: block %d: missing \"source\"", c.label, bi);
     if (b.type == B_PICTURE && !(seen & K_ART)) return say(c.why, c.whyCap, "%s: block %d: missing \"art\"", c.label, bi);
+    if ((seen & K_CLIP) && c.clipPic != (b.type == B_ALERT)) return say(c.why, c.whyCap, "%s: block %d: bad clip", c.label, bi);
+    if (b.type == B_ALERT) {   // 2.0 alerts (spec "The alert block"); its clip's size is checked against the art by v2assets
+        if ((seen & K_RITE) && (seen & K_CLIP)) return say(c.why, c.whyCap, "%s: block %d: alert: rite and clip are exclusive", c.label, bi);
+        if (seen & K_CLIP) {
+            int k = -1;
+            for (int i = 0; i < c.out.nArt && k < 0; ++i) if (!strcmp(c.out.art[i], c.clipArt)) k = i;
+            if (k < 0) return say(c.why, c.whyCap, "art \"%s\" not listed", c.clipArt);   // readArt's
+            b.art = (uint8_t)k;
+        }
+        if (b.mode < v2data::M_SCAN_ALERT || b.mode > v2data::M_SCAN_ALERT_HIGH || b.modeNot)
+            return say(c.why, c.whyCap, "%s: block %d: alert: when must be an alert mode", c.label, bi);
+        int w = 0, h = 0;
+        alertMinSize(w, h, b.mode == v2data::M_SCAN_ALERT || b.mode == v2data::M_SCAN_ALERT_HIGH);   // ruling R3: can it show at HIGH
+        if (b.r.w < w || b.r.h < h) return say(c.why, c.whyCap, "%s: block %d: alert: rect too small for the alert words (min %dx%d)", c.label, bi, w, h);
+    }
     if (seen & K_FIT) {   // stage 5: a para's fit is true / false, every other block's an integer
         const bool asBool = (b.fit & 0x80) != 0;
         if (asBool != (b.type == B_PARA)) return say(c.why, c.whyCap, "%s: block %d: bad fit", c.label, bi);
@@ -1080,10 +1150,19 @@ bool engineOnce(Ctx& c, const Screen& sc, bool (&used)[C_N]) {
 
 }  // namespace
 
+void alertMinSize(int& w, int& h, bool high) { scanr::alertWordsMin(w, h, high); }
+
 const char* kindName(ScreenKind c) { return c < C_N ? kKinds[c] : ""; }
 
 bool kindFrom(const char* name, ScreenKind& out) {
     for (int i = 0; i < C_N; ++i) if (!strcmp(name, kKinds[i])) { out = (ScreenKind)i; return true; }
+    return false;
+}
+
+bool screenHasAlert(const Theme& t, int screen) {
+    if (screen < 0 || screen >= t.nScreens) return false;
+    const Screen& sc = t.screens[screen];
+    for (int i = 0; i < sc.n; ++i) if (t.blocks[sc.first + i].type == B_ALERT) return true;
     return false;
 }
 

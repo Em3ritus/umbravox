@@ -10,6 +10,8 @@ export const NEW_BLOCK = {
   radar: { w: 100, h: 100 }, spectrum: { w: 100, h: 44 },
   list: { w: 300, h: 200, source: 'codex.filtered', row_h: 44 }, para: { w: 300, h: 100, source: 'omens.detail', line_h: 12, lines: 8 },
   map: { w: 224, h: 168 }, chart: { w: 300, h: 40 }, touchpad: { w: 304, h: 128 },
+  // 2.0 alerts: the hero card (where the built-in alert draws), shown at any alert level. `at` is where it goes (not a free spot).
+  alert: { w: 340, h: 216, at: [124, 52], when: 'scan.alert' },
 };
 
 export const sourcesFor = (type) => SUGGEST.source[type] || [];
@@ -27,4 +29,15 @@ export function freeSpot(w, h, taken, from = [0, TOP], bounds = [PANEL_W, PANEL_
     }
   }
   return [8, 48];
+}
+
+// Where a new block of `type` goes in a screen file's top-level `blocks` (items): the loader refuses a block drawn after an alert
+// block that overlaps it while both show, so a new block goes BEFORE the first item that is, or holds, an alert block (the
+// built-in Scan has a group holding the alert, then a full-screen HIGH alert last). A new alert block, and a screen with no alert,
+// append: nothing follows an alert then. The shape is judged by the loader, not here.
+export function insertIndex(items, type) {
+  if (type === 'alert' || !Array.isArray(items)) return Array.isArray(items) ? items.length : 0;
+  const holds = (b) => b && typeof b === 'object' && (b.type === 'alert' || (b.type === 'group' && Array.isArray(b.blocks) && b.blocks.some((c) => c && c.type === 'alert')));
+  const i = items.findIndex(holds);
+  return i < 0 ? items.length : i;
 }

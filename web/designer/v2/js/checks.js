@@ -5,7 +5,11 @@ const pct = (v, b) => (typeof v === 'number' && b > 0 ? Math.round((v * 100) / b
 export const meterText = (v) => (v === null || v === undefined ? '-' : `~${Math.round(v / 5) * 5}%`);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export function checksTable(result, meters, reachable) {
+// The note on a Scan screen that holds no alert block: its alerts draw as the built-in does (the loader's rule 3).
+export const alertNote = (isScan, hasAlert) => (isScan && !hasAlert ? 'Alerts use the built-in look on this screen: add an alert block to design them.' : '');
+
+// alerts: bridge alertMeter(i) per screen (null: none); the table shows the worst level against the average-frame budget.
+export function checksTable(result, meters, reachable, alerts) {
   const screens = (result && result.screens) || [], problems = (result && result.problems) || [];
   const count = new Map(), rows = [];
   let themeWide = 0;
@@ -23,6 +27,7 @@ export function checksTable(result, meters, reachable) {
       problems: count.get(i) || 0, status: m ? m.status : '',
       entryPct: m ? pct(m.entry, m.budgetEntry) : null, avgPct: m ? pct(m.avg, m.budgetAvg) : null,
       slowPct: m ? pct(m.slow, m.budgetSlow) : null,
+      alertPct: alerts && alerts[i] ? pct(alerts[i].worst, alerts[i].budgetAvg || (m && m.budgetAvg)) : null,
     });
   });
   const parts = [];
