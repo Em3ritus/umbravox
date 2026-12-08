@@ -132,7 +132,7 @@ v2-goldens: v2_goldens
 v2-goldens-check: v2_goldens
 	./v2_goldens --check v2_goldens.json
 
-test_v2_pixels: test_v2_pixels.cpp ../ui/alert_fx.h ../ui/v2/loop.h ../ui/v2/frame.h engine_pixels.inc ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc
+test_v2_pixels: test_v2_pixels.cpp fontfix.h ../ui/alert_fx.h ../ui/v2/loop.h ../ui/v2/frame.h engine_pixels.inc ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc
 	$(CXX) $(CXXFLAGS) -o $@ test_v2_pixels.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
 test_v2_view: test_v2_view.cpp artfix.h v2_min_fixture.h ../ui/v2/meter.h ../ui/v2/assets.h ../ui/v2/loop.h ../ui/v2/view.h v2_samples.h v2_mode_samples.h ../ui/v2/frame.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc

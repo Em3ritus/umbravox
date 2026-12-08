@@ -20,7 +20,8 @@
 // 2.0 alerts: alert draws the alert takeover in its rect, on the scan engine screen only, while its "when" (one of the four
 // scan.alert modes) is on; "rite" or "clip" (a listed picture), not both.
 // 2.0 alerts, layer 2: or "video" (a listed video, played 2x: its frames are the rect halved), with "in"/"out" transitions
-// (alertfx::Fx, ui/alert_fx.h) and their lengths "in_ms"/"out_ms"; such a block holds a Theme::alertX slot.
+// (alertfx::Fx, ui/alert_fx.h) and their lengths "in_ms"/"out_ms"; such a block holds a Theme::alertX slot. Its "words"
+// place the five alert lines (eye, name, why, device, conf), each in a rect with an optional font and plate.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -67,6 +68,9 @@ struct Rect16 { int16_t x, y, w, h; };
 // its video and transitions (video 0xFF none, else Theme::videos; fxIn/fxOut alertfx::Fx; inMs/outMs 100..3000; words: the
 // five lines are placed, else layer 1's layout). Only an alert block with a video or words has one (Block::alertX).
 enum AlertLineId : uint8_t { AW_EYE, AW_NAME, AW_WHY, AW_DEVICE, AW_CONF, AW_N };
+// The "words" keys of the lines, in AlertLineId order. A line's rect is in its block's space (a group child's: the group's,
+// made the screen's with the block's); the eye is a rune and draws in no font.
+constexpr const char* kAlertLineName[AW_N] = {"eye", "name", "why", "device", "conf"};
 struct AlertLine { Rect16 r; uint8_t font; bool plate; };
 struct AlertX { uint8_t video, fxIn, fxOut; uint16_t inMs, outMs; bool words; AlertLine line[AW_N]; };
 // kind 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef), 3 mix (stage 4: "mix:a,b,n/d" = Canvas::mix of two

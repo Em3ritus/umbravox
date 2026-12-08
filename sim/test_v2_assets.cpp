@@ -289,6 +289,43 @@ static void every_prefix_refused() {
     expect(all, "every_prefix_refused: every prefix of the art bytes refused, nothing leaked");
 }
 
+// alerts layer 2, Task 8: a placed line with a theme font is measured with that font's widths and height once it is loaded
+// (the loader can only measure the 5x7).
+static Fake wordsFontTheme(const std::string& nameRect, const std::string& whyRect) {
+    Fake k = theme("{\"type\":\"text\",\"rect\":[0,0,100,20],\"text\":\"A\"}", ",\"videos\":[\"omen.vid\"],\"fonts\":[\"grim.fnt\"]");
+    k.f["screens/scan.json"] = v2min::engineFile("scan", v2min::scanGo() +
+        ",{\"type\":\"alert\",\"rect\":[0,0,480,320],\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"words\":{"
+        "\"name\":{\"rect\":" + nameRect + ",\"font\":\"grim.fnt\"},\"why\":{\"rect\":" + whyRect + ",\"font\":\"grim.fnt\"},"
+        "\"conf\":{\"rect\":[40,262,400,20]},\"eye\":{\"rect\":[224,150,32,32]},\"device\":{\"rect\":[40,286,400,14]}}}");
+    k.f["video/omen.vid"] = vidBytes(240, 160, 1);
+    k.f["fonts/grim.fnt"] = bytes(fontfix::make());   // h 8: a row taller than the 5x7's 7
+    return k;
+}
+static void words_too_small_font() {
+    const std::vector<uint8_t> fb = fontfix::make();
+    fontpack::Font f;
+    const char* r = nullptr;
+    if (!fontpack::parse(fb.data(), fb.size(), f, &r)) { expect(false, "words_too_small_font: the fixture font parses"); return; }
+    int nw = 0, nh = 0, n5w = 0, n5h = 0, ww = 0, wh = 0;
+    scanr::alertLineMin(v2theme::AW_NAME, &f, nw, nh);
+    scanr::alertLineMin(v2theme::AW_NAME, nullptr, n5w, n5h);
+    scanr::alertLineMin(v2theme::AW_WHY, &f, ww, wh);
+    expect(nh == 8 * 2 + 2 && n5h == 7 * 2 + 2 && wh == 8 + 2, "words_too_small_font: the font's height sets the line's (name 18, its 5x7 16; why 10)");
+    auto rc = [](int x, int y, int w, int h) { return "[" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(w) + "," + std::to_string(h) + "]"; };
+    {
+        Fake k = wordsFontTheme(rc(40, 200, 400, nh), rc(40, 240, 400, wh));
+        char why[96] = "";
+        const bool ok = loadTheme(k) && loadAssets(k, why);
+        expect(ok, std::string("words_too_small_font: each font line at its minimum loads (") + why + ")");
+        if (ok) v2assets::release(L, &countFree);
+    }
+    const std::string wantName = "screen \"scan\": block 9: alert: words name too small for grim.fnt (min " + std::to_string(nw) + "x" + std::to_string(nh) + ")";
+    refuses(wordsFontTheme(rc(40, 200, 400, n5h), rc(40, 240, 400, wh)), wantName.c_str(), "words_too_small_font: name fits the 5x7 (16 tall) but not grim.fnt");
+    const std::string wantWhy = "screen \"scan\": block 9: alert: words why too small for grim.fnt (min " + std::to_string(ww) + "x" + std::to_string(wh) + ")";
+    refuses(wordsFontTheme(rc(40, 200, 400, nh), rc(40, 240, 400, wh - 1)), wantWhy.c_str(), "words_too_small_font: why 1 px short of grim.fnt");
+    refuses(wordsFontTheme(rc(40, 200, 400, nh), rc(40, 240, ww - 1, wh)), wantWhy.c_str(), "words_too_small_font: why 1 px narrow of grim.fnt");
+}
+
 static void builtin_has_no_assets() {
     Fake k = theme("{\"type\":\"text\",\"rect\":[0,0,100,20],\"text\":\"A\"}", "");
     loadTheme(k);
@@ -303,6 +340,7 @@ int main() {
     picture_loads(); font_loads(); art_missing(); art_size_checked_before_read(); art_total(); picture_wrong_size(); anim_area();
     alloc_fails(); every_prefix_refused(); builtin_has_no_assets(); alert_clip();
     video_loads(); video_wrong_size(); video_missing(); video_over_total(); video_not_anim_capped(); video_every_prefix_refused();
+    words_too_small_font();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

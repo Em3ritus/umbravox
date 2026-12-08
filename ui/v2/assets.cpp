@@ -95,12 +95,22 @@ bool loadAll(const v2theme::Source& src, const v2theme::Theme& t, Loaded& out, A
         out.view.video[i] = &out.video[i];
     }
     // Pictures: exactly their art's size; an alert block's clip (2.0 alerts) inside its rect, never scaled; a screen's
-    // animated ones within the v1 budget.
+    // animated ones within the v1 budget. An alert block's placed words in a theme font (layer 2) big enough for it.
     for (int s = 0; s < t.nScreens; ++s) {
         const v2theme::Screen& sc = t.screens[s];
         long anim = 0;
         for (int k = 0; k < sc.n; ++k) {
             const v2theme::Block& b = t.blocks[sc.first + k];
+            // 2.0 alerts, layer 2: a placed line in a theme font is measured with it (the loader measured the 5x7 ones).
+            if (b.type == v2theme::B_ALERT && b.alertX < t.nAlertX && t.alertX[b.alertX].words)
+                for (int i = 0; i < v2theme::AW_N; ++i) {
+                    const v2theme::AlertLine& l = t.alertX[b.alertX].line[i];
+                    if (i == v2theme::AW_EYE || l.font >= t.nFonts) continue;
+                    int w = 0, h = 0;
+                    scanr::alertLineMin(i, &out.font[l.font], w, h);
+                    if (l.r.w < w || l.r.h < h)
+                        return say(why, cap, "screen \"%s\": block %d: alert: words %s too small for %s (min %dx%d)", sc.id, k, v2theme::kAlertLineName[i], t.fonts[l.font], w, h);
+                }
             const bool clip = b.type == v2theme::B_ALERT;
             if ((b.type != v2theme::B_PICTURE && !clip) || b.art >= t.nArt) continue;
             const artpack::Art& a = out.art[b.art];

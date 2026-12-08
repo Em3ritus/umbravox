@@ -1821,6 +1821,113 @@ static void alert_x_count() {
     refuses(withAlert(eight, kVid), "screen \"scan\": block 10: covers the alert block", "alert_x_count: eight get past the count (then overlap)");
 }
 
+// ---- alerts layer 2, Task 8: placed words (spec "The alert block's new keys": words; plan decision 3) ----
+static const std::string kVidFont = ",\"videos\":[\"omen.vid\"],\"fonts\":[\"grim.fnt\"]";
+static const char* const kWordKeys[AW_N] = {"eye", "name", "why", "device", "conf"};
+// The spec's example, five lines (one key replaced or dropped through `swap`: line key -> its whole "key": {...} text, "" drops it).
+static std::string wordsJson(const std::map<std::string, std::string>& swap = {}) {
+    std::map<std::string, std::string> l = {{"name", "\"name\":{\"rect\":[40,200,400,36],\"font\":\"grim.fnt\"}"},
+                                            {"why", "\"why\":{\"rect\":[40,240,400,16]}"},
+                                            {"conf", "\"conf\":{\"rect\":[40,262,400,20],\"font\":\"grim.fnt\"}"},
+                                            {"eye", "\"eye\":{\"rect\":[224,150,32,32]}"},
+                                            {"device", "\"device\":{\"rect\":[40,286,400,14]}"}};
+    for (const auto& s : swap) l[s.first] = s.second;
+    std::string o;
+    for (const char* k : {"name", "why", "conf", "eye", "device"}) if (!l[k].empty()) o += (o.empty() ? "" : ",") + l[k];
+    return ",\"words\":{" + o + "}";
+}
+static Files wordsTheme(const std::string& words, const std::string& extra = "", const std::string& rect = "[0,0,480,320]") {
+    return withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"in\":\"invocation\",\"in_ms\":1600" + extra + words, rect), kVidFont);
+}
+static void words_loads() {
+    if (loads(wordsTheme(wordsJson()), "words_loads: the spec's example")) {
+        const Block& b = scanAt(9);
+        expect(b.alertX == 0 && T.nAlertX == 1 && T.alertX[0].words, "words_loads: one alertX slot, words on");
+        const AlertX& x = T.alertX[0];
+        expect(rectIs(x.line[AW_NAME].r, 40, 200, 400, 36) && rectIs(x.line[AW_WHY].r, 40, 240, 400, 16) && rectIs(x.line[AW_CONF].r, 40, 262, 400, 20) &&
+                   rectIs(x.line[AW_EYE].r, 224, 150, 32, 32) && rectIs(x.line[AW_DEVICE].r, 40, 286, 400, 14),
+               "words_loads: each line's rect");
+        expect(x.line[AW_NAME].font == 0 && x.line[AW_CONF].font == 0 && x.line[AW_WHY].font == 0xFF && x.line[AW_EYE].font == 0xFF && x.line[AW_DEVICE].font == 0xFF,
+               "words_loads: name and conf grim.fnt (font 0), the rest the 5x7");
+        bool noPlate = true;
+        for (int i = 0; i < AW_N; ++i) noPlate = noPlate && !x.line[i].plate;
+        expect(noPlate, "words_loads: no plate unless asked");
+    }
+    if (loads(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400,16],\"plate\":true,\"font\":\"5x7\"}"}})), "words_loads: a plate, font 5x7"))
+        expect(T.alertX[0].line[AW_WHY].plate && T.alertX[0].line[AW_WHY].font == 0xFF && !T.alertX[0].line[AW_NAME].plate, "words_loads: why has a plate and the 5x7");
+    // In a group: the lines are in the block's own space (relative to the group, as its rect) and move with it to the screen's.
+    {
+        Files f = withAlert("{\"type\":\"group\",\"rect\":[16,8,464,312],\"when\":\"scan.alert\",\"blocks\":[" +
+                                alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"" + wordsJson(), "[0,0,464,312]") + "]}", kVidFont);
+        if (loads(f, "words_loads: a group at 16,8"))
+            expect(rectIs(T.alertX[0].line[AW_NAME].r, 56, 208, 400, 36) && rectIs(T.alertX[0].line[AW_DEVICE].r, 56, 294, 400, 14) &&
+                       rectIs(T.alertX[0].line[AW_EYE].r, 240, 158, 32, 32) && rectIs(scanAt(10).r, 16, 8, 464, 312),
+                   "words_loads: the lines move with the block to the screen's space");
+        f = withAlert("{\"type\":\"group\",\"rect\":[16,8,464,312],\"when\":\"scan.alert\",\"blocks\":[" +
+                          alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"" + wordsJson(), "[0,0,464,296]") + "]}", kVidFont);
+        refuses(f, "screen \"scan\": block 10: alert: words device is outside the block", "words_loads: a group's child is checked in its own space");
+    }
+    refuses(wordsTheme(",\"words\":{\"name\":{\"rect\":[40,200,400,36]},\"nme\":{\"rect\":[0,0,9,9]}}"), "screen \"scan\": block 9: alert: bad words", "words_loads: an unknown line");
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400,16],\"ink\":\"red\"}"}})), "screen \"scan\": block 9: alert: bad words", "words_loads: an unknown line key");
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"plate\":true}"}})), "screen \"scan\": block 9: alert: bad words", "words_loads: a line with no rect");
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400]}"}})), "screen \"scan\": block 9: alert: bad words", "words_loads: a bad rect");
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400,16],\"plate\":1}"}})), "screen \"scan\": block 9: alert: bad words", "words_loads: plate not a boolean");
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400,16]},\"why\":{\"rect\":[40,240,400,16]}"}})), "screen \"scan\": block 9: alert: bad words",
+            "words_loads: a line twice");
+    refuses(wordsTheme(",\"words\":true"), "screen \"scan\": block 9: alert: bad words", "words_loads: not an object");
+    refuses(withAlert(blk("text", 0, 100, 100, 20, ",\"text\":\"A\"" + wordsJson()), kVidFont), "screens/scan.json: unknown key \"words\"", "words_loads: words on a text block");
+}
+static void words_needs_all() {
+    const char* want = "screen \"scan\": block 9: alert: words needs name, why, device, conf and eye";
+    for (const char* k : kWordKeys) refuses(wordsTheme(wordsJson({{k, ""}})), want, std::string("words_needs_all: no ") + k);
+    refuses(wordsTheme(",\"words\":{}"), want, "words_needs_all: none");
+}
+static void words_outside() {
+    refuses(wordsTheme(wordsJson(), "", "[0,0,480,298]"), "screen \"scan\": block 9: alert: words device is outside the block", "words_outside: device past the bottom");
+    refuses(wordsTheme(wordsJson({{"eye", "\"eye\":{\"rect\":[440,150,32,32]}"}}), "", "[0,0,464,320]"), "screen \"scan\": block 9: alert: words eye is outside the block", "words_outside: eye past the right");
+    refuses(wordsTheme(wordsJson(), "", "[42,0,438,320]"), "screen \"scan\": block 9: alert: words name is outside the block", "words_outside: name at x 40 left of a block at 42");
+    loads(wordsTheme(wordsJson(), "", "[40,72,440,228]"), "words_outside: lines touching the block's left and bottom edges are inside");
+}
+static void words_overlap() {
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,235,400,16]}"}})), "screen \"scan\": block 9: alert: words name and why overlap", "words_overlap: why into name");
+    refuses(wordsTheme(wordsJson({{"eye", "\"eye\":{\"rect\":[224,170,32,32]}"}})), "screen \"scan\": block 9: alert: words eye and name overlap", "words_overlap: eye into name");
+    loads(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,236,400,16]}"}})), "words_overlap: touching is not overlapping");
+}
+static void words_too_small_5x7() {
+    for (int i = 0; i < AW_N; ++i) {
+        int w = 0, h = 0;
+        scanr::alertLineMin(i, nullptr, w, h);
+        const int x = i == AW_EYE ? 224 : 40, y = i == AW_EYE ? 150 : i == AW_NAME ? 200 : i == AW_WHY ? 240 : i == AW_CONF ? 262 : 286;
+        auto line = [&](int lw, int lh) {
+            return std::string("\"") + kWordKeys[i] + "\":{\"rect\":[" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(lw) + "," + std::to_string(lh) + "]}";
+        };
+        loads(wordsTheme(wordsJson({{kWordKeys[i], line(w, h)}})), std::string("words_too_small_5x7: ") + kWordKeys[i] + " at its minimum " + std::to_string(w) + "x" + std::to_string(h));
+        const std::string want = std::string("screen \"scan\": block 9: alert: words ") + kWordKeys[i] + " too small (min " + std::to_string(w) + "x" + std::to_string(h) + ")";
+        refuses(wordsTheme(wordsJson({{kWordKeys[i], line(w - 1, h)}})), want.c_str(), std::string("words_too_small_5x7: ") + kWordKeys[i] + " 1 px narrow");
+        refuses(wordsTheme(wordsJson({{kWordKeys[i], line(w, h - 1)}})), want.c_str(), std::string("words_too_small_5x7: ") + kWordKeys[i] + " 1 px short");
+    }
+    int ew = 0, eh = 0, nw = 0, nh = 0, ww = 0, wh = 0, cw = 0, ch = 0, dw = 0, dh = 0;
+    scanr::alertLineMin(AW_EYE, nullptr, ew, eh); scanr::alertLineMin(AW_NAME, nullptr, nw, nh); scanr::alertLineMin(AW_WHY, nullptr, ww, wh);
+    scanr::alertLineMin(AW_CONF, nullptr, cw, ch); scanr::alertLineMin(AW_DEVICE, nullptr, dw, dh);
+    expect(ew == ui::RUNE_S * 2 + 2 && eh == ew && nh == Font::H * 2 + 2 && wh == Font::H + 2 && ch == Font::H * 2 + 2 && dh == Font::H + 2 &&
+               ww == Font::width("WWWWWWWWWWWWWWWWWWW", 1) + 2 && dw == Font::width("WWWWWWWWWWWWWWWWWWWWWWW", 1) + 2 && cw == Font::width("HIGH", 2) + 2,
+           "words_too_small_5x7: the minimums: the rune, the 5x7 lines (19 and 23 glyphs), HIGH at 2, each +2 px of outline");
+    int lw = 0, lh = 0;
+    scanr::alertWordsMin(lw, lh, false);
+    expect(nw - 2 + scanr::alertNameMargin(false) <= lw && ww - 2 + scanr::kAlertDetailMargin <= lw, "words_too_small_5x7: alertWordsMin is at least the lines' widths (one source)");
+}
+static void words_font_unlisted() {
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400,16],\"font\":\"x.fnt\"}"}})), "font \"x.fnt\" not listed", "words_font_unlisted: another name");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert.high\",\"video\":\"omen.vid\"" + wordsJson(), "[0,0,480,320]"), kVid), "font \"grim.fnt\" not listed",
+            "words_font_unlisted: no fonts at all");
+}
+static void words_on_rite_block() {
+    const char* want = "screen \"scan\": block 9: alert: words need a video";
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert.high\",\"rite\":\"ward\"" + wordsJson(), "[0,0,480,320]"), kVidFont), want, "words_on_rite_block: a rite");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert.high\",\"clip\":\"a.art\"" + wordsJson(), "[0,0,480,320]"), kVidFont + kArtA), want, "words_on_rite_block: a clip");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert.high\"" + wordsJson(), "[0,0,480,320]"), kVidFont), want, "words_on_rite_block: the theme's rite");
+}
+
 // B_NONE (BlockType 0, the retired classic slot) is never loaded: no type string picks it.
 static void none_never_picked() {
     refuses(withX("{\"type\":\"\",\"rect\":[0,0,100,20]}"), "screen \"x\": unknown block type \"\"", "none_never_picked: an empty type");
@@ -2241,6 +2348,7 @@ int main() {
     alert_scan_only(); alert_coverage(); alert_covered(); scan_without_alert_loads(); draft_alert_coverage_listed();
     fx_names_roundtrip(); alert_video_loads(); alert_video_manifest(); alert_video_exclusive(); alert_fx_needs_video(); alert_fx_unknown();
     alert_fx_ms_range(); alert_video_unlisted(); alert_video_odd_rect(); alert_x_count();
+    words_loads(); words_needs_all(); words_outside(); words_overlap(); words_too_small_5x7(); words_font_unlisted(); words_on_rite_block();
     draft_alert_x_restored();
     expect(drafts > 400, "draft invariant checked on " + std::to_string(drafts) + " loads");
     printf("%d/%d checks passed\n", checks - fails, checks);

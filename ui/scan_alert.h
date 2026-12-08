@@ -6,6 +6,7 @@
 // everything else traces the ward. Colour is the confidence. The threat name resolves out of runes, then the detail arrives.
 #pragma once
 #include "contrast.h"
+#include "v2/theme.h"   // v2theme::AlertLine, AW_* (2.0 alerts, layer 2: placed words)
 
 namespace scanr {
 
@@ -119,10 +120,11 @@ inline Beat beatFor(bool hi) { return hi ? Beat{true, 200, 700, 80} : Beat{false
 // source for the drawing and the alert block's floor (alertWordsMin). The name's scale is at most alertNameScaleMax and
 // leaves alertNameMargin px of the width free; each detail line leaves kAlertDetailMargin.
 struct AlertWords { int ny, eyeY, eyeSc, y1, step; };
+inline int alertEyeScale(bool hi) { return hi ? 4 : 2; }
 inline AlertWords alertWords(int Y, int H, int nameLH, int detailLH, bool hi) {
     const int ny = Y + (hi ? H * 13 / 100 : H * 17 / 100);     // HIGH: the name rides the top, the details ride the bottom, the rite owns the middle
     const int step = detailLH + 5;
-    return {ny, ny - (hi ? 18 : 12), hi ? 4 : 2, hi ? Y + H - 14 - detailLH - 2 * step : ny + nameLH + 8, step};
+    return {ny, ny - (hi ? 18 : 12), alertEyeScale(hi), hi ? Y + H - 14 - detailLH - 2 * step : ny + nameLH + 8, step};
 }
 inline int alertNameMargin(bool hi) { return hi ? 40 : 24; }
 inline int alertNameScaleMax(bool hi) { return hi ? 6 : 3; }
@@ -171,24 +173,125 @@ inline void alertAlarm(Rc& r, uint16_t edge, int age) {
         aline(r, x, y, x + sx * L, y, pal::BRIGHT, 255, 2); aline(r, x, y, x, y + sy * L, pal::BRIGHT, 255, 2); }
 }
 
+// Text in a given font (2.0 alerts, layer 2: a placed line's; null = the built-in 5x7), not the active one.
+inline int fontLineH(const fontpack::Font* f, int sc) { return (f ? f->h : Font::H) * sc; }
+inline int fontTextW(const fontpack::Font* f, const char* t, int sc) { return f ? fontpack::width(*f, t, sc) : Font::width(t, sc); }
+inline int fontAdv(const fontpack::Font* f, char c, int sc) { return (f ? fontpack::advance(*f, c) : Font::ADV) * sc; }
+inline int fontGlyphW(const fontpack::Font* f, char c, int sc) {
+    if (!f) return Font::W * sc;
+    const int a = fontpack::advance(*f, c);
+    return (a > 1 ? a - 1 : a) * sc;
+}
+
+// The widest each alert line's text can be at scale sc in font f (null: the 5x7), the one source for alertWordsMin (layer 1's
+// floor) and alertLineMin (a placed line's): the eye is the rune; the name the longest ui::threatName; why and the device
+// name as long as the scene holds them, in the font's widest glyph; the confidence the widest of HIGH, MED and LOW.
+inline int alertLineTextW(int line, const fontpack::Font* f, int sc) {
+    switch (line) {
+    case v2theme::AW_EYE: return ui::RUNE_S * sc;
+    case v2theme::AW_NAME: {
+        int w = 0;
+        for (int t = ui::TH_NONE + 1; t < ui::TH_COUNT; ++t) w = std::max(w, fontTextW(f, ui::threatName((uint8_t)t), sc));
+        return w;
+    }
+    case v2theme::AW_WHY: case v2theme::AW_DEVICE: {
+        char wide = 'W';   // the 5x7 is fixed width
+        if (f) for (int c = 33; c < 127; ++c) if (fontpack::advance(*f, (char)c) > fontpack::advance(*f, wide)) wide = (char)c;
+        char t[sizeof(AlertScene::name) > sizeof(AlertScene::why) ? sizeof(AlertScene::name) : sizeof(AlertScene::why)];
+        const size_t n = (line == v2theme::AW_WHY ? sizeof(AlertScene::why) : sizeof(AlertScene::name)) - 1;
+        memset(t, wide, n); t[n] = 0;
+        return fontTextW(f, t, sc);
+    }
+    default: return std::max({fontTextW(f, alertConfWord(ui::CONF_HIGH), sc), fontTextW(f, alertConfWord(ui::CONF_MED), sc),
+                              fontTextW(f, alertConfWord(ui::CONF_LOW), sc)});
+    }
+}
+// The scale each line is measured at for its floor: the details' fit() floor (1) for why and the device, 2 for the rest.
+inline int alertLineScaleMin(int line) { return line == v2theme::AW_WHY || line == v2theme::AW_DEVICE ? 1 : 2; }
+
 // The smallest rect the words fit in with the built-in 5x7, in the LOW/MED layout or (hi) the HIGH one
 // (v2theme::alertMinSize: the v2 alert block's floor; ruling R3 picks hi for a block that can show at HIGH): the eye, the
-// longest threat name at scale 2 (ui::threatName), and the three detail lines at the scale fit() keeps them at when the text
-// is long (1 for the longest why and device name the scene can hold, 2 for the confidence word). Height: the eye's top
+// longest threat name at scale 2, and the three detail lines at the scale fit() keeps them at when the text is long (1 for
+// the longest why and device name the scene can hold, 2 for the confidence word; alertLineTextW). Height: the eye's top
 // inside, the name (at its largest scale: the most room it can take) above the first detail line, the last one's bottom inside.
 inline void alertWordsMin(int& w, int& h, bool hi) {
-    int name = 0;
-    for (int t = ui::TH_NONE + 1; t < ui::TH_COUNT; ++t) name = std::max(name, Font::width(ui::threatName((uint8_t)t), 2));
-    char why[sizeof(AlertScene::why)], dev[sizeof(AlertScene::name)];   // the longest the scene can hold (any glyph: the 5x7 is fixed width)
-    memset(why, 'W', sizeof why - 1); why[sizeof why - 1] = 0;
-    memset(dev, 'W', sizeof dev - 1); dev[sizeof dev - 1] = 0;
-    w = std::max({name + alertNameMargin(hi), Font::width(why, 1) + kAlertDetailMargin, Font::width(dev, 1) + kAlertDetailMargin,
-                  Font::width(alertConfWord(ui::CONF_HIGH), 2) + kAlertDetailMargin, Font::width(alertConfWord(ui::CONF_MED), 2) + kAlertDetailMargin,
-                  Font::width(alertConfWord(ui::CONF_LOW), 2) + kAlertDetailMargin});
+    using namespace v2theme;
+    w = std::max({alertLineTextW(AW_NAME, nullptr, alertLineScaleMin(AW_NAME)) + alertNameMargin(hi),
+                  alertLineTextW(AW_WHY, nullptr, alertLineScaleMin(AW_WHY)) + kAlertDetailMargin,
+                  alertLineTextW(AW_DEVICE, nullptr, alertLineScaleMin(AW_DEVICE)) + kAlertDetailMargin,
+                  alertLineTextW(AW_CONF, nullptr, alertLineScaleMin(AW_CONF)) + kAlertDetailMargin});
     const int nameLH = Font::H * alertNameScaleMax(hi), detailLH = Font::H * 2;
     for (h = 1; h < 1000; ++h) {   // (bounded: a formula change that never fits shows as an absurd floor, not a hang)
         const AlertWords k = alertWords(0, h, nameLH, detailLH, hi);
         if (k.eyeY - ui::RUNE_S * k.eyeSc / 2 >= 0 && k.ny + nameLH <= k.y1 && k.y1 + 2 * k.step + detailLH <= h) return;
+    }
+}
+
+// 2.0 alerts, layer 2 (spec "The alert block's new keys": words; "Readability"): the smallest rect placed line `line`
+// (v2theme::AW_*) takes in font f (null: the 5x7; the eye is a rune, any font): its longest text at alertLineScaleMin, and
+// 1 px of outline on each side.
+inline void alertLineMin(int line, const fontpack::Font* f, int& w, int& h) {
+    if (line == v2theme::AW_EYE) f = nullptr;
+    const int sc = alertLineScaleMin(line);
+    w = alertLineTextW(line, f, sc) + 2;
+    h = (line == v2theme::AW_EYE ? ui::RUNE_S * sc : fontLineH(f, sc)) + 2;
+}
+
+// Text in font f at scale sc, through the Rc's clip (a placed line's rect), only the rows inside this strip.
+inline void atext(Rc& r, const fontpack::Font* f, int x, int y, const char* t, int sc, uint16_t col) {
+    const int gh = f ? f->h : Font::H;
+    const int ya = std::max(r.Y, r.s.y0), yb = std::min(r.Y + r.H, r.s.y0 + r.s.h);
+    if (y >= yb || y + gh * sc <= ya) return;
+    const int r0 = std::max(0, (ya - y) / sc), r1 = std::min(gh, (yb - y + sc - 1) / sc);
+    for (int i = 0; t[i]; x += fontAdv(f, t[i], sc), i++) {
+        if (f) {
+            const int adv = fontpack::advance(*f, t[i]);
+            for (int ry = r0; ry < r1; ry++) for (int px = 0; px < adv; px++) if (fontpack::pixel(*f, t[i], px, ry)) afill(r, x + px * sc, y + ry * sc, sc, sc, col);
+        } else {
+            for (int ry = r0; ry < r1; ry++) { const uint8_t bits = Font::row(t[i], ry);
+                for (int px = 0; px < Font::W; px++) if (bits & (0x10 >> px)) afill(r, x + px * sc, y + ry * sc, sc, sc, col); }
+        }
+    }
+}
+
+// The words in the theme's placed rects (lines: v2theme::AlertLine[AW_N]; fonts: Theme::fonts' loaded fonts, a line's font
+// 0xFF or a null entry is the 5x7). Each line centred in its rect at the largest scale that leaves its 1 px outline inside
+// (the name up to alertNameScaleMax, the eye up to alertEyeScale, the details up to 2), clipped to the rect, and timed as
+// alertText (the name resolves out of runes, then why, the device and the confidence). Always outlined: every piece is first
+// drawn in VOID at the eight 1-px offsets; a plate is a VOID box over the line's rect under it. Text and colours are layer 1's.
+template <class S>
+void alertTextPlaced(S& s, const AlertScene& a, uint16_t edge, int age, const Beat& b, const v2theme::AlertLine* lines, const fontpack::Font* const* fonts) {
+    using namespace v2theme;
+    int n = 0; while (a.label[n]) n++;
+    const int settle = b.trace, tail = settle + n * b.charMs;
+    const char* const text[AW_N] = {"", a.label, a.why, a.name, alertConfWord(a.conf)};
+    const bool shown[AW_N] = {true, true, age > tail, age > tail + 80 && a.name[0] != 0, age > tail + 160};
+    const int cap[AW_N] = {alertEyeScale(b.hi), alertNameScaleMax(b.hi), 2, 2, 2};
+    const uint16_t ink[AW_N] = {edge, pal::BRIGHT, pal::DIM, pal::TEXT, edge};
+    for (int i = 0; i < AW_N; ++i) {
+        const AlertLine& L = lines[i];
+        if (L.r.y >= s.y0 + s.h || L.r.y + L.r.h <= s.y0 || L.r.x >= s.hi || L.r.x + L.r.w <= s.lo) continue;   // not in this strip
+        Rc r{s, L.r.x, L.r.y, L.r.w, L.r.h};
+        if (L.plate) afill(r, r.X, r.Y, r.W, r.H, pal::VOID);
+        if (!shown[i]) continue;
+        const fontpack::Font* f = i != AW_EYE && L.font != 0xFF && fonts ? fonts[L.font] : nullptr;
+        auto tw = [&](int k) { return i == AW_EYE ? ui::RUNE_S * k : fontTextW(f, text[i], k); };
+        auto th = [&](int k) { return i == AW_EYE ? ui::RUNE_S * k : fontLineH(f, k); };
+        int sc = cap[i];
+        while (sc > 1 && (tw(sc) + 2 > r.W || th(sc) + 2 > r.H)) --sc;
+        const int x0 = r.X + (r.W - tw(sc)) / 2, y0 = r.Y + (r.H - th(sc)) / 2;
+        auto piece = [&](int dx, int dy, bool dark) {
+            const uint16_t c = dark ? pal::VOID : ink[i];
+            if (i == AW_EYE) { arune(r, 0, x0 + dx + ui::RUNE_S * sc / 2, y0 + dy + ui::RUNE_S * sc / 2, sc, c); return; }
+            if (i != AW_NAME) { atext(r, f, x0 + dx, y0 + dy, text[i], sc, c); return; }
+            int gx = x0 + dx;
+            for (int k = 0; k < n; gx += fontAdv(f, a.label[k], sc), k++) {
+                if (age >= settle + k * b.charMs) { const char ch[2] = {a.label[k], 0}; atext(r, f, gx, y0 + dy, ch, sc, c); }
+                else arune(r, int(anoise(uint32_t(age / 70), uint32_t(k)) % 16), gx + fontGlyphW(f, a.label[k], sc) / 2, y0 + dy + th(sc) / 2, std::max(1, sc / 2), dark ? c : edge);
+            }
+        };
+        for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if (dx || dy) piece(dx, dy, true);
+        piece(0, 0, false);
     }
 }
 

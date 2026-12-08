@@ -124,7 +124,7 @@ enum Key : uint64_t {
     // 2.0 alerts
     K_RITE = 1ull << 42,
     // 2.0 alerts, layer 2
-    K_VIDEO = 1ull << 43, K_IN = 1ull << 44, K_OUT = 1ull << 45, K_IN_MS = 1ull << 46, K_OUT_MS = 1ull << 47,
+    K_VIDEO = 1ull << 43, K_IN = 1ull << 44, K_OUT = 1ull << 45, K_IN_MS = 1ull << 46, K_OUT_MS = 1ull << 47, K_WORDS = 1ull << 48,
 };
 const char* const kKeys[] = {"type", "rect", "screen", "bg", "frame", "on_tap", "on_hold", "text", "ink", "font", "scale",
                              "fit", "align", "valign", "underline", "source", "template", "tones", "show", "art", "label",
@@ -132,7 +132,7 @@ const char* const kKeys[] = {"type", "rect", "screen", "bg", "frame", "on_tap", 
                              "row_h", "rows", "empty_y", "edge", "disabled", "text_x",
                              "when", "line_h", "lines", "empty_y2", "ink2", "scrollbar",
                              "inks", "clip", "rite",
-                             "video", "in", "out", "in_ms", "out_ms"};
+                             "video", "in", "out", "in_ms", "out_ms", "words"};
 constexpr int kNKeys = sizeof kKeys / sizeof kKeys[0];
 static_assert(kNKeys <= 64, "one bit per key");
 constexpr uint64_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD | K_WHEN;
@@ -150,7 +150,7 @@ const uint64_t kAllowed[] = {0, COMMON | TEXTF | K_TEXT | K_EDGE,   // B_NONE: n
                              K_TYPE | K_RECT | K_WHEN | K_INKS,    // chart (stage 6a, plan decision 4): likewise, and a mode (Detail hides it on the clients page)
                              K_TYPE | K_RECT | K_WHEN | K_INKS,    // touchpad (stage 6b, plan Names): as the chart
                              K_TYPE | K_RECT | K_WHEN | K_RITE | K_CLIP |   // alert (2.0 alerts): no colour keys, no taps (the firmware dismisses)
-                                 K_VIDEO | K_IN | K_OUT | K_IN_MS | K_OUT_MS};  // ... layer 2: a video and its transitions
+                                 K_VIDEO | K_IN | K_OUT | K_IN_MS | K_OUT_MS | K_WORDS};  // ... layer 2: a video, its transitions, its words
 static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_ALERT + 1, "one key set per block type");
 // An alert's "rite" names, in scanr::Rite order (the Block holds the value; theme.h does not include scan_alert.h, ruling R1).
 const char* const kRites[] = {"supernova", "vortex", "comet", "lockon", "ward", "summon"};
@@ -210,6 +210,8 @@ struct Ctx {
     char video[32] = {};                           // the block being parsed: layer 2 (2.0 alerts) "video", "in"/"out" (alertfx::Fx) and
     uint8_t fxIn = 0, fxOut = 0;                   // "in_ms"/"out_ms"; parseBlock moves them into a Theme::alertX slot
     uint16_t inMs = 0, outMs = 0;
+    uint8_t wordsGot = 0;                          // ... its "words": the lines given (bit AW_*) and each one's rect, font and plate
+    AlertLine wline[AW_N] = {};
 #if UV2_DRAFT
     Draft* d = nullptr;                            // draft mode only (loadDraft); nullptr for load(). Draft-only state lives in
                                                    // d->w, not here, so load()'s stack grows by this pointer only
@@ -423,6 +425,45 @@ bool readFx(Ctx& c, v2json::Reader& r, int bi, const char* what, uint8_t& out) {
     if (!alertfx::fxFrom(v, f)) return say(c.why, c.whyCap, "%s: block %d: bad %s", c.label, bi, what);
     out = (uint8_t)f;
     return true;
+}
+
+// A "font" value: "5x7" (0xFF) or a font the manifest lists (its Theme::fonts index); else the unlisted-font refusal.
+bool fontIndex(Ctx& c, v2json::Reader& r, uint8_t& out) {
+    char v[32];
+    if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
+    if (!strcmp(v, "5x7")) { out = 0xFF; return true; }
+    for (int i = 0; i < c.out.nFonts; ++i) if (!strcmp(c.out.fonts[i], v)) { out = (uint8_t)i; return true; }
+    return say(c.why, c.whyCap, "font \"%s\" not listed", v);
+}
+
+// An alert block's "words" (2.0 alerts, layer 2; spec "The alert block's new keys"): {"<line>": {"rect": [x, y, w, h],
+// "font"?: font, "plate"?: true|false}, ...} with each line (kAlertLineName) at most once, into c.wordsGot and c.wline;
+// parseBlock checks that all five are there, inside the block, big enough and apart.
+bool readWords(Ctx& c, v2json::Reader& r, int bi) {
+    char key[32];
+    c.wordsGot = 0;
+    if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+    while (r.nextKey(key, sizeof key)) {
+        const int i = pick(key, kAlertLineName, AW_N);
+        if (i < 0 || (c.wordsGot >> i & 1u)) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+        c.wordsGot |= (uint8_t)(1u << i);
+        AlertLine& l = c.wline[i];
+        l = AlertLine{{0, 0, 0, 0}, 0xFF, false};
+        unsigned got = 0;   // bit 0 rect, 1 font, 2 plate
+        if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+        while (r.nextKey(key, sizeof key)) {
+            static const char* const kLineKeys[3] = {"rect", "font", "plate"};
+            const int k = pick(key, kLineKeys, 3);
+            if (k < 0 || (got >> k & 1u)) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+            got |= 1u << k;
+            if (k == 0 && !rect(r, l.r)) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+            if (k == 1 && !fontIndex(c, r, l.font)) return false;
+            if (k == 2 && !r.boolean(l.plate)) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+        }
+        if (!r.ok()) return jsonFail(c.why, c.whyCap, c.path, r);
+        if (!(got & 1u)) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+    }
+    return r.ok() || jsonFail(c.why, c.whyCap, c.path, r);
 }
 
 // {"bg": colour, "ink": colour}
@@ -652,6 +693,7 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
     case K_OUT: return readFx(c, r, bi, "out", c.fxOut);
     case K_IN_MS: return readMs(c, r, bi, "in_ms", c.inMs);
     case K_OUT_MS: return readMs(c, r, bi, "out_ms", c.outMs);
+    case K_WORDS: return readWords(c, r, bi);
     case K_ROW_H: {
         long v;
         if (!r.integer(v) || v < v2lim::MIN_ROW_H || v > v2lim::MAX_ROW_H)
@@ -667,13 +709,7 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
             return say(c.why, c.whyCap, "%s: block %d: %s", c.label, bi, tail);
         return true;
     }
-    case K_FONT: {
-        char v[32];
-        if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
-        if (!strcmp(v, "5x7")) { b.font = 0xFF; return true; }
-        for (int i = 0; i < c.out.nFonts; ++i) if (!strcmp(c.out.fonts[i], v)) { b.font = (uint8_t)i; return true; }
-        return say(c.why, c.whyCap, "font \"%s\" not listed", v);
-    }
+    case K_FONT: return fontIndex(c, r, b.font);
     case K_SCALE: return readSmall(c, r, bi, "scale", 1, 4, b.scale);
     case K_FIT: {   // an integer 1..4 (text, value, button), or true / false (a para, stage 5): marked 0x80 until the type is known
         if (r.peek() != 't' && r.peek() != 'f') return readSmall(c, r, bi, "fit", 1, 4, b.fit);
@@ -796,6 +832,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     b.rite = kRiteTheme; b.alertX = 0xFF;
     c.clipPic = false; c.clipArt[0] = 0;
     c.video[0] = 0; c.fxIn = c.fxOut = alertfx::FX_CUT; c.inMs = 1200; c.outMs = 800;   // plan decision 4: the defaults
+    c.wordsGot = 0;
     ++n;
     char key[32], type[32] = "", cls[32] = "", include[32] = "";
     uint64_t seen = 0;
@@ -855,6 +892,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         if ((seen & K_VIDEO) && (seen & K_CLIP)) return say(c.why, c.whyCap, "%s: block %d: alert: video and clip are exclusive", c.label, bi);
         if ((seen & (K_IN | K_OUT | K_IN_MS | K_OUT_MS)) && !(seen & K_VIDEO))
             return say(c.why, c.whyCap, "%s: block %d: alert: in and out need a video", c.label, bi);
+        if ((seen & K_WORDS) && !(seen & K_VIDEO)) return say(c.why, c.whyCap, "%s: block %d: alert: words need a video", c.label, bi);   // plan decision 3
         int vi = -1;
         if (seen & K_VIDEO) {
             for (int i = 0; i < c.out.nVideos && vi < 0; ++i) if (!strcmp(c.out.videos[i], c.video)) vi = i;
@@ -874,10 +912,29 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         int w = 0, h = 0;
         alertMinSize(w, h, b.mode == v2data::M_SCAN_ALERT || b.mode == v2data::M_SCAN_ALERT_HIGH);   // ruling R3: can it show at HIGH
         if (b.r.w < w || b.r.h < h) return say(c.why, c.whyCap, "%s: block %d: alert: rect too small for the alert words (min %dx%d)", c.label, bi, w, h);
+        if (seen & K_WORDS) {   // plan decision 3: all five lines, each inside the block (its own space), big enough for the 5x7
+                                // (a theme font's lines: v2assets, once the font is read), no two overlapping
+            if (c.wordsGot != (1u << AW_N) - 1) return say(c.why, c.whyCap, "%s: block %d: alert: words needs name, why, device, conf and eye", c.label, bi);
+            for (int i = 0; i < AW_N; ++i) {
+                const Rect16& q = c.wline[i].r;
+                if (q.x < b.r.x || q.y < b.r.y || q.x + q.w > b.r.x + b.r.w || q.y + q.h > b.r.y + b.r.h)
+                    return say(c.why, c.whyCap, "%s: block %d: alert: words %s is outside the block", c.label, bi, kAlertLineName[i]);
+                if (c.wline[i].font != 0xFF && i != AW_EYE) continue;
+                int lw = 0, lh = 0;
+                scanr::alertLineMin(i, nullptr, lw, lh);
+                if (q.w < lw || q.h < lh) return say(c.why, c.whyCap, "%s: block %d: alert: words %s too small (min %dx%d)", c.label, bi, kAlertLineName[i], lw, lh);
+            }
+            for (int i = 0; i < AW_N; ++i)
+                for (int j = i + 1; j < AW_N; ++j)
+                    if (overlaps(c.wline[i].r, c.wline[j].r))
+                        return say(c.why, c.whyCap, "%s: block %d: alert: words %s and %s overlap", c.label, bi, kAlertLineName[i], kAlertLineName[j]);
+        }
         if (vi >= 0) {   // every rule passed: take the slot (a set's copies share it: the same keys)
             AlertX& x = c.out.alertX[c.out.nAlertX];
             memset(&x, 0, sizeof x);
             x.video = (uint8_t)vi; x.fxIn = c.fxIn; x.fxOut = c.fxOut; x.inMs = c.inMs; x.outMs = c.outMs;
+            x.words = (seen & K_WORDS) != 0;
+            if (x.words) memcpy(x.line, c.wline, sizeof x.line);
             b.alertX = c.out.nAlertX++;
         }
     }
@@ -958,6 +1015,8 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
             ch.r.x = (int16_t)(ch.r.x + b.r.x);
             ch.r.y = (int16_t)(ch.r.y + b.r.y);
             ch.group = (int16_t)at;
+            if (ch.type == B_ALERT && ch.alertX < c.out.nAlertX && c.out.alertX[ch.alertX].words)   // its placed lines move with it
+                for (AlertLine& l : c.out.alertX[ch.alertX].line) { l.r.x = (int16_t)(l.r.x + b.r.x); l.r.y = (int16_t)(l.r.y + b.r.y); }
         }
     }
     return true;

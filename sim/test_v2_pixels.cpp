@@ -17,6 +17,7 @@
 #include "../ui/detail_render.h"
 #include "../ui/files_render.h"
 #include "scan_fixture.h"
+#include "fontfix.h"
 #include "codex_fixture.h"
 #include "domain_fixture.h"
 #include "menu_fixture.h"
@@ -1418,6 +1419,97 @@ static void video_block_in_hold() {
     }
 }
 
+// alerts layer 2, Task 8: placed words. A full-screen video block (cut in, so the hold from age 0) of all-white frames,
+// text and bright set white (the worst case: white words over a white picture); five placed lines, name in a theme font,
+// why on a plate. The words alone are drawn by alertTextPlaced into a sentinel buffer to find the word pixels.
+static Theme wordsT;
+static const v2theme::Rect16 kLines[v2theme::AW_N] = {{224, 150, 32, 32}, {40, 200, 400, 36}, {40, 240, 400, 16}, {40, 286, 400, 14}, {40, 262, 400, 20}};
+static bool loadWordsTheme(Theme& t) {
+    auto r = [](const v2theme::Rect16& q) { return "[" + std::to_string(q.x) + "," + std::to_string(q.y) + "," + std::to_string(q.w) + "," + std::to_string(q.h) + "]"; };
+    v2min::Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"ALERT\",\"author\":\"Em3ritus\",\"start\":\"scan\",\"videos\":[\"w.vid\"],\"fonts\":[\"grim.fnt\"],\"screens\":[" + v2min::ids() + "]}");
+    f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[" + v2min::scanGo() + ",{\"type\":\"alert\",\"rect\":[0,0," + std::to_string(W) + "," + std::to_string(H) +
+        "],\"video\":\"w.vid\",\"in\":\"cut\",\"when\":\"scan.alert\",\"words\":{\"eye\":{\"rect\":" + r(kLines[v2theme::AW_EYE]) + "},\"name\":{\"rect\":" + r(kLines[v2theme::AW_NAME]) +
+        ",\"font\":\"grim.fnt\"},\"why\":{\"rect\":" + r(kLines[v2theme::AW_WHY]) + ",\"plate\":true},\"device\":{\"rect\":" + r(kLines[v2theme::AW_DEVICE]) +
+        "},\"conf\":{\"rect\":" + r(kLines[v2theme::AW_CONF]) + "}}}]}";
+    char why[96] = {0};
+    const bool ok = v2theme::load(v2theme::Source{&v2min::readMem, &f, nullptr}, t, alertScratch.data(), alertScratch.size(), why, sizeof why);
+    if (!ok) printf("  words theme refused: %s\n", why);
+    return ok;
+}
+struct WordsFix {
+    std::vector<uint8_t> px, pal, fb; scanr::RadarVideo v; fontpack::Font font;
+    WordsFix() {
+        px.assign((size_t)(W / 2 * H / 2 + 1) / 2 * 2, 0);   // two frames, every pixel colour 0
+        for (int g = 0; g < 16; g++) { pal.push_back(0xFF); pal.push_back(0xFF); }   // every colour white
+        v = scanr::RadarVideo{W / 2, H / 2, 2, 10, px.data(), pal.data()};
+        fb = fontfix::make();
+        const char* r = nullptr;
+        fontpack::parse(fb.data(), fb.size(), font, &r);
+    }
+};
+static constexpr uint16_t kSentinel = 0x1234;
+// The words alone (age is the scene's: cut has no in), on a sentinel ground: a pixel neither the sentinel nor VOID is a word pixel.
+static Fb wordsAlone(const scanr::AlertScene& al, const v2theme::AlertX& x, const fontpack::Font* const* fonts) {
+    Fb fb((size_t)W * H, kSentinel);
+    std::vector<uint16_t> buf((size_t)W * STRIP);
+    const bool hi = scanr::alertLevel(al) == 2;
+    for (int y = 0; y < H; y += STRIP) {
+        std::fill(buf.begin(), buf.end(), kSentinel);
+        scanr::S s(buf.data(), W, y, STRIP);
+        scanr::alertTextPlaced(s, al, scanr::alertEdge(al.conf), (int)al.age, scanr::beatFor(hi), x.line, fonts);
+        memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
+    }
+    return fb;
+}
+static bool inLine(int x, int y, int line) { const v2theme::Rect16& q = kLines[line]; return x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h; }
+static bool inAnyLine(int x, int y) { for (int i = 0; i < v2theme::AW_N; ++i) if (inLine(x, y, i)) return true; return false; }
+
+static void placed_words() {
+    if (!loadWordsTheme(wordsT)) { expect(false, "placed_words: theme loads"); return; }
+    const int bi = alertBlockAt(wordsT, uieng::Rect{0, 0, W, H});
+    if (bi < 0 || wordsT.blocks[bi].alertX >= wordsT.nAlertX || !wordsT.alertX[wordsT.blocks[bi].alertX].words) { expect(false, "placed_words: the block has words"); return; }
+    const v2theme::AlertX& x = wordsT.alertX[wordsT.blocks[bi].alertX];
+    pal::setTheme(pal::TH_UMBRAVOX);
+    const uint16_t keepText = pal::TEXT, keepBright = pal::BRIGHT;
+    pal::TEXT = pal::BRIGHT = 0xFFFF;
+    static const WordsFix fix;
+    v2draw::Assets as = kNoAssets; as.video[0] = &fix.v; as.font[0] = &fix.font;
+    for (int age : {350, 3000}) {   // mid-resolve (runes in the name) and settled
+        scanr::ScanScene sc = scanfix::demo(pal::TH_UMBRAVOX);
+        sc.alert = alert(ui::CONF_MED); sc.alert.age = (uint16_t)age;
+        snprintf(sc.alert.label, sizeof sc.alert.label, "DRONE AA");   // the fixture font draws only A and a
+        const std::string tag = " age " + std::to_string(age);
+        const Fb got = frame(sc, kScanCompose, C_SCAN, &wordsT, false, as);
+        const Fb ink = wordsAlone(sc.alert, x, as.font);
+        auto word = [&](int px, int py) { const uint16_t c = ink[(size_t)py * W + px]; return c != kSentinel && c != pal::VOID; };
+        int words = 0, wrong = 0, bare = 0, outside = 0, unplated = 0, lines = 0;
+        bool lineHas[v2theme::AW_N] = {};
+        for (int py = 0; py < H; ++py) for (int px = 0; px < W; ++px) {
+            const uint16_t g = got[(size_t)py * W + px];
+            if (word(px, py)) {
+                ++words;
+                if (g != ink[(size_t)py * W + px]) ++wrong;
+                for (int i = 0; i < v2theme::AW_N; ++i) if (inLine(px, py, i)) lineHas[i] = true;
+                continue;
+            }
+            bool touches = false;   // a non-word pixel 8-next to a word pixel: the outline's
+            for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx)
+                if ((dx || dy) && px + dx >= 0 && px + dx < W && py + dy >= 0 && py + dy < H && word(px + dx, py + dy)) touches = true;
+            if (touches && g != pal::VOID) ++bare;
+            if (g != 0xFFFF && !inAnyLine(px, py)) ++outside;
+            if (inLine(px, py, v2theme::AW_WHY) && g != pal::VOID) ++unplated;
+        }
+        for (bool b : lineHas) lines += b;
+        const int wantLines = age < 1000 ? 2 : v2theme::AW_N;   // mid-resolve: the eye and the name; the details follow the name
+        expect(words > 0 && lines == wantLines && wrong == 0, "words_outlined" + tag + ": " + std::to_string(words) + " word px in " + std::to_string(lines) + "/" +
+               std::to_string(wantLines) + " lines, drawn as alertTextPlaced draws them (" + std::to_string(wrong) + " differ)");
+        expect(bare == 0, "words_outlined" + tag + ": every word pixel's outside neighbours are VOID over the white video (" + std::to_string(bare) + " are not)");
+        expect(unplated == 0, "words_plate" + tag + ": why's rect is VOID but for its words (" + std::to_string(unplated) + " px not)");
+        expect(outside == 0, "words_placed_where_asked" + tag + ": nothing but the video outside the five line rects (" + std::to_string(outside) + " px)");
+    }
+    pal::TEXT = keepText; pal::BRIGHT = keepBright;
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -1425,6 +1517,7 @@ int main() {
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     alert_block_matches_takeover(); alert_block_rite_override(); alert_block_clip(); alert_block_level_flip();
     video_block_in_hold();
+    placed_words();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

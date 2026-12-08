@@ -81,11 +81,12 @@ inline const v2theme::AlertX* alertVideoX(const v2theme::Theme& t, const v2theme
     return b.type == v2theme::B_ALERT && b.alertX < t.nAlertX && t.alertX[b.alertX].video != 0xFF ? &t.alertX[b.alertX] : nullptr;
 }
 // The video alert block at the alert's age: while the in plays, alertfx::draw (in) alone (the words never half-transitioned);
-// then the video (looping from the in's start), the transition's hold overlay, the words (layer 1's layout, outlined, their
-// own reveal from age - in), and at HIGH layer 1's alarm border. v: the block's video, null when not loaded (black);
-// videoMs: its clock (BlockState::videoMs, or the age); the in's progress, the overlay and the words run on the age.
+// then the video (looping from the in's start), the transition's hold overlay, the words (x.words: in their placed rects,
+// scanr::alertTextPlaced with the theme's fonts; else layer 1's layout, outlined; their own reveal from age - in), and at
+// HIGH layer 1's alarm border. v: the block's video, null when not loaded (black); videoMs: its clock (BlockState::videoMs,
+// or the age); the in's progress, the overlay and the words run on the age. fonts: Assets::font (a null entry: the 5x7).
 void alertVideoBlock(scanr::S& s, const scanr::AlertScene& al, const uieng::Rect& area, const v2theme::AlertX& x,
-                     const scanr::RadarVideo* v, uint32_t seed, uint32_t videoMs);
+                     const scanr::RadarVideo* v, uint32_t seed, uint32_t videoMs, const fontpack::Font* const* fonts);
 
 // The way-out feedback: a ring under the finger, filling clockwise from 12 o'clock in 16 steps.
 struct Ring { bool on; int16_t x, y; uint8_t step; };   // step 0..16

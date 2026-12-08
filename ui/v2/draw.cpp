@@ -719,7 +719,8 @@ bool inkRect(const Theme& t, int bi, const BlockState& st, Rect16& out) {
     return true;
 }
 
-void alertVideoBlock(S& s, const scanr::AlertScene& al, const uieng::Rect& area, const AlertX& x, const scanr::RadarVideo* v, uint32_t seed, uint32_t videoMs) {
+void alertVideoBlock(S& s, const scanr::AlertScene& al, const uieng::Rect& area, const AlertX& x, const scanr::RadarVideo* v, uint32_t seed, uint32_t videoMs,
+                     const fontpack::Font* const* fonts) {
     const uint32_t age = al.age, L = alertInLen(x);
     const alertfx::Fx fx = (alertfx::Fx)x.fxIn;
     const int t = alertInProgress(x, age);
@@ -730,9 +731,10 @@ void alertVideoBlock(S& s, const scanr::AlertScene& al, const uieng::Rect& area,
     const bool hi = scanr::alertLevel(al) == 2;
     const uint16_t edge = scanr::alertEdge(al.conf);
     scanr::Rc r{s, area.x, area.y, area.w, area.h};
-    // Task 8 seam: with x.words set the five lines go to their placed rects (AlertX::line, outlined, plates); until then
-    // every video block draws layer 1's layout.
-    scanr::alertText(r, al, edge, (int)(age - L), scanr::beatFor(hi), true);
+    // The words (plan decision 6: their own reveal from the in's end): placed in the theme's rects (outlined, plates), else
+    // layer 1's layout with the outline.
+    if (x.words) scanr::alertTextPlaced(s, al, edge, (int)(age - L), scanr::beatFor(hi), x.line, fonts);
+    else scanr::alertText(r, al, edge, (int)(age - L), scanr::beatFor(hi), true);
     if (hi) scanr::alertAlarm(r, edge, (int)age);
 }
 
@@ -750,7 +752,7 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
         if (s.h <= 0 || s.hi <= s.lo) return;
         if (const AlertX* x = alertVideoX(t, b)) {   // layer 2: its video and transitions
             alertVideoBlock(s, d.sc.scan->alert, urect(b.r), *x, x->video < v2lim::MAX_VIDEO_FILES ? a.video[x->video] : nullptr, alertSeed(d.sc.scan->alert, bi),
-                            st.videoClock ? st.videoMs : d.sc.scan->alert.age);
+                            st.videoClock ? st.videoMs : d.sc.scan->alert.age, a.font);
             return;
         }
         const artpack::Art* clip = b.art < v2lim::MAX_ART_FILES ? a.art[b.art] : nullptr;
