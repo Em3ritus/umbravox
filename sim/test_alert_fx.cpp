@@ -245,6 +245,16 @@ static void testHoldOverlay(const uieng::Rect& a, const Clip& c) {
     expect(diff(held(at(alertfx::FX_BLEED, alertfx::kHoldDryMs), c), redX) == 0 && diff(held(at(alertfx::FX_BLEED, 4000), c), redX) == 0,
            "hold_overlay bleed from kHoldDryMs on: the plain video");
     expect(diff(held(at(alertfx::FX_GIBSON, 0), c), redX) == 0 && diff(held(at(alertfx::FX_CUT, 0), c), redX) == 0, "hold_overlay: nothing for gibson or cut");
+    {   // the handover (controller ruling): the in at t=1023 keeps its splatter at full size, and the hold's overlay at ms 0
+        // draws the same spots in the same shades: every pixel the overlay lays over the video is the in's last frame's pixel
+        const Fb in = [&] { Fb f = blank(); render(f, alertfx::Play{a, &c.v, 0, alertfx::FX_BLEED, false, 1023, 1200, 99u, 1200}); return f; }();
+        const Fb hold = held(at(alertfx::FX_BLEED, 0), c);
+        int laid = 0, same = 0;
+        for (size_t i = 0; i < hold.size(); i++) if (hold[i] != plain[i]) { ++laid; same += hold[i] == in[i]; }
+        expect(laid > 0 && same == laid, "hold_overlay bleed: the in at t 1023 and the overlay at ms 0 share their splatter (" + std::to_string(same) + "/" + std::to_string(laid) + ")");
+        Fb end = blank(); render(end, alertfx::Play{a, &c.v, 0, alertfx::FX_BLEED, false, 1024, 1200, 99u, 1200});
+        expect(end == rectOnly(c.v, a, 0), "hold_overlay bleed: the in at t 1024 is still the plain video");
+    }
     for (uint32_t ms : {0u, 400u, 1200u}) {
         const Fb whole = held(at(alertfx::FX_BLEED, ms), c), strips = held(at(alertfx::FX_BLEED, ms), c, 20);
         expect(whole == strips, "hold_overlay bleed ms " + std::to_string(ms) + ": 16-row strips equal the whole frame");

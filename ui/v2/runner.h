@@ -94,7 +94,7 @@ public:
     bool onBuiltin() const { return theme_ == builtin_; }
     int screen() const { return screen_; }
     int menuScreen() const { return theme_->menu; }
-    void setAssets(const v2draw::Assets* a) { assets_ = a; invalidateAll(); }
+    void setAssets(const v2draw::Assets* a) { assets_ = a; linger_ = Linger{}; lingerEnd_ = uieng::Rect{}; invalidateAll(); }   // (an out holds the old assets' video)
 
     // The v1 screen the current screen stands for (an engine screen's), or on a plain block screen the v1 screen left behind.
     uinav::Screen v1Screen() const { return (uinav::Screen)lastV1Screen_; }
@@ -247,6 +247,11 @@ public:
                 memset(&st_[i], 0, sizeof st_[i]); continue;
             }   // (turned on: its sig 0 differs, so it is marked below)
             if (b.type == v2theme::B_ALERT && v2draw::alertVideoX(*theme_, b)) {   // layer 2: a video moves every frame: its whole rect
+                // Its clock: anchored once when the alert is first seen (now - age, while the age is still below its cap: the
+                // device saturates it at 60 s), then now - anchor, so a held alert's video keeps looping.
+                const scanr::AlertScene* al = d.sc.scan ? &d.sc.scan->alert : nullptr;
+                if (al && al->active && (!videoAnchored_ || !havePrevAlert_ || !scanpres::sameAlert(prevAlert_, *al))) { videoAnchor_ = now - al->age; videoAnchored_ = true; }
+                st_[i].videoClock = true; st_[i].videoMs = now - videoAnchor_;
                 st_[i].sig = 1;
                 mark(b.r);
                 continue;
@@ -464,7 +469,8 @@ private:
         if (d.sc.scan && d.sc.scan->alert.active) return;
         if (lingering()) lingerEnd_ = toRect(theme_->blocks[theme_->screens[screen_].first + linger_.block].r);   // (marked anyway: one out at a time)
         const int prog = v2draw::alertInProgress(*x, prevAlert_.age);
-        linger_ = Linger{(int16_t)i, now, (uint16_t)(prog < 1024 ? 1024 - prog : 0), prevAlert_.age, v2draw::alertSeed(prevAlert_, bi)};
+        const uint32_t v0 = st_[i].videoClock ? st_[i].videoMs : prevAlert_.age;   // the video's clock at the last present (st_ not yet cleared)
+        linger_ = Linger{(int16_t)i, now, (uint16_t)(prog < 1024 ? 1024 - prog : 0), v0, v2draw::alertSeed(prevAlert_, bi)};
     }
     // Once per present, after the blocks: the out's frame for now, or its end (at 1024, when an alert block is shown again,
     // or in the v1-chrome fallback). Its rect is marked every frame and once more when it ends.
@@ -802,6 +808,8 @@ private:
     bool havePrevAlert_ = false;
     Linger linger_;                 // layer 2: the lingering out (block -1: none)
     alertfx::Play lingerPlay_{};    // its frame at the last present
+    uint32_t videoAnchor_ = 0;      // layer 2: the video clock's anchor (now - age when the alert was first seen)
+    bool videoAnchored_ = false;
     uieng::Rect lingerEnd_{};       // an out ended outside present (the skip tap): its rect, marked by the next present
     uint8_t modeGen_ = 0;        // stage 4b: mode flips so far (in "v2" hit payloads: a hit from before a flip is refused)
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";

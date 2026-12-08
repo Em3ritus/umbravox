@@ -719,14 +719,14 @@ bool inkRect(const Theme& t, int bi, const BlockState& st, Rect16& out) {
     return true;
 }
 
-void alertVideoBlock(S& s, const scanr::AlertScene& al, const uieng::Rect& area, const AlertX& x, const scanr::RadarVideo* v, uint32_t seed) {
+void alertVideoBlock(S& s, const scanr::AlertScene& al, const uieng::Rect& area, const AlertX& x, const scanr::RadarVideo* v, uint32_t seed, uint32_t videoMs) {
     const uint32_t age = al.age, L = alertInLen(x);
     const alertfx::Fx fx = (alertfx::Fx)x.fxIn;
     const int t = alertInProgress(x, age);
-    if (t < 1024) { alertfx::draw(s, alertfx::Play{area, v, age, fx, false, t, age, seed, L}); return; }
-    if (v) scanr::videoRectInto(s, *v, age, area);
+    if (t < 1024) { alertfx::draw(s, alertfx::Play{area, v, videoMs, fx, false, t, age, seed, L}); return; }
+    if (v) scanr::videoRectInto(s, *v, videoMs, area);
     else scanr::box(s, area.x, area.y, area.w, area.h, pal::VOID);
-    alertfx::holdOverlay(s, alertfx::Play{area, v, age, fx, false, 1024, age - L, seed, L});
+    alertfx::holdOverlay(s, alertfx::Play{area, v, videoMs, fx, false, 1024, age - L, seed, L});
     const bool hi = scanr::alertLevel(al) == 2;
     const uint16_t edge = scanr::alertEdge(al.conf);
     scanr::Rc r{s, area.x, area.y, area.w, area.h};
@@ -749,7 +749,8 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
         S s = clipTo(s0, b.r);
         if (s.h <= 0 || s.hi <= s.lo) return;
         if (const AlertX* x = alertVideoX(t, b)) {   // layer 2: its video and transitions
-            alertVideoBlock(s, d.sc.scan->alert, urect(b.r), *x, x->video < v2lim::MAX_VIDEO_FILES ? a.video[x->video] : nullptr, alertSeed(d.sc.scan->alert, bi));
+            alertVideoBlock(s, d.sc.scan->alert, urect(b.r), *x, x->video < v2lim::MAX_VIDEO_FILES ? a.video[x->video] : nullptr, alertSeed(d.sc.scan->alert, bi),
+                            st.videoClock ? st.videoMs : d.sc.scan->alert.age);
             return;
         }
         const artpack::Art* clip = b.art < v2lim::MAX_ART_FILES ? a.art[b.art] : nullptr;

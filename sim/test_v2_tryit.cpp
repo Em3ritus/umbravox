@@ -462,6 +462,31 @@ static void no_block_falls_back_to_v1() {
     }
 }
 
+// Review fix 1 (Try it): fireAlert's age saturates at 0xFFFF ms; a held HIGH video alert keeps playing its video past it.
+static v2theme::Theme VIDALERT;
+static void video_runs_past_age_cap_tryit() {
+    printf("video past the age cap\n");
+    v2min::Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"VID\",\"author\":\"Em3ritus\",\"start\":\"scan\",\"videos\":[\"hi.vid\"],\"screens\":[" + v2min::ids() + "]}");
+    f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[" + v2min::scanGo() +
+        ",{\"type\":\"alert\",\"rect\":[0,0,480,320],\"video\":\"hi.vid\",\"in\":\"bleed\",\"in_ms\":1000,\"when\":\"scan.alert\"}]}";
+    static std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
+    char why[96] = {0};
+    if (!v2theme::load(v2theme::Source{&v2min::readMem, &f, nullptr}, VIDALERT, scratch.data(), scratch.size(), why, sizeof why)) {
+        expect(false, std::string("video_runs_past_age_cap_tryit: theme loads: ") + why); return;
+    }
+    static std::vector<uint8_t> px((size_t)(240 * 160 / 2) * 3);
+    for (size_t i = 0; i < px.size(); ++i) px[i] = (uint8_t)(i * 29 + i / 61);
+    static const scanr::RadarVideo vid{240, 160, 3, 10, px.data()};
+    static v2draw::Assets as = {}; as.video[0] = &vid;
+    Rig r(&VIDALERT, &as);
+    r.d->step(r.now, false, -1, -1);
+    r.d->fireAlert(2, r.now);
+    r.d->step(r.now + 70000, false, -1, -1);
+    const std::vector<uint16_t> a(r.d->frame(), r.d->frame() + 480 * 320);
+    r.d->step(r.now + 70100, false, -1, -1);
+    expect(r.d->alertOn() && memcmp(a.data(), r.d->frame(), 480 * 320 * 2) != 0, "video_runs_past_age_cap_tryit: past 65535 ms the video still moves");
+}
+
 int main(int, char** argv) {
     pal::setTheme(pal::TH_UMBRAVOX);
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
@@ -490,7 +515,7 @@ int main(int, char** argv) {
     example_theme_walks();
     fire_alert_switches_modes();
     tap_dismisses_alert();
-    no_block_falls_back_to_v1();
+    no_block_falls_back_to_v1(); video_runs_past_age_cap_tryit();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

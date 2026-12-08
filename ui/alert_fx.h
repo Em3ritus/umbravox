@@ -94,6 +94,8 @@ constexpr int kBleedDrips = 24, kBleedDripCols = 16;   // drips; the most 2x2 ce
 // it spans at most 14 cell columns; kBleedDripCols clamps silently, so it holds only while no area is wider than 480.
 static_assert(scanr::Compositor::MAXW <= 480 && 2 * (20 / 2 + 2) / 2 + 2 <= kBleedDripCols, "Bleed's drip column clamp assumes areas up to 480 wide");
 constexpr int kGibsonTowers = 28;
+// The hold (Task 4 ruling 2): how long Bleed's splatter takes to dry and shrink away over the video once the in has ended.
+constexpr uint32_t kHoldDryMs = 1500;
 #if !defined(ARDUINO)
 namespace dbg { inline uint32_t dripTests = 0; }       // host only: Bleed's per-frame drip tests (sim/test_alert_fx.cpp)
 #endif
@@ -199,7 +201,7 @@ inline bool ends(scanr::S& s, const Play& p) {
 // --- Bleed (prototype bleed-v3.html) ---------------------------------------------------------------------------------
 // In: a wet front pours down the block with the picture left behind it; drips of mixed widths run ahead with swollen
 // round tips and a glossy edge, leave thin trails, and shed falling drops; splatter lands and darkens with ms; blood pools
-// along the bottom (splatter, trails and pool soak away in the last tenth so the in ends on the clean picture). Out: a
+// along the bottom (trails and pool soak away in the last tenth; the splatter stays to the end and the hold overlay dries it). Out: a
 // second, heavier pour drowns the picture, the drowned part darkening to black (all of it in the last fifth). The reveal is a per-2x2-cell class
 // (video, a blood shade, black); each cell is tested only against the one drip span its column holds (built per column
 // from the drips that cover it), so the per-frame cost is cells + drips x columns.
@@ -226,6 +228,35 @@ inline Drip drip(uint32_t seed, int k, int q, int aw, int ah) {
     d.by = d.ty - d.r - 1;
     return d;
 }
+// The in's splatter: flung on as the front passes (progress q), darkening with its age in ms (ms: time since the in began,
+// L: the in's length). dryMs < 0: during the in, at full size up to t=1024 (so the hold takes over without a jump); else the
+// hold's overlay dryMs after the in ended: the same spots, drying through darker shades and shrinking away by kHoldDryMs.
+inline void splatter(scanr::S& c, const uieng::Rect& a, uint32_t seed, int q, uint32_t L, uint32_t ms, int dryMs) {
+    using namespace fxi;
+    const int aw = a.w, ah = a.h;
+    const Ink k = inkFor(FX_BLEED, 0);
+    const uint16_t blood = k.c[ink::BLEED_BLOOD], clot = k.c[ink::BLEED_CLOT], mid = ui::Canvas::mix(clot, blood, 1, 2);
+    const uint16_t dry[4] = {0, clot, ui::Canvas::mix(clot, pal::VOID, 1, 2), ui::Canvas::mix(clot, pal::VOID, 3, 4)};
+    const int scale = dryMs < 0 ? 1024 : (int)(((int64_t)kHoldDryMs - dryMs) * 1024 / (int)kHoldDryMs), step = dryMs <= 0 ? 0 : imin(3, dryMs * 4 / (int)kHoldDryMs);
+    if (scale <= 0) return;
+    for (int i = 0; i < 28; i++) {
+        const int sy = h10(seed + 21, (uint32_t)(i * 23 + 2)) * ah * 9 / 10240;
+        if (a.y + sy + 24 < c.y0 || a.y + sy - 24 >= c.y0 + c.h) continue;   // spot and satellites stay within 2r + 12 <= 24 rows
+        const int sx = h10(seed + 21, (uint32_t)(i * 19 + 1)) * aw / 1024;
+        const int show = sy * 1024 / imax(1, ah + ky(140, ah)) + 82;
+        if (q < show) continue;
+        int r = (1536 + h10(seed + 21, (uint32_t)(i * 29 + 3)) * 5) / 1024 * aw / 480;
+        r = r * scale / 1024; if (r <= 0 && scale < 1024) continue;
+        const int age = (int)ms - (int)((uint32_t)show * L / 1024u);
+        const uint16_t sc = step ? dry[step] : age < 250 ? blood : age < 800 ? mid : clot;
+        ellipse(c, a.x + sx, a.y + sy, r, r, sc);
+        for (int j = 0; j < 3; j++) {
+            const int an = h10(seed + 22, (uint32_t)(i * 31 + j)), dd = r + 2 + h10(seed + 23, (uint32_t)(i * 37 + j)) * 6 / 1024;
+            const int sr = h10(seed + 24, (uint32_t)(i * 41 + j)) * 2 / 1024 * scale / 1024;
+            ellipse(c, a.x + sx + scanr::icos(an) * dd / 1024, a.y + sy + scanr::isin(an) * dd / 1024, sr, sr, sc);
+        }
+    }
+}
 }  // namespace bleed
 
 inline void drawBleed(scanr::S& s, const Play& p) {
@@ -242,7 +273,7 @@ inline void drawBleed(scanr::S& s, const Play& p) {
     // the cell classes' colours (a fade on the palette, never per pixel)
     uint16_t col[bleed::C_N];
     col[bleed::C_VIDEO] = pal::VOID; col[bleed::C_VOID] = pal::VOID; col[bleed::C_GLOSS] = gloss;
-    const uint16_t dark = ui::Canvas::mix(clot, pal::VOID, 1, 2), mid = ui::Canvas::mix(clot, blood, 1, 2);
+    const uint16_t dark = ui::Canvas::mix(clot, pal::VOID, 1, 2);
     for (int i = 0; i < 8; i++) col[bleed::C_RAMP0 + i] = i < 4 ? ui::Canvas::mix(dark, clot, i, 4) : ui::Canvas::mix(clot, blood, i - 3, 4);
     for (int i = 0; i < 4; i++) col[bleed::C_DROWN0 + i] = ui::Canvas::mix(clot, pal::VOID, i, 3);
     col[bleed::C_TRAIL] = col[bleed::C_RAMP0 + 4]; col[bleed::C_POOL] = ui::Canvas::mix(clot, pal::VOID, 1, 3); col[bleed::C_POOL_EDGE] = col[bleed::C_RAMP0 + 6];
@@ -367,27 +398,8 @@ inline void drawBleed(scanr::S& s, const Play& p) {
         ellipse(c, a.x + d.cx, a.y + y, rx, ry, col[bleed::C_RAMP0 + 6]);
         scanr::box(c, a.x + d.cx - 1, a.y + y - 2, 1, 2, gloss);
     }
-    // splatter (in): flung on as the front passes, darkening with its age in ms; soaks away in the last tenth
-    if (!out) {
-        const uint32_t L = lenOf(p);
-        for (int i = 0; i < 28; i++) {
-            const int sy = h10(seed + 21, (uint32_t)(i * 23 + 2)) * ah * 9 / 10240;
-            if (a.y + sy + 24 < c.y0 || a.y + sy - 24 >= c.y0 + c.h) continue;   // spot and satellites stay within 2r + 12 <= 24 rows
-            const int sx = h10(seed + 21, (uint32_t)(i * 19 + 1)) * aw / 1024;
-            const int show = sy * 1024 / imax(1, ah + ky(140, ah)) + 82;
-            if (q < show) continue;
-            int r = (1536 + h10(seed + 21, (uint32_t)(i * 29 + 3)) * 5) / 1024 * aw / 480;
-            r = r * endFade / 1024; if (r <= 0 && endFade < 1024) continue;
-            const int age = (int)p.ms - (int)((uint32_t)show * L / 1024u);
-            const uint16_t sc = age < 250 ? blood : age < 800 ? mid : clot;
-            ellipse(c, a.x + sx, a.y + sy, r, r, sc);
-            for (int j = 0; j < 3; j++) {
-                const int an = h10(seed + 22, (uint32_t)(i * 31 + j)), dd = r + 2 + h10(seed + 23, (uint32_t)(i * 37 + j)) * 6 / 1024;
-                const int sr = h10(seed + 24, (uint32_t)(i * 41 + j)) * 2 / 1024 * endFade / 1024;
-                ellipse(c, a.x + sx + scanr::icos(an) * dd / 1024, a.y + sy + scanr::isin(an) * dd / 1024, sr, sr, sc);
-            }
-        }
-    }
+    // splatter (in): flung on as the front passes, darkening with its age in ms; full size to the end (the hold dries it)
+    if (!out) bleed::splatter(c, a, seed, q, lenOf(p), p.ms, -1);
 }
 
 // --- Gibson (prototype gibson-v2.html; a Hackers homage, no text) ----------------------------------------------------
@@ -567,33 +579,12 @@ inline void drawGibson(scanr::S& s, const Play& p) {
 // a few of the in's splatter spots (the same places) drying dark and shrinking away, in four shades on the palette (no per-
 // pixel blend). Every other transition: nothing. p.ms is the time since the hold began; from kHoldDryMs on, nothing.
 // Drawn over the video, before the words. Pure function of Play, strip-safe (the same contract as draw).
-constexpr uint32_t kHoldDryMs = 1500;
-constexpr int kHoldDrops = 12;
 inline void holdBleed(scanr::S& s, const Play& p) {
-    using namespace fxi;
     if (p.ms >= kHoldDryMs) return;
     scanr::S c(nullptr, 0, 0, 0);
-    if (!clipTo(s, p.area, c)) return;
-    const uieng::Rect& a = p.area;
-    const int aw = a.w, ah = a.h, left = (int)(kHoldDryMs - p.ms);
-    const uint32_t seed = p.seed * 2654435761u + 0x1b873593u;   // the in's seed (drawBleed): the spots land where the in's did
-    const Ink k = inkFor(FX_BLEED, 0);
-    const uint16_t blood = k.c[ink::BLEED_BLOOD], clot = k.c[ink::BLEED_CLOT];
-    const uint16_t shade[4] = {ui::Canvas::mix(clot, blood, 1, 2), clot, ui::Canvas::mix(clot, pal::VOID, 1, 2), ui::Canvas::mix(clot, pal::VOID, 3, 4)};
-    const uint16_t sc = shade[imin(3, (int)(p.ms * 4 / kHoldDryMs))];
-    for (int i = 0; i < kHoldDrops; i++) {   // drawBleed's splatter spot i (its place and size)
-        const int sy = h10(seed + 21, (uint32_t)(i * 23 + 2)) * ah * 9 / 10240;
-        if (a.y + sy + 24 < c.y0 || a.y + sy - 24 >= c.y0 + c.h) continue;
-        const int sx = h10(seed + 21, (uint32_t)(i * 19 + 1)) * aw / 1024;
-        const int r = (1536 + h10(seed + 21, (uint32_t)(i * 29 + 3)) * 5) / 1024 * aw / 480 * left / (int)kHoldDryMs;
-        if (r <= 0) continue;
-        ellipse(c, a.x + sx, a.y + sy, r, r, sc);
-        for (int j = 0; j < 2; j++) {
-            const int an = h10(seed + 22, (uint32_t)(i * 31 + j)), dd = r + 2 + h10(seed + 23, (uint32_t)(i * 37 + j)) * 6 / 1024;
-            const int sr = r > 2 ? 1 : 0;
-            ellipse(c, a.x + sx + scanr::icos(an) * dd / 1024, a.y + sy + scanr::isin(an) * dd / 1024, sr, sr, sc);
-        }
-    }
+    if (!fxi::clipTo(s, p.area, c)) return;
+    const uint32_t L = fxi::lenOf(p);
+    bleed::splatter(c, p.area, p.seed * 2654435761u + 0x1b873593u, 1024, L, L + p.ms, (int)p.ms);   // the in's seed: the in's spots
 }
 template <class S>
 inline void holdOverlay(S& s, const Play& p) {

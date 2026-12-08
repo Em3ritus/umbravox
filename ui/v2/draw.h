@@ -23,7 +23,10 @@ namespace v2draw {
 // text: 95 chars (stage 6a): a clip of at most MAX_CLIP 95, and an unclipped line keeps more than the 80 chars of the 480-px
 // panel at scale 1, so a Detail line is never cut before it leaves the panel. The runner's 64 states are in PSRAM (v2dev Live).
 constexpr int TEXT_CAP = v2lim::MAX_CLIP + 1;
-struct BlockState { uint32_t sig; char text[TEXT_CAP]; uint8_t tone; bool pressed, selected, on, disabled; uint8_t frame; uint32_t motion, at; };
+// videoClock/videoMs (2.0 alerts, layer 2): a video alert block's video clock, set by the runner (it runs on, uncapped, past the
+// scene's alert age, which saturates); with videoClock false the block's video runs on the alert's age.
+struct BlockState { uint32_t sig; char text[TEXT_CAP]; uint8_t tone; bool pressed, selected, on, disabled; uint8_t frame; uint32_t motion, at;
+                    bool videoClock; uint32_t videoMs; };
 // video (2.0 alerts, layer 2): Theme::videos' parsed frames, null for one no alert block names (never read).
 struct Assets { const artpack::Art* art[v2lim::MAX_ART_FILES]; const fontpack::Font* font[v2lim::MAX_FONT_FILES];
                 const scanr::RadarVideo* video[v2lim::MAX_VIDEO_FILES]; };
@@ -79,9 +82,10 @@ inline const v2theme::AlertX* alertVideoX(const v2theme::Theme& t, const v2theme
 }
 // The video alert block at the alert's age: while the in plays, alertfx::draw (in) alone (the words never half-transitioned);
 // then the video (looping from the in's start), the transition's hold overlay, the words (layer 1's layout, outlined, their
-// own reveal from age - in), and at HIGH layer 1's alarm border. v: the block's video, null when not loaded (black).
+// own reveal from age - in), and at HIGH layer 1's alarm border. v: the block's video, null when not loaded (black);
+// videoMs: its clock (BlockState::videoMs, or the age); the in's progress, the overlay and the words run on the age.
 void alertVideoBlock(scanr::S& s, const scanr::AlertScene& al, const uieng::Rect& area, const v2theme::AlertX& x,
-                     const scanr::RadarVideo* v, uint32_t seed);
+                     const scanr::RadarVideo* v, uint32_t seed, uint32_t videoMs);
 
 // The way-out feedback: a ring under the finger, filling clockwise from 12 o'clock in 16 steps.
 struct Ring { bool on; int16_t x, y; uint8_t step; };   // step 0..16

@@ -3096,6 +3096,76 @@ static void linger_cut_by_level_flip() {
     expect(!h.r.lingering() && d == 0, "linger_cut_by_level_flip: MED -> HIGH starts no linger; the HIGH frame equals a fresh one (" + std::to_string(d) + " px differ)");
 }
 
+// Review fix 1: the device saturates the alert's age at 60000 ms; a held alert's video still runs on (its own clock).
+static int loScreenBlock(const v2run::Runner& r) {
+    const v2theme::Screen& sc = vidAlertTh.screens[r.screen()];
+    for (int i = 0; i < sc.n; ++i) if (sc.first + i == loBlock()) return i;
+    return -1;
+}
+static void video_runs_past_age_cap() {
+    if (!makeVideoAlertTheme()) { expect(false, "video_runs_past_age_cap: theme loads"); return; }
+    const v2draw::Assets as = vidAssets();
+    Harness h; h.r.setAssets(&as); h.r.begin(&vidAlertTh, &vidAlertTh); h.r.go(idx(vidAlertTh, "scan"));
+    v2esc::Detector esc;
+    h.scan.alert = alertOf(ui::CONF_LOW, 1000);
+    h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain();
+    h.scan.alert.age = 60000;                                   // pinned at the cap from here on
+    h.r.present(h.c(), 70000, false, -1, -1, false, esc); h.drain();
+    const std::vector<uint16_t> a = h.inc;
+    const int i = loScreenBlock(h.r);
+    const uint32_t m0 = i >= 0 ? h.r.state(i).videoMs : 0;
+    h.r.present(h.c(), 70100, false, -1, -1, false, esc); h.drain();
+    const uint32_t m1 = i >= 0 ? h.r.state(i).videoMs : 0;
+    int d = 0;
+    for (int y = kLoCard.y; y < kLoCard.y + kLoCard.h; ++y) for (int x = kLoCard.x; x < kLoCard.x + kLoCard.w; ++x) d += a[(size_t)y * W + x] != h.inc[(size_t)y * W + x];
+    expect(i >= 0 && m0 == 66000 && m1 == 66100 && d > 0, "video_runs_past_age_cap: with the age pinned at 60000 the video's clock runs on (" + std::to_string(m0) + ", " + std::to_string(m1) +
+           ") and the frame changes (" + std::to_string(d) + " px)");
+    h.scan.alert.active = false;                                // the out's video carries on from that clock
+    h.r.present(h.c(), 70200, false, -1, -1, false, esc);
+    alertfx::Play p{};
+    const bool on = h.r.lingerPlay(p);
+    expect(on && p.videoMs == 66100, "video_runs_past_age_cap: the out starts from the video's own clock (" + std::to_string(p.videoMs) + ")");
+}
+// Review fix 3: an out belongs to its screen and its assets: enter (go), begin and setAssets end it.
+static bool lingerRig(Harness& h, const v2draw::Assets& as, v2esc::Detector& esc, uint16_t age) {
+    h.r.setAssets(&as); h.r.begin(&vidAlertTh, &vidAlertTh); h.r.go(idx(vidAlertTh, "scan"));
+    h.scan.alert = alertOf(ui::CONF_LOW, age);
+    h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain();
+    h.scan.alert.active = false;
+    h.r.present(h.c(), 5016, false, -1, -1, false, esc); h.drain();
+    return h.r.lingering();
+}
+static void linger_cleared_by_enter_begin_assets() {
+    if (!makeVideoAlertTheme()) { expect(false, "linger_cleared: theme loads"); return; }
+    const v2draw::Assets as = vidAssets(), other = vidAssets();
+    v2esc::Detector esc;
+    { Harness h; const bool on = lingerRig(h, as, esc, 3000); h.r.go(idx(vidAlertTh, "menu"));
+      expect(on && !h.r.lingering(), "linger_cleared: a screen change (enter) ends the out"); }
+    { Harness h; const bool on = lingerRig(h, as, esc, 3000); h.r.begin(&vidAlertTh, &vidAlertTh);
+      expect(on && !h.r.lingering(), "linger_cleared: begin (a theme reload) ends the out"); }
+    { Harness h; const bool on = lingerRig(h, as, esc, 3000); h.r.setAssets(&other);
+      alertfx::Play p{};
+      expect(on && !h.r.lingering() && !h.r.lingerPlay(p), "linger_cleared: setAssets ends the out (it held the old assets' video)"); }
+}
+// Review fix 3 / Focus 2: the skip tap from an out that began during the in.
+static void linger_skip_after_dismiss_in_in() {
+    if (!makeVideoAlertTheme()) { expect(false, "linger_skip_in_in: theme loads"); return; }
+    const v2draw::Assets as = vidAssets();
+    v2esc::Detector esc;
+    Harness h;
+    const bool on = lingerRig(h, as, esc, 300);
+    alertfx::Play p{};
+    const bool t724 = h.r.lingerPlay(p) && p.t == 724;
+    uieng::HitList hl; h.r.hits(hl, false);
+    const uieng::Hit* sk = firstAt(hl, kLoCard.x + kLoCard.w / 2, kLoCard.y + kLoCard.h / 2);
+    uieng::Hit out{};
+    const bool fired = sk && h.r.tapHit(sk->payload, h.c(), out);
+    expect(on && t724 && sk && sk->action == uieng::Action::AlertSkipOut && hl.count > 0 && &hl.items[0] == sk && !fired && !h.r.lingering(),
+           "linger_skip_in_in: dismissed during the in, the skip target is first, a tap ends the out with nothing for the device");
+    h.r.present(h.c(), 5032, false, -1, -1, false, esc); h.drain();
+    expect(diffs(h.inc, freshFrame(scanr::AlertScene{}, 5032, as)) == 0, "linger_skip_in_in: the rect repaints as the no-alert screen");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -3104,6 +3174,7 @@ int main() {
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
     alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full(); alert_clip_settled(); alert_plain_screen_falls_back();
     linger_after_dismiss(); linger_from_in_progress(); linger_skip_tap(); linger_cut_by_new_alert(); linger_cut_by_level_flip();
+    video_runs_past_age_cap(); linger_cleared_by_enter_begin_assets(); linger_skip_after_dismiss_in_in();
     present_marks_changed_rows(); invalidate_rows_composes_only_the_band(); invalidate_rect_composes_one_region(); invalidate_rect_parts_are_regions(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_fallback_untouched();
     hits_block_taps_only(); v1_screen_stays_on_plain_screen(); hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
     if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }
