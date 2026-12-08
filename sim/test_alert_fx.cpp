@@ -367,6 +367,16 @@ static void testInvocation(const uieng::Rect& a, const Clip& c) {
     expect(!anyEq(f7, a, SENT), "invocation out 1000: the picture is gone");
 }
 
+// Integer tables and timings Invocation relies on (review fix round 1): the atan table's values (pinned to the
+// series it was built from), the heart's 1.6 s period (prototype beat(t) with t % 1.6), the compass.
+static void testInvocationTables() {
+    expect(alertfx::fxi::kAtan.v[0] == 0 && alertfx::fxi::kAtan.v[32] == 76 && alertfx::fxi::kAtan.v[64] == 127, "atan_table: entries 0, 32, 64 are 0, 76, 127");
+    expect(alertfx::invoc::beat(80) > 900 && alertfx::invoc::beat(1680) > 900 && alertfx::invoc::beat(1280) < 50, "invocation_heartbeat: a beat every 1.6 s (peaks at 80 and 1680 ms, quiet at 1280)");
+    expect(alertfx::invoc::runeCell(1024, 1024) == 2 && alertfx::invoc::runeCell(614, 2252) == 3 && alertfx::invoc::runeCell(300, 1024) == 1,
+           "invocation_rune_cell: 2 px at full scale, scaled with the area and the swelling circle (multiplied before dividing)");
+    expect(alertfx::fxi::compass(0, -5) == 0 && alertfx::fxi::compass(5, 0) == 256 && alertfx::fxi::compass(0, 5) == 512 && alertfx::fxi::compass(-5, 0) == 768, "compass: up, right, down, left");
+}
+
 // Bleed's hold overlay (Task 4 ruling 2): over the plain video during the first kHoldDryMs of the hold, a few drops in
 // red-derived shades that darken and shrink away; nothing from then on, and nothing for any other transition.
 static Fb held(const alertfx::Play& p, const Clip& c, int nstrips = 1) {
@@ -440,6 +450,7 @@ int main() {
     testPossession(rects[0], clips[0]);
     testBurn(rects[1], clips[1]);
     testInvocation(rects[1], clips[1]);
+    testInvocationTables();
     testHoldOverlay(rects[1], clips[1]);
     testHoldOverlay(rects[0], clips[0]);
     // Cut: black in between, and the ink table is filled for every transition

@@ -815,10 +815,11 @@ inline int lat(int u, int v) {
     const int top = a * 1024 + (b - a) * sx, bot = c * 1024 + (d - c) * sx;
     return (top + (int)((int64_t)(bot - top) * sy / 1024)) >> 8;
 }
-struct AtanTab { int16_t v[65]; constexpr AtanTab() : v{} {
-    // atan(i/64) in 1024ths of a turn, by its series (constexpr; integer table at run time)
-    for (int i = 0; i <= 64; i++) { double x = i / 64.0, s = 0, t = x; for (int n = 0; n < 40; n++) { s += t / (2 * n + 1); t *= -x * x; } v[i] = (int16_t)(s * 1024 / 6.283185307179586 + 0.5); } } };
-inline constexpr AtanTab kAtan{};
+// atan(i/64) in 1024ths of a turn, rounded (worked out once off the board; no floating point here).
+struct AtanTab { int16_t v[65]; };
+inline constexpr AtanTab kAtan{{0, 3, 5, 8, 10, 13, 15, 18, 20, 23, 25, 28, 30, 33, 35, 38, 40, 42, 45, 47, 49, 52, 54, 56, 58, 61, 63, 65,
+                                67, 69, 71, 74, 76, 78, 80, 82, 84, 85, 87, 89, 91, 93, 95, 96, 98, 100, 102, 103, 105, 106, 108, 110,
+                                111, 113, 114, 116, 117, 119, 120, 121, 123, 124, 125, 126, 127}};
 // Compass angle of (dx right, dy down): 0 = up, clockwise, 0..1023.
 inline int compass(int dx, int dy) {
     const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
@@ -1107,8 +1108,11 @@ namespace invoc {
 constexpr int kEmbers = 50, kSeals = 7, kRunes = 18, kMaxBlocks = 64;
 static_assert(scanr::Compositor::MAXW / 8 + 2 <= kMaxBlocks, "Invocation's per-block arrays assume areas up to 480 wide");
 inline int bump(int d, int hw) { if (d < 0) d = -d; if (d >= hw) return 0; const int u = (hw - d) * 1024 / hw; return u * u / 1024; }
-// The heart: a beat and a softer echo every 1.2 s, 0..1024.
-inline int beat(uint32_t ms) { const int ph = (int)(ms % 1200u) * 1024 / 1200; return fxi::imax(bump(ph - 51, 92), bump(ph - 225, 110) * 6 / 10); }
+// The heart: a beat and a softer echo every 1.6 s (the prototype's), 0..1024.
+inline int beat(uint32_t ms) { const int ph = (int)(ms % 1600u) * 1024 / 1600; return fxi::imax(bump(ph - 51, 92), bump(ph - 225, 110) * 6 / 10); }
+// The rune ring's cell size in px: 2 at the board's scale, with the area's scale K and the circle's swell (both x1024),
+// multiplied before dividing so a small area or a swollen circle keeps its share; at least 1.
+inline int runeCell(int K, int cScale) { return fxi::imax(1, (int)(((int64_t)2 * K * cScale + (1 << 19)) >> 20)); }
 // A ring band (radii rIn..rOut) traced clockwise from the top up to `end` (0..1024 of a turn; >= 1024 whole), row by row.
 inline void ringArc(scanr::S& c, int cx, int cy, int rOut, int rIn, int end, uint16_t col) {
     if (rOut < 1 || end <= 0) return;
@@ -1316,7 +1320,7 @@ inline void drawInvocation(scanr::S& s, const Play& p) {
         }
         // the runes between the rings, turning (0.6 rad/s)
         const int shown = kRunes * clamp1k(cTrace * 1331 / 1024) / 1024, rot = (int)(ms * 98u / 1000u);
-        const int rr = R * 89 / 100 - th / 2, sc = imax(1, 2 * K / 1024 * cScale / 1024);
+        const int rr = R * 89 / 100 - th / 2, sc = runeCell(K, cScale);
         for (int n = 0; n < shown; n++) {
             const int ang = rot + n * 1024 / kRunes; int x, y; scanr::polarPt(X0, Y0, rr, ang, x, y);
             turnedRune(c, (n * 7) % ui::RUNE_N, x, y, ang, sc, runes);
