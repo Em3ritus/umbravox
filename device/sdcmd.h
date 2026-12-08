@@ -60,7 +60,7 @@ inline bool pollAgain(bool uploading, uint32_t sliceStartMs, uint32_t lastByteMs
 }
 inline uint32_t totalMsFor(uint32_t size) { return size <= 9728 ? TOTAL_MS : TOTAL_MS + (size >> 10) * 300u; }
 // The longest path held: a format-2 file, "/themes/" + 31 + "/fonts/" + 19 + ".fnt" = 69
-// (screens: 68), + ".tmp" + NUL = 74.
+// ("/video/" + 19 + ".vid" is the same 69; screens: 68), + ".tmp" + NUL = 74.
 constexpr size_t   PATH_CAP  = 76;
 constexpr size_t   REPLY_CAP = 112;
 // A diag-log note: the path, a reason and the frame around them, untruncated.
@@ -191,6 +191,8 @@ struct LineBuf {
 //            <id> = [a-z0-9_]{1,15} (ui/v2/loader.cpp idOk)
 //          /themes/<folder>/art/<name>.art     (<= artpack::MAX_ART)
 //          /themes/<folder>/fonts/<name>.fnt   (<= fontpack::MAX_FONT)
+//          /themes/<folder>/video/<name>.vid   (<= v2lim::MAX_VIDEO_TOTAL: the loader holds all of a
+//                                               theme's videos to that total; a file can be no larger)
 //            <name> = [a-z0-9_-]{1,19} (loader fileNameOk: MAX_FILE - 4)
 //          /themes/v2.txt                      (<= V2TXT_MAX: the selector)
 //          SDPUT creates a missing subdir; a failed upload removes the subdir and
@@ -211,7 +213,7 @@ struct LineBuf {
 // finds an existing folder in any case). Nothing else: no diag.log, perf.csv,
 // prefs, or any file in the root but a session log.
 enum Kind : uint8_t { K_NONE, K_THEME_JSON, K_EMBLEM, K_CLIP, K_SOUND, K_SESSION, K_LAYOUT, K_FONT, K_ART,
-                     K_SCREEN, K_SET, K_V2ART, K_V2FONT, K_V2TXT };
+                     K_SCREEN, K_SET, K_V2ART, K_V2FONT, K_V2VIDEO, K_V2TXT };
 // /themes/v2.txt: one folder name line (device/v2dev.cpp reads at most 64 bytes).
 constexpr uint32_t V2TXT_MAX = 64;
 struct Path {
@@ -237,10 +239,10 @@ inline bool dosReserved(const char* f) {
 }
 inline bool themeFolderOk(const char* f) { return themepack::folderNameOk(f) && !dosReserved(f); }
 
-// A format-2 subdir: "screens", "sets", "art" or "fonts" in any case -> its lower-case
+// A format-2 subdir: "screens", "sets", "art", "fonts" or "video" in any case -> its lower-case
 // name, or nullptr.
 inline const char* v2Sub(const char* s, size_t n) {
-    static const char* const SUBS[] = {"screens", "sets", "art", "fonts"};
+    static const char* const SUBS[] = {"screens", "sets", "art", "fonts", "video"};
     for (const char* w : SUBS) if (ieq(s, n, w)) return w;
     return nullptr;
 }
@@ -265,6 +267,7 @@ inline uint32_t capOf(Kind k) {
          : k == K_SET        ? (uint32_t)v2lim::MAX_SET_FILE
          : k == K_V2ART      ? (uint32_t)artpack::MAX_ART
          : k == K_V2FONT     ? (uint32_t)fontpack::MAX_FONT
+         : k == K_V2VIDEO    ? (uint32_t)v2lim::MAX_VIDEO_TOTAL
          : k == K_V2TXT      ? V2TXT_MAX
          : k == K_EMBLEM     ? (uint32_t)themepack::MAX_EMBLEM
          : k == K_CLIP       ? (uint32_t)themepack::MAX_CLIP
@@ -290,7 +293,8 @@ inline bool v2File(const char* sub, const char* file, Path& out, bool allowTemp)
     size_t base;
     const char* suffix = tempSuffix(file, n, allowTemp, base);
     const bool json = sub[0] == 's';                         // screens, sets
-    const char* ext = json ? ".json" : sub[0] == 'a' ? ".art" : ".fnt";
+    const bool video = sub[0] == 'v';
+    const char* ext = json ? ".json" : sub[0] == 'a' ? ".art" : video ? ".vid" : ".fnt";
     const size_t en = strlen(ext);
     if (base <= en || !ieq(file + base - en, en, ext)) return false;
     const size_t nn = base - en;
@@ -299,7 +303,7 @@ inline bool v2File(const char* sub, const char* file, Path& out, bool allowTemp)
     memcpy(nm, file, nn);
     nm[nn] = 0;
     if (dosReserved(nm)) return false;                       // as for folders: a Windows host could not open it
-    out.kind = sub[1] == 'c' ? K_SCREEN : sub[1] == 'e' ? K_SET : json ? K_NONE : sub[0] == 'a' ? K_V2ART : K_V2FONT;
+    out.kind = sub[1] == 'c' ? K_SCREEN : sub[1] == 'e' ? K_SET : json ? K_NONE : sub[0] == 'a' ? K_V2ART : video ? K_V2VIDEO : K_V2FONT;
     out.temp = suffix[0] != 0;
     const int w = snprintf(out.canon, sizeof out.canon, "/themes/%s/%s/%.*s%s%s", out.folder, sub, (int)nn, file, ext, suffix);
     return out.kind != K_NONE && w > 0 && (size_t)w < sizeof out.canon;
@@ -384,6 +388,7 @@ inline const char* putPolicy(const char* path, uint32_t size, Path& out) {
              : out.kind == K_SET        ? "too large (a set max 16384 bytes)"
              : out.kind == K_V2ART      ? "too large (a picture max 196608 bytes)"
              : out.kind == K_V2FONT     ? "too large (a font max 12800 bytes)"
+             : out.kind == K_V2VIDEO    ? "too large (a video max 2097152 bytes)"
              : out.kind == K_V2TXT      ? "too large (v2.txt max 64 bytes)"
              : out.kind == K_EMBLEM     ? "too large (emblem.bin max 9728 bytes)"
              : out.kind == K_SOUND      ? "too large (alert.snd max 576020 bytes)"
@@ -584,7 +589,7 @@ private:
         newDir_ = newSub_ = false;
         if (!ensureDir("/themes")) { out(reply, cap, "ERR cannot create /themes"); return; }
         // The pack folder (none for /themes/v2.txt), then a format-2 subdir.
-        const bool sub = p.kind == K_SCREEN || p.kind == K_SET || p.kind == K_V2ART || p.kind == K_V2FONT;
+        const bool sub = p.kind == K_SCREEN || p.kind == K_SET || p.kind == K_V2ART || p.kind == K_V2FONT || p.kind == K_V2VIDEO;
         for (int level = 2; p.kind != K_V2TXT && level <= (sub ? 3 : 2); level++) {
             char d[PATH_CAP];
             dirOf(level, d);

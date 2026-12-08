@@ -150,7 +150,7 @@ v2_areas: v2_areas.cpp ../ui/v2/meter.h ../ui/v2/meter_weights.inc ../ui/v2/loop
 v2_features: v2_features.cpp ../ui/v2/meter.h ../ui/v2/meter_weights.inc ../ui/v2/loop.h ../ui/v2/view.h v2_samples.h ../ui/v2/runner.h ../ui/v2/draw.h ../ui/v2/builtin.h ../ui/v2/theme.h ../ui/v2/limits.h $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) $(ENGINE_HDR) $(wildcard *_fixture.h)
 	$(CXX) $(CXXFLAGS) -o $@ v2_features.cpp $(V2_FRAME_SRC) -lm
 
-test_v2_example: test_v2_example.cpp $(V2_FRAME_DEPS) $(wildcard ../docs/v2/examples/blocks-demo/*.json ../docs/v2/examples/blocks-demo/*/*.json ../docs/v2/examples/blank/*.json ../docs/v2/examples/blank/*/*.json)
+test_v2_example: test_v2_example.cpp $(V2_FRAME_DEPS) $(wildcard ../docs/v2/examples/blocks-demo/*.json ../docs/v2/examples/blocks-demo/*/*.json ../docs/v2/examples/blank/*.json ../docs/v2/examples/blank/*/*.json ../docs/v2/examples/alert-video/*.json ../docs/v2/examples/alert-video/*/*.json ../docs/v2/examples/alert-video/video/*.vid)
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_example.cpp $(V2_FRAME_SRC) -lm
 
 # Owner previews (not a test): ./v2_png <themeDir> <screenId> <out.png> [--theme N]
