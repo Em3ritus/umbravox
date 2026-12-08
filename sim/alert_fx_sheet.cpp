@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
         if (i & 1) px[i >> 1] = (uint8_t)((px[i >> 1] & 0xF0) | g); else px[i >> 1] = (uint8_t)((px[i >> 1] & 0x0F) | (g << 4));
     }
     const scanr::RadarVideo vid{VW, VH, NF, 12, px.data(), pal16.data()};
-    const alertfx::Fx fxs[] = {alertfx::FX_BLEED, alertfx::FX_GIBSON};
+    const alertfx::Fx fxs[] = {alertfx::FX_BLEED, alertfx::FX_GIBSON, alertfx::FX_RUNERAIN, alertfx::FX_HEXDECODE, alertfx::FX_CASCADE, alertfx::FX_TUBE};
     const int SW = 6 * W + 5 * G + 3 * G, SH = 3 * H + 2 * G;
     for (alertfx::Fx fx : fxs) {
         std::vector<uint16_t> sheet((size_t)SW * SH, 0x4208);

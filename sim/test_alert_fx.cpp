@@ -18,7 +18,8 @@ constexpr uint16_t MARK = 0xA5A5, SENT = 0xF81F;
 using Fb = std::vector<uint16_t>;
 using alertfx::Fx;
 
-static const Fx kFx[] = {alertfx::FX_CUT, alertfx::FX_BLEED, alertfx::FX_GIBSON};
+static const Fx kFx[] = {alertfx::FX_CUT, alertfx::FX_BLEED, alertfx::FX_GIBSON, alertfx::FX_RUNERAIN, alertfx::FX_HEXDECODE,
+                         alertfx::FX_CASCADE, alertfx::FX_TUBE};
 
 // A 2-frame 16-colour clip, w x h, with the sentinel as palette entry 15 and every entry unlike VOID.
 struct Clip {
@@ -210,6 +211,75 @@ static void testGibson(const uieng::Rect& a, const Clip& c) {
     expect(anyEq(fo, a, SENT) && neonOut >= 2, "gibson out 25%: the picture shrinks into the city");
 }
 
+// Rune rain: the overlay's heads are exactly one of the 16 runes of ui/runes.h (2 px a cell) in sweepHi, the trail in sweep.
+static void testRuneRain(const uieng::Rect& a, const Clip& c) {
+    const alertfx::Ink k = alertfx::inkFor(alertfx::FX_RUNERAIN, 0);
+    expect(k.c[alertfx::ink::RUNERAIN_RUNE] == pal::SWEEP && k.c[alertfx::ink::RUNERAIN_HEAD] == pal::SWEEP_HI, "ink runerain: sweep and sweepHi");
+    for (int out = 0; out < 2; out++) {
+        Fb fb = blank(); render(fb, alertfx::Play{a, &c.v, 0, alertfx::FX_RUNERAIN, out != 0, 512, 600, 99u, 1200});
+        expect(anyEq(fb, a, k.c[alertfx::ink::RUNERAIN_RUNE]) && anyEq(fb, a, k.c[alertfx::ink::RUNERAIN_HEAD]),
+               std::string("runerain ") + (out ? "out" : "in") + " 512: rune trail in sweep, heads in sweepHi");
+        expect(anyEq(fb, a, SENT) && anyEq(fb, a, pal::VOID), std::string("runerain ") + (out ? "out" : "in") + " 512: video and dark both on screen");
+        bool found = false;
+        for (int col = 0; col < a.w / 12 && !found; col++) for (int oy = 0; oy + 10 <= a.h && !found; oy++) for (int r = 0; r < ui::RUNE_N && !found; r++) {
+            const uint8_t* g = ui::runeBits(r); bool ok = true;
+            for (int y = 0; y < 10 && ok; y++) for (int x = 0; x < 10; x++) {
+                const bool bit = (g[y / 2] >> (ui::RUNE_S - 1 - x / 2)) & 1;
+                const bool head = fb[(size_t)(a.y + oy + y) * W + a.x + col * 12 + 1 + x] == k.c[alertfx::ink::RUNERAIN_HEAD];
+                if (bit != head) { ok = false; break; }
+            }
+            found = ok;
+        }
+        expect(found, std::string("runerain_uses_runes ") + (out ? "out" : "in") + ": a head glyph is exactly one of the 16 runes");
+    }
+}
+
+// Hex decode: at t = 512 about half the 16 px cells show the video, the rest hex digits in live (lit ones in liveHi).
+static void testHexDecode(const uieng::Rect& a, const Clip& c) {
+    const alertfx::Ink k = alertfx::inkFor(alertfx::FX_HEXDECODE, 0);
+    expect(k.c[alertfx::ink::HEXDECODE_DIGIT] == pal::LIVE && k.c[alertfx::ink::HEXDECODE_LIT] == pal::LIVE_HI, "ink hexdecode: live and liveHi");
+    Fb fb = blank(); render(fb, alertfx::Play{a, &c.v, 0, alertfx::FX_HEXDECODE, false, 512, 600, 99u, 1200});
+    const Fb vid = rectOnly(c.v, a, 0);
+    int cells = 0, video = 0, digits = 0;
+    for (int cy = 0; cy < a.h / 16; cy++) for (int cx = 0; cx < a.w / 16; cx++) {
+        bool same = true, dig = false;
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+            const size_t i = (size_t)(a.y + cy * 16 + y) * W + a.x + cx * 16 + x;
+            same &= fb[i] == vid[i]; dig |= fb[i] == k.c[alertfx::ink::HEXDECODE_DIGIT] || fb[i] == k.c[alertfx::ink::HEXDECODE_LIT];
+        }
+        ++cells; video += same; digits += !same && dig;
+    }
+    printf("       hexdecode 512: %d of %d cells video, %d digit cells\n", video, cells, digits);
+    expect(video * 100 >= cells * 40 && video * 100 <= cells * 60, "hexdecode_cells: 40..60% of the cells show the video at t 512");
+    expect(digits == cells - video, "hexdecode_cells: every other cell shows hex digits in live");
+}
+
+// Cascade: chunks of picture fall into place with a lit edge while in flight; the rest is still dark.
+static void testCascade(const uieng::Rect& a, const Clip& c) {
+    const alertfx::Ink k = alertfx::inkFor(alertfx::FX_CASCADE, 0);
+    expect(k.c[alertfx::ink::CASCADE_EDGE] == pal::EDGE_LIT, "ink cascade: edgeLit");
+    for (int out = 0; out < 2; out++) {
+        Fb fb = blank(); render(fb, alertfx::Play{a, &c.v, 0, alertfx::FX_CASCADE, out != 0, 512, 600, 99u, 1200});
+        expect(anyEq(fb, a, k.c[alertfx::ink::CASCADE_EDGE]) && anyEq(fb, a, SENT) && anyEq(fb, a, pal::VOID),
+               std::string("cascade ") + (out ? "out" : "in") + " 512: chunks in flight (lit edge), settled picture, dark");
+    }
+}
+
+// Tube: a line first, then the picture opens; out closes to a line and a dot.
+static void testTube(const uieng::Rect& a, const Clip& c) {
+    const alertfx::Ink k = alertfx::inkFor(alertfx::FX_TUBE, 0);
+    expect(k.c[alertfx::ink::TUBE_LINE] == pal::BRIGHT && k.c[alertfx::ink::TUBE_GLOW] == pal::ICE, "ink tube: bright and ice");
+    auto rowsWith = [&](const Fb& fb, uint16_t col) { int n = 0; for (int y = a.y; y < a.y + a.h; y++) { bool h = false; for (int x = a.x; x < a.x + a.w; x++) h |= fb[(size_t)y * W + x] == col; n += h; } return n; };
+    Fb f1 = blank(); render(f1, alertfx::Play{a, &c.v, 0, alertfx::FX_TUBE, false, 200, 240, 99u, 1200});
+    expect(!anyEq(f1, a, SENT) && rowsWith(f1, pal::BRIGHT) >= 1 && rowsWith(f1, pal::BRIGHT) <= 6, "tube in 200: a thin bright line, no picture yet");
+    Fb f2 = blank(); render(f2, alertfx::Play{a, &c.v, 0, alertfx::FX_TUBE, false, 700, 820, 99u, 1200});
+    expect(anyEq(f2, a, SENT) && anyEq(f2, a, pal::VOID), "tube in 700: the picture open between dark bands");
+    Fb f3 = blank(); render(f3, alertfx::Play{a, &c.v, 0, alertfx::FX_TUBE, true, 940, 750, 99u, 800});
+    expect(!anyEq(f3, a, SENT) && anyEq(f3, a, pal::BRIGHT), "tube out 940: only the dot is left");
+    int lit = 0; for (int y = a.y; y < a.y + a.h; y++) for (int x = a.x; x < a.x + a.w; x++) lit += f3[(size_t)y * W + x] != pal::VOID;
+    expect(lit > 0 && lit < 400, "tube out 940: a small dot (" + std::to_string(lit) + " px)");
+}
+
 // Bleed's hold overlay (Task 4 ruling 2): over the plain video during the first kHoldDryMs of the hold, a few drops in
 // red-derived shades that darken and shrink away; nothing from then on, and nothing for any other transition.
 static Fb held(const alertfx::Play& p, const Clip& c, int nstrips = 1) {
@@ -274,6 +344,10 @@ int main() {
         testFx(fx, out != 0, t, rects[r], clips[r], tags[r]);
     testBleed(rects[1], clips[1]);
     testGibson(rects[1], clips[1]);
+    testRuneRain(rects[1], clips[1]);
+    testHexDecode(rects[1], clips[1]);
+    testCascade(rects[1], clips[1]);
+    testTube(rects[1], clips[1]);
     testHoldOverlay(rects[1], clips[1]);
     testHoldOverlay(rects[0], clips[0]);
     // Cut: black in between, and the ink table is filled for every transition

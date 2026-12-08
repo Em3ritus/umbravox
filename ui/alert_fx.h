@@ -33,6 +33,7 @@ inline bool fxFrom(const char* name, Fx& out) {
 #include "scan_render.h"
 #include "palette.h"
 #include "canvas.h"
+#include "runes.h"
 
 namespace alertfx {
 
@@ -574,6 +575,227 @@ inline void drawGibson(scanr::S& s, const Play& p) {
     }
 }
 
+// --- Rune rain, Hex decode, Cascade, Tube (prototype transitions.html) -----------------------------------------------
+// Each is drawn row by row from the area's own coordinates (columns of 12 px, cells of 16 px), so a strip draws exactly its
+// own rows. Any fade is a colour mixed once on the 16-entry palette side, never a per-pixel blend.
+namespace fxi {
+// One row of the video through `lut` at area-relative source row `ry` (real px), columns x0..x1 (panel x), into `row`
+// (already offset so row[x] is column x). Past the clip's edge (an odd area): black.
+inline void vrow(uint16_t* row, const uint8_t* fr, const scanr::RadarVideo& v, int ax, int ry, int x0, int x1, const uint16_t lut[16]) {
+    const int sy = ry >> 1;
+    if (sy < 0 || sy >= v.h) { for (int x = x0; x < x1; x++) row[x] = pal::VOID; return; }
+    for (int x = x0; x < x1; x++) { const int sx = (x - ax) >> 1; row[x] = sx < v.w ? lut[vpx(fr, v.w, sx, sy)] : (uint16_t)pal::VOID; }
+}
+inline const uint8_t* vframe(const scanr::RadarVideo& v, uint32_t ms) { return v.px + (size_t)scanr::videoFrame(v, ms) * size_t((v.w * v.h + 1) / 2); }
+// The clip with the in's progress `q`, or the out run backwards: the prototypes' p (0 = nothing, 1024 = the picture).
+inline int pOf(const Play& p) { const int q = clamp1k(p.t); return p.out ? 1024 - q : q; }
+inline int floorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+}  // namespace fxi
+
+namespace runerain {
+constexpr int kColW = 12, kStep = 7, kTrail = 4, kMaxCols = 48;   // a column is 12 px (6 cells); glyphs 10 px every 14 rows
+// The head's row in cells for column noise n (0..1023) at progress q: the heads fall at different speeds and the last one
+// clears the bottom (plus its trail) exactly at q = 1024.
+inline int head(int q, int n, int ch) { return (q * ((19 * ch) / 10 + 12) - n * ((9 * ch) / 10)) / 1024; }
+}  // namespace runerain
+
+// Columns of the board's own runes fall; the picture is left in their wake (in), or is eaten from the top (out).
+inline void drawRuneRain(scanr::S& s, const Play& p) {
+    using namespace fxi; using namespace runerain;
+    if (ends(s, p)) return;
+    scanr::S c(nullptr, 0, 0, 0);
+    if (!clipTo(s, p.area, c)) return;
+    const uieng::Rect& a = p.area;
+    const int q = clamp1k(p.t), ch = (a.h + 1) / 2;
+    const int ncol = imin(kMaxCols, ((a.w + 1) / 2 + 5) / 6);
+    const uint32_t seed = p.seed * 2654435761u + 0x2545f491u;
+    const Ink k = inkFor(FX_RUNERAIN, 0);
+    typedef ui::Canvas C;
+    const uint16_t trail[kTrail] = {k.c[ink::RUNERAIN_HEAD], k.c[ink::RUNERAIN_RUNE], C::mix(pal::VOID, k.c[ink::RUNERAIN_RUNE], 3, 4), C::mix(pal::VOID, k.c[ink::RUNERAIN_RUNE], 1, 2)};
+    int hd[kMaxCols];
+    for (int i = 0; i < ncol; i++) hd[i] = head(q, h10(seed, (uint32_t)(i + 9)), ch);
+    uint16_t lut[16] = {0}; const uint8_t* fr = nullptr;
+    if (p.v) { videoLut(*p.v, lut); fr = vframe(*p.v, p.videoMs); }
+    const int y0 = c.y0, y1 = c.y0 + c.h;
+    for (int y = y0; y < y1; y++) {
+        const int cy = (y - a.y) >> 1;
+        uint16_t* row = c.px + (y - c.y0) * c.stride - c.lo;
+        const int ia = (c.lo - a.x) / kColW, ib = (c.hi - 1 - a.x) / kColW;
+        for (int i = ia; i <= ib && i < ncol; i++) {
+            const int xa = imax(c.lo, a.x + i * kColW), xb = imin(c.hi, a.x + (i + 1) * kColW);
+            const bool vid = p.out ? cy >= hd[i] : cy < hd[i] - 12;
+            if (vid && fr) vrow(row, fr, *p.v, a.x, y - a.y, xa, xb, lut);
+            else for (int x = xa; x < xb; x++) row[x] = pal::VOID;
+        }
+    }
+    if (q <= 0 || q >= 1024) return;
+    const int phase = (int)(p.ms / 167u);                                   // the glyphs flicker six times a second
+    for (int i = 0; i < ncol; i++) {
+        const int gx = a.x + i * kColW + 1;
+        if (gx >= c.hi || gx + 10 <= c.lo) continue;
+        for (int kk = kTrail - 1; kk >= 0; kk--) {                          // the head last, on top
+            const int gy = floorDiv(hd[i] - kk * kStep, kStep) * kStep;
+            if (gy < -6 || gy >= ch) continue;
+            const int py = a.y + gy * 2;
+            if (py >= y1 || py + 10 <= y0) continue;
+            const uint8_t* g = ui::runeBits((i * 5 + kk + phase) % ui::RUNE_N);
+            for (int j = 0; j < ui::RUNE_S; j++) for (int b = 0; b < ui::RUNE_S;) {
+                if (!((g[j] >> (ui::RUNE_S - 1 - b)) & 1)) { b++; continue; }
+                int n = 1; while (b + n < ui::RUNE_S && ((g[j] >> (ui::RUNE_S - 1 - (b + n))) & 1)) n++;
+                scanr::box(c, gx + b * 2, py + j * 2, n * 2, 2, trail[kk]); b += n;
+            }
+        }
+    }
+}
+
+namespace hexdecode {
+constexpr int kCell = 16;
+// 3x5 hex digits, one nibble row each (bit 2 = left).
+inline constexpr uint8_t kDigits[16][5] = {{7,5,5,5,7},{2,6,2,2,7},{7,1,7,4,7},{7,1,7,1,7},{5,5,7,1,1},{7,4,7,1,7},{7,4,7,5,7},{7,1,1,2,2},
+                                           {7,5,7,5,7},{7,5,7,1,7},{2,5,7,5,5},{6,5,6,5,6},{3,4,4,4,3},{6,5,5,5,6},{7,4,6,4,7},{7,4,6,4,4}};
+inline void digit(scanr::S& c, int x, int y, int d, uint16_t col) {   // 6 x 10 px
+    for (int j = 0; j < 5; j++) for (int b = 0; b < 3;) {
+        if (!((kDigits[d][j] >> (2 - b)) & 1)) { b++; continue; }
+        int n = 1; while (b + n < 3 && ((kDigits[d][j] >> (2 - (b + n))) & 1)) n++;
+        scanr::box(c, x + b * 2, y + j * 2, n * 2, 2, col); b += n;
+    }
+}
+}  // namespace hexdecode
+
+// The picture is stored as hex: 16 px cells scramble in as flickering digits (brighter just before they resolve) and
+// resolve into the picture in a random order; out runs it backwards.
+inline void drawHexDecode(scanr::S& s, const Play& p) {
+    using namespace fxi; using namespace hexdecode;
+    if (ends(s, p)) return;
+    scanr::S c(nullptr, 0, 0, 0);
+    if (!clipTo(s, p.area, c)) return;
+    const uieng::Rect& a = p.area;
+    const int pr = pOf(p);
+    const uint32_t seed = p.seed * 2654435761u + 0x7f4a7c15u, tick = (p.ms / 100u) * 0x9E3779B1u;
+    const Ink k = inkFor(FX_HEXDECODE, 0);
+    typedef ui::Canvas C;
+    const uint16_t litEdge = C::mix(k.c[ink::HEXDECODE_LIT], pal::VOID, 1, 2);
+    uint16_t lut[16] = {0}; const uint8_t* fr = nullptr;
+    if (p.v) { videoLut(*p.v, lut); fr = vframe(*p.v, p.videoMs); }
+    const int cya = (c.y0 - a.y) / kCell, cyb = (c.y0 + c.h - 1 - a.y) / kCell, cxa = (c.lo - a.x) / kCell, cxb = (c.hi - 1 - a.x) / kCell;
+    for (int cy = cya; cy <= cyb; cy++) for (int cx = cxa; cx <= cxb; cx++) {
+        const int th = h10(seed, (uint32_t)(cx * 131 + cy * 7 + 3)) * 614 / 1024;     // 0..614
+        const int x0 = imax(c.lo, a.x + cx * kCell), x1 = imin(c.hi, a.x + (cx + 1) * kCell);
+        const int y0 = imax(c.y0, a.y + cy * kCell), y1 = imin(c.y0 + c.h, a.y + (cy + 1) * kCell);
+        const bool vid = pr > th + 205, digits = !vid && pr > th / 2, lit = pr > th;
+        for (int y = y0; y < y1; y++) {
+            uint16_t* row = c.px + (y - c.y0) * c.stride - c.lo;
+            if (vid && fr) vrow(row, fr, *p.v, a.x, y - a.y, x0, x1, lut);
+            else for (int x = x0; x < x1; x++) row[x] = pal::VOID;
+        }
+        if (!digits) continue;
+        const int ox = a.x + cx * kCell, oy = a.y + cy * kCell;
+        const uint32_t b = scanr::anoise(seed ^ tick, (uint32_t)(cx * 131 + cy * 7)) & 255;
+        const uint16_t col = lit ? k.c[ink::HEXDECODE_LIT] : k.c[ink::HEXDECODE_DIGIT];
+        if (lit) scanr::frame(c, ox, oy, kCell, kCell, litEdge);
+        digit(c, ox + 1, oy + 3, (int)(b >> 4), col); digit(c, ox + 9, oy + 3, (int)(b & 15), col);
+    }
+}
+
+namespace cascade {
+constexpr int kBlock = 16, kSpan = 410;      // 16 px chunks; each takes 0.4 of the transition to land
+}  // namespace cascade
+
+// The picture is built (in) or torn down (out) from 16 px chunks that drop through the dark with a lit edge, the bottom row
+// first, in a ragged order; settled chunks are plain picture.
+inline void drawCascade(scanr::S& s, const Play& p) {
+    using namespace fxi; using namespace cascade;
+    if (ends(s, p)) return;
+    scanr::S c(nullptr, 0, 0, 0);
+    if (!clipTo(s, p.area, c)) return;
+    const uieng::Rect& a = p.area;
+    const int q = clamp1k(p.t), nbx = (a.w + kBlock - 1) / kBlock, nby = (a.h + kBlock - 1) / kBlock;
+    const int rowStep = nby > 1 ? (1024 - kSpan - kSpan) / (nby - 1) : 0, D = a.h + kBlock;
+    const uint32_t seed = p.seed * 2654435761u + 0x3c6ef372u;
+    const Ink k = inkFor(FX_CASCADE, 0);
+    uint16_t lut[16] = {0}; const uint8_t* fr = nullptr;
+    if (p.v) { videoLut(*p.v, lut); fr = vframe(*p.v, p.videoMs); }
+    const int y0 = c.y0, y1 = c.y0 + c.h;
+    scanr::box(c, c.lo, c.y0, c.hi - c.lo, c.h, pal::VOID);
+    for (int by = 0; by < nby; by++) {
+        const int base = a.y + by * kBlock;
+        if (base - D >= y1 && !p.out) continue;                  // cannot reach this strip (lands no lower than base, starts above)
+        if (base + kBlock + D <= y0 && p.out) continue;
+        for (int bx = 0; bx < nbx; bx++) {
+            const int xa = imax(c.lo, a.x + bx * kBlock), xb = imin(c.hi, a.x + (bx + 1) * kBlock);
+            if (xa >= xb) continue;
+            const int st = h10(seed, (uint32_t)(bx * 37 + by * 1009 + 7)) * kSpan / 1024 + (nby - 1 - by) * rowStep;
+            const int l = clamp1k((q - st) * 1024 / kSpan);
+            int oy;
+            if (!p.out) { if (l <= 0) continue; const int inv = 1024 - l; oy = -(inv * inv / 1024) * D / 1024; }
+            else { if (l >= 1024) continue; oy = (l * l / 1024) * D / 1024; }
+            const int ty = base + oy, ya = imax(y0, ty), yb = imin(y1, ty + kBlock);
+            if (ya >= yb) continue;
+            const int bw = imin(kBlock, a.w - bx * kBlock);
+            for (int y = ya; y < yb; y++) {
+                const int ry = y - oy - a.y;                      // the source row inside the area
+                if (ry < by * kBlock || ry >= by * kBlock + kBlock || ry >= a.h) { continue; }
+                uint16_t* row = c.px + (y - c.y0) * c.stride - c.lo;
+                if (fr) vrow(row, fr, *p.v, a.x, ry, xa, xb, lut);
+            }
+            if (l > 0 && l < 1024) scanr::frame(c, a.x + bx * kBlock, ty, bw, imin(kBlock, a.h - by * kBlock), k.c[ink::CASCADE_EDGE]);
+        }
+    }
+}
+
+namespace tube {
+constexpr int kDotP = 80, kLineP = 358;     // progress where the dot becomes a line, and where the picture starts to open
+}  // namespace tube
+
+// A power-down tube: a dot flares, stretches into a line, and the picture opens out of it, scanlined, with a glowing rim;
+// out is the same run backwards (the picture closes to a line, the line shrinks to a dot, the dot goes out).
+inline void drawTube(scanr::S& s, const Play& p) {
+    using namespace fxi; using namespace tube;
+    if (ends(s, p)) return;
+    scanr::S c(nullptr, 0, 0, 0);
+    if (!clipTo(s, p.area, c)) return;
+    const uieng::Rect& a = p.area;
+    typedef ui::Canvas C;
+    const int pr = pOf(p), sc = imax(1, a.h / 160), lineH = 2 * sc, cyc = a.y + a.h / 2, cxc = a.x + a.w / 2;
+    const Ink k = inkFor(FX_TUBE, 0);
+    const uint16_t line = k.c[ink::TUBE_LINE], glow = k.c[ink::TUBE_GLOW];
+    scanr::box(c, c.lo, c.y0, c.hi - c.lo, c.h, pal::VOID);
+    if (pr <= 0) return;
+    if (pr < kLineP) {
+        const int dotR = imin(pr, kDotP) * (3 * sc) / kDotP;
+        const int hw = imax(dotR, (a.w / 2) * imax(0, pr - kDotP) / (kLineP - kDotP));
+        if (hw <= 0 && pr < 16) return;
+        const uint16_t halo = C::mix(pal::VOID, glow, 1, 2);
+        scanr::box(c, cxc - hw - sc, cyc - lineH / 2 - sc, 2 * hw + 2 * sc, lineH + 2 * sc, halo);       // bloom around the line
+        if (dotR > 0 && hw <= dotR + sc) { ellipse(c, cxc, cyc, dotR + 2 * sc, dotR + 2 * sc, halo); ellipse(c, cxc, cyc, dotR, dotR, glow); }
+        scanr::box(c, cxc - hw, cyc - lineH / 2, 2 * hw, lineH, line);
+        if (dotR > 0 && hw <= dotR + sc) ellipse(c, cxc, cyc, imax(0, dotR - sc), imax(0, dotR - sc), line);
+        return;
+    }
+    const int u = (pr - kLineP) * 1024 / (1024 - kLineP), ue = u * (2048 - u) / 1024;      // eased open
+    const int hh = imax(lineH, a.h * ue / 1024), top = cyc - hh / 2;
+    uint16_t lut[16] = {0}, dim[16] = {0};
+    if (p.v) { videoLut(*p.v, lut); for (int g = 0; g < 16; g++) dim[g] = C::mix(lut[g], pal::VOID, 1, 4); }
+    const uint8_t* fr = p.v ? vframe(*p.v, p.videoMs) : nullptr;
+    const int ya = imax(c.y0, top), yb = imin(c.y0 + c.h, top + hh);
+    if (fr && p.v->w > 0) {
+        const uint32_t stx = ((uint32_t)p.v->w << 16) / (uint32_t)a.w, sty = ((uint32_t)p.v->h << 16) / (uint32_t)hh;
+        for (int y = ya; y < yb; y++) {
+            const int sy = imin(p.v->h - 1, (int)(((uint64_t)(y - top) * sty) >> 16));
+            const uint16_t* L = ((y - a.y) % 3 == 0) ? dim : lut;               // a scanline every third row
+            uint16_t* row = c.px + (y - c.y0) * c.stride - c.lo;
+            uint32_t acc = (uint32_t)((uint64_t)(c.lo - a.x) * stx);
+            for (int x = c.lo; x < c.hi; x++, acc += stx) row[x] = L[vpx(fr, p.v->w, imin(p.v->w - 1, (int)(acc >> 16)), sy)];
+        }
+    }
+    if (pr < 970) {                                                             // the glowing rim, burning out as the tube opens
+        const uint16_t rim = C::mix(line, glow, imin(pr, 970) - kLineP, 970 - kLineP);
+        const uint16_t halo = C::mix(pal::VOID, glow, 1, 2);
+        scanr::box(c, a.x, top, a.w, lineH, rim); scanr::box(c, a.x, top + hh - lineH, a.w, lineH, rim);
+        scanr::box(c, a.x, top - sc * 2, a.w, sc * 2, halo); scanr::box(c, a.x, top + hh, a.w, sc * 2, halo);
+    }
+}
+
 // --- the hold (Task 4 ruling 2) ---------------------------------------------------------------------------------------
 // The in ends on the plain video; during the first kHoldDryMs of the hold a transition may lay something over it. Bleed:
 // a few of the in's splatter spots (the same places) drying dark and shrinking away, in four shades on the palette (no per-
@@ -596,6 +818,10 @@ inline void draw(S& s, const Play& p) {
     switch (p.fx) {
     case FX_BLEED:  drawBleed(s, p); break;
     case FX_GIBSON: drawGibson(s, p); break;
+    case FX_RUNERAIN:  drawRuneRain(s, p); break;
+    case FX_HEXDECODE: drawHexDecode(s, p); break;
+    case FX_CASCADE:   drawCascade(s, p); break;
+    case FX_TUBE:      drawTube(s, p); break;
     default: drawCut(s, p); break;      // each transition task adds its case; any not built yet falls back to a cut
     }
 }
