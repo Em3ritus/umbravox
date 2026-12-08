@@ -1322,12 +1322,109 @@ static void alert_block_level_flip() {
            std::to_string(f.bad) + " differ from a fresh whole-panel frame");
 }
 
+// alerts layer 2, Task 4: a video alert block. In (age < in_ms): alertfx::draw (in) alone, no word pixel; from in_ms: the
+// video, Bleed's hold overlay over it, then layer 1's words with their outline (age - in_ms), and at HIGH the alarm border.
+struct VidFix {
+    std::vector<uint8_t> px, pal; scanr::RadarVideo v;
+    VidFix(int w, int h) {
+        px.assign((size_t)((w * h + 1) / 2) * 3, 0);
+        for (size_t i = 0; i < px.size(); ++i) px[i] = (uint8_t)(i * 29 + i / 61);
+        for (int g = 0; g < 16; g++) { const uint16_t c = (uint16_t)(0x0841 * (g + 1) + 0x2000); pal.push_back(c & 255); pal.push_back(c >> 8); }
+        v = scanr::RadarVideo{w, h, 3, 10, px.data(), pal.data()};
+    }
+};
+static Theme vidT;
+static bool loadVideoAlertTheme(Theme& t, int inMs) {
+    const uieng::Rect c = scanr::alertCardRect(W, H, ui::CONF_LOW);
+    auto r = [](int x, int y, int w, int h) { return "[" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(w) + "," + std::to_string(h) + "]"; };
+    const std::string fx = ",\"in\":\"bleed\",\"in_ms\":" + std::to_string(inMs) + ",\"out\":\"bleed\",\"out_ms\":800";
+    v2min::Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"ALERT\",\"author\":\"Em3ritus\",\"start\":\"scan\",\"videos\":[\"lo.vid\",\"hi.vid\"],\"screens\":[" + v2min::ids() + "]}");
+    f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[" + v2min::scanGo() +
+        ",{\"type\":\"group\",\"rect\":" + r(c.x, c.y, c.w, c.h) + ",\"when\":\"!scan.alert.high\",\"blocks\":[{\"type\":\"alert\",\"rect\":" + r(0, 0, c.w, c.h) +
+        ",\"video\":\"lo.vid\"" + fx + ",\"when\":\"scan.alert\"}]},{\"type\":\"alert\",\"rect\":" + r(0, 0, W, H) + ",\"video\":\"hi.vid\"" + fx + ",\"when\":\"scan.alert.high\"}]}";
+    char why[96] = {0};
+    const bool ok = v2theme::load(v2theme::Source{&v2min::readMem, &f, nullptr}, t, alertScratch.data(), alertScratch.size(), why, sizeof why);
+    if (!ok) printf("  video alert theme refused: %s\n", why);
+    return ok;
+}
+static int alertBlockAt(const Theme& t, const uieng::Rect& area) {
+    for (int i = 0; i < t.nBlocks; ++i) if (t.blocks[i].type == B_ALERT && t.blocks[i].r.w == area.w && t.blocks[i].r.h == area.h) return i;
+    return -1;
+}
+// What the block should show at scene age `age`, built from the parts, strip by strip, clipped to the block's rect.
+static Fb videoAlertWant(const scanr::ScanScene& sc, const uieng::Rect& area, const scanr::RadarVideo& v, int bi, int inMs, bool overlay, bool words) {
+    Fb fb((size_t)W * H, 0);
+    std::vector<uint16_t> buf((size_t)W * STRIP);
+    const int age = sc.alert.age;
+    const uint32_t seed = v2draw::alertSeed(sc.alert, bi);
+    const bool hi = scanr::alertLevel(sc.alert) == 2;
+    const uint16_t edge = scanr::alertEdge(sc.alert.conf);
+    for (int y = 0; y < H; y += STRIP) {
+        std::fill(buf.begin(), buf.end(), 0);
+        scanr::S s0(buf.data(), W, y, STRIP);
+        scanr::S s = v2draw::clipTo(s0, v2theme::Rect16{(int16_t)area.x, (int16_t)area.y, (int16_t)area.w, (int16_t)area.h});
+        if (s.h > 0) {
+            if (age < inMs) {
+                alertfx::draw(s, alertfx::Play{area, &v, (uint32_t)age, alertfx::FX_BLEED, false, age * 1024 / inMs, (uint32_t)age, seed, (uint32_t)inMs});
+            } else {
+                scanr::videoRectInto(s, v, (uint32_t)age, area);
+                if (overlay) alertfx::holdOverlay(s, alertfx::Play{area, &v, (uint32_t)age, alertfx::FX_BLEED, false, 1024, (uint32_t)(age - inMs), seed, (uint32_t)inMs});
+                scanr::Rc r{s, area.x, area.y, area.w, area.h};
+                if (words) scanr::alertText(r, sc.alert, edge, age - inMs, scanr::beatFor(hi), true);
+                if (hi) scanr::alertAlarm(r, edge, age);
+            }
+        }
+        memcpy(fb.data() + (size_t)y * W, buf.data(), buf.size() * 2);
+    }
+    return fb;
+}
+static void video_block_in_hold() {
+    const int inMs = 1000;
+    if (!loadVideoAlertTheme(vidT, inMs)) { expect(false, "video_block_in_hold: theme loads"); return; }
+    pal::setTheme(pal::TH_UMBRAVOX);
+    const uieng::Rect lo = scanr::alertCardRect(W, H, ui::CONF_LOW), hiR{0, 0, W, H};
+    static const VidFix vLo(lo.w / 2, lo.h / 2), vHi(W / 2, H / 2);
+    v2draw::Assets as = kNoAssets; as.video[0] = &vLo.v; as.video[1] = &vHi.v;
+    const int bLo = alertBlockAt(vidT, lo), bHi = alertBlockAt(vidT, hiR);
+    expect(bLo >= 0 && bHi >= 0 && vidT.blocks[bLo].alertX != 0xFF && vidT.blocks[bHi].alertX != 0xFF, "video_block_in_hold: both alert blocks hold a video");
+    if (bLo < 0 || bHi < 0) return;
+    for (uint8_t conf : {(uint8_t)ui::CONF_MED, (uint8_t)ui::CONF_HIGH}) {
+        const bool hi = conf == ui::CONF_HIGH;
+        const uieng::Rect area = hi ? hiR : lo;
+        const scanr::RadarVideo& v = hi ? vHi.v : vLo.v;
+        const int bi = hi ? bHi : bLo;
+        const std::string tag = hi ? "HIGH" : "MED";
+        auto at = [&](int age) { scanr::ScanScene sc = scanfix::demo(pal::TH_UMBRAVOX); sc.alert = alert(conf); sc.alert.age = (uint16_t)age; return sc; };
+        for (int age : {0, inMs / 2, inMs - 1}) {   // the in alone: no word pixel before in_ms
+            const scanr::ScanScene sc = at(age);
+            const int d = diffIn(frame(sc, kScanCompose, C_SCAN, &vidT, false, as), videoAlertWant(sc, area, v, bi, inMs, true, true), area);
+            expect(d == 0, "video_block_in_hold " + tag + " age " + std::to_string(age) + ": alertfx::draw (in) at t " + std::to_string(age * 1024 / inMs) + " alone (" + std::to_string(d) + " px differ)");
+        }
+        for (int age : {inMs, inMs + 700, inMs + 3000}) {   // the hold: video, overlay, words, alarm
+            const scanr::ScanScene sc = at(age);
+            const Fb got = frame(sc, kScanCompose, C_SCAN, &vidT, false, as);
+            const int d = diffIn(got, videoAlertWant(sc, area, v, bi, inMs, true, true), area);
+            expect(d == 0, "video_block_in_hold " + tag + " age " + std::to_string(age) + ": video + words (" + std::to_string(d) + " px differ)");
+            expect(diffIn(got, videoAlertWant(sc, area, v, bi, inMs, true, false), area) > 0, "video_block_in_hold " + tag + " age " + std::to_string(age) + ": the words are there");
+        }
+        {   // the overlay is gone by kHoldDryMs; the words carry a dark outline (the video's palette has no VOID)
+            const scanr::ScanScene sc = at(inMs + (int)alertfx::kHoldDryMs);
+            const Fb got = frame(sc, kScanCompose, C_SCAN, &vidT, false, as);
+            expect(diffIn(got, videoAlertWant(sc, area, v, bi, inMs, false, true), area) == 0, "video_block_in_hold " + tag + ": from kHoldDryMs, plain video + words");
+            int dark = 0;
+            for (int y = area.y; y < area.y + area.h; ++y) for (int x = area.x; x < area.x + area.w; ++x) dark += got[(size_t)y * W + x] == pal::VOID;
+            expect(dark > 0, "video_block_in_hold " + tag + ": the words' outline (" + std::to_string(dark) + " VOID px)");
+        }
+    }
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
     builtin_no_classic_scan(); over_equals_compose(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); aspect_matches_v1(); aspect_alert_live_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_from_blocks(); alert_hits_match_v1(); v1_layout_falls_back();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
     alert_block_matches_takeover(); alert_block_rite_override(); alert_block_clip(); alert_block_level_flip();
+    video_block_in_hold();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

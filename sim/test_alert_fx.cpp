@@ -210,6 +210,47 @@ static void testGibson(const uieng::Rect& a, const Clip& c) {
     expect(anyEq(fo, a, SENT) && neonOut >= 2, "gibson out 25%: the picture shrinks into the city");
 }
 
+// Bleed's hold overlay (Task 4 ruling 2): over the plain video during the first kHoldDryMs of the hold, a few drops in
+// red-derived shades that darken and shrink away; nothing from then on, and nothing for any other transition.
+static Fb held(const alertfx::Play& p, const Clip& c, int nstrips = 1) {
+    Fb fb = rectOnly(c.v, p.area, p.videoMs);
+    const int sh = H / nstrips;
+    for (int k = 0; k < nstrips; k++) {
+        Fb buf((size_t)W * sh);
+        memcpy(buf.data(), fb.data() + (size_t)k * sh * W, buf.size() * 2);
+        scanr::S s(buf.data(), W, k * sh, sh);
+        alertfx::holdOverlay(s, p);
+        memcpy(fb.data() + (size_t)k * sh * W, buf.data(), buf.size() * 2);
+    }
+    return fb;
+}
+static void testHoldOverlay(const uieng::Rect& a, const Clip& c) {
+    const alertfx::Ink k = alertfx::inkFor(alertfx::FX_BLEED, 0);
+    const uint16_t blood = k.c[alertfx::ink::BLEED_BLOOD], clot = k.c[alertfx::ink::BLEED_CLOT];
+    const uint16_t shades[] = {blood, clot, ui::Canvas::mix(clot, blood, 1, 2), ui::Canvas::mix(clot, pal::VOID, 1, 4),
+                               ui::Canvas::mix(clot, pal::VOID, 1, 2), ui::Canvas::mix(clot, pal::VOID, 3, 4)};
+    const Fb plain = rectOnly(c.v, a, 0);
+    auto at = [&](alertfx::Fx fx, uint32_t ms) { return alertfx::Play{a, &c.v, 0, fx, false, 1024, ms, 99u, 1200}; };
+    auto diff = [&](const Fb& f, bool& onlyRed) {
+        int n = 0; onlyRed = true;
+        for (size_t i = 0; i < f.size(); i++) if (f[i] != plain[i]) {
+            ++n; bool red = false; for (uint16_t s : shades) red |= f[i] == s; onlyRed &= red;
+        }
+        return n;
+    };
+    bool red0 = false, red1 = false, redX = false;
+    const int n0 = diff(held(at(alertfx::FX_BLEED, 0), c), red0), n1 = diff(held(at(alertfx::FX_BLEED, 1000), c), red1);
+    expect(n0 > 0 && red0, "hold_overlay bleed ms 0: splatter over the video, every changed pixel a red-derived shade (" + std::to_string(n0) + ")");
+    expect(n1 < n0 && red1, "hold_overlay bleed ms 1000: less of it, still red-derived (" + std::to_string(n1) + ")");
+    expect(diff(held(at(alertfx::FX_BLEED, alertfx::kHoldDryMs), c), redX) == 0 && diff(held(at(alertfx::FX_BLEED, 4000), c), redX) == 0,
+           "hold_overlay bleed from kHoldDryMs on: the plain video");
+    expect(diff(held(at(alertfx::FX_GIBSON, 0), c), redX) == 0 && diff(held(at(alertfx::FX_CUT, 0), c), redX) == 0, "hold_overlay: nothing for gibson or cut");
+    for (uint32_t ms : {0u, 400u, 1200u}) {
+        const Fb whole = held(at(alertfx::FX_BLEED, ms), c), strips = held(at(alertfx::FX_BLEED, ms), c, 20);
+        expect(whole == strips, "hold_overlay bleed ms " + std::to_string(ms) + ": 16-row strips equal the whole frame");
+    }
+}
+
 int main() {
     printf("alert_fx\n");
     testVideoRect();
@@ -223,6 +264,8 @@ int main() {
         testFx(fx, out != 0, t, rects[r], clips[r], tags[r]);
     testBleed(rects[1], clips[1]);
     testGibson(rects[1], clips[1]);
+    testHoldOverlay(rects[1], clips[1]);
+    testHoldOverlay(rects[0], clips[0]);
     // Cut: black in between, and the ink table is filled for every transition
     {
         Fb fb = blank(); alertfx::Play p{rects[0], &clips[0].v, 0, alertfx::FX_CUT, false, 1023, 1023, 1};

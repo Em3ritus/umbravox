@@ -334,7 +334,7 @@ static void bridge_chip_tap_and_hold() {
 
 static void every_action_has_a_note() {
     bool all = true;
-    for (int a = 0; a <= (int)uieng::Action::AlertDismiss; ++a) {
+    for (int a = 0; a <= (int)uieng::Action::AlertSkipOut; ++a) {
         const uieng::Hit h{"x", {}, (uieng::Action)a, 0, nullptr, ""};
         const char* n = v2try::noteFor(h);
         if (!n || !n[0] || !strcmp(n, "use x")) { all = false; printf("    action %d has no note\n", a); }

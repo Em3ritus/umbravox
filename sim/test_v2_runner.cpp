@@ -37,6 +37,7 @@ using uinav::Screen;
 
 static int fails = 0, checks = 0;
 static void expect(bool c, const char* m) { ++checks; if (!c) { ++fails; printf("  FAIL %s\n", m); } else printf("  ok   %s\n", m); }
+static void expect(bool c, const std::string& m) { expect(c, m.c_str()); }
 
 static v2theme::Theme builtin, sd;
 
@@ -553,13 +554,14 @@ static void stale_tap_refused() {
 // ---- stage 3: the Scan present step, regions, translation ----
 
 // The built-in files with scan.json replaced (an engine screen), loaded into t.
-static bool loadWithScan(v2theme::Theme& t, const std::string& scanJson) {
+static bool loadWithScan(v2theme::Theme& t, const std::string& scanJson, const std::string& manifestKeys = "") {
     Files f;
     const v2theme::Source b = v2builtin::source();
     std::vector<char> buf(v2lim::MAX_SCREEN_FILE);
     const char* ids[] = {"scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files", "themes"};
     auto get = [&](const std::string& path) { const long n = b.read(b.ctx, path.c_str(), buf.data(), buf.size()); return std::string(buf.data(), n > 0 ? (size_t)n : 0); };
     f["theme.json"] = get("theme.json");
+    if (!manifestKeys.empty()) f["theme.json"].insert(f["theme.json"].find('{') + 1, manifestKeys + ",");
     f["sets/bars.json"] = get("sets/bars.json");
     for (const char* id : ids) f[std::string("screens/") + id + ".json"] = get(std::string("screens/") + id + ".json");
     f["screens/scan.json"] = scanJson;
@@ -2916,6 +2918,184 @@ static void alert_clip_settled() {
     for (int i = 0; i < alertTh.nBlocks; ++i) if (alertTh.blocks[i].type == v2theme::B_ALERT) alertTh.blocks[i].art = 0xFF;
 }
 
+// ---- alerts layer 2 (Task 4): the video block's lingering out ----
+// The alert theme's blocks with a video each (lo.vid the LOW card's rect halved, hi.vid the panel's), Bleed in over 1024 ms
+// (so in progress t equals the age) and Bleed out over 800 ms.
+static v2theme::Theme vidAlertTh;
+struct VidClip {
+    std::vector<uint8_t> px, pal; scanr::RadarVideo v;
+    VidClip(int w, int h) {
+        px.assign((size_t)((w * h + 1) / 2) * 3, 0);
+        for (size_t i = 0; i < px.size(); ++i) px[i] = (uint8_t)(i * 29 + i / 61);
+        for (int g = 0; g < 16; g++) { const uint16_t c = (uint16_t)(0x0841 * (g + 1) + 0x2000); pal.push_back(c & 255); pal.push_back(c >> 8); }
+        v = scanr::RadarVideo{w, h, 3, 10, px.data(), pal.data()};
+    }
+};
+static const uieng::Rect kLoCard = scanr::alertCardRect(W, H, ui::CONF_LOW);
+static const VidClip vidLo(kLoCard.w / 2, kLoCard.h / 2), vidHi(W / 2, H / 2);
+static v2draw::Assets vidAssets() { v2draw::Assets a = {}; a.video[0] = &vidLo.v; a.video[1] = &vidHi.v; return a; }
+static bool makeVideoAlertTheme() {
+    const uieng::Rect c = kLoCard;
+    auto r = [](int x, int y, int w, int h) { return "[" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(w) + "," + std::to_string(h) + "]"; };
+    const std::string fx = ",\"in\":\"bleed\",\"in_ms\":1024,\"out\":\"bleed\",\"out_ms\":800";
+    const std::string js = "{\"engine\":\"scan\",\"blocks\":[" + btn(0, 276, "AWAY", "go:menu") + "," +
+        "{\"type\":\"button\",\"rect\":" + r(c.x, c.y, 48, 44) + ",\"label\":\"OVER\",\"on_tap\":\"go:menu\"}," +
+        "{\"type\":\"button\",\"rect\":" + r(c.x + 60, c.y, 48, 44) + ",\"label\":\"UNDER\",\"on_tap\":\"go:menu\",\"when\":\"!scan.alert\"}," +
+        "{\"type\":\"group\",\"rect\":" + r(c.x, c.y, c.w, c.h) + ",\"when\":\"!scan.alert.high\",\"blocks\":[{\"type\":\"alert\",\"rect\":" + r(0, 0, c.w, c.h) +
+        ",\"video\":\"lo.vid\"" + fx + ",\"when\":\"scan.alert\"}]}," +
+        "{\"type\":\"alert\",\"rect\":" + r(0, 0, W, H) + ",\"video\":\"hi.vid\"" + fx + ",\"when\":\"scan.alert.high\"}]}";
+    return loadWithScan(vidAlertTh, js, "\"videos\":[\"lo.vid\",\"hi.vid\"]");
+}
+static int loBlock() {
+    for (int i = 0; i < vidAlertTh.nBlocks; ++i) if (vidAlertTh.blocks[i].type == v2theme::B_ALERT && vidAlertTh.blocks[i].r.w == kLoCard.w) return i;
+    return -1;
+}
+// A fresh rig on the video theme's Scan, presented once with `scene` at `now` and drained: what the panel should show then.
+static std::vector<uint16_t> freshFrame(const scanr::AlertScene& scene, uint32_t now, const v2draw::Assets& as) {
+    Harness g; g.r.setAssets(&as); g.r.begin(&vidAlertTh, &vidAlertTh); g.r.go(idx(vidAlertTh, "scan"));
+    v2esc::Detector esc;
+    g.scan.alert = scene;
+    g.r.present(g.c(), now, false, -1, -1, false, esc); g.drain();
+    return g.inc;
+}
+// The out drawn over a no-alert frame, in the rect only.
+static std::vector<uint16_t> withOut(std::vector<uint16_t> fb, const alertfx::Play& p) {
+    for (int y = 0; y < H; y += 16) {
+        scanr::S s(fb.data() + (size_t)y * W, W, y, 16);
+        scanr::S c = v2draw::clipTo(s, v2theme::Rect16{(int16_t)p.area.x, (int16_t)p.area.y, (int16_t)p.area.w, (int16_t)p.area.h});
+        if (c.h > 0) alertfx::draw(c, p);
+    }
+    return fb;
+}
+static int diffs(const std::vector<uint16_t>& a, const std::vector<uint16_t>& b) { int n = 0; for (size_t i = 0; i < a.size(); ++i) n += a[i] != b[i]; return n; }
+static const uieng::Hit* skipHit(const uieng::HitList& hl) {
+    for (int i = 0; i < hl.count; ++i) if (hl.items[i].action == uieng::Action::AlertSkipOut) return &hl.items[i];
+    return nullptr;
+}
+
+static void linger_after_dismiss() {
+    if (!makeVideoAlertTheme()) { expect(false, "linger_after_dismiss: theme loads"); return; }
+    const v2draw::Assets as = vidAssets();
+    Harness h; h.r.setAssets(&as); h.r.begin(&vidAlertTh, &vidAlertTh); h.r.go(idx(vidAlertTh, "scan"));
+    v2esc::Detector esc;
+    const scanr::AlertScene a = alertOf(ui::CONF_LOW, 3000);
+    h.scan.alert = a;
+    h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain();
+    {   // a shown video block repaints its whole rect every frame (no settled-regions shortcut)
+        h.scan.alert.age = 3040;
+        h.r.present(h.c(), 5040, false, -1, -1, false, esc);
+        uieng::Rect rg[v2run::Runner::MAX_REGIONS]; const int n = h.r.regions(rg, v2run::Runner::MAX_REGIONS);
+        bool whole = n == 0; for (int i = 0; i < n; ++i) whole |= rg[i].x <= kLoCard.x && rg[i].y <= kLoCard.y && rg[i].x + rg[i].w >= kLoCard.x + kLoCard.w && rg[i].y + rg[i].h >= kLoCard.y + kLoCard.h;
+        expect(h.r.pending() && whole, "linger_after_dismiss: a settled video block still repaints its whole rect");
+        h.drain();
+    }
+    h.scan.alert.active = false;                         // dismissed: the gate folds it into an inactive scene
+    h.r.present(h.c(), 6000, false, -1, -1, false, esc);
+    uieng::HitList hl; h.r.hits(hl, false);
+    bool dismiss = false; for (int i = 0; i < hl.count; ++i) dismiss |= hl.items[i].action == uieng::Action::AlertDismiss;
+    const uieng::Hit* under = nullptr;
+    for (int i = 1; i < hl.count; ++i) { const uieng::Rect& q = hl.items[i].rect; if (q.x == kLoCard.x + 60 && q.y == kLoCard.y) under = &hl.items[i]; }
+    expect(h.r.lingering() && !dismiss && hl.count > 0 && hl.items[0].action == uieng::Action::AlertSkipOut && hl.items[0].rect == kLoCard && under,
+           "linger_after_dismiss: modes off on the next frame (no dismiss target, UNDER back), the out lingers with one skip target first, at the block's rect");
+    const int bi = loBlock();
+    const scanr::AlertScene none{};
+    const std::vector<uint16_t> noAlert = freshFrame(none, 6400, as);
+    h.r.present(h.c(), 6400, false, -1, -1, false, esc); h.drain();   // 400 of 800 ms: t 512
+    alertfx::Play p{kLoCard, &vidLo.v, 3440, alertfx::FX_BLEED, true, 512, 400, v2draw::alertSeed(a, bi), 800};
+    alertfx::Play got{};
+    const bool hasPlay = h.r.lingerPlay(got);
+    expect(hasPlay && got.t == 512 && got.ms == 400 && got.videoMs == 3440 && got.seed == p.seed && got.len == 800 && got.out && got.fx == alertfx::FX_BLEED,
+           "linger_after_dismiss: at 400 ms the out is at t 512, the video kept running (3040 + 400 ms)");
+    const int d = diffs(h.inc, withOut(noAlert, p));
+    expect(d == 0, "linger_after_dismiss: the rect shows alertfx::draw(out), every other block the no-alert screen (" + std::to_string(d) + " px differ)");
+    h.r.present(h.c(), 6800, false, -1, -1, false, esc); h.drain();   // the out's end
+    expect(!h.r.lingering() && diffs(h.inc, freshFrame(none, 6800, as)) == 0, "linger_after_dismiss: after out_ms the panel equals the no-alert screen");
+    hl = uieng::HitList{}; h.r.hits(hl, false);
+    expect(!skipHit(hl), "linger_after_dismiss: no skip target once the out has ended");
+}
+static void linger_from_in_progress() {
+    if (!makeVideoAlertTheme()) { expect(false, "linger_from_in_progress: theme loads"); return; }
+    const v2draw::Assets as = vidAssets();
+    Harness h; h.r.setAssets(&as); h.r.begin(&vidAlertTh, &vidAlertTh); h.r.go(idx(vidAlertTh, "scan"));
+    v2esc::Detector esc;
+    const scanr::AlertScene a = alertOf(ui::CONF_LOW, 300);   // in t 300 of 1024
+    h.scan.alert = a;
+    h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain();
+    h.scan.alert.active = false;
+    h.r.present(h.c(), 5016, false, -1, -1, false, esc); h.drain();
+    alertfx::Play got{};
+    const bool on = h.r.lingerPlay(got);
+    expect(on && got.t == 724 && got.ms == 724u * 800u / 1024u && got.videoMs == 300, "linger_from_in_progress: dismissed at in t 300 -> the first out frame has t 724 (" + std::to_string(got.t) + ")");
+    const alertfx::Play p{kLoCard, &vidLo.v, 300, alertfx::FX_BLEED, true, 724, 724u * 800u / 1024u, v2draw::alertSeed(a, loBlock()), 800};
+    expect(diffs(h.inc, withOut(freshFrame(scanr::AlertScene{}, 5016, as), p)) == 0, "linger_from_in_progress: its pixels");
+}
+static void linger_skip_tap() {
+    if (!makeVideoAlertTheme()) { expect(false, "linger_skip_tap: theme loads"); return; }
+    const v2draw::Assets as = vidAssets();
+    v2esc::Detector esc;
+    {
+        Harness h; h.r.setAssets(&as); h.r.begin(&vidAlertTh, &vidAlertTh); h.r.go(idx(vidAlertTh, "scan"));
+        h.scan.alert = alertOf(ui::CONF_LOW, 3000);
+        h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain();
+        h.scan.alert.active = false;
+        h.r.present(h.c(), 5016, false, -1, -1, false, esc); h.drain();
+        h.r.present(h.c(), 5216, false, -1, -1, false, esc); h.drain();
+        uieng::HitList hl; h.r.hits(hl, false);
+        const uieng::Hit* sk = firstAt(hl, kLoCard.x + kLoCard.w / 2, kLoCard.y + kLoCard.h / 2);
+        uieng::Hit out{};
+        const bool fired = sk && h.r.tapHit(sk->payload, h.c(), out);
+        expect(sk && sk->action == uieng::Action::AlertSkipOut && !strcmp(sk->slot, "v2") && !fired && !h.r.lingering(),
+               "linger_skip_tap: a tap in the rect during the out -> nothing for the device, the linger gone");
+        h.r.present(h.c(), 5232, false, -1, -1, false, esc); h.drain();
+        expect(diffs(h.inc, freshFrame(scanr::AlertScene{}, 5232, as)) == 0, "linger_skip_tap: the rect repaints as the no-alert screen");
+        hl = uieng::HitList{}; h.r.hits(hl, false);
+        const uieng::Hit* u = firstAt(hl, kLoCard.x + 75, kLoCard.y + 5);
+        expect(!skipHit(hl) && u && u->action == uieng::Action::OrientToggle, "linger_skip_tap: after the skip the rect's blocks take their taps again");
+    }
+    {
+        Harness h; h.r.setAssets(&as); h.r.begin(&vidAlertTh, &vidAlertTh); h.r.go(idx(vidAlertTh, "scan"));
+        h.scan.alert = alertOf(ui::CONF_LOW, 3000);
+        h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain();
+        h.scan.alert.active = false;
+        h.r.present(h.c(), 5016, false, -1, -1, false, esc); h.drain();
+        uieng::HitList hl; h.r.hits(hl, false);
+        const uieng::Hit* away = firstAt(hl, 5, 280);
+        uieng::Hit out{};
+        const bool fired = away && h.r.tapHit(away->payload, h.c(), out);
+        expect(h.r.screen() == idx(vidAlertTh, "menu") && fired && out.action == uieng::Action::Nav, "linger_skip_tap: a tap on another block during the out -> that block's action");
+    }
+}
+static void linger_cut_by_new_alert() {
+    if (!makeVideoAlertTheme()) { expect(false, "linger_cut_by_new_alert: theme loads"); return; }
+    const v2draw::Assets as = vidAssets();
+    v2esc::Detector esc;
+    Harness h; h.r.setAssets(&as); h.r.begin(&vidAlertTh, &vidAlertTh); h.r.go(idx(vidAlertTh, "scan"));
+    h.scan.alert = alertOf(ui::CONF_LOW, 3000);
+    h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain();
+    h.scan.alert.active = false;
+    h.r.present(h.c(), 5016, false, -1, -1, false, esc); h.drain();
+    h.r.present(h.c(), 5216, false, -1, -1, false, esc); h.drain();
+    const bool was = h.r.lingering();
+    scanr::AlertScene b = alertOf(ui::CONF_LOW, 0); b.threat = 3;   // a new alert during the out
+    h.scan.alert = b;
+    h.r.present(h.c(), 5232, false, -1, -1, false, esc); h.drain();
+    uieng::HitList hl; h.r.hits(hl, false);
+    const int d = diffs(h.inc, freshFrame(b, 5232, as));
+    expect(was && !h.r.lingering() && !skipHit(hl) && d == 0, "linger_cut_by_new_alert: the new alert cuts the out; the panel equals a rig that never fired (" + std::to_string(d) + " px differ)");
+}
+static void linger_cut_by_level_flip() {
+    if (!makeVideoAlertTheme()) { expect(false, "linger_cut_by_level_flip: theme loads"); return; }
+    const v2draw::Assets as = vidAssets();
+    v2esc::Detector esc;
+    Harness h; h.r.setAssets(&as); h.r.begin(&vidAlertTh, &vidAlertTh); h.r.go(idx(vidAlertTh, "scan"));
+    h.scan.alert = alertOf(ui::CONF_MED, 3000);
+    h.r.present(h.c(), 5000, false, -1, -1, false, esc); h.drain();
+    h.scan.alert = alertOf(ui::CONF_HIGH, 3016);                    // the MED block hidden by its mode, the alert still on
+    h.r.present(h.c(), 5016, false, -1, -1, false, esc); h.drain();
+    const int d = diffs(h.inc, freshFrame(alertOf(ui::CONF_HIGH, 3016), 5016, as));
+    expect(!h.r.lingering() && d == 0, "linger_cut_by_level_flip: MED -> HIGH starts no linger; the HIGH frame equals a fresh one (" + std::to_string(d) + " px differ)");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -2923,6 +3103,7 @@ int main() {
     runner_tests(); escape_tests(); boot_choice_tests();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
     alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full(); alert_clip_settled(); alert_plain_screen_falls_back();
+    linger_after_dismiss(); linger_from_in_progress(); linger_skip_tap(); linger_cut_by_new_alert(); linger_cut_by_level_flip();
     present_marks_changed_rows(); invalidate_rows_composes_only_the_band(); invalidate_rect_composes_one_region(); invalidate_rect_parts_are_regions(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_fallback_untouched();
     hits_block_taps_only(); v1_screen_stays_on_plain_screen(); hits_never_overflow(); tap_translation(); history_back(); go_block_only_and_back(); alert_hits_pass_through(); ring_from_1000(); stale_tap_refused();
     if (!makeStage3()) { printf("  FAIL stage-3 themes load\n"); return 1; }

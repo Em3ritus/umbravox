@@ -397,13 +397,13 @@ inline void drawBleed(scanr::S& s, const Play& p) {
 // towers stream away into the dark. The geometry is the prototype's 480x320 frame (proto px, x16 fixed point) mapped
 // onto the block; the flood is a mix of the frame's few colours toward the light, never a per-pixel blend.
 namespace gibson {
-constexpr int VX = 240, HZ = 120, F = 260, Z = 640;      // vanishing point, focal length, the city's depth (wraps)
+constexpr int GVX = 240, GHZ = 120, GF = 260, GZ = 640;      // (G: ESP-IDF defines HZ) vanishing point, focal length, the city's depth (wraps)
 struct Tower { int x, z, w, h, c, rise; };
 inline Tower tower(uint32_t seed, int k) {
     Tower t; const int side = (k & 1) ? 1 : -1;
     t.w = 18 + fxi::h10(seed, (uint32_t)(k * 7 + 3)) * 38 / 1024;
     t.x = side * (40 + t.w / 2 + fxi::h10(seed, (uint32_t)(k * 3 + 1)) * 230 / 1024);
-    t.z = 20 + fxi::h10(seed, (uint32_t)(k * 5 + 2)) * (Z - 20) / 1024;
+    t.z = 20 + fxi::h10(seed, (uint32_t)(k * 5 + 2)) * (GZ - 20) / 1024;
     t.h = 70 + fxi::h10(seed, (uint32_t)(k * 11 + 4)) * 320 / 1024;
     t.c = fxi::h10(seed, (uint32_t)(k * 13 + 5)) * 5 / 1024;
     t.rise = fxi::h10(seed, (uint32_t)(k + 90));
@@ -425,7 +425,7 @@ inline bool pagerGeom(const Play& p, int& cx16, int& yb16, int& w16, int& h16) {
     if ((int)p.ms < st || (int)p.ms > en) return false;
     const int qEnd = fxi::clamp1k((int)((uint32_t)en * 1024u / (L ? L : 1))), dz = camIn(qEnd) + 90 - camIn(fxi::clamp1k(p.t));
     if (dz < 6) return false;
-    cx16 = VX * 16 - 22 * F * 16 / dz; yb16 = HZ * 16 + 60 * F * 16 / dz; w16 = 14 * F * 16 / dz; h16 = 8 * F * 16 / dz;
+    cx16 = GVX * 16 - 22 * GF * 16 / dz; yb16 = GHZ * 16 + 60 * GF * 16 / dz; w16 = 14 * GF * 16 / dz; h16 = 8 * GF * 16 / dz;
     return true;
 }
 inline int mapX(const uieng::Rect& a, int x16) { x16 = fxi::imax(-200000, fxi::imin(200000, x16)); return a.x + (int)((int64_t)x16 * a.w / (480 * 16)); }
@@ -471,22 +471,22 @@ inline void drawGibson(scanr::S& s, const Play& p) {
     // the grid floor: rows rushing toward the camera, and the lines into the vanishing point
     for (int gz = (cam + 39) / 40 * 40; gz < cam + 1000; gz += 40) {
         const int dz = gz - cam; if (dz < 4) continue;
-        const int y16 = HZ * 16 + 60 * F * 16 / dz; if (y16 >= 320 * 16) continue;
+        const int y16 = GHZ * 16 + 60 * GF * 16 / dz; if (y16 >= 320 * 16) continue;
         const int lv = (alpha * clamp1k(1024 - dz * 1024 / 1000) / 1024 * 8 + 512) / 1024;
         if (lv > 0) scanr::box(c, a.x, mapY(a, y16), a.w, 1, gridL(lv));
     }
     {
         const int lv = (alpha * 6 / 10 * 8 + 512) / 1024;
         if (lv > 0) for (int gx = -1200; gx <= 1200; gx += 60)
-            rline(c, mapX(a, VX * 16 + gx * F * 16 / 1000), mapY(a, HZ * 16 + 60 * F * 16 / 1000),
-                  mapX(a, VX * 16 + gx * (320 - HZ) * 16 / 60), mapY(a, 320 * 16), gridL(lv));
+            rline(c, mapX(a, GVX * 16 + gx * GF * 16 / 1000), mapY(a, GHZ * 16 + 60 * GF * 16 / 1000),
+                  mapX(a, GVX * 16 + gx * (320 - GHZ) * 16 / 60), mapY(a, 320 * 16), gridL(lv));
     }
     // the towers, far to near
     Tower tw[kGibsonTowers];
     int ord[kGibsonTowers], dzs[kGibsonTowers], nv = 0;
     for (int i = 0; i < kGibsonTowers; i++) {
         const Tower& t = tw[i] = tower(p.seed * 2654435761u + 77u, i);
-        const int dz = ((t.z - cam) % Z + Z) % Z; if (dz <= 8) continue;
+        const int dz = ((t.z - cam) % GZ + GZ) % GZ; if (dz <= 8) continue;
         int j = nv++; while (j > 0 && dzs[j - 1] < dz) { dzs[j] = dzs[j - 1]; ord[j] = ord[j - 1]; j--; }
         dzs[j] = dz; ord[j] = i;
     }
@@ -495,20 +495,20 @@ inline void drawGibson(scanr::S& s, const Play& p) {
         const int i = ord[n], dz = dzs[n];
         const Tower& t = tw[i];
         const int ht = t.h * clamp1k(rise * 1434 / 1024 - t.rise * 410 / 1024) / 1024;
-        const int x016 = VX * 16 + (t.x - t.w / 2) * F * 16 / dz, x116 = VX * 16 + (t.x + t.w / 2) * F * 16 / dz;
-        const int yb16 = HZ * 16 + 60 * F * 16 / dz, yt16 = yb16 - ht * F * 16 / dz;
+        const int x016 = GVX * 16 + (t.x - t.w / 2) * GF * 16 / dz, x116 = GVX * 16 + (t.x + t.w / 2) * GF * 16 / dz;
+        const int yb16 = GHZ * 16 + 60 * GF * 16 / dz, yt16 = yb16 - ht * GF * 16 / dz;
         if (x116 < 0 || x016 > 480 * 16 || ht <= 1) continue;
-        const int fade = alpha * clamp1k((1024 - dz * 1024 / Z) * 16 / 10) / 1024 * clamp1k(dz * 1024 / 40) / 1024;
+        const int fade = alpha * clamp1k((1024 - dz * 1024 / GZ) * 16 / 10) / 1024 * clamp1k(dz * 1024 / 40) / 1024;
         const int lv = (fade * 8 + 512) / 1024; if (lv <= 0) continue;
         const int X0 = mapX(a, x016), X1 = imax(X0 + 1, mapX(a, x116)), YT = mapY(a, yt16), YB = imax(YT + 1, mapY(a, yb16));
         // the depth edge's far end, between the tower and the vanishing point (its top is above YT for a tower lower
         // than the eye, so the edge's own rows count in the cull)
-        const int dz2 = dz + t.w, ex16 = VX * 16 + (t.x > 0 ? t.x - t.w / 2 : t.x + t.w / 2) * F * 16 / dz2;
-        const int eb16 = HZ * 16 + 60 * F * 16 / dz2, et16 = eb16 - ht * F * 16 / dz2;
+        const int dz2 = dz + t.w, ex16 = GVX * 16 + (t.x > 0 ? t.x - t.w / 2 : t.x + t.w / 2) * GF * 16 / dz2;
+        const int eb16 = GHZ * 16 + 60 * GF * 16 / dz2, et16 = eb16 - ht * GF * 16 / dz2;
         const int sx = t.x > 0 ? X0 : X1 - 1, ex = mapX(a, ex16), ET = mapY(a, et16);
         // cull: everything this tower draws lies in rows min(YT-1, ET, top data row)..YB and columns
         // min(X0-1, ex)..max(X1, ex) (the top row of data cells can stand up to one cell above YT)
-        const int cw16 = (x116 - x016) / 6, ch16 = imax(16, 8 * F * 16 / dz);
+        const int cw16 = (x116 - x016) / 6, ch16 = imax(16, 8 * GF * 16 / dz);
         const int top = imin(imin(YT - 1, ET), mapY(a, yt16 - ch16) - 1);
         if (YB < c.y0 || top >= c.y0 + c.h || imax(X1, ex) < c.lo || imin(X0 - 1, ex) >= c.hi) continue;
         const uint16_t nc = neonL(t.c, lv);
@@ -550,7 +550,7 @@ inline void drawGibson(scanr::S& s, const Play& p) {
     if (grow > 0 && p.v) {
         const int g2 = grow * grow / 1024, w = a.w * g2 / 1024, h = a.h * g2 / 1024;
         if (w > 0 && h > 0) {
-            const int cy = mapY(a, (HZ + 20) * 16 + 20 * 16 * grow / 1024);
+            const int cy = mapY(a, (GHZ + 20) * 16 + 20 * 16 * grow / 1024);
             const int rx = a.x + a.w / 2 - w / 2, ry = cy - h / 2;
             const uint16_t glow = lit(out ? k.c[ink::GIBSON_NEON0] : flood);
             scanr::frame(c, rx - 2, ry - 2, w + 4, h + 4, lit(C::mix(glow, pal::VOID, 1, 2)));
@@ -560,6 +560,44 @@ inline void drawGibson(scanr::S& s, const Play& p) {
             videoScaled(c, *p.v, p.videoMs, rx, ry, w, h, lut);
         }
     }
+}
+
+// --- the hold (Task 4 ruling 2) ---------------------------------------------------------------------------------------
+// The in ends on the plain video; during the first kHoldDryMs of the hold a transition may lay something over it. Bleed:
+// a few of the in's splatter spots (the same places) drying dark and shrinking away, in four shades on the palette (no per-
+// pixel blend). Every other transition: nothing. p.ms is the time since the hold began; from kHoldDryMs on, nothing.
+// Drawn over the video, before the words. Pure function of Play, strip-safe (the same contract as draw).
+constexpr uint32_t kHoldDryMs = 1500;
+constexpr int kHoldDrops = 12;
+inline void holdBleed(scanr::S& s, const Play& p) {
+    using namespace fxi;
+    if (p.ms >= kHoldDryMs) return;
+    scanr::S c(nullptr, 0, 0, 0);
+    if (!clipTo(s, p.area, c)) return;
+    const uieng::Rect& a = p.area;
+    const int aw = a.w, ah = a.h, left = (int)(kHoldDryMs - p.ms);
+    const uint32_t seed = p.seed * 2654435761u + 0x1b873593u;   // the in's seed (drawBleed): the spots land where the in's did
+    const Ink k = inkFor(FX_BLEED, 0);
+    const uint16_t blood = k.c[ink::BLEED_BLOOD], clot = k.c[ink::BLEED_CLOT];
+    const uint16_t shade[4] = {ui::Canvas::mix(clot, blood, 1, 2), clot, ui::Canvas::mix(clot, pal::VOID, 1, 2), ui::Canvas::mix(clot, pal::VOID, 3, 4)};
+    const uint16_t sc = shade[imin(3, (int)(p.ms * 4 / kHoldDryMs))];
+    for (int i = 0; i < kHoldDrops; i++) {   // drawBleed's splatter spot i (its place and size)
+        const int sy = h10(seed + 21, (uint32_t)(i * 23 + 2)) * ah * 9 / 10240;
+        if (a.y + sy + 24 < c.y0 || a.y + sy - 24 >= c.y0 + c.h) continue;
+        const int sx = h10(seed + 21, (uint32_t)(i * 19 + 1)) * aw / 1024;
+        const int r = (1536 + h10(seed + 21, (uint32_t)(i * 29 + 3)) * 5) / 1024 * aw / 480 * left / (int)kHoldDryMs;
+        if (r <= 0) continue;
+        ellipse(c, a.x + sx, a.y + sy, r, r, sc);
+        for (int j = 0; j < 2; j++) {
+            const int an = h10(seed + 22, (uint32_t)(i * 31 + j)), dd = r + 2 + h10(seed + 23, (uint32_t)(i * 37 + j)) * 6 / 1024;
+            const int sr = r > 2 ? 1 : 0;
+            ellipse(c, a.x + sx + scanr::icos(an) * dd / 1024, a.y + sy + scanr::isin(an) * dd / 1024, sr, sr, sc);
+        }
+    }
+}
+template <class S>
+inline void holdOverlay(S& s, const Play& p) {
+    if (p.fx == FX_BLEED) holdBleed(s, p);
 }
 
 template <class S>

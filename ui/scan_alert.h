@@ -129,30 +129,46 @@ inline int alertNameScaleMax(bool hi) { return hi ? 6 : 3; }
 constexpr int kAlertDetailMargin = 16;
 inline const char* alertConfWord(uint8_t conf) { return conf == ui::CONF_HIGH ? "HIGH" : conf == ui::CONF_MED ? "MED" : "LOW"; }
 
-// Threat name resolving out of runes, then the supporting detail, shared by every rite.
-inline void alertText(Rc& r, const AlertScene& a, uint16_t edge, int age, const Beat& b) {
+// Threat name resolving out of runes, then the supporting detail, shared by every rite. outline (2.0 alerts, layer 2: a
+// video block's words, spec "Readability"): every piece is first drawn in VOID at the eight 1-px offsets, all of them before
+// any ink, so the words read over a picture; without it the pixels are layer 1's exactly.
+inline void alertText(Rc& r, const AlertScene& a, uint16_t edge, int age, const Beat& b, bool outline = false) {
     const int cx = r.X + r.W / 2;
     const int ns = fitScale(a.label, r.W - alertNameMargin(b.hi), alertNameScaleMax(b.hi));
     const int ds = activeFont() ? 1 : 2;   // a card font draws the details at its own size
     const AlertWords w = alertWords(r.Y, r.H, scanr::lineH(ns), scanr::lineH(ds), b.hi);
     const int ny = w.ny;
-    arune(r, 0, cx, w.eyeY, w.eyeSc, edge);                      // the eye
     int n = 0; while (a.label[n]) n++;
     const int startX = cx - scanr::textW(a.label, ns) / 2, settle = b.trace;
-    int gx = startX;
-    for (int i = 0; i < n; gx += scanr::charAdv(a.label[i], ns), i++) {
-        const int lockAt = settle + i * b.charMs;
-        if (age >= lockAt) { const char ch[2] = { a.label[i], 0 }; if (ny + scanr::lineH(ns) > r.s.y0 && ny < r.s.y0 + r.s.h) txt(r.s, gx, ny, ch, ns, pal::BRIGHT); }
-        else arune(r, int(anoise(uint32_t(age / 70), uint32_t(i)) % 16), gx + scanr::glyphW(a.label[i], ns) / 2, ny + scanr::lineH(ns) / 2, std::max(1, ns / 2), edge);
-    }
     const int tail = settle + n * b.charMs, step = w.step, y1 = w.y1;
     // The detail lines fit the card at no more than ds (a card's scale sizes the label only), so they keep `step` apart
     // and stay inside the card on the narrow CYD hero too.
     auto fit = [&](const char* t) { return std::min(ds, fitScale(t, r.W - kAlertDetailMargin, ds)); };
     const char* confW = alertConfWord(a.conf);
-    if (age > tail)       centered(r.s, cx, y1, a.why, fit(a.why), pal::DIM);
-    if (age > tail + 80 && a.name[0]) centered(r.s, cx, y1 + step, a.name, fit(a.name), pal::TEXT);
-    if (age > tail + 160) centered(r.s, cx, y1 + 2 * step, confW, fit(confW), edge);
+    auto words = [&](int dx, int dy, bool dark) {
+        const uint16_t K = pal::VOID;
+        arune(r, 0, cx + dx, w.eyeY + dy, w.eyeSc, dark ? K : edge);                      // the eye
+        int gx = startX + dx;
+        for (int i = 0; i < n; gx += scanr::charAdv(a.label[i], ns), i++) {
+            const int lockAt = settle + i * b.charMs;
+            if (age >= lockAt) { const char ch[2] = { a.label[i], 0 }; if (ny + dy + scanr::lineH(ns) > r.s.y0 && ny + dy < r.s.y0 + r.s.h) txt(r.s, gx, ny + dy, ch, ns, dark ? K : pal::BRIGHT); }
+            else arune(r, int(anoise(uint32_t(age / 70), uint32_t(i)) % 16), gx + scanr::glyphW(a.label[i], ns) / 2, ny + dy + scanr::lineH(ns) / 2, std::max(1, ns / 2), dark ? K : edge);
+        }
+        if (age > tail)       centered(r.s, cx + dx, y1 + dy, a.why, fit(a.why), dark ? K : pal::DIM);
+        if (age > tail + 80 && a.name[0]) centered(r.s, cx + dx, y1 + dy + step, a.name, fit(a.name), dark ? K : pal::TEXT);
+        if (age > tail + 160) centered(r.s, cx + dx, y1 + dy + 2 * step, confW, fit(confW), dark ? K : edge);
+    };
+    if (outline)
+        for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if (dx || dy) words(dx, dy, true);
+    words(0, 0, false);
+}
+
+// The whole-screen alarm of a HIGH alert: a pulsing border and corner brackets round the rect (layer 1's, and a video block's).
+inline void alertAlarm(Rc& r, uint16_t edge, int age) {
+    aframe(r, 4, edge, 150 + 105 * isin(age * 3) / 1024);
+    const int L = 34;
+    for (int c = 0; c < 4; c++) { const int x = c & 1 ? r.X + r.W - 10 : r.X + 10, y = c & 2 ? r.Y + r.H - 10 : r.Y + 10, sx = c & 1 ? -1 : 1, sy = c & 2 ? -1 : 1;
+        aline(r, x, y, x + sx * L, y, pal::BRIGHT, 255, 2); aline(r, x, y, x, y + sy * L, pal::BRIGHT, 255, 2); }
 }
 
 // The smallest rect the words fit in with the built-in 5x7, in the LOW/MED layout or (hi) the HIGH one
@@ -403,12 +419,7 @@ inline void drawAlertTakeover(S& s, const ScanScene& sc, const uieng::Rect& area
         default: riteWard(r, sc, edge, age, b, mx, my, R); break;
     }
     if (age >= b.flare) alertText(r, a, edge, age, b);
-    if (hi) {                                                // the whole-screen alarm: pulsing border and corner brackets
-        aframe(r, 4, edge, 150 + 105 * isin(age * 3) / 1024);
-        const int L = 34;
-        for (int c = 0; c < 4; c++) { const int x = c & 1 ? area.x + area.w - 10 : area.x + 10, y = c & 2 ? area.y + area.h - 10 : area.y + 10, sx = c & 1 ? -1 : 1, sy = c & 2 ? -1 : 1;
-            aline(r, x, y, x + sx * L, y, pal::BRIGHT, 255, 2); aline(r, x, y, x, y + sy * L, pal::BRIGHT, 255, 2); }
-    }
+    if (hi) alertAlarm(r, edge, age);                       // the whole-screen alarm: pulsing border and corner brackets
 }
 
 // --- plan 5a: effects, a post-process on a piece's rect after the scene is composed and before the card ---------

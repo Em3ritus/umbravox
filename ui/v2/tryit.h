@@ -90,9 +90,10 @@ inline const char* noteFor(const uieng::Hit& h) {
         "open this alert",                             // AlertOpen
         "close this alert",                            // AlertClose
         "dismiss the alert",                           // AlertDismiss
+        "skip the alert's out",                        // AlertSkipOut
     };
-    // AlertDismiss must stay uieng::Action's last value for this to cover a new one (layout_engine.h is firmware: no sentinel).
-    static_assert(sizeof kAction / sizeof kAction[0] == (size_t)uieng::Action::AlertDismiss + 1, "one note per uieng::Action");
+    // AlertSkipOut must stay uieng::Action's last value for this to cover a new one (layout_engine.h is firmware: no sentinel).
+    static_assert(sizeof kAction / sizeof kAction[0] == (size_t)uieng::Action::AlertSkipOut + 1, "one note per uieng::Action");
     const int a = (int)h.action;
     if (a >= 0 && a < (int)(sizeof kAction / sizeof kAction[0])) return kAction[a];
     static char fallback[48];
