@@ -19,7 +19,8 @@ using Fb = std::vector<uint16_t>;
 using alertfx::Fx;
 
 static const Fx kFx[] = {alertfx::FX_CUT, alertfx::FX_BLEED, alertfx::FX_GIBSON, alertfx::FX_RUNERAIN, alertfx::FX_HEXDECODE,
-                         alertfx::FX_CASCADE, alertfx::FX_TUBE};
+                         alertfx::FX_CASCADE, alertfx::FX_TUBE, alertfx::FX_SIGIL, alertfx::FX_POSSESSION, alertfx::FX_BURN,
+                         alertfx::FX_INVOCATION};
 
 // A 2-frame 16-colour clip, w x h, with the sentinel as palette entry 15 and every entry unlike VOID.
 struct Clip {
@@ -280,6 +281,92 @@ static void testTube(const uieng::Rect& a, const Clip& c) {
     expect(lit > 0 && lit < 400, "tube out 940: a small dot (" + std::to_string(lit) + " px)");
 }
 
+// Sigil gate: a burning heptagram opens on the picture (in) and closes on it (out): picture inside, fire on the edge, dark out.
+static void testSigil(const uieng::Rect& a, const Clip& c) {
+    const alertfx::Ink k = alertfx::inkFor(alertfx::FX_SIGIL, 0);
+    expect(k.c[alertfx::ink::SIGIL_FIRE] == pal::AMBER && k.c[alertfx::ink::SIGIL_CORE] == pal::RED && k.c[alertfx::ink::SIGIL_GLOW] == pal::WITCH_HI, "ink sigil: amber, red, witchHi");
+    for (int out = 0; out < 2; out++) {
+        Fb fb = blank(); render(fb, alertfx::Play{a, &c.v, 0, alertfx::FX_SIGIL, out != 0, 512, 600, 99u, 1200});
+        const std::string n = std::string("sigil ") + (out ? "out" : "in") + " 512";
+        expect(anyEq(fb, a, SENT) && anyEq(fb, a, pal::VOID), n + ": the picture inside the star, dark outside");
+        expect(anyEq(fb, a, k.c[alertfx::ink::SIGIL_FIRE]) && anyEq(fb, a, k.c[alertfx::ink::SIGIL_CORE]), n + ": a burning edge (amber fire, red core)");
+        // the centre shows the picture, a corner is dark
+        const Fb vid = rectOnly(c.v, a, 0);
+        const size_t mid = (size_t)(a.y + a.h / 2) * W + a.x + a.w / 2, corner = (size_t)(a.y + 2) * W + a.x + 2;
+        expect(fb[mid] == vid[mid] && fb[corner] == pal::VOID, n + ": the centre is the picture, the corner still dark");
+    }
+}
+
+// Possession: static and torn bands early; the rows settle into the picture by the end of the in.
+static void testPossession(const uieng::Rect& a, const Clip& c) {
+    const alertfx::Ink k = alertfx::inkFor(alertfx::FX_POSSESSION, 0);
+    expect(k.c[alertfx::ink::POSSESSION_STATIC_DIM] == pal::DIM && k.c[alertfx::ink::POSSESSION_STATIC_TEXT] == pal::TEXT
+           && k.c[alertfx::ink::POSSESSION_TEAR] == pal::MAGENTA, "ink possession: dim, text, magenta");
+    const Fb vid = rectOnly(c.v, a, 0);
+    auto changedRows = [&](const Fb& fb) {
+        int n = 0;
+        for (int y = a.y; y < a.y + a.h; y++) { bool d = false; for (int x = a.x; x < a.x + a.w && !d; x++) d = fb[(size_t)y * W + x] != vid[(size_t)y * W + x]; n += d; }
+        return n;
+    };
+    Fb early = blank(); render(early, alertfx::Play{a, &c.v, 0, alertfx::FX_POSSESSION, false, 256, 300, 99u, 1200});
+    expect(anyEq(early, a, pal::DIM) && anyEq(early, a, pal::TEXT), "possession in 256: static in dim and text");
+    Fb mid = blank(); render(mid, alertfx::Play{a, &c.v, 0, alertfx::FX_POSSESSION, false, 512, 600, 99u, 1200});
+    expect(anyEq(mid, a, SENT) && changedRows(mid) > a.h / 4, "possession in 512: torn picture among the static (" + std::to_string(changedRows(mid)) + " rows off)");
+    int worst = 0;
+    for (uint32_t ms = 1100; ms < 1160; ms += 7) {      // several flicker ticks at t = 1024 - 64
+        Fb fb = blank(); render(fb, alertfx::Play{a, &c.v, 0, alertfx::FX_POSSESSION, false, 1024 - 64, ms, 99u, 1200});
+        const int n = changedRows(fb); if (n > worst) worst = n;
+    }
+    expect(worst * 10 <= a.h, "possession_rows_settle: at t = 1024 - 64 at most 10% of rows are shifted (" + std::to_string(worst) + " of " + std::to_string(a.h) + ")");
+    Fb fo = blank(); render(fo, alertfx::Play{a, &c.v, 0, alertfx::FX_POSSESSION, true, 512, 400, 99u, 800});
+    expect(anyEq(fo, a, SENT) && anyEq(fo, a, pal::DIM), "possession out 512: the signal breaks up into static");
+}
+
+// Burn: the dark burns away from a glowing edge (in); out, it burns back to ash.
+static void testBurn(const uieng::Rect& a, const Clip& c) {
+    const alertfx::Ink k = alertfx::inkFor(alertfx::FX_BURN, 0);
+    expect(k.c[alertfx::ink::BURN_EDGE] == pal::AMBER && k.c[alertfx::ink::BURN_GLOW] == pal::RED && k.c[alertfx::ink::BURN_ASH] == pal::DIM, "ink burn: amber, red, dim");
+    Fb fb = blank(); render(fb, alertfx::Play{a, &c.v, 0, alertfx::FX_BURN, false, 512, 600, 99u, 1200});
+    expect(anyEq(fb, a, SENT) && anyEq(fb, a, pal::VOID) && anyEq(fb, a, k.c[alertfx::ink::BURN_EDGE]) && anyEq(fb, a, k.c[alertfx::ink::BURN_GLOW]),
+           "burn in 512: picture, dark paper and a glowing edge (amber, red)");
+    Fb fo = blank(); render(fo, alertfx::Play{a, &c.v, 0, alertfx::FX_BURN, true, 512, 400, 99u, 800});
+    expect(anyEq(fo, a, SENT) && anyEq(fo, a, k.c[alertfx::ink::BURN_EDGE]) && anyEq(fo, a, k.c[alertfx::ink::BURN_ASH]), "burn out 512: the picture burns back to ash");
+}
+
+// Invocation: the circle traces itself in the dark (red rings, witchHi runes), flames at the points, then the picture tears
+// through on a hellfire edge; out, the picture is dragged away and the circle seals it to black.
+static void testInvocation(const uieng::Rect& a, const Clip& c) {
+    const alertfx::Ink k = alertfx::inkFor(alertfx::FX_INVOCATION, 0);
+    expect(k.c[alertfx::ink::INVOCATION_CIRCLE] == pal::RED && k.c[alertfx::ink::INVOCATION_RUNES] == pal::WITCH_HI && k.c[alertfx::ink::INVOCATION_FLAME] == pal::AMBER
+           && k.c[alertfx::ink::INVOCATION_SMOKE] == pal::DIM && k.c[alertfx::ink::INVOCATION_HELL_A] == pal::RED && k.c[alertfx::ink::INVOCATION_HELL_B] == pal::AMBER, "ink invocation");
+    auto at = [&](bool out, int t, uint32_t len) { return alertfx::Play{a, &c.v, 0, alertfx::FX_INVOCATION, out, t, (uint32_t)t * len / 1024, 99u, len}; };
+    // fire: any red-to-amber pixel (the circle's colour beats with the heart and flares; the test clip has none)
+    auto warm = [&](const Fb& fb, const uieng::Rect& r) {
+        int x0, y0, x1, y1, n = 0; onPanel(r, x0, y0, x1, y1);
+        for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+            const uint16_t v = fb[(size_t)y * W + x]; const int r5 = v >> 11, g6 = (v >> 5) & 63, b5 = v & 31;
+            n += r5 >= 12 && r5 * 2 > g6 + 8 && r5 > b5 + 4;
+        }
+        return n;
+    };
+    const uieng::Rect centre{a.x + a.w / 2 - 120, a.y + a.h / 2 - 120, 240, 240};
+    Fb f1 = blank(); render(f1, at(false, 200, 1600));
+    expect(!anyEq(f1, a, SENT) && warm(f1, centre) > 300, "invocation in 200: the circle traces itself in fire, no picture yet");
+    Fb f2 = blank(); render(f2, at(false, 460, 1600));
+    expect(!anyEq(f2, a, SENT) && anyEq(f2, a, pal::WITCH_HI) && anyEq(f2, a, pal::AMBER), "invocation in 460: runes (witchHi) and candle flames (amber)");
+    Fb f3 = blank(); render(f3, at(false, 800, 1600));
+    expect(anyEq(f3, a, SENT) && anyEq(f3, a, pal::AMBER) && anyEq(f3, a, pal::RED), "invocation in 800: the picture tears through on a hellfire edge");
+    const Fb vid = rectOnly(c.v, a, 0);
+    const size_t mid = (size_t)(a.y + a.h / 2) * W + a.x + a.w / 2;
+    expect(f3[mid] != pal::VOID, "invocation in 800: the tear is open at the centre");
+    Fb f4 = blank(); render(f4, at(true, 300, 900));
+    expect(anyEq(f4, a, SENT) && f4 != vid, "invocation out 300: the picture still there, the smoke and vortex at work");
+    Fb f5 = blank(), f6 = blank(); render(f5, at(true, 860, 900)); render(f6, at(true, 700, 900));
+    expect(warm(f5, centre) > 2 * warm(f6, centre) + 300, "invocation out 860: the circle flares back (" + std::to_string(warm(f5, centre)) + " fire px against " + std::to_string(warm(f6, centre)) + ")");
+    Fb f7 = blank(); render(f7, at(true, 1000, 900));
+    expect(!anyEq(f7, a, SENT), "invocation out 1000: the picture is gone");
+}
+
 // Bleed's hold overlay (Task 4 ruling 2): over the plain video during the first kHoldDryMs of the hold, a few drops in
 // red-derived shades that darken and shrink away; nothing from then on, and nothing for any other transition.
 static Fb held(const alertfx::Play& p, const Clip& c, int nstrips = 1) {
@@ -348,6 +435,11 @@ int main() {
     testHexDecode(rects[1], clips[1]);
     testCascade(rects[1], clips[1]);
     testTube(rects[1], clips[1]);
+    testSigil(rects[1], clips[1]);
+    testPossession(rects[1], clips[1]);
+    testPossession(rects[0], clips[0]);
+    testBurn(rects[1], clips[1]);
+    testInvocation(rects[1], clips[1]);
     testHoldOverlay(rects[1], clips[1]);
     testHoldOverlay(rects[0], clips[0]);
     // Cut: black in between, and the ink table is filled for every transition

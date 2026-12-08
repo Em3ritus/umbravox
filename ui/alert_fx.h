@@ -796,6 +796,573 @@ inline void drawTube(scanr::S& s, const Play& p) {
     }
 }
 
+// --- Sigil gate, Possession, Burn, Invocation (prototypes transitions.html, invocation-v2.html) ----------------------
+// Shared: a smooth noise from a small constant lattice (no state; flash only), a compass atan, a thick row-span line.
+namespace fxi {
+struct NoiseLat {
+    uint8_t v[32 * 32]; int16_t sm[64];
+    constexpr NoiseLat() : v{}, sm{} {
+        for (int i = 0; i < 32 * 32; i++) { uint32_t h = (uint32_t)i * 374761393u + 668265263u; h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16; v[i] = (uint8_t)(h >> 8); }
+        for (int f = 0; f < 64; f++) { const int x = f * 16 + 8; sm[f] = (int16_t)(x * x / 1024 * (3072 - 2 * x) / 1024); }   // smoothstep, 0..1024
+    }
+};
+inline constexpr NoiseLat kLat{};
+// Value noise at (u, v) in lattice units x256 (the lattice repeats every 32), 0..1020.
+inline int lat(int u, int v) {
+    const int i = (u >> 8) & 31, j = (v >> 8) & 31, i1 = (i + 1) & 31, j1 = (j + 1) & 31;
+    const int sx = kLat.sm[(u >> 2) & 63], sy = kLat.sm[(v >> 2) & 63];
+    const int a = kLat.v[j * 32 + i], b = kLat.v[j * 32 + i1], c = kLat.v[j1 * 32 + i], d = kLat.v[j1 * 32 + i1];
+    const int top = a * 1024 + (b - a) * sx, bot = c * 1024 + (d - c) * sx;
+    return (top + (int)((int64_t)(bot - top) * sy / 1024)) >> 8;
+}
+struct AtanTab { int16_t v[65]; constexpr AtanTab() : v{} {
+    // atan(i/64) in 1024ths of a turn, by its series (constexpr; integer table at run time)
+    for (int i = 0; i <= 64; i++) { double x = i / 64.0, s = 0, t = x; for (int n = 0; n < 40; n++) { s += t / (2 * n + 1); t *= -x * x; } v[i] = (int16_t)(s * 1024 / 6.283185307179586 + 0.5); } } };
+inline constexpr AtanTab kAtan{};
+// Compass angle of (dx right, dy down): 0 = up, clockwise, 0..1023.
+inline int compass(int dx, int dy) {
+    const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+    if (!ax && !ay) return 0;
+    int ph = ax >= ay ? kAtan.v[ay * 64 / ax] : 256 - kAtan.v[ax * 64 / ay];   // from the right, counter-clockwise, first quadrant
+    if (dx < 0) ph = 512 - ph;
+    if (dy > 0) ph = -ph;
+    return (256 - ph) & 1023;
+}
+// A line `th` px thick, drawn row by row (rline at offsets across its main direction).
+inline void tline(scanr::S& c, int ax, int ay, int bx, int by, int th, uint16_t col) {
+    const bool flat = (bx > ax ? bx - ax : ax - bx) > (by > ay ? by - ay : ay - by);
+    for (int o = -(th - 1) / 2; o <= th / 2; o++) {
+        if (flat) rline(c, ax, ay + o, bx, by + o, col); else rline(c, ax + o, ay, bx + o, by, col);
+    }
+}
+// A hot colour faded toward black by `a` (0..1024): a fade on the palette side, one mix per colour per frame.
+inline uint16_t fade(uint16_t col, int a) { return ui::Canvas::mix(pal::VOID, col, clamp1k(a), 1024); }
+// The area's scale against the board's 480x320, x1024.
+inline int scaleK(const uieng::Rect& a) { return imax(64, imin(a.w * 1024 / 480, a.h * 1024 / 320)); }
+// A cell row's colours (row[0] = cell cxa) written to the one or two pixel rows of cell row cy inside the slice.
+inline void putCells(scanr::S& c, const uieng::Rect& a, int cy, const uint16_t* row, int cxa) {
+    const int ya = imax(c.y0, a.y + 2 * cy), yb = imin(c.y0 + c.h, a.y + 2 * cy + 2);
+    if (ya >= yb) return;
+    uint16_t* o = c.px + (ya - c.y0) * c.stride - c.lo;
+    int x = c.lo;
+    if ((x - a.x) & 1) { o[x] = row[((x - a.x) >> 1) - cxa]; x++; }
+    const uint16_t* r = row + (((x - a.x) >> 1) - cxa);
+    for (; x + 1 < c.hi; x += 2, r++) { o[x] = *r; o[x + 1] = *r; }
+    if (x < c.hi) o[x] = *r;
+    if (yb - ya == 2) memcpy(o + c.stride + c.lo, o + c.lo, (size_t)(c.hi - c.lo) * sizeof(uint16_t));
+}
+}  // namespace fxi
+
+// --- Sigil gate ------------------------------------------------------------------------------------------------------
+// A burning {7/3} heptagram opens from the centre, turning as it grows, with the picture inside it; its edge is a band of
+// fire (red core, amber flame licking outward, a witchHi glow beyond). Out: it closes. The star is 7 lines at distance
+// R cos(3pi/7) from the centre; a point is inside (nonzero winding) when at least 5 of the 7 half-planes hold it, so its
+// signed distance to the outline is the third smallest of the 7 line distances.
+namespace sigil {
+constexpr int kD = 228;          // cos(3 pi / 7) x 1024
+constexpr int kNotch = 366;      // the notches' radius over R, x1024 (cos(3pi/7) / cos(2pi/7))
+}  // namespace sigil
+
+inline void drawSigil(scanr::S& s, const Play& p) {
+    using namespace fxi; typedef ui::Canvas C;
+    if (ends(s, p)) return;
+    scanr::S c(nullptr, 0, 0, 0);
+    if (!clipTo(s, p.area, c)) return;
+    const uieng::Rect& a = p.area;
+    const int pr = pOf(p), K = scaleK(a);
+    const int hd = scanr::isqrt(a.w * a.w + a.h * a.h) / 2 + 2;
+    const int fire = imax(2, 3 * K / 1024), core = imax(2, 3 * K / 1024), tongue = imax(4, 11 * K / 1024), glowW = imax(3, 7 * K / 1024);
+    // the outer radius: the notches clear the corners (with the whole fire band) at pr = 1024; eased in
+    const int Rend = (hd + fire + tongue + glowW + 4) * 1024 / sigil::kNotch;
+    const int R = (int)((int64_t)Rend * (pr * pr / 1024) / 1024);   // eased in: it opens slowly, then floods
+    if (pr <= 0 || R <= 0) { scanr::box(c, c.lo, c.y0, c.hi - c.lo, c.h, pal::VOID); return; }
+    const int turn = (1024 - pr) * 180 / 1024;                       // the star turns as it opens
+    int nx[7], ny[7];
+    for (int j = 0; j < 7; j++) { const int ang = turn + (j * 1024 + 1536) / 7; nx[j] = scanr::isin(ang); ny[j] = -scanr::icos(ang); }
+    const int glowInv = 48 * 1024 / glowW;
+    const int d1024 = R * sigil::kD;                                 // the lines' distance, px x1024
+    const int rOut = R + tongue + fire + glowW + 2, rIn = imax(0, R * sigil::kNotch / 1024 - core - 2);
+    const Ink k = inkFor(FX_SIGIL, 0);
+    const uint16_t amber = k.c[ink::SIGIL_FIRE], red = k.c[ink::SIGIL_CORE];
+    const uint16_t hot = C::mix(amber, pal::BRIGHT, 1, 3), flame2 = C::mix(amber, red, 1, 2);
+    const uint16_t glow[3] = {C::mix(pal::VOID, k.c[ink::SIGIL_GLOW], 1, 2), C::mix(pal::VOID, k.c[ink::SIGIL_GLOW], 1, 4), C::mix(pal::VOID, k.c[ink::SIGIL_GLOW], 1, 8)};
+    uint16_t lut[16] = {0}; const uint8_t* fr = nullptr;
+    if (p.v) { videoLut(*p.v, lut); fr = vframe(*p.v, p.videoMs); }
+    const int cxc = a.w / 2, cyc = a.h / 2, tick = (int)(p.ms / 50u);
+    const uint32_t seed = p.seed * 2654435761u + 0x51ed270bu;
+    const int cy0 = (c.y0 - a.y) >> 1, cy1 = (c.y0 + c.h - 1 - a.y) >> 1, cxa = (c.lo - a.x) >> 1, cxb = (c.hi - 1 - a.x) >> 1;
+    const int fu = 4096 * 1024 / imax(1, 7 * K);                     // the flame noise: lattice ~7 px (x16)
+    uint16_t row[256];
+    for (int cy = cy0; cy <= cy1; cy++) {
+        const int dy = 2 * cy + 1 - cyc, dy2 = dy * dy;
+        const bool vrowOk = fr && cy < p.v->h;
+        int grp = 0, grpKey = -1, flKey = -1, flv = 0;
+        for (int cx = cxa; cx <= cxb; cx++) {
+            const int dx = 2 * cx + 1 - cxc, r2 = dx * dx + dy2;
+            uint16_t col;
+            // groups of 4 cells: the outline's distance moves at most 1 px per px, so a group whose first cell is far
+            // inside (or far outside) the fire band is all picture (or all dark) without the per-cell test
+            if (r2 >= rOut * rOut) col = pal::VOID;
+            else if (r2 < rIn * rIn) col = vrowOk && cx < p.v->w ? lut[vpx(fr, p.v->w, cx, cy)] : (uint16_t)pal::VOID;
+            else {
+            if ((cx >> 2) != grpKey) {
+                grpKey = cx >> 2;
+                const int gdx = 2 * (cx & ~3) + 4 - cxc;                // the group's centre: every cell within 3 px
+                int g1 = 0x7FFFFFFF, g2 = 0x7FFFFFFF, g3 = 0x7FFFFFFF;
+                for (int j = 0; j < 7; j++) {
+                    const int v = d1024 - (gdx * nx[j] + dy * ny[j]);
+                    if (v < g3) { if (v < g2) { g3 = g2; if (v < g1) { g2 = g1; g1 = v; } else g2 = v; } else g3 = v; }
+                }
+                const int gsd = g3 >> 10;
+                grp = gsd >= core + 5 ? 1 : gsd <= -(fire + tongue + 2 + glowW) - 5 ? 2 : 0;
+            }
+            if (grp == 2) col = pal::VOID;
+            else if (grp == 1) col = vrowOk && cx < p.v->w ? lut[vpx(fr, p.v->w, cx, cy)] : (uint16_t)pal::VOID;
+            else {
+                int m1 = 0x7FFFFFFF, m2 = 0x7FFFFFFF, m3 = 0x7FFFFFFF;
+                for (int j = 0; j < 7; j++) {                          // the three smallest
+                    const int v = d1024 - (dx * nx[j] + dy * ny[j]);
+                    if (v < m3) { if (v < m2) { m3 = m2; if (v < m1) { m2 = m1; m1 = v; } else m2 = v; } else m3 = v; }
+                }
+                const int sd = m3 >> 10;                              // px inside the outline (negative: outside)
+                if (sd >= core) col = vrowOk && cx < p.v->w ? lut[vpx(fr, p.v->w, cx, cy)] : (uint16_t)pal::VOID;
+                else if (sd >= 0) col = red;
+                else if (sd >= -fire) col = ((scanr::anoise(seed + (uint32_t)tick, (uint32_t)(cy * 977 + cx)) & 3) == 0) ? hot : amber;
+                else {
+                    // flame tongues lick outward: noise scrolling up through the band
+                    // (sampled per pair of cells: 4 px across is fine for a tongue's length)
+                    if ((cx >> 1) != flKey) { flKey = cx >> 1; flv = imax(0, lat(((4 * flKey) * fu >> 4) + (int)(seed & 0x3FFF), ((2 * cy) * fu >> 4) + (int)(p.ms * 256 / 110)) - 380) * tongue / 640; }
+                    const int fl = flv;
+                    const int o = -sd - fire;                          // px beyond the fire line
+                    if (o < fl / 2) col = amber;
+                    else if (o < fl) col = flame2;
+                    else if (o < fl + 2) col = red;
+                    else {
+                        const int g = o - fl - 2;
+                        const int g48 = g * glowInv >> 10, lv = g48 >> 4;   // three glow shades, dithered between
+                        const int lvD = (g48 & 15) > bayer(cx, cy) ? lv + 1 : lv;
+                        col = lvD < 3 ? glow[lvD] : (uint16_t)pal::VOID;
+                    }
+                }
+            }
+            }
+            row[cx - cxa] = col;
+        }
+        putCells(c, a, cy, row, cxa);
+    }
+}
+
+// --- Possession ------------------------------------------------------------------------------------------------------
+// A hijacked signal: bands of static (dim and text snow, a brighter rolling bar, now and then one of the board's runes
+// surfacing out of the snow) with torn bands of picture among them, shoved sideways and some stained magenta; they flicker
+// 18 times a second and settle into the picture (the last bands and shoves fade out with the square of the progress).
+namespace possession {
+constexpr int kHz = 18;          // re-tears a second
+}  // namespace possession
+
+inline void drawPossession(scanr::S& s, const Play& p) {
+    using namespace fxi; typedef ui::Canvas C;
+    if (ends(s, p)) return;
+    scanr::S c(nullptr, 0, 0, 0);
+    if (!clipTo(s, p.area, c)) return;
+    const uieng::Rect& a = p.area;
+    const int pr = pOf(p), K = scaleK(a), un = 1024 - pr;
+    const uint32_t tick = (uint32_t)(p.ms * possession::kHz / 1000u), seed = p.seed * 2654435761u + 0x7a3d5c1bu;
+    const uint32_t ts = seed + tick * 0x9E3779B1u;
+    const int bandC = imax(2, a.h / 40);                              // band height in cells (16 px on the board)
+    const int shiftFrac = (int)((int64_t)un * un / 1024 * 1638 / 1024);   // the chance a band is shoved, falling as un^2
+    const Ink k = inkFor(FX_POSSESSION, 0);
+    const uint16_t dim = k.c[ink::POSSESSION_STATIC_DIM], text = k.c[ink::POSSESSION_STATIC_TEXT], tear = k.c[ink::POSSESSION_TEAR];
+    const uint16_t lv[6] = {pal::VOID, C::mix(pal::VOID, dim, 1, 2), dim, C::mix(dim, text, 1, 2), text, text};
+    uint16_t lut[16] = {0}, stain[16] = {0}; const uint8_t* fr = nullptr;
+    if (p.v) { videoLut(*p.v, lut); fr = vframe(*p.v, p.videoMs); for (int g = 0; g < 16; g++) stain[g] = C::mix(lut[g], tear, 1, 2); }
+    // the rolling bar (vertical hold lost) and the rune rising out of the snow
+    const int roll = (int)((p.ms * (uint32_t)a.h / 900u) % (uint32_t)imax(1, a.h)), rollH = imax(4, a.h / 10);
+    const bool rune = pr < 600 && h10(seed + 5, tick / 3) < 260;          // now and then, for a sixth of a second
+    const int gs = imax(4, a.h / 10) & ~1, gx0 = h10(seed + 6, tick / 3) * imax(1, a.w - 5 * gs) / 1024, gy0 = h10(seed + 7, tick / 3) * imax(1, a.h - 5 * gs) / 1024;
+    const uint8_t* glyph = ui::runeBits(h10(seed + 8, tick / 3) & 15);
+    const int bright = pr > 0 ? 0 : 1;                                // the very first frame's snow is dimmer
+    const int cy0 = (c.y0 - a.y) >> 1, cy1 = (c.y0 + c.h - 1 - a.y) >> 1, ncx = (a.w + 1) / 2;
+    const int cxa = (c.lo - a.x) >> 1, cxb = (c.hi - 1 - a.x) >> 1;
+    uint16_t row[256];
+    for (int cy = cy0; cy <= cy1; cy++) {
+        const int band = cy / bandC;
+        const bool vid = h10(ts, (uint32_t)band * 2u + 1u) < pr * 1178 / 1024 - 51;
+        if (vid) {
+            int sh = 0; bool stained = false, edge = false;
+            if (h10(ts + 1, (uint32_t)band) < shiftFrac) {
+                sh = (int)((int64_t)un * (h10(ts + 2, (uint32_t)band) - 512) / 1024 * 360 * K / (1024 * 1024));
+                stained = un > 205 && h10(ts + 3, (uint32_t)band) > 800;
+                edge = cy == band * bandC && sh != 0;
+            }
+            // single scanlines slip a few px on their own
+            if (h10(ts + 4, (uint32_t)cy) < shiftFrac / 6) sh += (h10(ts + 9, (uint32_t)cy) - 512) * 12 * K / (1024 * 1024);
+            const uint16_t* L = stained ? stain : lut;
+            const bool okRow = fr && cy < p.v->h;
+            for (int cx = cxa; cx <= cxb; cx++) {
+                if (edge) { row[cx - cxa] = tear; continue; }
+                int sx = cx + (sh >> 1); sx %= ncx; if (sx < 0) sx += ncx;
+                row[cx - cxa] = okRow && sx < p.v->w ? L[vpx(fr, p.v->w, sx, cy)] : (uint16_t)pal::VOID;
+            }
+        } else {
+            uint32_t st = scanr::anoise(ts + 11, (uint32_t)cy) | 1u;
+            const int y = 2 * cy;
+            const int inBar = ((y - roll + a.h) % imax(1, a.h)) < rollH ? 1 : 0;
+            const int gj = (y - gy0) / gs; const bool gRow = rune && y >= gy0 && gj < 5;
+            for (int cx = 0; cx <= cxb; cx++) {                          // the snow is one stream from the area's left edge
+                st ^= st << 13; st ^= st >> 17; st ^= st << 5;
+                if (cx < cxa) continue;
+                const int v = (int)(st & 255);
+                int l = v < 120 ? 0 : v < 180 ? 1 : v < 226 ? 2 : v < 248 ? 3 : 4;
+                l += inBar;
+                if (gRow) { const int gi = (2 * cx - gx0) / gs; if (2 * cx >= gx0 && gi < 5 && ((glyph[gj] >> (4 - gi)) & 1)) l += 1 + (l > 1); }   // the snow thickens into it
+                l -= bright; if (l < 0) l = 0;
+                row[cx - cxa] = lv[imin(5, l)];
+            }
+        }
+        putCells(c, a, cy, row, cxa);
+    }
+}
+
+// --- Burn ------------------------------------------------------------------------------------------------------------
+// The dark is paper: it catches at its thinnest places (a two-octave noise under a rising threshold) and burns away from a
+// glowing edge (amber at the picture, red beyond, sparks in it), a smouldering brown fringe ahead of it. Out: the same
+// edge eats the picture back and leaves ash (dim flecks, embers dying in them near the edge) that settles into the dark.
+inline void drawBurn(scanr::S& s, const Play& p) {
+    using namespace fxi; typedef ui::Canvas C;
+    if (ends(s, p)) return;
+    scanr::S c(nullptr, 0, 0, 0);
+    if (!clipTo(s, p.area, c)) return;
+    const uieng::Rect& a = p.area;
+    const int pr = pOf(p), K = scaleK(a), q = clamp1k(p.t);
+    const bool out = p.out;
+    const uint32_t seed = p.seed * 2654435761u + (out ? 0x2d1b5a49u : 0x6b43a9b5u);
+    const int thr = pr * 1380 / 1024 - 160, kEdge = 80;          // the glowing band, in noise units
+    const Ink k = inkFor(FX_BURN, 0);
+    const uint16_t amber = k.c[ink::BURN_EDGE], red = k.c[ink::BURN_GLOW], ash = k.c[ink::BURN_ASH];
+    const uint16_t edge[4] = {C::mix(amber, pal::BRIGHT, 1, 3), amber, C::mix(amber, red, 1, 2), red};
+    const uint16_t smoulder = C::mix(red, pal::VOID, 2, 3), char2 = C::mix(red, pal::VOID, 5, 6);
+    const int ashFade = out ? 1024 - clamp1k((q - 768) * 1024 / 256) : 1024;
+    const uint16_t ashC[2] = {fade(ash, ashFade), fade(C::mix(ash, pal::VOID, 1, 2), ashFade)};
+    uint16_t lut[16] = {0}; const uint8_t* fr = nullptr;
+    if (p.v) { videoLut(*p.v, lut); fr = vframe(*p.v, p.videoMs); }
+    // noise lattice: 56 px and 20 px on the board
+    const int kA = 4096 * 1024 / imax(1, 56 * K), kB = 4096 * 1024 / imax(1, 20 * K);   // lattice units x256 per px, x16
+    const int oA = (int)(seed & 0x1FFF), oB = (int)((seed >> 13) & 0x1FFF);
+    const uint32_t tick = p.ms / 70u;
+    const int cy0 = (c.y0 - a.y) >> 1, cy1 = (c.y0 + c.h - 1 - a.y) >> 1, cxa = (c.lo - a.x) >> 1, cxb = (c.hi - 1 - a.x) >> 1;
+    // the noise is sampled every 4 cells (8 px; anchored to the area, so strips agree) and blended between: the finer
+    // octave's lattice is 20 px, so the blend keeps its shape at a tenth of the samples
+    auto nAt = [&](int X, int Y) { return (lat((X * kA >> 4) + oA, (Y * kA >> 4) + oB) * 7 + lat((X * kB >> 4) + oB, (Y * kB >> 4) + oA) * 3) / 10; };
+    const int gxa = cxa >> 2, ngx = (cxb >> 2) - gxa + 2;
+    int16_t g0[64], g1[64]; int gyHave = -0x7FFF;
+    uint16_t row[256];
+    for (int cy = cy0; cy <= cy1; cy++) {
+        const int gy = cy >> 2, fy = cy & 3;
+        if (gy != gyHave) {
+            for (int i = 0; i < ngx && i < 64; i++) {
+                g0[i] = (int16_t)(gy == gyHave + 1 ? g1[i] : nAt(8 * (gxa + i) + 1, 8 * gy + 1));
+            }
+            for (int i = 0; i < ngx && i < 64; i++) g1[i] = (int16_t)nAt(8 * (gxa + i) + 1, 8 * gy + 9);
+            gyHave = gy;
+        }
+        const bool okRow = fr && cy < p.v->h;
+        for (int cx = cxa; cx <= cxb; cx++) {
+            const int i = (cx >> 2) - gxa, fx = cx & 3;
+            const int top = g0[i] * (4 - fx) + g0[i + 1] * fx, bot = g1[i] * (4 - fx) + g1[i + 1] * fx;
+            const int n = (top * (4 - fy) + bot * fy) >> 4;
+            const int d = thr - n;                                   // > 0: burnt through
+            uint16_t col;
+            if (d > kEdge) col = okRow && cx < p.v->w ? lut[vpx(fr, p.v->w, cx, cy)] : (uint16_t)pal::VOID;
+            else if (d > 0) {
+                int e = (kEdge - d) * 4 / kEdge;                       // 0 at the picture .. 3 at the dark
+                if (e == 1 && (scanr::anoise(seed + tick, (uint32_t)(cy * 997 + cx)) & 15) == 0) e = 0;   // sparks
+                col = edge[imin(3, e)];
+            } else if (!out) {                                         // the paper: a smouldering fringe ahead of the edge
+                const int b = bayer(cx, cy);
+                col = d > -24 ? (b < 11 ? smoulder : char2) : d > -70 && b < (70 + d) * 8 / 46 ? char2 : (uint16_t)pal::VOID;
+            } else {                                                   // ash where the picture was: denser near the edge
+                const int dist = -d, b = bayer(cx, cy);
+                const uint32_t h = scanr::anoise(seed + 3, (uint32_t)(cy * 977 + cx));
+                if (dist < 18 && (h & 31) == (tick & 31)) col = edge[2];          // an ember dying in the ash
+                else if ((int)(h & 1023) < imax(0, 420 - dist * 3) * ashFade / 1024) col = b < 8 ? ashC[0] : ashC[1];
+                else col = pal::VOID;
+            }
+            row[cx - cxa] = col;
+        }
+        putCells(c, a, cy, row, cxa);
+    }
+}
+
+// --- Invocation (prototype invocation-v2.html; owner: "perfect"; no eyes) -------------------------------------------
+// In: in the dark a summoning circle traces itself (twin rings, a turning ring of the board's runes, an inverted pentagram
+// stroke by stroke); candle flames gutter at its points; smoke is drawn inward from the edges and swirls about the
+// centre (a noise field turned faster near the middle, and kInvocationSmoke wisps spiralling in); lesser seals burn into
+// the smoke and die; embers rise; the circle's glow beats like a slow heart; then the circle swells and the picture tears
+// through from the centre on a jagged hellfire edge. Out: the smoke swirls back in and drags the picture into a vortex,
+// the seals return, the circle flares back small and seals it to black. The smoke and the tear are worked out per 8 px
+// block (noise, swirl, radius) and per 2x2 cell (the edge, the dither); every fade is a mix on the palette side.
+constexpr int kInvocationSmoke = 48;          // smoke wisps (plan decision 8, provisional)
+namespace invoc {
+constexpr int kEmbers = 50, kSeals = 7, kRunes = 18, kMaxBlocks = 64;
+static_assert(scanr::Compositor::MAXW / 8 + 2 <= kMaxBlocks, "Invocation's per-block arrays assume areas up to 480 wide");
+inline int bump(int d, int hw) { if (d < 0) d = -d; if (d >= hw) return 0; const int u = (hw - d) * 1024 / hw; return u * u / 1024; }
+// The heart: a beat and a softer echo every 1.2 s, 0..1024.
+inline int beat(uint32_t ms) { const int ph = (int)(ms % 1200u) * 1024 / 1200; return fxi::imax(bump(ph - 51, 92), bump(ph - 225, 110) * 6 / 10); }
+// A ring band (radii rIn..rOut) traced clockwise from the top up to `end` (0..1024 of a turn; >= 1024 whole), row by row.
+inline void ringArc(scanr::S& c, int cx, int cy, int rOut, int rIn, int end, uint16_t col) {
+    if (rOut < 1 || end <= 0) return;
+    const int ya = fxi::imax(cy - rOut, c.y0), yb = fxi::imin(cy + rOut, c.y0 + c.h - 1);
+    for (int y = ya; y <= yb; y++) {
+        const int dy = y - cy, o = scanr::isqrt(rOut * rOut - dy * dy), in2 = rIn * rIn - dy * dy, i = in2 >= 0 ? scanr::isqrt(in2) : -1;
+        if (end >= 1024) {
+            if (i < 0) scanr::box(c, cx - o, y, 2 * o + 1, 1, col);
+            else { scanr::box(c, cx - o, y, o - i, 1, col); scanr::box(c, cx + i + 1, y, o - i, 1, col); }
+            continue;
+        }
+        const int x0 = fxi::imax(cx - o, c.lo), x1 = fxi::imin(cx + o, c.hi - 1);
+        uint16_t* row = c.px + (y - c.y0) * c.stride - c.lo;
+        for (int x = x0; x <= x1; x++) {
+            const int dx = x - cx;
+            if (i >= 0 && dx > -i - 1 && dx < i + 1) { x = cx + i; continue; }
+            if (fxi::compass(dx, dy) < end) row[x] = col;
+        }
+    }
+}
+// A board rune turned to compass angle `ang` (its top outward), `sc` px a cell.
+inline void turnedRune(scanr::S& c, int k, int cx, int cy, int ang, int sc, uint16_t col) {
+    if (cy + 4 * sc < c.y0 || cy - 4 * sc >= c.y0 + c.h) return;
+    const uint8_t* g = ui::runeBits(k);
+    const int cs = scanr::icos(ang), sn = scanr::isin(ang);
+    for (int j = 0; j < ui::RUNE_S; j++) for (int i = 0; i < ui::RUNE_S; i++) {
+        if (!((g[j] >> (ui::RUNE_S - 1 - i)) & 1)) continue;
+        const int ox = (i - 2) * sc, oy = (j - 2) * sc;
+        const int x = cx + ((ox * cs - oy * sn + 512) >> 10), y = cy + ((ox * sn + oy * cs + 512) >> 10);
+        scanr::box(c, x - sc / 2, y - sc / 2, sc, sc, col);
+    }
+}
+}  // namespace invoc
+
+inline void drawInvocation(scanr::S& s, const Play& p) {
+    using namespace fxi; using namespace invoc; typedef ui::Canvas C;
+    if (ends(s, p)) return;
+    scanr::S c(nullptr, 0, 0, 0);
+    if (!clipTo(s, p.area, c)) return;
+    const uieng::Rect& a = p.area;
+    const int q = clamp1k(p.t), K = scaleK(a);
+    const bool out = p.out;
+    const uint32_t ms = p.ms, seed = p.seed * 2654435761u + 0x0badc0deu;
+    // the phases (prototype invocation-v2.html, its p as q / 1024)
+    int open, smoke, dark, cAlpha = 0, cTrace = 1024, cScale = 1024, cFlare, candle = 0, vort = 0, zoom = 1024, endFade = 1024;
+    const int hb = beat(ms) * 6 / 10;
+    if (!out) {
+        open = clamp1k((q - 563) * 1024 / 461);
+        smoke = clamp1k(q * 2) * (1024 - clamp1k((q - 717) * 1024 / 307)) / 1024;
+        dark = 1024 - clamp1k((q - 717) * 1024 / 256);
+        cAlpha = 1024 - clamp1k((q - 819) * 1024 / 205); cTrace = q * 1024 / 563; cScale = 1024 + open * 1229 / 1024; cFlare = imax(open, hb);
+        candle = clamp1k((q - 307) * 1024 / 154) * (1024 - clamp1k((q - 614) * 1024 / 154)) / 1024;
+        endFade = 1024 - clamp1k((q - 963) * 1024 / 61);
+    } else {
+        open = q < 819 ? 1024 : 1024 - clamp1k((q - 819) * 1024 / 154);   // shut before the circle seals
+        smoke = clamp1k(q * 1024 / 717);
+        dark = clamp1k((q - 154) * 1024 / 410);
+        if (q > 768) { cAlpha = clamp1k((q - 768) * 1024 / 102) * (1024 - clamp1k((q - 973) * 1024 / 51)) / 1024; cScale = 1024 - 614 * clamp1k((q - 819) * 1024 / 205) / 1024; }
+        cFlare = 1024;
+        vort = q * q / 1024 * 300 / 1024;                               // the vortex: up to 0.3 turn at the centre
+        zoom = 1024 + q * q / 1024 * 2;                                   // and the picture drawn in toward it
+        endFade = 1024 - clamp1k((q - 922) * 1024 / 102);
+    }
+    const Ink k = inkFor(FX_INVOCATION, 0);
+    const uint16_t red = k.c[ink::INVOCATION_CIRCLE], runeC = k.c[ink::INVOCATION_RUNES], amber = k.c[ink::INVOCATION_FLAME], dimC = k.c[ink::INVOCATION_SMOKE];
+    const uint16_t hell[3] = {C::mix(k.c[ink::INVOCATION_HELL_B], pal::BRIGHT, 1, 4), k.c[ink::INVOCATION_HELL_B], k.c[ink::INVOCATION_HELL_A]};   // white-hot at the picture, amber, red
+    // the smoke's shades: two tints (ash and blood), three densities, faded at the very end of the out
+    const uint16_t tintB = C::mix(dimC, red, 1, 2);
+    uint16_t smk[5][4];                                                  // [tint 0..3, 4 = 3 again][density 0..3]
+    for (int t = 0; t < 5; t++) for (int l = 0; l < 4; l++) smk[t][l] = fade(C::mix(pal::VOID, C::mix(dimC, tintB, imin(3, t), 3), l, 10), endFade);
+    const int cxc = a.w / 2, cyc = a.h / 2, Rref = scanr::isqrt(a.w * a.w + a.h * a.h) / 2 + 2;
+    uint16_t lut[16] = {0}; const uint8_t* fr = nullptr;
+    if (p.v) { videoLut(*p.v, lut); fr = vframe(*p.v, p.videoMs); }
+    // --- the field: smoke, the tear, the picture (per 8 px block, then per cell) ---
+    {
+        const int swT = (int)(ms * 147u / 1000u);                        // the smoke turns 0.9 rad/s (x (1.2 - r))
+        const int kA = 4096 * 1024 / imax(1, 60 * K), kB = 4096 * 1024 / imax(1, 18 * K);   // lattice units x256 per px, x16
+        const int oA = (int)(seed & 0x1FFF), oB = (int)((seed >> 13) & 0x1FFF);
+        const int rim = 41 * Rref / 1024; const bool rimOn = !(out && open >= 1024);
+        const int by0 = (c.y0 - a.y) >> 3, by1 = (c.y0 + c.h - 1 - a.y) >> 3, bxa = (c.lo - a.x) >> 3, bxb = (c.hi - 1 - a.x) >> 3;
+        int16_t sa[kMaxBlocks]; int32_t e3[kMaxBlocks], e2[kMaxBlocks], e1[kMaxBlocks], e0[kMaxBlocks];   // the tear's radii, squared
+        // the smoke's dither per block: a base level and the Bayer rank from which a cell takes the next one up
+        uint8_t l0[kMaxBlocks], lT[kMaxBlocks], t0[kMaxBlocks], tT[kMaxBlocks], cT[kMaxBlocks], cL[kMaxBlocks];
+        int16_t vc[kMaxBlocks], vs[kMaxBlocks];
+        const int vtx = p.v ? p.v->w : 0, vty = p.v ? p.v->h : 0;
+        uint16_t row[256];
+        for (int by = by0; by <= by1; by++) {
+            const int dyb = 8 * by + 4 - cyc;
+            for (int bx = bxa; bx <= bxb && bx - bxa < kMaxBlocks; bx++) {
+                const int i = bx - bxa, dxb = 8 * bx + 4 - cxc;
+                const int r = scanr::isqrt(dxb * dxb + dyb * dyb), rd = imin(1024, r * 1024 / Rref);
+                const int sw = swT * (1229 - rd) / 1024, cs = scanr::icos(sw), sn = scanr::isin(sw);
+                const int rx = (dxb * cs - dyb * sn) / 1024, ry = (dxb * sn + dyb * cs) * 9 / 10240;
+                const int n = (lat((rx * kA >> 4) + oA, (ry * kA >> 4) + oB) * 6 + lat((rx * kB >> 4) + oB, (ry * kB >> 4) + oA) * 4) / 10;
+                const int ed = imax(0, 1024 - rd * 1434 / 1024);
+                const int sm = smoke * 1178 / 1024 - (ed * 768 + n * 563) / 1024 + 205;
+                sa[i] = (int16_t)(smoke > 0 ? clamp1k(sm * 3) : 0);
+                {
+                    const int shd = sa[i] * (360 + n * 664 / 1024) / 1024;          // its shade: thick smoke still has texture
+                    const int S = shd * 3 + 32, T = (scanr::isin(n * 1956 / 1024 + (int)(ms * 244u / 1000u)) + 1024) * 3 + 64;
+                    l0[i] = (uint8_t)(S >> 10); lT[i] = (uint8_t)((1024 - (S & 1023) + 63) / 64);
+                    t0[i] = (uint8_t)(T >> 11); tT[i] = (uint8_t)((2048 - (T & 2047) + 127) / 128);
+                    cT[i] = (uint8_t)(sa[i] > 128 ? (sa[i] - 128 + 63) / 64 : 0); cL[i] = (uint8_t)imin(3, 1 + sa[i] / 400);
+                }
+                if (open > 0) {
+                    const int eR = open * 1280 / 1024 - 51 + (n - 512) * 358 / 1024, ePx = eR * Rref / 1024;
+                    const int r1 = imax(0, ePx - rim / 3), r2 = imax(0, ePx - 2 * rim / 3), r3 = imax(0, ePx - rim);
+                    e0[i] = ePx >= 0 ? ePx * ePx : -1; e1[i] = r1 * r1; e2[i] = r2 * r2; e3[i] = r3 * r3;
+                } else e0[i] = e1[i] = e2[i] = e3[i] = -1;
+                if (vort > 0) { const int va = vort * (1229 - rd) / 1024; vc[i] = (int16_t)(scanr::icos(va) * zoom / 1024); vs[i] = (int16_t)(scanr::isin(va) * zoom / 1024); }
+            }
+            for (int cy = 4 * by; cy <= 4 * by + 3; cy++) {
+                const int ya = imax(c.y0, a.y + 2 * cy), yb = imin(c.y0 + c.h, a.y + 2 * cy + 2);
+                if (ya >= yb) continue;
+                const int dy = 2 * cy + 1 - cyc, dy2 = dy * dy;
+                const bool okRow = fr && cy < vty;
+                const int cxa = (c.lo - a.x) >> 1, cxb = (c.hi - 1 - a.x) >> 1;
+                for (int cx = cxa; cx <= cxb; cx++) {
+                    const int i = (cx >> 2) - bxa, dx = 2 * cx + 1 - cxc, r2 = dx * dx + dy2;
+                    uint16_t col = pal::VOID; bool lit = false, rimC = false;
+                    if (r2 < e0[i]) {
+                        lit = true; rimC = rimOn && r2 >= e3[i];
+                        if (rimC) col = r2 >= e1[i] ? hell[2] : r2 >= e2[i] ? hell[1] : hell[0];
+                        else if (!fr) col = pal::VOID;
+                        else if (vort > 0) {                         // the picture dragged round and in toward the centre
+                            const int sx = cxc + ((dx * vc[i] - dy * vs[i]) >> 10), sy = cyc + ((dx * vs[i] + dy * vc[i]) >> 10);
+                            col = sx >= 0 && sy >= 0 && (sx >> 1) < vtx && (sy >> 1) < vty ? lut[vpx(fr, vtx, sx >> 1, sy >> 1)] : (uint16_t)pal::VOID;
+                        } else col = okRow && cx < vtx ? lut[vpx(fr, vtx, cx, cy)] : (uint16_t)pal::VOID;
+                    }
+                    if (sa[i] > 0) {
+                        const int b = bayer(cx, cy), tn = t0[i] + (b >= tT[i]);     // four tints, dithered between
+                        if (lit) { if (!rimC && b < cT[i]) col = smk[tn][cL[i]]; }
+                        else { const int l = l0[i] + (b >= lT[i]); if (l) col = smk[tn][l]; }
+                    }
+                    row[cx - cxa] = col;
+                }
+                putCells(c, a, cy, row, cxa);
+            }
+        }
+    }
+    const int X0 = a.x + cxc, Y0 = a.y + cyc;
+    // --- smoke wisps spiralling in ---
+    if (smoke > 0) {
+        const uint16_t wc[3] = {fade(C::mix(pal::VOID, dimC, 1, 2), endFade), fade(C::mix(pal::VOID, dimC, 2, 5), endFade), fade(C::mix(pal::VOID, dimC, 3, 10), endFade)};
+        const int wl = imin(2, smoke * 3 / 1024);                         // thin smoke: shorter, fainter wisps
+        for (int w = 0; w < kInvocationSmoke; w++) {
+            const int a0 = h10(seed + 31, (uint32_t)w), sp = 300 + h10(seed + 32, (uint32_t)w) * 500 / 1024, ph0 = h10(seed + 33, (uint32_t)w);
+            for (int j = 0; j <= 2 * wl; j++) {                          // a streak trailing behind the head
+                const int L = (int)((ms * (uint32_t)sp / 1000u + (uint32_t)ph0) & 1023) - j * 7;
+                const int life = L & 1023, rr = Rref * (1100 - life * 720 / 1024) / 1024;
+                const int ang = a0 + life * 380 / 1024;
+                const int x = X0 + rr * scanr::isin(ang) / 1024, y = Y0 - rr * scanr::icos(ang) * 9 / 10240;
+                if (y + 2 < c.y0 || y - 2 >= c.y0 + c.h) continue;
+                scanr::box(c, x - 1, y - 1, 2, 2, wc[imin(2, j / 2 + (2 - wl))]);
+            }
+        }
+    }
+    // --- the lesser seals: burned into the smoke, dying ---
+    if (dark > 0) {
+        for (int g = 0; g < kSeals; g++) {
+            const int at = h10(seed + 41, (uint32_t)g), life = (int)((ms * 358u / 1000u + (uint32_t)at) & 1023);
+            const int fl = 717 + 307 * scanr::isin((int)(ms * 3747u / 1000u) + at * 8) / 1024;
+            const int al = (int)((int64_t)dark * imax(0, scanr::isin(life / 2)) / 1024 * fl / 1024) * endFade / 1024 * (out ? 1024 : 1024 - open) / 1024;
+            if (al < 260) continue;                                        // fainter would read as black rings
+            const int ang = g * 1024 / 7 + 65 + 256;                          // the prototype's 0.4 rad, as a compass angle
+            const int rr = (175 + h10(seed + 42, (uint32_t)g) * 40 / 1024) * K / 1024;
+            const int gx = X0 + rr * 115 / 100 * scanr::isin(ang) / 1024, gy = Y0 - rr * 62 / 100 * scanr::icos(ang) / 1024;
+            const int sz = 14 * K / 1024;
+            if (gy + sz + 10 * K / 1024 < c.y0 || gy - sz - 2 >= c.y0 + c.h) continue;
+            const uint16_t sc = fade(C::mix(red, pal::VOID, 1, 5), al), halo = fade(C::mix(red, pal::VOID, 2, 3), al);
+            ringArc(c, gx, gy, sz + 2, sz - 2, 1024, halo);
+            ringArc(c, gx, gy, sz + 1, sz - 1, 1024, sc);
+            for (int l = 0; l < 5; l++) {
+                const int u = 12 * K / 1024;
+                const int x0 = gx + (h10(seed + 43, (uint32_t)(g * 7 + l)) - 512) * u / 512, y0 = gy + (h10(seed + 44, (uint32_t)(g * 7 + l)) - 512) * u / 512;
+                const int x1 = gx + (h10(seed + 45, (uint32_t)(g * 7 + l)) - 512) * u / 512, y1 = gy + (h10(seed + 46, (uint32_t)(g * 7 + l)) - 512) * u / 512;
+                tline(c, x0, y0, x1, y1, 2, sc);
+            }
+            tline(c, gx - 5 * K / 1024, gy + 16 * K / 1024, gx + 5 * K / 1024, gy + 16 * K / 1024, 2, sc);
+            tline(c, gx, gy + sz, gx, gy + 22 * K / 1024, 2, sc);
+        }
+    }
+    // --- the circle: twin rings, the rune ring, the inverted pentagram; candles at its points ---
+    const int R = 110 * K / 1024 * cScale / 1024;
+    int px[5], py[5];
+    for (int v = 0; v < 5; v++) scanr::polarPt(X0, Y0, R * 76 / 100, 512 + v * 1024 / 5, px[v], py[v]);   // point down
+    if (cAlpha > 0 && R > 2) {
+        const int f = imin(1024, cFlare);
+        // over the dark it fades on the palette; once the picture tears through (in), fading to black would leave dark
+        // lines on the picture, so it burns thinner instead, at full heat, and is gone at a third
+        const bool thin = !out && open > 0;
+        const int ca = thin ? 1024 : cAlpha;
+        if (thin && cAlpha < 340) goto circleDone;
+        {
+        const uint16_t hot = fade(C::mix(red, amber, f * 7 / 10, 1024), ca), halo = thin ? hot : fade(C::mix(red, pal::VOID, 2, 3), ca * (512 + f / 2) / 1024);
+        const uint16_t runes = fade(runeC, ca);
+        const int th = imax(thin ? 1 : 2, 3 * K / 1024 * (thin ? cAlpha : 1024) / 1024), hw = thin ? 0 : imax(2, (4 + 6 * f / 1024) * K / 1024);
+        const int end = imin(1024, cTrace);
+        const int r2 = R * 78 / 100;
+        if (Y0 + R + hw >= c.y0 && Y0 - R - hw < c.y0 + c.h) {
+            if (!thin) ringArc(c, X0, Y0, R + hw, R - th - hw, end, halo);
+            if (!thin) ringArc(c, X0, Y0, r2 + hw, r2 - th - hw, end, halo);
+            ringArc(c, X0, Y0, R, R - th, end, hot);
+            ringArc(c, X0, Y0, r2, r2 - th, end, hot);
+        }
+        // the runes between the rings, turning (0.6 rad/s)
+        const int shown = kRunes * clamp1k(cTrace * 1331 / 1024) / 1024, rot = (int)(ms * 98u / 1000u);
+        const int rr = R * 89 / 100 - th / 2, sc = imax(1, 2 * K / 1024 * cScale / 1024);
+        for (int n = 0; n < shown; n++) {
+            const int ang = rot + n * 1024 / kRunes; int x, y; scanr::polarPt(X0, Y0, rr, ang, x, y);
+            turnedRune(c, (n * 7) % ui::RUNE_N, x, y, ang, sc, runes);
+        }
+        // the inverted pentagram, stroke by stroke (order 0 2 4 1 3 0)
+        const int sp = clamp1k((cTrace - 256) * 1024 / 768) * 5;
+        for (int sgi = 0; sgi < 5 && sgi * 1024 < sp; sgi++) {
+            const int A = (sgi * 2) % 5, B = (sgi * 2 + 2) % 5, fr2 = imin(1024, sp - sgi * 1024);
+            const int ex = px[A] + (px[B] - px[A]) * fr2 / 1024, ey = py[A] + (py[B] - py[A]) * fr2 / 1024;
+            if (!thin) tline(c, px[A], py[A], ex, ey, th + 2, halo);
+            tline(c, px[A], py[A], ex, ey, th, hot);
+        }
+        }
+    }
+circleDone:
+    if (candle > 0) {
+        const uint16_t fo = fade(amber, candle), core = fade(C::mix(amber, pal::BRIGHT, 2, 3), candle), glow = fade(C::mix(amber, pal::VOID, 3, 4), candle);
+        for (int v = 0; v < 5; v++) {
+            const int fl = 768 + 256 * scanr::isin((int)(ms * 2771u / 1000u) + v * 489) / 1024 * scanr::isin((int)(ms * 1190u / 1000u) + v * 163) / 1024;
+            const int u = K * cScale / 1024, h8 = 11 * fl / 1024 * u / 1024 * candle / 1024, sway = scanr::isin((int)(ms * 796u / 1000u) + v * 200) * 2 * u / (1024 * 1024);
+            const int x = px[v], y = py[v];
+            if (y + 16 * u / 1024 + 2 < c.y0 || y - 24 * u / 1024 - 2 >= c.y0 + c.h) continue;   // the glow: 6 + 11 + 4 px up, 15 down
+            ellipse(c, x + sway / 2, y - 6 * fl / 1024 * u / 1024, 6 * u / 1024, h8 + 4 * u / 1024, glow);
+            ellipse(c, x + sway, y - 6 * fl / 1024 * u / 1024, 4 * u / 1024, h8, fo);
+            ellipse(c, x + sway / 2, y - 4 * fl / 1024 * u / 1024, imax(1, u / 1024), h8 * 44 / 100, core);
+            scanr::box(c, x - 1, y, 2, imax(1, 3 * u / 1024), fade(C::mix(red, pal::VOID, 1, 2), candle));   // the wick's coal
+        }
+    }
+    // --- embers rising ---
+    {
+        const int al = imax(dark, 358) * endFade / 1024;
+        if (al > 0) {
+            const uint16_t big[3] = {fade(amber, al), fade(amber, al * 7 / 10), fade(amber, al * 4 / 10)};
+            const uint16_t small[3] = {fade(C::mix(amber, red, 2, 3), al), fade(C::mix(amber, red, 2, 3), al * 7 / 10), fade(C::mix(amber, red, 2, 3), al * 4 / 10)};
+            for (int e = 0; e < kEmbers; e++) {
+                const int ex = h10(seed + 51, (uint32_t)e) * a.w / 1024, v = (20 + h10(seed + 52, (uint32_t)e) * 50 / 1024) * a.h / 320;
+                const int o = h10(seed + 53, (uint32_t)e) * a.h / 1024, sz = h10(seed + 54, (uint32_t)e) > 640 ? 2 : 1;
+                const int y = ((o - (int)((uint64_t)ms * (uint32_t)v / 1000u)) % a.h + a.h) % a.h;
+                const int x = ex + scanr::isin((int)(ms * 212u / 1000u) + o * 8) * 8 / 1024;
+                const int lv = 2 - y * 3 / imax(1, a.h);                  // brighter low down
+                scanr::box(c, a.x + x, a.y + y, sz, sz, sz == 2 ? big[imax(0, lv)] : small[imax(0, lv)]);
+            }
+        }
+    }
+}
+
 // --- the hold (Task 4 ruling 2) ---------------------------------------------------------------------------------------
 // The in ends on the plain video; during the first kHoldDryMs of the hold a transition may lay something over it. Bleed:
 // a few of the in's splatter spots (the same places) drying dark and shrinking away, in four shades on the palette (no per-
@@ -822,7 +1389,11 @@ inline void draw(S& s, const Play& p) {
     case FX_HEXDECODE: drawHexDecode(s, p); break;
     case FX_CASCADE:   drawCascade(s, p); break;
     case FX_TUBE:      drawTube(s, p); break;
-    default: drawCut(s, p); break;      // each transition task adds its case; any not built yet falls back to a cut
+    case FX_SIGIL:      drawSigil(s, p); break;
+    case FX_POSSESSION: drawPossession(s, p); break;
+    case FX_BURN:       drawBurn(s, p); break;
+    case FX_INVOCATION: drawInvocation(s, p); break;
+    default: drawCut(s, p); break;
     }
 }
 

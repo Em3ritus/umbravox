@@ -1,4 +1,4 @@
-// Contact sheet for an alert transition (not part of `test`): `make -C sim alert_fx_sheet && ./sim/alert_fx_sheet OUT_DIR [frames]`.
+// Contact sheet for an alert transition (not part of `test`): `make -C sim alert_fx_sheet && ./sim/alert_fx_sheet OUT_DIR [frames|0] [fx]`.
 // Writes OUT_DIR/alerts-l2-<fx>.png for every built transition: two blocks side by side (in, then out), each a 3x3 grid
 // of 480x320 frames at t = 0,128,...,1024 read left to right, top to bottom, over a coloured test video (in 1200 ms,
 // out 800 ms). The frames are labelled with their t in the corner.
@@ -25,7 +25,11 @@ int main(int argc, char** argv) {
         if (i & 1) px[i >> 1] = (uint8_t)((px[i >> 1] & 0xF0) | g); else px[i >> 1] = (uint8_t)((px[i >> 1] & 0x0F) | (g << 4));
     }
     const scanr::RadarVideo vid{VW, VH, NF, 12, px.data(), pal16.data()};
-    const alertfx::Fx fxs[] = {alertfx::FX_BLEED, alertfx::FX_GIBSON, alertfx::FX_RUNERAIN, alertfx::FX_HEXDECODE, alertfx::FX_CASCADE, alertfx::FX_TUBE};
+    const alertfx::Fx all[] = {alertfx::FX_BLEED, alertfx::FX_GIBSON, alertfx::FX_RUNERAIN, alertfx::FX_HEXDECODE, alertfx::FX_CASCADE, alertfx::FX_TUBE,
+                               alertfx::FX_SIGIL, alertfx::FX_POSSESSION, alertfx::FX_BURN, alertfx::FX_INVOCATION};
+    // optional third argument: one transition by name
+    std::vector<alertfx::Fx> fxs;
+    for (alertfx::Fx f : all) if (argc <= 3 || std::string(argv[3]) == alertfx::fxName(f)) fxs.push_back(f);
     const int SW = 6 * W + 5 * G + 3 * G, SH = 3 * H + 2 * G;
     for (alertfx::Fx fx : fxs) {
         std::vector<uint16_t> sheet((size_t)SW * SH, 0x4208);
@@ -36,7 +40,7 @@ int main(int argc, char** argv) {
             scanr::S s(fb.data(), W, 0, H); alertfx::draw(s, p);
             char lab[16]; snprintf(lab, sizeof lab, "%s %d", out ? "OUT" : "IN", t);
             scanr::box(s, 0, 0, scanr::textW(lab, 1) + 4, 11, 0x0000); scanr::txt(s, 2, 2, lab, 1, 0xFFFF);
-            if (argc > 2) {   // also each frame alone, 2x (for a close look)
+            if (argc > 2 && std::string(argv[2]) != "0") {   // also each frame alone, 2x (for a close look)
                 const std::string f1 = dir + "/" + alertfx::fxName(fx) + (out ? "-out-" : "-in-") + std::to_string(t) + ".png";
                 png::write(f1.c_str(), fb.data(), W, H, 2);
             }
