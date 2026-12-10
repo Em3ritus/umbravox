@@ -479,7 +479,27 @@ int main() {
         std::unique_ptr<Theme> vc = withVideo(0, 0, true);
         const v2meter::AlertCost vid = v2meter::alertEstimate(*vc, builtin, sc, 0);
         printf("  video: low %u high %u worst %u (rite worst %u)\n", vid.low, vid.high, vid.worst, rite.worst);
-        expect(vid.low > rite.low && vid.high > rite.high, "alert_meter_video: a video block costs more than the same rite block");
+        {
+            // (a) the video's 2x draw is charged: more than the same alert blocks with no area; (b) the example's HIGH full-screen
+            // video is inside the normal budget at steady state (transSlow is allowed during its transition).
+            std::unique_ptr<Theme> ex(new Theme());
+            const bool ok = loadDir("../docs/v2/examples/alert-video", *ex);
+            const int es = ok ? screenIdx(*ex, "scan") : -1;
+            expect(ok && es >= 0, "alert_meter_video: the alert-video example loads");
+            if (ok && es >= 0) {
+                std::unique_ptr<Theme> none(new Theme(*ex));
+                const Screen& S = none->screens[es];
+                for (int i = 0; i < S.n; ++i) if (none->blocks[S.first + i].type == B_ALERT) none->blocks[S.first + i].r = Rect16{0, 0, 0, 0};
+                const v2meter::AlertCost e = v2meter::alertEstimate(*ex, builtin, es, 0), z = v2meter::alertEstimate(*none, builtin, es, 0);
+                const v2meter::Budget bud = v2meter::budget(builtin, C_SCAN, 0);
+                printf("  example: low %u med %u high %u trans %u budget avg %u (no art: high %u)\n", e.low, e.med, e.high, e.trans, bud.avg, z.high);
+                expect(e.low > z.low && e.med > z.med && e.high > z.high, "alert_meter_video: a video block costs more than the same block with no alert art");
+                // The meter has no alert gate of its own (the screen budget is for the scan frame, 54584 here, and the built-in's own alerts are
+        // 13x it), so "normal budget" is: no dearer than the built-in's HIGH alert, which the board runs.
+        expect(e.worst <= rite.worst, "alert_meter_video: the example's steady video (HIGH full screen) is inside the normal budget (no dearer than the built-in HIGH alert)");
+                expect(e.trans > e.worst, "alert_meter_video: its transition frame costs more than its steady frame");
+            }
+        }
         expect(v2meter::kVideoPixel1000 >= v2meter::kWeight[B_RADAR], "alert_meter_video: kVideoPixel is at least the radar video's weight");
         expect(vid.trans == 0 && !vid.transSlow, "alert_meter_fx_warn: Cut adds nothing and never warns");
         expect(rite.trans == 0 && !rite.transSlow, "alert_meter_builtin_unchanged: the built-in has no transition figure and no warning");

@@ -408,9 +408,8 @@ inline AlertCost alertEstimate(const v2theme::Theme& t, const v2theme::Theme& bu
         for (int k = 0; k < sc.n; ++k)
             if (!detail::shownAtLevel(t, sc.first + k, lv)) h->blocks[sc.first + k].r = v2theme::Rect16{0, 0, 0, 0};
         const uint64_t base = run(*h, builtin, screen, palette, nullptr, nullptr, lv).avg;   // with the alert raised: its other blocks show
-        // Every alert block: the per-level ratio (as layer 1). A video block adds the video's 2x draw of its whole rect on top
-        // (kVideoPixel per pixel; the estimate "includes" the video, so it errs high); its transition frame adds kFxCost of the
-        // heavier of in/out on that, per frame while it plays.
+        // A rite or clip block: the per-level ratio (layer 1). A video block draws no rite: it is charged the video's 2x draw of its
+        // whole rect (kVideoPixel per pixel) INSTEAD; its transition frame adds kFxCost of the heavier of in/out on that.
         double add = 0, fxAdd = 0;
         const v2theme::Rect16 full{0, 0, (int16_t)v2loop::W, (int16_t)v2loop::H};
         for (int k = 0; k < sc.n; ++k) {
@@ -418,8 +417,7 @@ inline AlertCost alertEstimate(const v2theme::Theme& t, const v2theme::Theme& bu
             if (b.type != v2theme::B_ALERT || !detail::shownAtLevel(t, sc.first + k, lv)) continue;
             const uint64_t px = detail::overlap(uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}, full);
             const bool video = b.alertX < t.nAlertX && t.alertX[b.alertX].video != 0xFF;
-            add += px * alertPixelRatio(lv) * scanPx1000 / 1000.0;
-            if (!video) continue;
+            if (!video) { add += px * alertPixelRatio(lv) * scanPx1000 / 1000.0; continue; }
             const v2theme::AlertX& x = t.alertX[b.alertX];
             const unsigned fi = x.fxIn < kFxN ? x.fxIn : 0, fo = x.fxOut < kFxN ? x.fxOut : 0;
             const unsigned worstPct = kFxCost[fi] > kFxCost[fo] ? kFxCost[fi] : kFxCost[fo];
