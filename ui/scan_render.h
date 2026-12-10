@@ -142,8 +142,14 @@ inline Marker placeMarker(int bearingDeg, int dist, int band, uint32_t ageMs, in
     m.shown = true;
     if (dist < 0) dist = 0; else if (dist > 100) dist = 100;
     const int rr = fr * dist / 100;                        // 0=centre, 100=rim
-    const double a = (bearingDeg % 360) * 3.14159265 / 180.0;   // synthetic bearing, not geographic
-    m.dx = (int)(rr * std::cos(a)); m.dy = (int)(rr * std::sin(a));
+    const int deg = bearingDeg % 360;                      // synthetic bearing, not geographic
+    if (rr <= heptageom::R_MAX) {                          // fixed-point table, the double formula's very offsets (no FPU on the C5)
+        heptageom::degree(deg < 0 ? -deg : deg, rr, m.dx, m.dy);
+        if (deg < 0) m.dy = -m.dy;                         // cos is even, sin odd, and both truncations are symmetric
+    } else {
+        const double a = deg * 3.14159265 / 180.0;
+        m.dx = (int)(rr * std::cos(a)); m.dy = (int)(rr * std::sin(a));
+    }
     m.sizePx = ageMs < 20000u ? 4 : ageMs < 40000u ? 3 : 2;    // fade with age
     return m;
 }
@@ -380,6 +386,7 @@ static constexpr int      kTailLevels    = 32;
 inline uint16_t sweepAngle(uint32_t now) { return (uint16_t)((now % kSweepPeriodMs) * 1024u / kSweepPeriodMs); }
 struct SweepDir { int lx, ly, tx, ty; };   // head and tail-end directions, x1024
 inline SweepDir sweepDir(uint16_t a) {
+    if (a < 1024) { const heptageom::Dir16 d = heptageom::kSweep[a]; return { d.c, d.s, d.s, -d.c }; }   // every head angle sweepAngle gives
     const double t = a * 2.0 * 3.14159265358979 / 1024.0 - 3.14159265358979 / 2.0;
     return { int(std::cos(t) * 1024), int(std::sin(t) * 1024), int(std::sin(t) * 1024), int(-std::cos(t) * 1024) };
 }
