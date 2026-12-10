@@ -2,11 +2,12 @@
 import { createV2, problemLine, ALERT_LINES } from './bridge.js';
 import { themeFiles, readZip, readSelected, fetchBuiltin, capFor } from './files.js';
 import { createEditor } from './editor.js';
-import { attach, downloadGate, rowAdapter } from './canvas.js';
+import { attach, downloadGate, rowAdapter, v2ShareState } from './canvas.js';
 import { fieldsFor, cellFields, itemOf, listed, renderPanel, flushPanel } from './panel.js';
 import { createAutosave, idbStore, memoryStore } from './autosave.js';
 import { screenRows } from './screens.js';
 import { PROPS } from './props.js';
+import { shareUrl } from '../../js/share.js';
 import { initTabs } from './tabs.js';
 import { layoutMap, drawMap } from './map.js';
 import { createTryIt, HOLD_MS } from './tryit.js';
@@ -493,6 +494,7 @@ function updateTools() {
   for (const id of ['forward', 'back', 'dup', 'del']) $(id).disabled = !can;
   const g = downloadGate(ed.result, statuses());
   $('download').disabled = !g.ok; $('dlnote').textContent = g.why;
+  $('share').disabled = !v2ShareState(g, theme.name, shareInfo.galleryName).enabled;
   updateInstall();
   buildBlocks(); buildPanel(); buildAssets(); updateRow(); buildAlertCard();
 }
@@ -779,14 +781,31 @@ async function fromZip(file, current) {
   if (current()) show(entries, ignored);
 }
 
-function download() {
-  if (!ed || !downloadGate(ed.result, statuses()).ok) return;
+// Save the theme's zip through the browser; -> the folder name used ('' when the theme is not ready). Download and Share both use it.
+function saveZip() {
+  if (!ed || !downloadGate(ed.result, statuses()).ok) return '';
   const name = (theme.name || 'theme').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'theme';
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([ed.toZip()], { type: 'application/zip' }));
   a.download = `${name}.zip`;
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return name;
+}
+const download = () => { saveZip(); };
+
+// Share: save the same zip, then open the community repository's submission form filled in. The page cannot attach the zip;
+// the person drags it in. basedOn and galleryName are set when a gallery theme is opened (kept here, '' until then).
+const shareInfo = { basedOn: '', galleryName: '' };
+function share() {
+  const m = $('sharemsg');
+  if (!ed || !v2ShareState(downloadGate(ed.result, statuses()), theme.name, shareInfo.galleryName).enabled) return;
+  const warn = v2ShareState({ ok: true }, theme.name, shareInfo.galleryName).warn;
+  if (warn) { m.className = 'msg tiny warn'; m.textContent = warn; return; }
+  const folder = saveZip();
+  window.open(shareUrl({ name: theme.name, author: theme.author }, shareInfo.basedOn, palette()), '_blank', 'noopener');
+  m.className = 'msg tiny';
+  m.textContent = 'Saved ' + folder + '.zip. The submission form should have opened in a new tab: drag the zip into it, tick the boxes and submit. If no tab opened, allow pop-ups for this page and press Share again.';
 }
 
 // Install over USB (v2install.js): the exact files the strict loader accepted, to /themes/<folder>/, then /themes/v2.txt.
@@ -982,6 +1001,7 @@ async function boot() {
   $('redo').addEventListener('click', () => { const keep = theme && theme.screens[sel] ? theme.screens[sel].id : null; if (ed && ed.redo()) { overlay.select(null); theme = ed.result; const at = theme.screens.findIndex((x) => x.id === keep); sel = at >= 0 ? at : Math.max(0, theme.start); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
   for (const [id, act] of [['forward', 'forward'], ['back', 'back'], ['dup', 'dup'], ['del', 'del']]) $(id).addEventListener('click', () => overlay && overlay.act(act));
   $('download').addEventListener('click', download);
+  $('share').addEventListener('click', share);
   $('rowdup').addEventListener('click', () => rowOverlay && rowOverlay.act('dup'));
   $('rowdel').addEventListener('click', () => rowOverlay && rowOverlay.act('del'));
   $('jfile').addEventListener('change', () => {
