@@ -51,3 +51,20 @@ test('refuses a slow screen', () => {
 test('usage', () => {
   assert.equal(run().status, 2);
 });
+
+test('an omitted palette means palette 0', () => {
+  const out = tmp();
+  const r = run(path.join(ROOT, 'docs/v2/examples/slick'), '--out', out);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'check.json'), 'utf8')).palette, 0);
+});
+
+test('refuses an oversize file before reading it', () => {
+  const dir = tmp(), out = path.join(tmp(), 'o');
+  fs.cpSync(path.join(ROOT, 'docs/v2/examples/slick'), dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'screens/zz.json'), Buffer.alloc(16385, 32));
+  const r = run(dir, '--palette', '3', '--out', out);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.equal(r.stdout, 'The file screens/zz.json is too big for the device.\n');
+  assert.equal(fs.existsSync(out), false);
+});

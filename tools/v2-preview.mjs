@@ -33,13 +33,19 @@ export function checkTheme(v2, files, palette) {
   return { ok: true, screens: ids, meters: { 0: statusesAt(0), 1: statusesAt(1), 2: statusesAt(2), 3: statusesAt(3) } };
 }
 
+// The device's per-file size caps (bytes); a bigger file is refused without being read.
+const CAPS = [[/^theme\.json$/, 8192], [/^(screens|sets)\//, 16384], [/^art\//, 196608], [/^fonts\//, 12800], [/^video\//, 393216]];
+class TooBig extends Error {}
+
 function readTheme(dir) {
   const files = new Map();
   const walk = (rel) => {
     for (const n of fs.readdirSync(path.join(dir, rel)).sort()) {
       const r = rel ? rel + '/' + n : n, s = fs.lstatSync(path.join(dir, r));
       if (s.isDirectory()) walk(r);
-      else if (s.isFile() && V2_PATH_RE.test(r)) { const bytes = new Uint8Array(fs.readFileSync(path.join(dir, r))); files.set(r, { bytes, size: bytes.length }); }
+      else if (s.isFile() && V2_PATH_RE.test(r)) {
+        if (s.size > CAPS.find(([re]) => re.test(r))[1]) throw new TooBig('The file ' + r + ' is too big for the device.');
+        const bytes = new Uint8Array(fs.readFileSync(path.join(dir, r))); files.set(r, { bytes, size: bytes.length }); }
     }
   };
   walk('');
@@ -48,7 +54,8 @@ function readTheme(dir) {
 
 async function main(args) {
   const o = args.indexOf('--palette'), q = args.indexOf('--out');
-  const rest = args.filter((_, i) => i !== o && i !== o + 1 && i !== q && i !== q + 1);
+  const skip = new Set([o, o + 1, q, q + 1].filter((i, k) => (k < 2 ? o : q) >= 0 && i >= 0));   // flag and value indexes, only for flags present
+  const rest = args.filter((_, i) => !skip.has(i));
   if (rest.length !== 1 || q < 0 || q === args.length - 1 || (o >= 0 && o === args.length - 1)) {
     process.stderr.write('usage: node tools/v2-preview.mjs <theme-folder> --palette N --out <dir>\n');
     return 2;
@@ -61,7 +68,9 @@ async function main(args) {
     const wasm = path.join(ROOT, 'web/designer/wasm/uv_preview.js');
     if (!fs.existsSync(wasm)) { process.stderr.write('v2-preview: the preview is not built: run tools/build-designer-wasm.sh\n'); return 3; }
     const v2 = createV2(await (await import(pathToFileURL(wasm).href)).default());
-    const r = checkTheme(v2, readTheme(folder), palette);
+    let files;
+    try { files = readTheme(folder); } catch (e) { if (e instanceof TooBig) { process.stdout.write(e.message + '\n'); return 1; } throw e; }
+    const r = checkTheme(v2, files, palette);
     if (!r.ok) { process.stdout.write(r.line + '\n'); return 1; }
     const pngs = r.screens.map((id, i) => {
       const img = v2.render(i, palette);
