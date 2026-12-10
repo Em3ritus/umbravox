@@ -68,3 +68,12 @@ test('refuses an oversize file before reading it', () => {
   assert.equal(r.stdout, 'The file screens/zz.json is too big for the device.\n');
   assert.equal(fs.existsSync(out), false);
 });
+
+test('runs when called through a symlinked path (no silent exit 0)', () => {
+  const link = path.join(tmp(), 'tools-link');
+  fs.symlinkSync(path.join(ROOT, 'tools'), link);
+  const out = path.join(tmp(), 'o');
+  const r = spawnSync('node', [path.join(link, 'v2-preview.mjs'), path.join(ROOT, 'docs/v2/examples/slick'), '--palette', '3', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(out, 'check.json')), 'check.json missing: the tool did not run');
+});

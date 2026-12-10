@@ -87,4 +87,6 @@ async function main(args) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+// Compare real paths: called through a symlink, argv[1] is the link but import.meta.url is the target.
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) process.exitCode = await main(process.argv.slice(2));
