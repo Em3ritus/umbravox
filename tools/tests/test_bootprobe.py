@@ -62,3 +62,17 @@ class FrameLogTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# A reset inside the 2.0 SD theme's load (device ~3-4.3 s after a reset) sets the load guard, so the next boot skips the
+# theme and runs the built-in one (device/v2dev.cpp). bootprobe resets every 5 s, so its last boot can be such a boot.
+class GuardSkipTests(unittest.TestCase):
+    def test_names_the_theme_a_guard_skipped(self):
+        t = ('0000002358 INFO boot: reset=UNKNOWN heap=55KB psram=3037KB free\n'
+             'v2: alert-video: skipped, a reset happened while loading it\n'
+             '0000002982 WARN v2: alert-video: skipped, a reset happened while loading it\n')
+        self.assertEqual(mod.v2_guard_skipped(t), "alert-video")
+
+    def test_none_when_the_theme_loaded_or_only_a_v1_pack_was_skipped(self):
+        self.assertIsNone(mod.v2_guard_skipped('v2: alert-video: loaded "ALERT VIDEO"\n'))
+        self.assertIsNone(mod.v2_guard_skipped('0000002779 WARN theme: alert-fx: skipped, a reset happened while loading it\n'))

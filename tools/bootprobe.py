@@ -15,6 +15,8 @@ cannot see.  Reads the serial console only; sends nothing to the board (except w
 
 Needs pyserial (PlatformIO's python has it).  Close any serial monitor, the
 designer's USB page and tools/sdput.py first: the port must be free.
+A 2.0 build with an SD theme: a reset that lands inside the theme's load makes the next boot skip it (the load guard) and
+run the built-in theme. When the last boot did, one more reset settles the board on the configured theme.
 Exit status 0 = every reset booted clean, 1 = a panic or no boot was seen.
 """
 import argparse
@@ -57,6 +59,16 @@ def engine_stats(text):
             "compose_us_median": int(statistics.median(col(2))), "xfer_us_median": int(statistics.median(col(3))),
             "maxslice_us": max(col(4)), "rpm_median": int(statistics.median(col(5))), "rpm_max": max(col(5)),
             "gap_ms_max": max(col(8))}
+
+
+_GUARD = re.compile(r"^v2: ([^:\s]+): skipped, a reset happened while loading it", re.M)
+
+
+def v2_guard_skipped(text):
+    """The 2.0 SD theme a boot skipped because the reset before it landed inside its load, or None.
+    That boot runs the built-in theme (device/v2dev.cpp load guard); it sets no guard itself, so one more reset recovers."""
+    m = _GUARD.search(text)
+    return m.group(1) if m else None
 
 
 def open_port(path):
@@ -114,6 +126,14 @@ def main():
         if panic or not booted:
             bad += 1
         print(f"reset {i + 1:2d}: {'PANIC' if panic else 'clean'}{'' if booted else ' NO BOOT'}")
+    if a.resets:
+        skipped = v2_guard_skipped(t)
+        if skipped:   # the last reset landed in the theme's load: settle, so the frames and the board run the configured theme
+            print(f"last boot skipped the 2.0 theme {skipped} (a reset landed inside its load): one more reset to settle")
+            reset(s)
+            t = read_for(s, max(a.boot_wait, 8.0))
+            if v2_guard_skipped(t):
+                print(f"WARNING: {skipped} still skipped after the settling reset: the board is on the built-in 2.0 theme")
     if a.resets:
         print(f"{a.resets - bad}/{a.resets} clean boots" + (f"; boot heap {min(heaps)}-{max(heaps)} KB" if heaps else ""))
 
