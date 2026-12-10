@@ -480,8 +480,8 @@ int main() {
         const v2meter::AlertCost vid = v2meter::alertEstimate(*vc, builtin, sc, 0);
         printf("  video: low %u high %u worst %u (rite worst %u)\n", vid.low, vid.high, vid.worst, rite.worst);
         {
-            // (a) the video's 2x draw is charged: more than the same alert blocks with no area; (b) the example's HIGH full-screen
-            // video is no dearer than the built-in HIGH alert at steady state (transSlow is allowed during its transition).
+            // (a) the video is charged: more than the same alert blocks with no area; (b) the example meets the board bar per level
+            // and for its heaviest transition frame (alert_meter_video_board, below).
             std::unique_ptr<Theme> ex(new Theme());
             const bool ok = loadDir("../docs/v2/examples/alert-video", *ex);
             const int es = ok ? screenIdx(*ex, "scan") : -1;

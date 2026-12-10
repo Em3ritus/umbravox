@@ -841,7 +841,7 @@ The dedup table (32768 slots of 124 bytes, 4 MB) is most of what PSRAM holds, so
 The same session timed alerts with `TEST` and `FRAMELOG 1`. Every alert frame composes and pushes the whole alert rect: a
 480x320 video alert costs ~183 ms a frame (~88 ms compose, ~93 ms push at 40 MHz), so ~5 fps; a 288x228 card ~140 ms; the
 built-in theme's alerts ~206 ms (4.5-4.9 fps). The worst transition frame was ~1.1x a plain video frame for Bleed and ~1.2x
-for Gibson, well under `kFxCost` (3.1x, 1.7x): the meter over-warns, and is left as it is until the alert path is faster.
+for Gibson, well under `kFxCost` (3.1x, 1.7x): the meter over-warned. Refit below (2026-12-10).
 
 Refit 2026-12-10, after the DMA push and the heptagram and radar tables made the alert path faster (Waveshare, `TEST` with
 `FRAMELOG 1`, logs `alertcal-builtin-2026-12-10.txt` and `alertcal-video-2026-12-10.txt` in the owner's notes). Compose
