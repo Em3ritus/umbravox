@@ -1,7 +1,7 @@
 // Designer 2.0 viewer: which files make a theme, the zip reader and the built-in fetch. No DOM: tests run it in node.
 // An entry is {bytes, size}: `bytes` holds at most CAP bytes, `size` is the real length (the bridge answers "too big" itself).
 import limits from '../../js/limits.json' with { type: 'json' };
-import { V2_PATH_RE } from '../../js/share.js';
+import { V2_PATH_RE, galleryEntry } from '../../js/share.js';
 export const CAP = 262144;
 // 2.0 alerts, layer 2: a video/<name>.vid can be as large as all of a theme's videos together (v2lim::MAX_VIDEO_TOTAL), so a
 // video keeps up to that many bytes; every other file CAP.
@@ -175,4 +175,24 @@ export async function fetchListed(base, files, fetchFn = fetch) {
     out.set(p, { bytes, size: bytes.length });
   }
   return out;
+}
+
+// Open a gallery theme: its index entry, then its listed files. Never throws: -> {ok:true, entry, files} or {ok:false, why}
+// with a plain reason (no browser or parser wording).
+export async function loadGalleryTheme(site, folder, fetchFn = fetch) {
+  let idx;
+  try {
+    const r = await fetchFn(site + 'index.json');
+    if (!r.ok) return { ok: false, why: 'the gallery list could not be read' };
+    idx = await r.json();
+  } catch (e) {
+    return { ok: false, why: e instanceof SyntaxError ? 'the gallery list could not be read' : 'the gallery could not be reached' };
+  }
+  const g = galleryEntry(idx, folder);
+  if (!g.ok) return g;
+  try {
+    return { ok: true, entry: g.entry, files: await fetchListed(site + 'themes/' + folder + '/', g.entry.files, fetchFn) };
+  } catch (e) {
+    return { ok: false, why: /^(\S+: )(HTTP \d+|too big|not an allowed file name)$/.test(e.message) ? e.message : 'the gallery could not be reached' };
+  }
 }

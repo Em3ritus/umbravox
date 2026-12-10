@@ -1,13 +1,13 @@
 // Designer 2.0: the editor page. The theme is untrusted: everything from it goes in with textContent.
 import { createV2, problemLine, ALERT_LINES } from './bridge.js';
-import { themeFiles, readZip, readSelected, fetchBuiltin, fetchListed, capFor } from './files.js';
+import { themeFiles, readZip, readSelected, fetchBuiltin, loadGalleryTheme, capFor } from './files.js';
 import { createEditor } from './editor.js';
 import { attach, downloadGate, rowAdapter, v2ShareState } from './canvas.js';
 import { fieldsFor, cellFields, itemOf, listed, renderPanel, flushPanel } from './panel.js';
 import { createAutosave, idbStore, memoryStore } from './autosave.js';
 import { screenRows } from './screens.js';
 import { PROPS } from './props.js';
-import { shareUrl, galleryEntry, THEMES_SITE } from '../../js/share.js';
+import { shareUrl, THEMES_SITE } from '../../js/share.js';
 import { initTabs } from './tabs.js';
 import { layoutMap, drawMap } from './map.js';
 import { createTryIt, HOLD_MS } from './tryit.js';
@@ -960,24 +960,31 @@ function setupTry() {
   $('tryreplay').addEventListener('click', () => tryMode.replay());
 }
 
-// ?theme=<folder> (the only thing read from the URL): fetch that theme from the community site and open it. Any failure
-// leaves the editor as it would be without the link, with one plain line in the status line.
-async function openFromLink() {
-  const folder = new URLSearchParams(location.search).get('theme');
+// ?theme=<folder> (the only thing read from the URL): fetch that theme from the community site and open it. The fetch and the
+// checks come first and touch only the status line, so a failure leaves the editor (and a restored draft) as it was. A draft
+// restored at boot is kept as Previous save before the gallery theme replaces it, and only if the person agrees.
+// The link is dropped from the address afterwards, so a reload restores the work instead of fetching the theme again.
+async function openFromLink(restored) {
+  const params = new URLSearchParams(location.search);
+  const folder = params.get('theme');
   if (folder === null) return;
+  params.delete('theme');
+  const q = params.toString();
+  try { history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash); } catch { /* the address stays; harmless */ }
+  const mine = gen;
+  const r = await loadGalleryTheme(THEMES_SITE, folder);
+  if (mine !== gen) return;                          // the person opened something else meanwhile
+  if (!r.ok) { verdict(`Could not open the gallery theme ${folder}: ${r.why}.`, 'bad'); return; }
+  if (restored) {
+    if (!confirm(`Open the gallery theme ${r.entry.name || folder}? Your restored draft stays in Previous save.`)) return;
+    await autosave.keepCurrent();
+    saveStatus();
+  }
   await guard(async (current) => {
-    try {
-      const idx = await (await fetch(THEMES_SITE + 'index.json')).json();
-      const g = galleryEntry(idx, folder);
-      if (!g.ok) throw new Error(g.why);
-      const m = await fetchListed(THEMES_SITE + 'themes/' + folder + '/', g.entry.files);
-      if (!current()) return;
-      $('palette').value = String(g.entry.palette);
-      shareInfo.basedOn = folder; shareInfo.galleryName = String(g.entry.name || '');   // before show(): it enables Share from these
-      show(m, []);
-    } catch (e) {
-      if (current()) verdict(`Could not open the gallery theme ${folder}: ${e.message}.`, 'bad');
-    }
+    if (!current()) return;
+    $('palette').value = String(r.entry.palette);
+    shareInfo.basedOn = folder; shareInfo.galleryName = String(r.entry.name || '');   // before show(): it enables Share from these
+    show(r.files, []);
   });
 }
 
@@ -1068,7 +1075,7 @@ async function boot() {
     $('restored').hidden = false;
   } else verdict('Choose a theme above.');
   saveStatus();
-  await openFromLink();
+  await openFromLink(!!saved);
 }
 
 boot().catch((e) => verdict(`The preview engine did not start: ${e.message}`, 'bad'));

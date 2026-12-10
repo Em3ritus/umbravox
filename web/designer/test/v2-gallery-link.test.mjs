@@ -82,3 +82,47 @@ test('fetchListed refuses a path outside the rule and a big Content-Length early
   await assert.rejects(fetchListed('http://x/', ['theme.json'], f), /theme\.json/);
   assert.equal(read, false);
 });
+
+// --- fix round 1: plain failures, and the draft is kept as Previous save before a gallery theme replaces it
+import { loadGalleryTheme } from '../v2/js/files.js';
+import { createAutosave, memoryStore } from '../v2/js/autosave.js';
+
+const SITE = 'http://s/';
+const site = (over = {}) => async (url) => {
+  const p = url.slice(SITE.length);
+  if (over[p] instanceof Error) throw over[p];
+  if (p === 'index.json') return { ok: (over.indexStatus || 200) === 200, status: over.indexStatus || 200, headers: { get: () => null }, json: async () => { if (over.badJson) throw new SyntaxError("Unexpected token '<'"); return { themes: [good] }; } };
+  return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => new Uint8Array(5).buffer };
+};
+
+test('loadGalleryTheme returns the entry and files', async () => {
+  const r = await loadGalleryTheme(SITE, 'neon', site());
+  assert.equal(r.ok, true);
+  assert.deepEqual([...r.files.keys()], good.files);
+  assert.equal(r.entry.palette, 1);
+});
+
+test('loadGalleryTheme says plainly why it failed', async () => {
+  const plain = (why) => assert.ok(!/Unexpected|Failed to fetch|TypeError|JSON/.test(why), why);
+  let r = await loadGalleryTheme(SITE, 'neon', site({ indexStatus: 404 }));
+  assert.equal(r.ok, false); assert.equal(r.why, 'the gallery list could not be read'); plain(r.why);
+  r = await loadGalleryTheme(SITE, 'neon', site({ badJson: true }));
+  assert.equal(r.why, 'the gallery list could not be read');
+  r = await loadGalleryTheme(SITE, 'neon', site({ 'index.json': new TypeError('Failed to fetch') }));
+  assert.equal(r.why, 'the gallery could not be reached');
+  r = await loadGalleryTheme(SITE, 'neon', site({ 'themes/neon/theme.json': new TypeError('Failed to fetch') }));
+  assert.equal(r.why, 'the gallery could not be reached');
+  r = await loadGalleryTheme(SITE, 'nope', site());
+  assert.equal(r.ok, false); assert.equal(r.why, 'the gallery does not list it');
+});
+
+test('keepCurrent copies the saved draft to Previous save even when the identity is the same', async () => {
+  const files = new Map([['theme.json', { bytes: new TextEncoder().encode('{"name":"A","author":"","screens":["s"]}'), size: 40 }]]);
+  const store = memoryStore(), prev = memoryStore();
+  const a = createAutosave(store, { delay: 1, prev });
+  a.schedule(files); await new Promise((r) => setTimeout(r, 20)); await a.flushed();
+  assert.equal(await a.previous(), null);
+  await a.keepCurrent();
+  assert.ok((await a.previous()).files.has('theme.json'));
+  assert.ok(await a.restore());                         // the draft itself is still the current save
+});
