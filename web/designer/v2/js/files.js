@@ -1,6 +1,7 @@
 // Designer 2.0 viewer: which files make a theme, the zip reader and the built-in fetch. No DOM: tests run it in node.
 // An entry is {bytes, size}: `bytes` holds at most CAP bytes, `size` is the real length (the bridge answers "too big" itself).
 import limits from '../../js/limits.json' with { type: 'json' };
+import { V2_PATH_RE } from '../../js/share.js';
 export const CAP = 262144;
 // 2.0 alerts, layer 2: a video/<name>.vid can be as large as all of a theme's videos together (v2lim::MAX_VIDEO_TOTAL), so a
 // video keeps up to that many bytes; every other file CAP.
@@ -155,5 +156,23 @@ export async function fetchBuiltin(base) {
   const m = JSON.parse(new TextDecoder().decode(th.bytes));
   for (const id of m.screens || []) out.set(`screens/${id}.json`, await get(`screens/${id}.json`));
   for (const id of m.sets || []) out.set(`sets/${id}.json`, await get(`sets/${id}.json`));
+  return out;
+}
+
+// Gallery fetch: the listed files only, each capped by its kind (the data is public input). -> Map path -> {bytes, size}, in listed order.
+const LISTED_CAP = (p) => (p === 'theme.json' ? 8192 : /^(screens|sets)\//.test(p) ? 16384 : p.startsWith('art/') ? 196608 : p.startsWith('fonts/') ? 12800 : 393216);
+export async function fetchListed(base, files, fetchFn = fetch) {
+  const out = new Map();
+  for (const p of files) {
+    if (!V2_PATH_RE.test(p)) throw new Error(`${p}: not an allowed file name`);
+    const cap = LISTED_CAP(p);
+    const r = await fetchFn(base + p);
+    if (!r.ok) throw new Error(`${p}: HTTP ${r.status}`);
+    const len = Number(r.headers && r.headers.get ? r.headers.get('content-length') : NaN);
+    if (len > cap) throw new Error(`${p}: too big`);
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (bytes.length > cap) throw new Error(`${p}: too big`);
+    out.set(p, { bytes, size: bytes.length });
+  }
   return out;
 }

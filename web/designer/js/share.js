@@ -30,3 +30,19 @@ export function renameWarning(name, galleryName) {
   const a = String(name || '').trim().toUpperCase(), b = String(galleryName || '').trim().toUpperCase();
   return b && a === b ? 'Change the name before sharing: the gallery already has a theme called ' + String(galleryName).trim() + '.' : '';
 }
+
+// The gallery index entry for a ?theme= link, checked before anything is fetched: the index is public input.
+// -> {ok:true, entry} (entry.palette an integer 0-3, else 0) or {ok:false, why}.
+export function galleryEntry(index, folder) {
+  if (!FOLDER_RE.test(String(folder))) return { ok: false, why: 'that is not a theme folder name' };
+  const list = index && Array.isArray(index.themes) ? index.themes : null;
+  const e = list && list.find((t) => t && t.folder === folder);
+  if (!e) return { ok: false, why: 'the gallery does not list it' };
+  if (e.format !== 2) return { ok: false, why: 'it is not a 2.0 theme' };
+  const files = e.files;
+  if (!Array.isArray(files) || files.length > 64) return { ok: false, why: 'its file list is not usable' };
+  if (!files.every((p) => typeof p === 'string' && V2_PATH_RE.test(p))) return { ok: false, why: 'its file list has a name that is not allowed' };
+  if (!files.includes('theme.json')) return { ok: false, why: 'it has no theme.json' };
+  const palette = Number.isInteger(e.palette) && e.palette >= 0 && e.palette < PALETTE_OPTIONS.length ? e.palette : 0;
+  return { ok: true, entry: { ...e, palette } };
+}
