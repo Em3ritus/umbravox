@@ -1,0 +1,53 @@
+// tools/v2-preview.mjs: the 2.0 twin of pack-preview, called by the community repository's checks.
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { ROOT } from './_util.mjs';
+import { loadModule } from './_v2wasm.mjs';
+import { checkTheme } from '../../../tools/v2-preview.mjs';
+
+const TOOL = path.join(ROOT, 'tools/v2-preview.mjs');
+const run = (...a) => spawnSync('node', [TOOL, ...a], { encoding: 'utf8' });
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'v2prev-'));
+before(async () => { await loadModule(); });          // builds the wasm the CLI needs
+
+test('accepts the gallery themes', () => {
+  for (const [name, pal] of [['slick', 3], ['cvlt', 1], ['cosmic-muffin', 2]]) {
+    const out = tmp();
+    const r = run(path.join(ROOT, 'docs/v2/examples', name), '--palette', String(pal), '--out', out);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const chk = JSON.parse(fs.readFileSync(path.join(out, 'check.json'), 'utf8'));
+    assert.equal(chk.palette, pal);
+    assert.equal(chk.screens.length, 12);
+    assert.deepEqual(Object.keys(chk.meters), ['0', '1', '2', '3']);
+    const pngs = fs.readdirSync(out).filter((f) => f.endsWith('.png')).sort();
+    assert.deepEqual(pngs, chk.screens.map((s) => s + '.png').sort());
+    for (const f of pngs) assert.equal(fs.readFileSync(path.join(out, f)).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  }
+});
+
+test('refuses a broken theme', () => {
+  const dir = tmp(), out = path.join(tmp(), 'o');
+  fs.cpSync(path.join(ROOT, 'docs/v2/examples/slick'), dir, { recursive: true });
+  const t = JSON.parse(fs.readFileSync(path.join(dir, 'theme.json'), 'utf8'));
+  t.format = 3;
+  fs.writeFileSync(path.join(dir, 'theme.json'), JSON.stringify(t));
+  const r = run(dir, '--palette', '0', '--out', out);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const lines = r.stdout.trim().split('\n');
+  assert.equal(lines.length, 1);
+  assert.ok(lines[0].startsWith('The device would refuse this theme:'), lines[0]);
+  assert.equal(fs.existsSync(out), false);
+});
+
+test('refuses a slow screen', () => {
+  const v2 = { load: () => ({ ok: true, screens: [{ id: 'scan' }, { id: 'menu' }] }), meter: (i) => ({ status: i === 1 ? 'red' : 'green' }) };
+  assert.deepEqual(checkTheme(v2, new Map(), 3), { ok: false, line: 'The screen menu is too slow for the device under the SLICK palette.' });
+});
+
+test('usage', () => {
+  assert.equal(run().status, 2);
+});

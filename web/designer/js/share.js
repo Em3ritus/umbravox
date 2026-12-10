@@ -6,6 +6,8 @@ export const THEMES_SITE = 'https://em3ritus.github.io/umbravox-community-themes
 
 // A theme's folder name, the same rule the device applies to a pack folder.
 export const FOLDER_RE = /^[A-Za-z0-9_-]{1,31}$/;
+// The format-2 file path rule, kept identical to the community repository's zipread.mjs.
+export const V2_PATH_RE = /^(theme\.json|(screens|sets)\/[a-z0-9_]{1,15}\.json|art\/[a-z0-9_-]{1,19}\.art|fonts\/[a-z0-9_-]{1,19}\.fnt|video\/[a-z0-9_-]{1,19}\.vid)$/;
 
 // The submission form with its fields filled. The keys are the field ids in the themes repository's
 // .github/ISSUE_TEMPLATE/submit-theme.yml. A page cannot attach the zip: the person drags it into the form.
