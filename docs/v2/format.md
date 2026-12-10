@@ -124,7 +124,8 @@ on any other screen (`... needs the scan screen`).
 `{"type": "alert", "rect": [96, 44, 288, 228], "rite": "ward", "when": "scan.alert"}`: today's alert takeover (the
 fill, the rite, then the firmware's words: the eye rune, the threat name, the why, the device name, the confidence),
 drawn in its rect while its `when` is on. It is for the `scan` engine screen only (`alert needs the scan screen`).
-It takes `rite`, `clip` and `when` only. It takes no colour keys: the words and their edge colour are the firmware's,
+It takes `rite`, `clip`, `when`, and layer 2's `video`, `in`, `in_ms`, `out`, `out_ms` and `words` only (2.0 alerts,
+layer 2: a video with its transitions and placed words; written up in full with the layer's docs). It takes no colour keys: the words and their edge colour are the firmware's,
 so they stay readable. `when` is required and must be one of `scan.alert` (any level), `scan.alert.low`,
 `scan.alert.med` or `scan.alert.high`, with no `!` (`alert: when must be an alert mode`).
 

@@ -1,12 +1,19 @@
 // Designer 2.0 (b2b): the block property table. One entry per key a block of a type may carry, as the device loader
 // (ui/v2/loader.cpp, kAllowed) and docs/v2/format.md name them. The panel builds its fields from this; the loader
 // still judges every value. Entry: {key, kind, min?, max?, values?, help, sample}. kinds: int, colour, text, enum,
-// art, font, source, json. `sample` is a value the loader takes (the tests use it); the panel ignores it.
+// art, font, video, source, json. `slider` (int): the panel adds a slider beside the number. `sample` is a value the loader takes (the tests use it); the panel ignores it.
 // The friendly panel adds (at the end of this file, to PROPS): `label` (plain English), `group` ('main' = everyday, 'more'
 // = under "More settings") and `form` (a json entry the panel shows as a small form, see panel.js FORMS).
 // `type` and `rect` are not here (the type is fixed; the rect is moved on the canvas).
 
 const e = (key, kind, help, more = {}) => ({ key, kind, help, ...more });
+
+// 2.0 alerts, layer 2: an alert block's transitions (ui/alert_fx.h fxFrom: the ten, and cut) and a words value the loader takes
+// on the new alert block's rect (newblock.js: [124, 52, 340, 216]; each line inside it, no two overlapping, each at least its
+// minimum in the 5x7).
+export const FX = ['cut', 'bleed', 'runerain', 'hexdecode', 'cascade', 'sigil', 'tube', 'possession', 'burn', 'invocation', 'gibson'];
+const WORDS_SAMPLE = { eye: { rect: [278, 60, 32, 32] }, name: { rect: [132, 100, 300, 24] }, why: { rect: [132, 130, 300, 12] },
+  device: { rect: [132, 146, 300, 12], plate: true }, conf: { rect: [132, 162, 300, 20] } };
 
 // bg frame on_tap on_hold when: every block takes them except where PROPS says otherwise (see `common` below).
 export const COMMON = [
@@ -83,7 +90,15 @@ const RAW = {
   // 2.0 alerts: the Scan alert takeover. No colour keys and no taps (the firmware dismisses). rite and clip are exclusive (the loader says so).
   alert: [e('when', 'text', 'The alert level this block shows at: scan.alert (any), scan.alert.low, .med or .high; every level needs one.', { sample: 'scan.alert.low' }),
     e('rite', 'enum', 'The animation (default: the theme\'s own choice). Not with a clip.', { values: ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon'], sample: 'comet' }),
-    e('clip', 'art', 'A picture of the theme played in place of a rite (it must fit inside the rect). Not with a rite.', { sample: 'a.art' })],
+    e('clip', 'art', 'A picture of the theme played in place of a rite (it must fit inside the rect). Not with a rite.', { sample: 'a.art' }),
+    // layer 2: a video (the rect halved, so the rect is even), its in and out transitions and the placed words; all need the video.
+    e('video', 'video', 'A video of the theme played in place of a rite, 2x, looping (it is the rect halved). Not with a rite or a clip.', { sample: 'v.vid' }),
+    e('in', 'enum', 'How the video appears (default cut). Needs a video.', { values: FX, sample: 'bleed' }),
+    e('in_ms', 'int', 'The in\'s length, 100 to 3000 ms (default 1200; cut ignores it).', { min: 100, max: 3000, slider: true, sample: 1500 }),
+    e('out', 'enum', 'How the video goes when the alert ends or is dismissed (default cut). Needs a video.', { values: FX, sample: 'gibson' }),
+    e('out_ms', 'int', 'The out\'s length, 100 to 3000 ms (default 800; cut ignores it).', { min: 100, max: 3000, slider: true, sample: 900 }),
+    e('words', 'json', 'Where each alert line goes: {"eye"|"name"|"why"|"device"|"conf": {"rect": [x, y, w, h], "font"?, "plate"?}}, all five. Needs a video.',
+      { sample: WORDS_SAMPLE })],
 };
 
 // ---- the friendly layer: labels, everyday groups, sub-forms ----
@@ -95,13 +110,15 @@ const LABEL = {
   disabled: 'While disabled', blocks: 'Child blocks', accent: 'Accent colour', row_h: 'Row height', rows: 'Row layout', empty_y: 'Empty text top',
   empty_y2: 'Second empty line top', ink2: 'Second line colour', scrollbar: 'Scroll bar', line_h: 'Line spacing', lines: 'Lines per page', inks: 'Colours',
 };
-const LABEL_T = { 'alert.when': 'Shows at', 'alert.rite': 'Alert animation', 'alert.clip': 'Picture instead of an animation', 'list.ink': 'Empty-list colour', 'button.label': 'Button words', 'count.label': 'Tile label', 'para.fit': 'Shrink lines to fit' };
+const LABEL_T = { 'alert.when': 'Shows at', 'alert.rite': 'Alert animation', 'alert.clip': 'Picture instead of an animation',
+  'alert.video': 'Video instead of an animation', 'alert.in': 'In (how it appears)', 'alert.in_ms': 'In length (ms)', 'alert.out': 'Out (how it goes)',
+  'alert.out_ms': 'Out length (ms)', 'alert.words': 'Placed words', 'list.ink': 'Empty-list colour', 'button.label': 'Button words', 'count.label': 'Tile label', 'para.fit': 'Shrink lines to fit' };
 const MAIN = {
   text: ['bg', 'on_tap', 'text', 'ink', 'scale', 'align'], value: ['source', 'template', 'ink', 'scale'], picture: ['art', 'on_tap'],
   button: ['label', 'on_tap', 'ink', 'bg', 'edge'], group: ['bg', 'on_tap'], count: ['source', 'label', 'accent'],
   badge: ['bg', 'on_tap'], channel: ['bg', 'on_tap'], radar: ['bg', 'on_tap'], spectrum: ['bg', 'on_tap'],
   list: ['bg', 'on_tap', 'source', 'row_h', 'rows'], para: ['source', 'line_h', 'lines', 'scale', 'ink', 'align'],
-  map: ['inks'], chart: ['when', 'inks'], touchpad: ['when', 'inks'], alert: ['when', 'rite', 'clip'],
+  map: ['inks'], chart: ['when', 'inks'], touchpad: ['when', 'inks'], alert: ['when', 'rite', 'clip', 'video', 'in', 'in_ms', 'out', 'out_ms'],
 };
 const FORM = { underline: 'underline', pressed: 'look', selected: 'look', disabled: 'look', tones: 'tones', frame: 'frame', scrollbar: 'scrollbar', inks: 'inks' };
 export const PROPS = Object.fromEntries(Object.entries(RAW).map(([t, list]) => [t, list.map((x) => ({

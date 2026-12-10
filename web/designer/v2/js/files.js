@@ -1,9 +1,13 @@
 // Designer 2.0 viewer: which files make a theme, the zip reader and the built-in fetch. No DOM: tests run it in node.
 // An entry is {bytes, size}: `bytes` holds at most CAP bytes, `size` is the real length (the bridge answers "too big" itself).
 export const CAP = 262144;
+// 2.0 alerts, layer 2: a video/<name>.vid can be as large as all of a theme's videos together (v2lim::MAX_VIDEO_TOTAL), so a
+// video keeps up to that many bytes; every other file CAP.
+export const VIDEO_CAP = 2097152;
+export const capFor = (p) => (/(^|\/)video\/[^/]+$/.test(p) ? VIDEO_CAP : CAP);
 
 export const MAX_ENTRIES = 4096, MAX_TOTAL = 64 * 1024 * 1024;   // zip entries read, and bytes copied from all of them
-const keep = (p) => p === 'theme.json' || /^(screens|sets)\/[^/]+\.json$/.test(p) || /^(art|fonts)\/[^/]+$/.test(p);
+const keep = (p) => p === 'theme.json' || /^(screens|sets)\/[^/]+\.json$/.test(p) || /^(art|fonts|video)\/[^/]+$/.test(p);
 
 // Which of these paths are the theme, by name alone: {prefix, kept: Set}. The theme root is the shallowest theme.json at
 // depth <= 1; kept are the allowed paths under it.
@@ -37,7 +41,7 @@ export function themeFiles(entries) {
   const { prefix, kept } = selectPaths([...entries.keys()]);
   const files = new Map(), ignored = [];
   for (const [p, e] of entries) {
-    if (kept.has(p)) files.set(p.slice(prefix.length), { bytes: e.bytes.length > CAP ? e.bytes.subarray(0, CAP) : e.bytes, size: e.size });
+    if (kept.has(p)) { const cap = capFor(p); files.set(p.slice(prefix.length), { bytes: e.bytes.length > cap ? e.bytes.subarray(0, cap) : e.bytes, size: e.size }); }
     else ignored.push(p);
   }
   return { files, ignored };
@@ -47,14 +51,14 @@ const u16 = (d, o) => d[o] | (d[o + 1] << 8);
 const u32 = (d, o) => (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0;
 const unsafe = (p) => p === '' || p.startsWith('/') || p.includes('\\') || p.split('/').includes('..');
 
-// Inflate raw deflate data, reading no more than CAP + 1 bytes of output. A browser inflates a whole written chunk before
+// Inflate raw deflate data, reading no more than cap + 1 bytes of output (CAP unless given). A browser inflates a whole written chunk before
 // the reader sees anything, so the compressed bytes go in SLICE at a time and the writing stops once the cap is passed.
 // `stats.slices` (optional) counts the slices written, for the test.
 export const SLICE = 16384;
-export async function inflateCapped(data, stats) {
+export async function inflateCapped(data, stats, cap = CAP) {
   const ds = new DecompressionStream('deflate-raw');
   const writer = ds.writable.getWriter(), rd = ds.readable.getReader();
-  const out = new Uint8Array(CAP + 1);
+  const out = new Uint8Array(cap + 1);
   let n = 0, stop = false;
   const feed = (async () => {
     try {
@@ -66,7 +70,7 @@ export async function inflateCapped(data, stats) {
     } catch { /* aborted, or bad data: the reader side reports it */ }
   })();
   try {
-    while (n <= CAP) {
+    while (n <= cap) {
       const { done, value } = await rd.read();
       if (done) break;
       const take = Math.min(value.length, out.length - n);
@@ -78,7 +82,7 @@ export async function inflateCapped(data, stats) {
     writer.abort().catch(() => {});
     await feed;
   }
-  return { bytes: out.slice(0, Math.min(n, CAP)), more: n > CAP };
+  return { bytes: out.slice(0, Math.min(n, cap)), more: n > cap };
 }
 
 // Zip bytes -> {entries: Map<path, {bytes, size}>, ignored: string[]}. Stored (0) and deflate (8) only; others are
@@ -119,10 +123,11 @@ export async function readZip(zip) {
     const raw = zip.subarray(ds, ds + csize);
     try {
       let e;
-      if (method === 0) e = { bytes: raw.slice(0, CAP), size: csize };
+      const cap = capFor(name);
+      if (method === 0) e = { bytes: raw.slice(0, cap), size: csize };
       else {
-        const x = await inflateCapped(raw);
-        e = { bytes: x.bytes, size: x.more ? Math.max(usize, CAP + 1) : x.bytes.length };
+        const x = await inflateCapped(raw, undefined, cap);
+        e = { bytes: x.bytes, size: x.more ? Math.max(usize, cap + 1) : x.bytes.length };
       }
       total += e.bytes.length;
       if (total > MAX_TOTAL) throw new Error('zip is too large to read');

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTryIt } from '../v2/js/tryit.js';
 
-function rig(answers = []) {
+function rig(answers = [], timing = undefined) {
   const calls = [], states = [], drawn = [];
   let t = 1000, queue = [], nextId = 1, cancelled = [], hidden = false;
   let alertUp = false;   // the driver's alert in the sample scene (a tap on it takes it down: dismiss())
@@ -15,6 +15,7 @@ function rig(answers = []) {
     note: () => 'turn logging on or off',
     alert: (level, now) => { alertUp = level >= 0; return calls.push(['alert', level, now]); },
     alertOn: () => alertUp,
+    dismiss: (now) => { calls.push(['dismiss', now]); alertUp = false; return 'none'; },
     back: () => calls.push(['back']), restart: () => calls.push(['restart']), end: () => calls.push(['end']),
   };
   const doc = {
@@ -24,8 +25,8 @@ function rig(answers = []) {
   const raf = (cb) => { const id = nextId++; queue.push([id, cb]); return id; };
   const caf = (id) => { cancelled.push(id); queue = queue.filter(([i]) => i !== id); };
   const tick = () => { t += 16; const q = queue; queue = []; for (const [, cb] of q) cb(t); };
-  const ti = createTryIt({ tryit, draw: (f) => drawn.push(f), onState: (s) => states.push(s), raf, caf, now: () => t, doc });
-  return { ti, calls, states, drawn, tick, cancelled, listeners, hide: () => { hidden = true; listeners.get('visibilitychange')(); }, dismiss: () => { alertUp = false; } };
+  const ti = createTryIt({ tryit, draw: (f) => drawn.push(f), onState: (s) => states.push(s), raf, caf, now: () => t, doc, timing });
+  return { ti, calls, states, drawn, tick, cancelled, now: () => t, listeners, hide: () => { hidden = true; listeners.get('visibilitychange')(); }, dismiss: () => { alertUp = false; } };
 }
 const steps = (r) => r.calls.filter((c) => c[0] === 'step');
 
@@ -176,4 +177,54 @@ test('tap_dismissed_alert_turns_the_control_off', () => {
   r.ti.pointer('down', 240, 160); r.dismiss(); r.tick();   // the driver took the alert down on that tap
   assert.equal(r.states.at(-1).alert, 'off', 'the fire-alert control follows the dismissed alert');
   assert.equal(r.states.at(-1).note, '', 'no board-only note');
+});
+
+// 2.0 alerts, layer 2 (Task 10): Fire alert on a video alert block plays in, a 2 s hold, then the out: the driver's dismiss (as
+// a tap) at fire + in_ms + 2000. timing(level) is the bridge's alertTiming for the shown screen; null (a rite) keeps layer 1.
+test('fire_alert_video_dismisses_after_the_hold_and_replays', () => {
+  const asked = [];
+  const r = rig([], (lv) => { asked.push(lv); return { inMs: 1500, outMs: 1000 }; });
+  r.ti.start(0); r.tick();
+  assert.equal(r.ti.alert('high'), true);
+  const at = r.now();
+  assert.deepEqual(asked, [2]);
+  assert.equal(r.states.at(-1).replay, true, 'a video alert offers Replay');
+  while (r.now() < at + 1500 + 2000 - 16) { r.tick(); assert.ok(!r.calls.some((c) => c[0] === 'dismiss'), 'not before the hold ends'); }
+  r.tick(); r.tick();
+  const d = r.calls.filter((c) => c[0] === 'dismiss');
+  assert.equal(d.length, 1);
+  assert.ok(d[0][1] >= at + 3500 && d[0][1] < at + 3500 + 40, `dismissed at in + 2 s (${d[0][1] - at})`);
+  r.tick();
+  assert.equal(r.states.at(-1).alert, 'off', 'the control shows the alert gone');
+  assert.equal(r.states.at(-1).replay, true, 'Replay stays offered after the out');
+  assert.equal(r.ti.replay(), true);
+  const fires = r.calls.filter((c) => c[0] === 'alert');
+  assert.deepEqual(fires.at(-1).slice(0, 2), ['alert', 2], 'replay fires the same level again');
+  assert.equal(r.states.at(-1).alert, 'high');
+  for (let i = 0; i < 250; i++) r.tick();
+  assert.equal(r.calls.filter((c) => c[0] === 'dismiss').length, 2, 'the replay is dismissed after its hold too');
+});
+
+test('fire_alert_without_video_stays_up', () => {
+  const r = rig([], () => null);
+  r.ti.start(0); r.tick();
+  r.ti.alert('high');
+  for (let i = 0; i < 400; i++) r.tick();
+  assert.equal(r.calls.filter((c) => c[0] === 'dismiss').length, 0, 'a rite stays until tapped (layer 1)');
+  assert.equal(r.states.at(-1).replay, false);
+  assert.equal(r.ti.replay(), false);
+  const plain = rig();
+  plain.ti.start(0); plain.ti.alert('low');
+  for (let i = 0; i < 400; i++) plain.tick();
+  assert.equal(plain.calls.filter((c) => c[0] === 'dismiss').length, 0, 'no timing given: as before');
+});
+
+test('fire_alert_off_and_restart_cancel_the_dismiss', () => {
+  const r = rig([], () => ({ inMs: 100, outMs: 100 }));
+  r.ti.start(0); r.ti.alert('med'); r.ti.alert('off');
+  for (let i = 0; i < 200; i++) r.tick();
+  assert.equal(r.calls.filter((c) => c[0] === 'dismiss').length, 0, 'off: nothing to dismiss later');
+  r.ti.alert('med'); r.ti.restart();
+  for (let i = 0; i < 200; i++) r.tick();
+  assert.equal(r.calls.filter((c) => c[0] === 'dismiss').length, 0, 'restart: the scene is back, nothing pending');
 });

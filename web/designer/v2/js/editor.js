@@ -3,7 +3,7 @@
 // than before. No DOM here, and no rule of the format: the page proposes a rect, the loader decides.
 import { problemLine } from './bridge.js';
 import { makeZip } from '../../js/zip.js';
-import { CAP } from './files.js';
+import { capFor } from './files.js';
 import { NEW_BLOCK, sourcesFor, freeSpot, insertIndex } from './newblock.js';
 import { SUGGEST } from './props.js';
 
@@ -34,8 +34,8 @@ export function createEditor(entries, v2) {
 
   const textOf = (p) => dec.decode(files.get(p).bytes);
   const bytesOf = (p) => (files.has(p) ? files.get(p).bytes : null);
-  // Store bytes (or remove the file for null). Like a loaded file, bytes past CAP are not kept; size is the real length.
-  const setBytes = (p, b) => { if (b === null) files.delete(p); else files.set(p, { bytes: b.length > CAP ? b.subarray(0, CAP) : b, size: b.length }); };
+  // Store bytes (or remove the file for null). Like a loaded file, bytes past the path's cap (files.js capFor) are not kept; size is the real length.
+  const setBytes = (p, b) => { if (b === null) files.delete(p); else { const cap = capFor(p); files.set(p, { bytes: b.length > cap ? b.subarray(0, cap) : b, size: b.length }); } };
   const sameBytes = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));
   const record = (changes) => { undoStack.push({ changes }); if (undoStack.length > UNDO_DEPTH) undoStack.shift(); };
   const reload = () => { result = v2.load(files); };
@@ -176,7 +176,61 @@ export function createEditor(entries, v2) {
     if (p.err) return p.err;
     const g = p.b.group >= 0 ? blocks(screen)[p.b.group] : null;
     const rel = g ? [rect[0] - g.x, rect[1] - g.y, rect[2], rect[3]] : rect;
-    return apply(p.path, (o) => { const t = locate(o, p.b); t.arr[t.idx].rect = rel; });
+    return apply(p.path, (o) => {
+      const t = locate(o, p.b), it = t.arr[t.idx];
+      // An alert block's placed words are in the frame of its rect (2.0 alerts, layer 2): they move with its corner.
+      if (it.type === 'alert' && isWords(it.words) && Array.isArray(it.rect) && it.rect.length === 4) shiftWords(it.words, rel[0] - it.rect[0], rel[1] - it.rect[1]);
+      it.rect = rel;
+    });
+  }
+
+  // ---- 2.0 alerts, layer 2: an alert block's placed words (docs/v2/format.md "The alert block") ----
+  // Each line's rect is in the same frame as the block's own rect (the screen's, or its group's for a group child); the page's
+  // stage is the screen's, so `off` is what turns one into the other (the block's absolute place minus its JSON rect's).
+  const isWords = (w) => !!w && typeof w === 'object' && !Array.isArray(w);
+  function shiftWords(w, dx, dy) {
+    if (!dx && !dy) return;
+    for (const l of Object.values(w)) if (l && Array.isArray(l.rect) && l.rect.length === 4) l.rect = [l.rect[0] + dx, l.rect[1] + dy, l.rect[2], l.rect[3]];
+  }
+  // The alert block (screen, k)'s words: {lines: [{line, rect (the stage's), font, plate}], off: [dx, dy], rect: the block's JSON rect}
+  // or {err}. lines is [] when the block has no words.
+  function wordsOf(screen, k) {
+    const p = pick(screen, k);
+    if (p.err) return { err: p.err.reason };
+    const o = readJson(p.path), t = o && Array.isArray(o.blocks) ? locate(o, p.b) : null, it = t ? t.arr[t.idx] : null;
+    if (!it || it.type !== 'alert') return { err: 'not an alert block' };
+    const b = blocks(screen)[k], r = Array.isArray(it.rect) ? it.rect : [b.x, b.y, b.w, b.h];
+    const off = [b.x - r[0], b.y - r[1]];
+    const lines = isWords(it.words) ? Object.entries(it.words).filter(([, l]) => l && Array.isArray(l.rect) && l.rect.length === 4)
+      .map(([line, l]) => ({ line, rect: [l.rect[0] + off[0], l.rect[1] + off[1], l.rect[2], l.rect[3]], font: typeof l.font === 'string' ? l.font : '', plate: l.plate === true })) : [];
+    return { lines, off, rect: r, video: typeof it.video === 'string' };
+  }
+  // One edit of line `line` of the block's words: fn(lineObject, words), judged by the loader as any edit.
+  function wordEdit(screen, k, line, fn) {
+    const p = pick(screen, k);
+    if (p.err) return p.err;
+    return apply(p.path, (o) => {
+      const t = locate(o, p.b), it = t.arr[t.idx];
+      if (!it || it.type !== 'alert' || !isWords(it.words) || !isWords(it.words[line])) throw new Error(`no ${line} line`);
+      fn(it.words[line], it.words);
+    });
+  }
+  // rect: on the stage (absolute), as the canvas gives it.
+  function setWordRect(screen, k, line, rect) {
+    if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isInteger)) return fail('a rect is four whole numbers');
+    const w = wordsOf(screen, k);
+    if (w.err) return fail(w.err);
+    return wordEdit(screen, k, line, (l) => { l.rect = [rect[0] - w.off[0], rect[1] - w.off[1], rect[2], rect[3]]; });
+  }
+  // font: a font file name ('' or undefined: the 5x7); plate: true or false (false removes the key).
+  const setWordFont = (screen, k, line, font) => wordEdit(screen, k, line, (l) => { if (font) l.font = font; else delete l.font; });
+  const setWordPlate = (screen, k, line, on) => wordEdit(screen, k, line, (l) => { if (on) l.plate = true; else delete l.plate; });
+  // Several keys of one block in one edit (value undefined removes the key): a source switch takes rite, clip and video together.
+  function setKeys(screen, k, kv) {
+    if ('type' in kv || 'rect' in kv) return fail('the type and the rect are not set here');
+    const p = pick(screen, k);
+    if (p.err) return p.err;
+    return apply(p.path, (o) => { const t = locate(o, p.b), it = t.arr[t.idx]; for (const [key, v] of Object.entries(kv)) { if (v === undefined) delete it[key]; else it[key] = v; } });
   }
 
   function move(screen, k, dir) {
@@ -248,10 +302,10 @@ export function createEditor(entries, v2) {
     return trial(path, enc.encode(str), true);
   }
 
-  // The device's file-name rule for pictures and fonts (docs/v2/format.md).
-  const assetName = (p) => /^art\/[a-z0-9_-]{1,19}\.art$/.test(p) || /^fonts\/[a-z0-9_-]{1,19}\.fnt$/.test(p);
+  // The device's file-name rule for pictures, fonts and (2.0 alerts, layer 2) videos (docs/v2/format.md).
+  const assetName = (p) => /^art\/[a-z0-9_-]{1,19}\.art$/.test(p) || /^fonts\/[a-z0-9_-]{1,19}\.fnt$/.test(p) || /^video\/[a-z0-9_-]{1,19}\.vid$/.test(p);
   function putGate(path, bytes) {
-    if (!assetName(path)) return { ok: false, reason: `${path}: pictures are art/<a-z0-9_->.art, fonts fonts/<a-z0-9_->.fnt (1-19 characters)`, changed: false };
+    if (!assetName(path)) return { ok: false, reason: `${path}: pictures are art/<a-z0-9_->.art, fonts fonts/<a-z0-9_->.fnt, videos video/<a-z0-9_->.vid (1-19 characters)`, changed: false };
     if (!(bytes instanceof Uint8Array)) return { ok: false, reason: 'no bytes', changed: false };
     return null;
   }
@@ -262,7 +316,7 @@ export function createEditor(entries, v2) {
     return trial(path, bytes, true);
   }
   function removeFile(path) {
-    if (!assetName(path)) return { ok: false, reason: `${path} is not a picture or font`, changed: false };
+    if (!assetName(path)) return { ok: false, reason: `${path} is not a picture, font or video`, changed: false };
     if (!files.has(path)) return { ok: false, reason: `${path} is not in the theme`, changed: false };
     return trial(path, null, true);
   }
@@ -270,7 +324,7 @@ export function createEditor(entries, v2) {
   // A picture or font and its name in theme.json's `art` / `fonts` list, changed together (the loader refuses a listed file
   // that is absent and a block naming an unlisted one). A used picture cannot be removed: the loader refuses, all reverts.
   function assetChange(path, bytes, adding) {
-    const kind = path.startsWith('art/') ? 'art' : 'fonts', name = path.slice(kind.length + 1);
+    const dir = path.slice(0, path.indexOf('/')), kind = dir === 'video' ? 'videos' : dir, name = path.slice(dir.length + 1);   // theme.json's list: art, fonts, videos
     let o;
     try { o = JSON.parse(textOf('theme.json')); } catch { return { ok: false, reason: 'theme.json is not valid JSON', changed: false }; }
     if (!o || typeof o !== 'object' || Array.isArray(o)) return { ok: false, reason: 'theme.json is not an object', changed: false };
@@ -291,7 +345,7 @@ export function createEditor(entries, v2) {
     return assetChange(path, bytes, true);
   }
   function removeAsset(path) {
-    if (!assetName(path)) return { ok: false, reason: `${path} is not a picture or font`, changed: false };
+    if (!assetName(path)) return { ok: false, reason: `${path} is not a picture, font or video`, changed: false };
     if (!files.has(path)) return { ok: false, reason: `${path} is not in the theme`, changed: false };
     return assetChange(path, null, false);
   }
@@ -633,7 +687,7 @@ export function createEditor(entries, v2) {
     get canUndo() { return undoStack.length > 0; },
     get canRedo() { return redoStack.length > 0; },
     files: () => files,
-    blocks, screenEngine, setIds, setUsers, makeSet, includeSet, detach, probe, tapOptions, canAdd, addBlock, setRect, setKey, rowOf, setCellRect, setCellKey, moveCell, removeCell, duplicateCell, canAddCell, addCell, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
+    blocks, screenEngine, setIds, setUsers, makeSet, includeSet, detach, probe, tapOptions, canAdd, addBlock, setRect, setKey, rowOf, wordsOf, setWordRect, setWordFont, setWordPlate, setKeys, setCellRect, setCellKey, moveCell, removeCell, duplicateCell, canAddCell, addCell, setFile, putFile, removeFile, addAsset, removeAsset, move, remove, duplicate, isPlain, addScreen, duplicateScreen, renameScreen, deleteScreen, setStart, setMenu, setScreenBg, beginDrag, endDrag, abortDrag, undo, redo,
     toZip: () => makeZip([...files].map(([path, e]) => ({ path, data: e.bytes }))),
   };
 }

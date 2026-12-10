@@ -103,6 +103,23 @@ test('plan: fonts after art, each subfolder sorted', () => {
   assert.deepEqual(p.slice(3, 7), ['art/a.art', 'art/p.art', 'fonts/b.fnt', 'fonts/z.fnt']);
 });
 
+// 2.0 alerts, layer 2: video/<name>.vid (sdcmd K_V2VIDEO, at most v2lim::MAX_VIDEO_TOTAL bytes) installs with the other
+// subfolders, before theme.json (which names it), each sorted.
+test('plan: videos after fonts, before theme.json; the device\'s size cap; the allow list takes video/<name>.vid', () => {
+  const m = THEME(); m.set('video/z.vid', ent(bytes(40, 1))); m.set('video/card.vid', ent(bytes(30, 2))); m.set('fonts/f.fnt', ent(bytes(10, 3)));
+  assert.deepEqual(planV2Install('demo', m).steps.map((s) => s.path), ['screens/a.json', 'screens/b.json', 'sets/s.json', 'art/p.art', 'fonts/f.fnt',
+    'video/card.vid', 'video/z.vid', 'theme.json'].map((x) => '/themes/demo/' + x).concat(['/themes/v2.txt']));
+  for (const st of planV2Install('demo', m).steps) for (const x of putSteps(st.path, st.bytes)) assert.ok(isAllowedV2(x.line), x.line);
+  assert.ok(isAllowedV2('SDPUT /themes/x/video/' + 'n'.repeat(19) + '.vid 2097152 0123abcd'));
+  for (const bad of ['SDPUT /themes/x/video/' + 'n'.repeat(20) + '.vid 3 0123abcd', 'SDPUT /themes/x/video/V.vid 3 0123abcd', 'SDPUT /themes/x/video/a.art 3 0123abcd', 'SDPUT /themes/x/video/nul.vid 3 0123abcd'])
+    assert.equal(isAllowedV2(bad), false, bad);
+  const big = THEME(); big.set('video/v.vid', ent(new Uint8Array(2097153)));
+  assert.throws(() => planV2Install('demo', big), /video\/v\.vid.*2097152/);
+  const ok = THEME(); ok.set('video/v.vid', ent(new Uint8Array(2097152).fill(1)));
+  assert.doesNotThrow(() => planV2Install('demo', ok));
+  for (const p2 of ['video/x.mp4', 'video/a/b.vid', 'videos/x.vid']) { const m2 = THEME(); m2.set(p2, ent(bytes(5, 1))); assert.throws(() => planV2Install('demo', m2), /is not a file/, p2); }
+});
+
 test('plan refuses a bad folder, a path outside format 2, a missing theme.json, a cut or oversize file', () => {
   for (const f of ['CON', 'nul', '', 'a.b', 'a/b', '..', 'x'.repeat(32), null]) assert.throws(() => planV2Install(f, THEME()), /folder/i, String(f));
   for (const p of ['layout.json', 'emblem.bin', 'screens/A.json', 'art/x.png', 'art/../x.art', 'screens/sub/a.json', 'v2.txt', '../v2.txt', 'readme.txt']) {

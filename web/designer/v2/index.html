@@ -97,6 +97,7 @@
           <label class="mini">Palette <select id="palette"></select></label>
           <label class="mini" id="modewrap" hidden>Mode <select id="mode"></select></label>
           <label class="mini" id="firewrap" hidden>Fire alert <select id="firealert"><option value="off">Off</option><option value="low">LOW</option><option value="med">MED</option><option value="high">HIGH</option></select></label>
+          <button type="button" class="btn small" id="replayalert" hidden title="Play the alert's in, a 2 s hold and its out again">Replay in / out</button>
           <span class="viewtoggle" role="group" aria-label="Show the screen or the navigation map">
             <button type="button" class="btn small" id="viewscreen" aria-pressed="true">Screen</button>
             <button type="button" class="btn small" id="viewmap" aria-pressed="false">Map</button></span></div>
@@ -132,12 +133,14 @@
         <div class="v2host" id="host">
           <canvas id="view" class="v2view" width="480" height="320" aria-label="The selected screen as the device draws it"></canvas>
           <div class="v2overlay" id="overlay"></div>
+          <div class="wordshost" id="wordshost" hidden><div class="v2overlay" aria-label="The alert block's lines: drag one to move it, its handles to resize it"></div></div>
         </div>
         <div class="trystrip" id="trystrip" hidden role="status">
           <span class="trywhere">Screen <b id="tryscreen"></b></span>
           <button type="button" class="btn small" id="tryback">Back</button>
           <button type="button" class="btn small" id="tryrestart">Restart</button>
           <label class="mini" id="tryfirewrap">Fire alert <select id="tryfire"><option value="off">Off</option><option value="low">LOW</option><option value="med">MED</option><option value="high">HIGH</option></select></label>
+          <button type="button" class="btn small" id="tryreplay" hidden title="Fire the alert again: its in, a 2 s hold and its out">Replay in / out</button>
           <span class="trypal">Palette <span id="trypal"></span></span>
           <span class="trynote" id="trynote"></span>
         </div>
@@ -184,6 +187,29 @@
         </div>
         <div class="tabpanel" id="tp-props" role="tabpanel" aria-labelledby="tab-props">
           <div class="panel" id="panel" aria-label="Properties of the selected block"></div>
+          <section class="alertcard" id="alertcard" hidden aria-label="The alert block's source, video and words">
+            <h4 class="assethead">What the alert plays</h4>
+            <div class="row" role="radiogroup" aria-label="What the alert block plays">
+              <label class="mini"><input type="radio" name="alertsrc" value="rite"> Built-in rite</label>
+              <label class="mini"><input type="radio" name="alertsrc" value="picture"> Picture</label>
+              <label class="mini"><input type="radio" name="alertsrc" value="video"> Video</label>
+            </div>
+            <div id="vidform" hidden>
+              <div class="row assetform">
+                <label class="mini">GIF or video <input type="file" id="vidfile" accept=".gif,image/gif,video/*"></label>
+                <label class="mini">Name <input type="text" id="vidname" maxlength="19" size="14" placeholder="a-z 0-9 _ -"></label>
+                <button type="button" class="btn small go" id="vidadd">Convert and use</button>
+              </div>
+              <p id="vidnote" class="msg tiny"></p>
+            </div>
+            <div id="wordsbox" hidden>
+              <h4 class="assethead">Words</h4>
+              <label class="mini"><input type="checkbox" id="wordson"> Place each line myself (else the built-in layout)</label>
+              <button type="button" class="btn small" id="wordsedit" aria-pressed="false">Move the lines on the stage</button>
+              <table class="wordlines" id="wordlines" aria-label="Each alert line's font and plate"></table>
+            </div>
+            <p id="alertmsg" class="msg" role="status"></p>
+          </section>
         </div>
         <div class="tabpanel" id="tp-assets" role="tabpanel" aria-labelledby="tab-assets" hidden>
     <div class="assets">
