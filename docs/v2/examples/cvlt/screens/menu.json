@@ -1,0 +1,33 @@
+{
+  "engine": "menu",
+  "bg": "void",
+  "blocks": [
+    {"type": "button", "rect": [8, 52, 150, 105], "bg": "panel", "edge": "edge", "on_tap": "go:echoes"},
+    {"type": "text", "rect": [8, 52, 151, 105], "text": "ECHOES", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.brand"},
+    {"type": "text", "rect": [8, 52, 151, 105], "text": "PROBES", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.plain"},
+    {"type": "text", "rect": [8, 52, 151, 105], "text": "REQUESTED NETWORKS", "text_y": 61, "ink": "dim"},
+    {"type": "button", "rect": [164, 52, 151, 105], "bg": "panel", "edge": "edge", "on_tap": "go:mesh"},
+    {"type": "text", "rect": [164, 52, 151, 105], "text": "NODES", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.brand"},
+    {"type": "text", "rect": [164, 52, 151, 105], "text": "NODES", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.plain"},
+    {"type": "text", "rect": [164, 52, 151, 105], "text": "NODES + DIAGNOSTICS", "text_y": 61, "ink": "dim"},
+    {"type": "button", "rect": [321, 52, 151, 105], "bg": "panel", "edge": "edge", "on_tap": "go:omens"},
+    {"type": "text", "rect": [321, 52, 151, 105], "text": "OMENS", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.brand"},
+    {"type": "text", "rect": [321, 52, 151, 105], "text": "ALERTS", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.plain"},
+    {"type": "text", "rect": [321, 52, 151, 105], "text": "SIGNATURE MATCHES", "text_y": 61, "ink": "dim"},
+    {"type": "button", "rect": [8, 163, 150, 105], "bg": "panel", "edge": "edge", "on_tap": "go:files"},
+    {"type": "text", "rect": [8, 163, 151, 105], "text": "FILES", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.brand"},
+    {"type": "text", "rect": [8, 163, 151, 105], "text": "FILES", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.plain"},
+    {"type": "text", "rect": [8, 163, 151, 105], "text": "RECORDINGS", "text_y": 61, "ink": "dim"},
+    {"type": "button", "rect": [164, 163, 151, 105], "bg": "panel", "edge": "edge", "on_tap": "go:attune"},
+    {"type": "text", "rect": [164, 163, 151, 105], "text": "ATTUNE", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.brand"},
+    {"type": "text", "rect": [164, 163, 151, 105], "text": "SETTINGS", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.plain"},
+    {"type": "text", "rect": [164, 163, 151, 105], "text": "RADIO + CAPTURE", "text_y": 61, "ink": "dim"},
+    {"type": "button", "rect": [321, 163, 151, 105], "bg": "panel", "edge": "edge", "on_tap": "go:aspect"},
+    {"type": "text", "rect": [321, 163, 151, 105], "text": "ASPECT", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.brand"},
+    {"type": "text", "rect": [321, 163, 151, 105], "text": "DISPLAY", "fit": 2, "text_y": 37, "ink": "text", "when": "labels.plain"},
+    {"type": "text", "rect": [321, 163, 151, 105], "text": "THEMES + LABELS", "text_y": 61, "ink": "dim"},
+    {"include": "bars"},
+    {"type": "button", "rect": [152, 0, 164, 44], "label": "THEMES", "fit": 2, "bg": "panel", "ink": "text", "selected": {"ink": "bright"}, "underline": {"y": 36, "ink": "witchHi", "when": "selected"}, "on_tap": "go:themes"},
+    {"type": "group", "rect": [152, 42, 164, 2], "bg": "witch"}
+  ]
+}

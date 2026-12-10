@@ -1,0 +1,9 @@
+{
+  "format": 2,
+  "board": "waveshare35",
+  "name": "CVLT OF BAPH0MAU5",
+  "author": "Em3ritus",
+  "start": "scan",
+  "sets": ["bars"],
+  "screens": ["scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files", "themes"]
+}

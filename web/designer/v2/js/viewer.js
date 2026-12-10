@@ -959,6 +959,20 @@ async function boot() {
   $('builtin').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../builtin/', import.meta.url).href); if (current()) show(m, []); }));
   $('blank').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../blank/', import.meta.url).href); if (current()) show(m, []); }));
   $('example').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../example/', import.meta.url).href); if (current()) show(m, []); }));
+  // A gallery theme (docs/v2/examples/<folder>, copied to v2/gallery/) opens under the palette it was made for; the picker
+  // goes back to "pick..." so the same theme can be opened again.
+  $('gallery').addEventListener('change', () => {
+    const o = $('gallery').selectedOptions[0], folder = $('gallery').value;
+    $('gallery').value = '';
+    if (!folder) return;
+    guard(async (current) => {
+      const m = await fetchBuiltin(new URL(`../gallery/${folder}/`, import.meta.url).href);
+      if (!current()) return;
+      const pal = $('palette');
+      if ([...pal.options].some((x) => x.value === o.dataset.palette)) pal.value = o.dataset.palette;
+      show(m, []);
+    });
+  });
   $('folder').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; guard((c) => fromFolder(l, c)); });
   $('zip').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) guard((c) => fromZip(f, c)); });
   wireScreens(); wireSets(); wireAlertCard();

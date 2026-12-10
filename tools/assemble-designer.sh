@@ -33,4 +33,6 @@ mkdir -p "$OUT/v2"
 cp -r ui/v2/builtin "$OUT/v2/builtin"
 cp -r docs/v2/examples/blank "$OUT/v2/blank"
 cp -r docs/v2/examples/blocks-demo "$OUT/v2/example"
+mkdir -p "$OUT/v2/gallery"
+for g in slick cvlt cosmic-muffin; do cp -r "docs/v2/examples/$g" "$OUT/v2/gallery/$g"; done
 echo ">> designer assembled in $OUT/"

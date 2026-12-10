@@ -1,0 +1,21 @@
+{
+  "engine": "scan",
+  "bg": "void",
+  "blocks": [
+    {"type": "radar", "rect": [16, 56, 209, 209], "when": "!scan.alert"},
+    {"type": "group", "rect": [16, 56, 209, 44], "on_tap": "open:threat", "when": "!scan.alert"},
+    {"type": "badge", "rect": [240, 52, 62, 62], "when": "!scan.alert"},
+    {"type": "channel", "rect": [364, 56, 100, 24], "when": "!scan.alert"},
+    {"type": "text", "rect": [310, 92, 154, 8], "text": "PASSIVE  RX ONLY", "ink": "dim", "align": "right", "when": "!scan.alert"},
+    {"type": "group", "rect": [236, 120, 228, 56], "when": "!scan.alert.high", "blocks": [
+      {"type": "count", "rect": [0, 0, 72, 56], "source": "wifi.count", "on_tap": "filter:wifi"},
+      {"type": "count", "rect": [78, 0, 72, 56], "source": "wifi5.count", "label": "5G", "on_tap": "filter:wifi5"},
+      {"type": "count", "rect": [156, 0, 72, 56], "source": "ble.count", "on_tap": "filter:ble"}
+    ]},
+    {"type": "spectrum", "rect": [236, 188, 228, 78], "when": "!scan.alert"},
+    {"type": "alert", "rect": [16, 56, 209, 209], "when": "scan.alert.low"},
+    {"type": "alert", "rect": [16, 56, 209, 209], "when": "scan.alert.med"},
+    {"include": "bars"},
+    {"type": "alert", "rect": [0, 0, 480, 320], "when": "scan.alert.high"}
+  ]
+}

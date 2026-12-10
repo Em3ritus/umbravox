@@ -1,0 +1,44 @@
+{
+  "engine": "aspect",
+  "bg": "void",
+  "blocks": [
+    {"type": "button", "rect": [0, 44, 160, 44], "label": "DISPLAY", "bg": "panel", "ink": "dim", "selected": {"ink": "bright"}, "text_x": 60, "text_y": 17, "underline": {"y": 40, "x": 10, "w": 140, "ink": "witchHi", "when": "selected"}, "on_tap": "display:tab=0", "when": "aspect.cards"},
+    {"type": "button", "rect": [160, 44, 160, 44], "label": "TOUCH", "bg": "panel", "ink": "dim", "selected": {"ink": "bright"}, "text_x": 66, "text_y": 17, "underline": {"y": 40, "x": 10, "w": 140, "ink": "witchHi", "when": "selected"}, "on_tap": "display:tab=1", "when": "aspect.cards"},
+    {"type": "button", "rect": [320, 44, 160, 44], "label": "APPEARANCE", "bg": "panel", "ink": "dim", "selected": {"ink": "bright"}, "text_x": 51, "text_y": 17, "underline": {"y": 40, "x": 10, "w": 140, "ink": "witchHi", "when": "selected"}, "on_tap": "display:tab=2", "when": "aspect.cards"},
+    {"type": "text", "rect": [8, 94, 229, 84], "text": " ", "bg": "panel", "edge": "edge", "when": "aspect.cards"},
+    {"type": "value", "rect": [16, 101, 213, 8], "source": "aspect.card0.title", "text_x": 0, "text_y": 0, "ink": "dim", "when": "aspect.cards"},
+    {"type": "value", "rect": [12, 124, 221, 14], "source": "aspect.card0.value", "fit": 2, "text_x": 4, "text_y": 0, "ink": "bright", "tones": {"off": "dim"}, "when": "aspect.cards"},
+    {"type": "group", "rect": [16, 175, 213, 1], "bg": "witchHi", "when": "aspect.card0.enabled"},
+    {"type": "group", "rect": [8, 94, 229, 84], "on_tap": "display:card=0", "when": "aspect.card0.tap"},
+    {"type": "text", "rect": [243, 94, 229, 84], "text": " ", "bg": "panel", "edge": "edge", "when": "aspect.cards"},
+    {"type": "value", "rect": [251, 101, 213, 8], "source": "aspect.card1.title", "text_x": 0, "text_y": 0, "ink": "dim", "when": "aspect.cards"},
+    {"type": "value", "rect": [247, 124, 221, 14], "source": "aspect.card1.value", "fit": 2, "text_x": 4, "text_y": 0, "ink": "bright", "tones": {"off": "dim"}, "when": "aspect.cards"},
+    {"type": "group", "rect": [251, 175, 213, 1], "bg": "witchHi", "when": "aspect.card1.enabled"},
+    {"type": "group", "rect": [243, 94, 229, 84], "on_tap": "display:card=1", "when": "aspect.card1.tap"},
+    {"type": "text", "rect": [8, 184, 229, 84], "text": " ", "bg": "panel", "edge": "edge", "when": "aspect.cards"},
+    {"type": "value", "rect": [16, 191, 213, 8], "source": "aspect.card2.title", "text_x": 0, "text_y": 0, "ink": "dim", "when": "aspect.cards"},
+    {"type": "value", "rect": [12, 214, 221, 14], "source": "aspect.card2.value", "fit": 2, "text_x": 4, "text_y": 0, "ink": "bright", "tones": {"off": "dim"}, "when": "aspect.cards"},
+    {"type": "group", "rect": [16, 265, 213, 1], "bg": "witchHi", "when": "aspect.card2.enabled"},
+    {"type": "group", "rect": [8, 184, 229, 84], "on_tap": "display:card=2", "when": "aspect.card2.tap"},
+    {"type": "text", "rect": [243, 184, 229, 84], "text": " ", "bg": "panel", "edge": "edge", "when": "aspect.cards"},
+    {"type": "value", "rect": [251, 191, 213, 8], "source": "aspect.card3.title", "text_x": 0, "text_y": 0, "ink": "dim", "when": "aspect.cards"},
+    {"type": "value", "rect": [247, 214, 221, 14], "source": "aspect.card3.value", "fit": 2, "text_x": 4, "text_y": 0, "ink": "bright", "tones": {"off": "dim"}, "when": "aspect.cards"},
+    {"type": "group", "rect": [251, 265, 213, 1], "bg": "witchHi", "when": "aspect.card3.enabled"},
+    {"type": "group", "rect": [243, 184, 229, 84], "on_tap": "display:card=3", "when": "aspect.card3.tap"},
+    {"type": "value", "rect": [8, 53, 465, 8], "source": "aspect.editor.title", "align": "center", "text_y": 0, "ink": "bright", "when": "!aspect.cards"},
+    {"type": "value", "rect": [8, 86, 465, 21], "source": "aspect.editor.value", "fit": 3, "align": "center", "text_y": 0, "ink": "bright", "when": "aspect.editor"},
+    {"type": "value", "rect": [8, 118, 465, 8], "source": "aspect.editor.note", "align": "center", "text_y": 0, "ink": "dim", "tones": {"warn": "amber"}, "when": "aspect.editor"},
+    {"type": "group", "rect": [8, 224, 64, 44], "on_tap": "display:minus", "when": "aspect.editor", "blocks": [
+      {"type": "text", "rect": [0, 1, 64, 42], "text": "-", "bg": "mix:panel,void,1/3", "edge": "edgeLit", "scale": 2, "text_x": 27, "text_y": 16, "ink": "witchHi"}
+    ]},
+    {"type": "group", "rect": [80, 224, 64, 44], "on_tap": "display:plus", "when": "aspect.editor", "blocks": [
+      {"type": "text", "rect": [0, 1, 64, 42], "text": "+", "bg": "mix:panel,void,1/3", "edge": "edgeLit", "scale": 2, "text_x": 27, "text_y": 16, "ink": "witchHi"}
+    ]},
+    {"type": "touchpad", "rect": [8, 80, 464, 140], "when": "aspect.pad"},
+    {"type": "value", "rect": [8, 67, 465, 8], "source": "aspect.pad.status", "align": "center", "text_y": 0, "ink": "text", "when": "aspect.pad"},
+    {"type": "text", "rect": [152, 224, 88, 44], "text": " ", "edge": "edgeLit", "on_tap": "display:default", "when": "!aspect.cards"},
+    {"type": "value", "rect": [152, 241, 89, 8], "source": "aspect.editor.default", "align": "center", "text_y": 0, "ink": "text", "when": "!aspect.cards"},
+    {"type": "button", "rect": [408, 224, 64, 44], "label": "DONE", "edge": "edgeLit", "ink": "bright", "text_x": 21, "text_y": 17, "on_tap": "display:done", "when": "!aspect.cards"},
+    {"include": "bars"}
+  ]
+}

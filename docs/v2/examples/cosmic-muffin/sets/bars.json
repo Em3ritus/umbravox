@@ -1,0 +1,20 @@
+{
+  "blocks": [
+    {"type": "group", "rect": [0, 0, 480, 44], "bg": "panel"},
+    {"type": "group", "rect": [0, 42, 480, 2], "bg": "magenta"},
+    {"type": "group", "rect": [0, 276, 480, 44], "bg": "panel"},
+    {"type": "group", "rect": [0, 274, 480, 2], "bg": "ice"},
+    {"type": "button", "rect": [0, 0, 45, 44], "icon": "menu", "label": "MENU", "text_y": 28, "ink": "text", "selected": {"ink": "bright"}, "underline": {"y": 39, "x": 10, "w": 24, "ink": "witchHi", "when": "selected"}, "on_tap": "menu"},
+    {"type": "value", "rect": [316, 0, 164, 44], "source": "theme.title", "show": "title"},
+    {"type": "group", "rect": [152, 0, 56, 44], "on_tap": "open:gps", "blocks": [{"type": "text", "rect": [1, 10, 55, 8], "text": "GPS", "ink": "dim", "text_y": 0}, {"type": "value", "rect": [1, 26, 55, 8], "source": "gps.fix", "text_y": 0}]},
+    {"type": "group", "rect": [208, 0, 48, 44], "on_tap": "go:mesh", "blocks": [{"type": "text", "rect": [1, 10, 47, 8], "text": "NODES", "ink": "dim", "text_y": 0}, {"type": "value", "rect": [1, 26, 47, 8], "source": "mesh.nodes", "ink": "text", "text_y": 0}]},
+    {"type": "group", "rect": [256, 0, 60, 44], "on_tap": "set:bridge=toggle", "on_hold": "open:bridge", "blocks": [{"type": "value", "rect": [1, 10, 59, 29], "source": "bridge.state", "template": "BRIDGE", "text_y": 0, "tones": {"on": "bright", "off": "dim"}, "underline": {"y": 27, "x": 12, "w": 35, "ink": "witchHi", "when": "on"}}, {"type": "value", "rect": [1, 26, 59, 8], "source": "bridge.state", "text_y": 0, "tones": {"on": "bright", "off": "dim"}}]},
+    {"type": "value", "rect": [45, 0, 48, 44], "source": "sd.state", "show": "sd"},
+    {"type": "value", "rect": [93, 0, 56, 44], "source": "power.battery", "show": "battery", "on_tap": "open:power"},
+    {"type": "button", "rect": [0, 276, 96, 44], "label": "SCAN", "fit": 2, "ink": "text", "selected": {"ink": "bright", "bg": "mix:panel,magenta,1/4"}, "underline": {"y": 37, "x": 8, "w": 80, "ink": "magenta", "when": "selected"}, "on_tap": "go:scan"},
+    {"type": "button", "rect": [96, 276, 96, 44], "label": "DOMAIN", "fit": 2, "ink": "text", "selected": {"ink": "bright", "bg": "mix:panel,magenta,1/4"}, "underline": {"y": 37, "x": 8, "w": 80, "ink": "magenta", "when": "selected"}, "on_tap": "go:domain"},
+    {"type": "button", "rect": [192, 276, 96, 44], "label": "CODEX", "fit": 2, "ink": "text", "selected": {"ink": "bright", "bg": "mix:panel,magenta,1/4"}, "underline": {"y": 37, "x": 8, "w": 80, "ink": "magenta", "when": "selected"}, "on_tap": "go:codex"},
+    {"type": "value", "rect": [288, 276, 96, 44], "source": "poi.state", "show": "poi", "on_tap": "mark_poi"},
+    {"type": "value", "rect": [384, 276, 96, 44], "source": "rec.state", "show": "rec", "on_tap": "record.toggle"}
+  ]
+}

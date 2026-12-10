@@ -1,0 +1,33 @@
+{
+  "engine": "omens",
+  "bg": "void",
+  "blocks": [
+    {"type": "text", "rect": [8, 54, 200, 14], "text": "OMENS", "scale": 2, "align": "left", "text_y": 0, "ink": "bright", "when": "!omens.detail"},
+    {"type": "value", "rect": [8, 56, 464, 8], "source": "omens.level", "align": "right", "text_y": 0, "ink": "dim", "tones": {"warn": "amber"}, "when": "!omens.detail"},
+    {"type": "text", "rect": [12, 74, 120, 8], "text": "MATCH / SOURCE", "align": "left", "text_y": 0, "ink": "edgeLit", "when": "!omens.detail"},
+    {"type": "text", "rect": [8, 74, 464, 8], "text": "AGE", "align": "right", "text_y": 0, "ink": "edgeLit", "when": "!omens.detail"},
+    {"type": "list", "rect": [8, 84, 464, 140], "source": "omens.rows", "row_h": 44, "bg": "mix:void,panel,1/3", "ink": "dim", "empty_y": 64, "empty_y2": 74, "ink2": "edgeLit", "on_tap": "open",
+     "rows": [
+       {"kind": "box", "rect": [4, 2, 456, 1], "ink": "mix:panel,edge,1/2", "skip_first": true},
+       {"kind": "box", "rect": [2, 3, 2, 40], "ink": "conf"},
+       {"kind": "text", "rect": [7, 3, 300, 7], "field": "omen", "ink": "conf"},
+       {"kind": "text", "rect": [7, 18, 300, 7], "field": "source", "ink": "text"},
+       {"kind": "text", "rect": [362, 3, 100, 7], "field": "ago", "ink": "dim", "align": "right"},
+       {"kind": "text", "rect": [7, 31, 100, 7], "field": "conf", "ink": "conf"}
+     ], "when": "!omens.detail"},
+    {"type": "button", "rect": [8, 224, 44, 44], "label": "<", "scale": 2, "text_y": 15, "edge": "edge", "ink": "text", "on_tap": "page:prev", "when": "!omens.detail"},
+    {"type": "button", "rect": [428, 224, 44, 44], "label": ">", "scale": 2, "text_y": 15, "edge": "edge", "ink": "text", "on_tap": "page:next", "when": "!omens.detail"},
+    {"type": "button", "rect": [56, 224, 368, 44], "edge": "edge", "on_tap": "alert.test", "when": "!omens.detail"},
+    {"type": "text", "rect": [57, 230, 367, 8], "text": "TEST ALERT", "align": "center", "text_y": 0, "ink": "bright", "when": "!omens.detail"},
+    {"type": "text", "rect": [57, 247, 367, 8], "text": "SIMULATED / NO RF", "align": "center", "text_y": 0, "ink": "dim", "when": "!omens.detail"},
+
+    {"type": "text", "rect": [8, 54, 300, 14], "text": "OMEN DETAIL", "scale": 2, "align": "left", "text_y": 0, "ink": "bright", "when": "omens.detail"},
+    {"type": "para", "rect": [8, 76, 464, 148], "source": "omens.detail", "text_x": 4, "line_h": 18, "lines": 8, "scale": 2, "ink": "text", "when": "omens.detail"},
+    {"type": "button", "rect": [8, 224, 44, 44], "label": "<", "scale": 2, "text_y": 15, "ink": "text", "on_tap": "page:prev", "when": "omens.detail"},
+    {"type": "button", "rect": [428, 224, 44, 44], "label": ">", "scale": 2, "text_y": 15, "ink": "text", "on_tap": "page:next", "when": "omens.detail"},
+    {"type": "button", "rect": [56, 224, 368, 44], "on_tap": "alert.close", "when": "omens.detail"},
+    {"type": "text", "rect": [57, 229, 367, 8], "text": "BACK TO OMENS", "align": "center", "text_y": 0, "ink": "bright", "when": "omens.detail"},
+    {"type": "value", "rect": [57, 248, 367, 8], "source": "omens.detail_page", "align": "center", "text_y": 0, "ink": "dim", "when": "omens.detail"},
+    {"include": "bars"}
+  ]
+}

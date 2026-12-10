@@ -1,0 +1,9 @@
+{
+  "format": 2,
+  "board": "waveshare35",
+  "name": "COSMIC MUFFIN",
+  "author": "Em3ritus",
+  "start": "scan",
+  "sets": ["bars"],
+  "screens": ["scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files", "themes"]
+}
