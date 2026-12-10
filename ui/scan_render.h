@@ -13,6 +13,7 @@
 #include "model.h"
 #include "poi_state.h"
 #include "ring_gen.h"
+#include "hepta_geometry.h"
 #include "crew_art.h"
 #include "layout_engine.h"
 #include "palette.h"
@@ -324,10 +325,24 @@ inline void disc(S& s, int cx, int cy, int r, uint16_t c) {
 inline void frame(S& s, int x, int y, int w, int h, uint16_t c) {
     box(s,x,y,w,1,c); box(s,x,y+h-1,w,1,c); box(s,x,y,1,h,c); box(s,x+w-1,y,1,h,c);
 }
+// The ring and star points come from fixed-point tables (hepta_geometry.h) that give the double formula's very pixels:
+// the C5 has no FPU, and 158 emulated cos/sin calls per strip cost a built-in theme's alert ~75 ms a frame.
+// A radius past the tables (none on a 480 px panel) keeps the double formula.
 inline void heptaInto(S& s, int cx, int cy, int r, uint16_t ring, uint16_t star) {
-    for (int a=0;a<360;a+=5){ double t=a*3.14159265/180.0; pt(s, cx+(int)(r*std::cos(t)), cy+(int)(r*std::sin(t)), ring); }
+    const bool tab = r >= -heptageom::R_MAX && r <= heptageom::R_MAX;
+    for (int k=0;k<heptageom::RING_N;k++){
+        int dx, dy;
+        if (tab) heptageom::ring(k, r, dx, dy);
+        else { const double t=(k*5)*3.14159265/180.0; dx=(int)(r*std::cos(t)); dy=(int)(r*std::sin(t)); }
+        pt(s, cx+dx, cy+dy, ring);
+    }
     int vx[7], vy[7];
-    for (int i=0;i<7;i++){ double t=(-90.0+i*360.0/7)*3.14159265/180.0; vx[i]=cx+(int)(r*std::cos(t)); vy[i]=cy+(int)(r*std::sin(t)); }
+    for (int i=0;i<7;i++){
+        int dx, dy;
+        if (tab) heptageom::vertex(i, r, dx, dy);
+        else { const double t=(-90.0+i*360.0/7)*3.14159265/180.0; dx=(int)(r*std::cos(t)); dy=(int)(r*std::sin(t)); }
+        vx[i]=cx+dx; vy[i]=cy+dy;
+    }
     int k=0; for (int n=0;n<7;n++){ int nk=(k+3)%7; line(s,vx[k],vy[k],vx[nk],vy[nk],star); k=nk; }
 }
 // Procedural badge: no bitmap or heap allocation.
