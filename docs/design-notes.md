@@ -833,6 +833,15 @@ The meter charges a video block's video instead of its rite and warns when a tra
 cap (`v2lim::MAX_VIDEO_TOTAL`, 2097152) and the meter's transition figures (`kFxCost`) are host-derived and provisional,
 pending a board measurement.
 
+How to measure the video cap on the board. The radar clip (`MAX_CLIP`, 780312 bytes) and the alert sound (`MAX_SOUND`, 576020
+bytes) are allocated when a pack that uses them is selected (`device/themeload.cpp`), not at boot: together 1356332 bytes, 1.29 MiB,
+more than the 1 MiB margin. So a boot-time free-PSRAM reading overstates what is free. Either (a) run a session with a pack whose
+`radar.vid` and `alert.snd` are both selected and a full alert-video theme loaded, play both, and read the lowest free PSRAM seen
+(`heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM)`), or (b) take the boot free PSRAM and subtract `MAX_CLIP + MAX_SOUND`. Then
+subtract the 1 MiB margin and round down to a multiple of 64 KiB: that is `v2lim::MAX_VIDEO_TOTAL`. Change it in `ui/v2/limits.h`
+and in `web/designer/js/limits.json` and `tools/sdput.py` (the designer's limits test and a `static_assert` in `device/sdcmd.h`
+fail until they agree), then update the message in `putPolicy`.
+
 ## Speed meter (plan 5c)
 
 The engine builds draw SCAN in bounded 16-row slices and only what changed: the engine's dirty regions on wide
