@@ -350,3 +350,91 @@ test('alert_meter: per level, worst of them, null where it does not apply', () =
   assert.equal(v2.alertMeter(menu, 0), null, 'not a Scan screen');
   assert.equal(v2.alertMeter(99, 0), null);
 });
+
+// ---- alerts layer 2, Task 10: the Fire alert timeline (uv2_render_alert, uv2_alert_timing, uv2_try_dismiss) and the line minimum ----
+import { buildVideo, PAL_BYTES } from '../js/radarvideo.js';
+const SENTINEL = 0x3A1C;                             // RGB565 a palette and the sample scene never use: the video's every pixel
+// The alert-video example with its HIGH video (240x160, the full-screen block halved) made all SENTINEL by buildVideo.
+function sentinelExample() {
+  const m = new Map(Object.entries(walk(path.join(ROOT, 'docs/v2/examples/alert-video'))).map(([p, d]) => [p, { bytes: new Uint8Array(d), size: d.length }]));
+  const pal = new Uint8Array(PAL_BYTES);
+  for (let i = 0; i < 16; i++) { pal[2 * i] = SENTINEL & 255; pal[2 * i + 1] = SENTINEL >> 8; }
+  const frames = Array.from({ length: 6 }, (_, f) => Uint8Array.from({ length: 240 * 160 }, (_, i) => (i + f) & 15));
+  const vid = buildVideo(frames, pal, 240, 160);
+  m.set('video/full.vid', { bytes: vid, size: vid.length });
+  return m;
+}
+const sentinels = (img) => { let n = 0; for (let i = 0; i < img.data.length; i += 4) n += img.data[i] === (((SENTINEL >> 11) & 31) << 3 | ((SENTINEL >> 11) & 31) >> 2) && img.data[i + 1] === (((SENTINEL >> 5) & 63) << 2 | ((SENTINEL >> 5) & 63) >> 4) && img.data[i + 2] === ((SENTINEL & 31) << 3 | (SENTINEL & 31) >> 2); return n; };
+const same = (a, b) => Buffer.compare(Buffer.from(a.data), Buffer.from(b.data)) === 0;
+
+test('render_alert: a video block plays its in from black, its video in the hold, its out after the dismiss', () => {
+  const v2 = createV2(M), info = v2.load(sentinelExample());
+  assert.equal(info.ok, true, info.why);
+  const scan = info.screens.findIndex((s) => s.id === 'scan');
+  const t = v2.alertTiming(scan, 2);
+  assert.deepEqual(t, { inMs: 1500, outMs: 1000 }, 'HIGH: bleed in 1500, gibson out 1000, from the loader');
+  const in0 = v2.renderAlert(scan, 0, 2, 0, -1), hold = v2.renderAlert(scan, 0, 2, t.inMs + 100, -1), calm = v2.renderMode(scan, 0, '');
+  assert.ok(in0 && hold && calm);
+  assert.equal(sentinels(in0), 0, 'the in at ms 0: no video pixel yet');
+  assert.equal(sentinels(calm), 0, 'the sentinel colour is not in the calm screen');
+  const h = sentinels(hold);
+  assert.ok(h > 480 * 320 / 2, `the hold at in_ms + 100 shows the video (${h} px)`);
+  const outAt = t.inMs + 2000;
+  const mid = v2.renderAlert(scan, 0, 2, outAt + t.outMs / 2, outAt), still = v2.renderAlert(scan, 0, 2, outAt + t.outMs / 2, -1);
+  assert.equal(same(mid, still), false, 'dismissed at outAt, the frame is the out, not the hold');
+  assert.ok(sentinels(mid) < sentinels(still), 'the out hides part of the video');
+  const after = v2.renderAlert(scan, 0, 2, outAt + t.outMs + 50, outAt);
+  assert.equal(sentinels(after), 0, 'after the out the video is gone');
+  assert.equal(same(after, v2.renderMode(scan, 0, '')), true, 'after the out: the screen without the alert');
+  assert.equal(v2.renderAlert(scan, 0, 3, 0, -1), null, 'a bad level');
+  assert.equal(v2.renderAlert(99, 0, 2, 0, -1), null, 'a bad screen');
+});
+
+test('alert_timing: the shown video block\'s lengths per level (cut is 0); null with no video block', () => {
+  const v2 = createV2(M);
+  let info = v2.load(sentinelExample());
+  const scan = info.screens.findIndex((s) => s.id === 'scan'), menu = info.screens.findIndex((s) => s.id === 'menu');
+  assert.deepEqual(v2.alertTiming(scan, 0), { inMs: 0, outMs: 0 }, 'LOW: a video, cut in and out');
+  assert.deepEqual(v2.alertTiming(scan, 1), { inMs: 1200, outMs: 800 });
+  assert.equal(v2.alertTiming(menu, 2), null);
+  info = v2.load(builtinFiles());
+  assert.equal(v2.alertTiming(info.screens.findIndex((s) => s.id === 'scan'), 2), null, 'the built-in: rites, nothing to time');
+});
+
+test('line_min: the loader\'s minimum for a placed line (the refusal names the same size)', () => {
+  const v2 = createV2(M), m = sentinelExample();
+  const scanP = 'screens/scan.json', scan = JSON.parse(new TextDecoder().decode(m.get(scanP).bytes));
+  const hi = scan.blocks.find((b) => b.type === 'alert' && b.when === 'scan.alert.high');
+  hi.words = { eye: { rect: [224, 20, 32, 32] }, name: { rect: [40, 200, 10, 10] }, why: { rect: [40, 240, 400, 16] }, device: { rect: [40, 286, 400, 14] }, conf: { rect: [40, 262, 400, 20] } };
+  const b = new TextEncoder().encode(JSON.stringify(scan));
+  m.set(scanP, { bytes: b, size: b.length });
+  const r = v2.load(m);
+  assert.equal(r.ok, false);
+  const want = /words name too small \(min (\d+)x(\d+)\)/.exec(r.why);
+  assert.ok(want, r.why);
+  assert.deepEqual(v2.lineMin('name', -1), { w: +want[1], h: +want[2] });
+  for (const l of ['eye', 'name', 'why', 'device', 'conf']) { const x = v2.lineMin(l, -1); assert.ok(x.w > 0 && x.h > 0, l); }
+  assert.equal(v2.lineMin('nope', -1), null);
+  assert.equal(v2.lineMin('name', 0), null, 'no font 0 loaded');
+});
+
+test('try_dismiss: the fired alert goes as a tap takes it, the out plays, then the calm screen', () => {
+  const v2 = createV2(M), info = v2.load(sentinelExample());
+  const scan = info.screens.findIndex((s) => s.id === 'scan'), t = v2.tryit;
+  assert.equal(t.begin(0), true);
+  assert.equal(t.screen(), scan);
+  assert.equal(t.dismiss(900), 'none', 'no alert up: nothing');
+  t.step(1000, false, -1, -1);
+  const calm = t.frame();
+  assert.equal(t.alert(2, 1000), true);
+  for (let ms = 40; ms <= 3500; ms += 40) t.step(1000 + ms, false, -1, -1);
+  assert.equal(t.alertOn(), true);
+  t.dismiss(4500);
+  assert.equal(t.alertOn(), false);
+  t.step(5000, false, -1, -1);
+  assert.notDeepEqual(t.frame(), calm, 'mid out: not the calm screen');
+  t.step(5600, false, -1, -1);
+  assert.deepEqual(t.frame(), calm, 'after the out: the calm screen');
+  t.end();
+  assert.equal(t.dismiss(6000), 'none', 'no try runs');
+});

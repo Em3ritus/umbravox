@@ -3,6 +3,7 @@
 import { ROLES } from '../../js/palette.js';
 const W = 480, H = 320;
 const STATUS = ['green', 'amber', 'red'];
+export const ALERT_LINES = ['eye', 'name', 'why', 'device', 'conf'];   // a placed alert line's names, in the loader's order (v2theme::AW_*)
 
 // One row of the problem list: `<file> · item <n> · <key>: <reason>`, each part only when set.
 export function problemLine(p) {
@@ -64,6 +65,24 @@ export function createV2(M) {
     if (M._uv2_alert_meter(i, palette) !== 1) return null;
     const [low, med, high, worst, budgetAvg] = [0, 1, 2, 3, 4].map((k) => M._uv2_alert_value(k));
     return { low, med, high, worst, budgetAvg };
+  }
+
+  // 2.0 alerts, layer 2: the static preview's Fire alert (bridge uv2_render_alert, v2view::drawAlert): screen i with the sample's
+  // alert at `level` (0 LOW, 1 MED, 2 HIGH) at alert age `ms` on the runner's timeline; outAt >= 0: dismissed then, so later ms
+  // draw the out (then the screen without the alert). null on bad arguments.
+  function renderAlert(i, palette, level, ms, outAt) { return pixels(M._uv2_render_alert(i, palette, level | 0, Math.max(0, Math.round(ms)) >>> 0, outAt < 0 ? -1 : Math.round(outAt) | 0)); }
+  // The video alert block screen i shows at `level`: {inMs, outMs} as the runner plays them (cut: 0); null when none shows there.
+  function alertTiming(i, level) {
+    if (M._uv2_alert_timing(i, level | 0) !== 1) return null;
+    return { inMs: M._uv2_alert_timing_value(0), outMs: M._uv2_alert_timing_value(1) };
+  }
+  // The smallest rect of a placed alert line (the loader's scanr::alertLineMin): line 'eye' | 'name' | 'why' | 'device' | 'conf',
+  // font: its index in theme.json's fonts (-1: the 5x7). {w, h}; null for a bad line or a font that is not loaded.
+  function lineMin(line, font = -1) {
+    const i = ALERT_LINES.indexOf(line);
+    if (i < 0) return null;
+    const v = M._uv2_alert_line_min(i, font | 0);
+    return v < 0 ? null : { w: v & 0xFFFF, h: v >>> 16 };
   }
 
   function palettes() {
@@ -142,7 +161,9 @@ export function createV2(M) {
     alert: (level, now) => M._uv2_try_alert(level | 0, now >>> 0) === 1,
     // True while a fired alert is up (a tap on it takes it down, as the board dismisses it).
     alertOn: () => M._uv2_try_alert_on() === 1,
+    // Take the fired alert down at `now` as a tap on it does, so its out plays (the Fire alert timeline); as step's result.
+    dismiss: (now) => RESULT[M._uv2_try_dismiss(now >>> 0)] ?? 'none',
   };
 
-  return { load, render, tryit, meter, alertMeter, palettes, blocks, roleColours, nav, modes, renderMode, shown, listFields };
+  return { load, render, tryit, meter, alertMeter, palettes, blocks, roleColours, nav, modes, renderMode, shown, listFields, renderAlert, alertTiming, lineMin };
 }

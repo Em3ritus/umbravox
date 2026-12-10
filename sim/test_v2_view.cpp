@@ -9,6 +9,7 @@
 #include "v2_min_fixture.h"
 #include "v2_mode_samples.h"
 #include <cstdlib>
+#include <filesystem>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -48,6 +49,160 @@ static void* aalloc(size_t n) { return malloc(n); }
 static void afree(void* p) { free(p); }
 static Theme T;
 static v2assets::Loaded L;
+
+// ---- alerts layer 2, Task 10: the static preview's Fire alert (v2view::drawAlert) ----
+// The alert-video example (docs/v2/examples/alert-video, read from sim/ as the built-in's JSON is above): its Scan holds a LOW card
+// (cut), a MED card (Gibson in 1200 ms, Bleed out 800 ms) and a full-screen HIGH block (Bleed in 1500 ms, Gibson out 1000 ms).
+static Theme AV;
+static v2assets::Loaded AVL;
+static bool loadAlertVideo() {
+    static Files f;
+    namespace fs = std::filesystem;
+    const fs::path root = "../docs/v2/examples/alert-video";
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_regular_file()) continue;
+        std::string s;
+        if (FILE* fp = fopen(it->path().string().c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, fp)) > 0) s.append(b, n); fclose(fp); }
+        f[fs::relative(it->path(), root).generic_string()] = s;
+    }
+    char why[96] = "";
+    const v2theme::Source src{&readMem, &f, &sizeMem};
+    const bool ok = !f.empty() && v2theme::load(src, AV, scratch, sizeof scratch, why, sizeof why) && v2assets::load(src, AV, AVL, &aalloc, &afree, why, sizeof why);
+    if (!ok) printf("  alert-video: %s\n", why);
+    return ok;
+}
+
+// The reference: the runner presented every `every` ms from the alert's first frame to `ms` (and once more at `ms`), the alert at
+// `level` shown with its age = the time, dismissed at `outAt` (>= 0): a last shown present at outAt, one at outAt with the alert
+// gone (as the board's tap), then on. `fired` false: the same presents with no alert (the never-fired rig). Composed through v2loop (the board's
+// regions into a mirror), as v2view::draw.
+static std::vector<uint16_t> rig(const Theme& t, int screen, int level, uint32_t ms, int32_t outAt, bool fired, const v2draw::Assets* as, uint32_t every = 40) {
+    const v2data::Mode m = level == 0 ? v2data::M_SCAN_ALERT_LOW : level == 1 ? v2data::M_SCAN_ALERT_MED : v2data::M_SCAN_ALERT_HIGH;
+    std::unique_ptr<v2sample::Set> on(new v2sample::Set(v2sample::demo(0))), off(new v2sample::Set(v2sample::demo(0)));
+    v2sample::withMode(*on, m);
+    off->scan.alert.active = false;
+    struct Step { bool active; uint32_t t; };
+    std::vector<Step> steps;
+    const bool gone = outAt >= 0 && (uint32_t)outAt < ms;   // dismissed before ms (at ms == outAt the alert still shows)
+    bool pushed = false;
+    for (uint32_t k = 0; k <= ms; k += every) {
+        if (gone && !pushed && k > (uint32_t)outAt) {   // the last shown frame at outAt (the tap's), then the dismiss
+            if (steps.back().t != (uint32_t)outAt) steps.push_back({fired, (uint32_t)outAt});
+            steps.push_back({false, (uint32_t)outAt}); pushed = true;
+        }
+        steps.push_back({fired && !(gone && k > (uint32_t)outAt), k});
+    }
+    if (gone && !pushed) {
+        if (steps.back().t != (uint32_t)outAt) steps.push_back({fired, (uint32_t)outAt});
+        steps.push_back({false, (uint32_t)outAt});
+    }
+    if (steps.back().t != ms) steps.push_back({fired && !gone, ms});
+    std::unique_ptr<v2run::Runner> r(new v2run::Runner());
+    r->begin(&t, &builtin);
+    r->setAssets(as);
+    r->go(screen);
+    struct Feed {
+        v2run::Runner* r; const std::vector<Step>* st; v2sample::Set* on; v2sample::Set* off; uint32_t t0; size_t i = 0; v2data::Ctx d{}; v2esc::Detector esc;
+        bool present(v2run::Runner&) {
+            if (i >= st->size()) return false;
+            const Step& x = (*st)[i++];
+            v2sample::Set* s = x.active ? on : off;
+            s->scan.alert.age = (uint16_t)x.t;
+            d = v2sample::ctx(*s, C_SCAN);
+            r->present(d, t0 + x.t, false, 0, 0, false, esc, 0);
+            return true;
+        }
+        v2data::Ctx ctx() { return d; }
+    } feed{r.get(), &steps, on.get(), off.get(), on->now};
+    v2loop::Mirror mr;
+    v2loop::run(*r, feed, (int)steps.size() * 4 + 8, 20, &mr);
+    return mr.px;
+}
+static int differ(const std::vector<uint16_t>& a, const std::vector<uint16_t>& b) {
+    int n = 0;
+    for (size_t k = 0; k < a.size(); ++k) n += a[k] != b[k];
+    return n;
+}
+static int differOutside(const std::vector<uint16_t>& a, const std::vector<uint16_t>& b, int x, int y, int w, int h) {
+    int n = 0;
+    for (size_t k = 0; k < a.size(); ++k) {
+        const int px = (int)(k % W), py = (int)(k / W);
+        if (!(px >= x && px < x + w && py >= y && py < y + h)) n += a[k] != b[k];
+    }
+    return n;
+}
+
+// The designer's sample alert (withMode) carries the words a real one does (threat, why, device), so the previews show the
+// alert lines a theme places (Task 10: a words layout with nothing to draw cannot be judged).
+static void sample_alert_words() {
+    printf("sample alert words\n");
+    const v2sample::Set s = v2sample::demo(0);
+    for (v2data::Mode m : {v2data::M_SCAN_ALERT_LOW, v2data::M_SCAN_ALERT_MED, v2data::M_SCAN_ALERT_HIGH}) {
+        v2sample::Set x = s;
+        const bool ok = v2sample::withMode(x, m);
+        const auto& a = x.scan.alert;
+        expect(ok && a.threat != ui::TH_NONE && a.label[0] && a.why[0] && a.name[0],
+               std::string("sample alert ") + std::to_string((int)m) + ": threat, name, why and device are set (" + a.label + "/" + a.why + "/" + a.name + ")");
+    }
+}
+
+static void alert_timeline() {
+    printf("alert timeline (drawAlert)\n");
+    if (!loadAlertVideo()) { expect(false, "alert_timeline: the alert-video example loads"); return; }
+    pal::setTheme(0);
+    const int scr = AV.screenFor(C_SCAN);
+    const std::unique_ptr<v2sample::Set> s(new v2sample::Set(v2sample::demo(0)));
+    std::vector<uint16_t> got((size_t)W * H);
+    auto at = [&](int level, uint32_t ms, int32_t outAt) { std::fill(got.begin(), got.end(), 0xF81F); return v2view::drawAlert(AV, builtin, scr, *s, level, ms, outAt, got.data(), &AVL.view); };
+    // HIGH: Bleed in 1500 ms, held, dismissed at 3500, Gibson out 1000 ms.
+    const uint32_t inMs = 1500, outMs = 1000;
+    const int32_t outAt = (int32_t)inMs + 2000;
+    struct C { uint32_t ms; int32_t out; const char* what; bool alert; };
+    const C cs[] = {{0, -1, "in, first frame", true}, {700, -1, "mid in", true}, {inMs + 100, -1, "hold", true}, {(uint32_t)outAt, outAt, "at the dismiss (still shown)", true},
+                    {(uint32_t)outAt + outMs / 2, outAt, "mid out", true}, {(uint32_t)outAt + outMs + 100, outAt, "after the out", false},
+                    {inMs / 2 + 200, (int32_t)inMs / 2, "out from a half-done in", true}};
+    for (const C& c : cs) {
+        const std::string tag = std::string("drawAlert HIGH ") + c.what + " (ms " + std::to_string(c.ms) + ", outAt " + std::to_string(c.out) + ")";
+        const bool ok = at(2, c.ms, c.out);
+        const std::vector<uint16_t> want = rig(AV, scr, 2, c.ms, c.out, true, &AVL.view), calm = rig(AV, scr, 2, c.ms, c.out, false, &AVL.view);
+        expect(ok && differ(got, want) == 0, tag + ": equals the runner presented every 40 ms (" + std::to_string(differ(got, want)) + " px differ)");
+        if (c.alert) expect(differ(got, calm) > 0, tag + ": differs from the never-fired runner");
+        else if (c.ms > inMs) expect(differ(got, calm) == 0, tag + ": equals the never-fired runner (" + std::to_string(differ(got, calm)) + " px differ)");
+    }
+    for (uint32_t ev : {7u, 13u}) {   // the runner's rhythm does not matter: one source of timing
+        const bool a = at(2, 950, 750) && differ(got, rig(AV, scr, 2, 950, 750, true, &AVL.view, ev)) == 0;
+        const bool b = at(2, 4000, 3500) && differ(got, rig(AV, scr, 2, 4000, 3500, true, &AVL.view, ev)) == 0;
+        expect(a && b, "drawAlert HIGH: the out frames equal a runner presented every " + std::to_string(ev) + " ms too");
+    }
+    at(2, inMs + 100, -1);
+    const std::vector<uint16_t> hold = got;
+    at(2, (uint32_t)outAt + outMs / 2, outAt);
+    expect(differ(got, hold) > 0, "drawAlert HIGH: the mid-out frame is not the hold's");
+    // MED: the card [96,44,288,228], Gibson in 1200, Bleed out 800. The out draws inside the card only.
+    {
+        const int32_t o = 1200 + 2000;
+        const uint32_t ms = (uint32_t)o + 400;
+        const bool ok = at(1, ms, o);
+        const std::vector<uint16_t> want = rig(AV, scr, 1, ms, o, true, &AVL.view), calm = rig(AV, scr, 1, ms, o, false, &AVL.view);
+        expect(ok && got == want, "drawAlert MED mid out: equals the runner presented every 40 ms (" + std::to_string(differ(got, want)) + " px differ)");
+        expect(differ(got, calm) > 0 && differOutside(got, calm, 96, 44, 288, 228) == 0,
+               "drawAlert MED mid out: differs from the never-fired runner inside the card only (" + std::to_string(differOutside(got, calm, 96, 44, 288, 228)) + " outside)");
+        at(1, 1200 + 100, -1);
+        const std::vector<uint16_t> hw = rig(AV, scr, 1, 1200 + 100, -1, true, &AVL.view);
+        expect(got == hw, "drawAlert MED hold: equals the runner (" + std::to_string(differ(got, hw)) + " px differ)");
+    }
+    // LOW: a cut card. No out lingers: just after the dismiss the screen is the never-fired one.
+    {
+        const bool ok = at(0, 2100, 2000);
+        expect(ok && got == rig(AV, scr, 0, 2100, 2000, false, &AVL.view), "drawAlert LOW (cut) after the dismiss: no out, the never-fired frame");
+        at(0, 500, -1);
+        expect(got == rig(AV, scr, 0, 500, -1, true, &AVL.view) && got != rig(AV, scr, 0, 500, -1, false, &AVL.view), "drawAlert LOW shown: the runner's frame, not the calm one");
+    }
+    expect(!v2view::drawAlert(AV, builtin, scr, *s, 3, 0, -1, got.data(), &AVL.view) && !v2view::drawAlert(AV, builtin, -1, *s, 2, 0, -1, got.data(), &AVL.view),
+           "drawAlert: a bad level or screen is false");
+    v2assets::release(AVL, &afree);
+}
 
 int main() {
     if (!v2builtin::load(builtin, scratch, sizeof scratch)) { printf("builtin did not load\n"); return 1; }
@@ -277,6 +432,9 @@ int main() {
             }
         }
     }
+
+    sample_alert_words();
+    alert_timeline();
 
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
