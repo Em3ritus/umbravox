@@ -38,6 +38,9 @@ sim/test_enrollwin
 sim/test_autolog
 sim/test_files
 sim/test_perflog
+sim/test_alert_fx
+sim/bench_alert_fx
+sim/alert_fx_sheet
 sim/test_trig
 ui/sigil.h.tmp
 

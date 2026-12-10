@@ -481,7 +481,7 @@ int main() {
         printf("  video: low %u high %u worst %u (rite worst %u)\n", vid.low, vid.high, vid.worst, rite.worst);
         {
             // (a) the video's 2x draw is charged: more than the same alert blocks with no area; (b) the example's HIGH full-screen
-            // video is inside the normal budget at steady state (transSlow is allowed during its transition).
+            // video is no dearer than the built-in HIGH alert at steady state (transSlow is allowed during its transition).
             std::unique_ptr<Theme> ex(new Theme());
             const bool ok = loadDir("../docs/v2/examples/alert-video", *ex);
             const int es = ok ? screenIdx(*ex, "scan") : -1;
@@ -495,8 +495,8 @@ int main() {
                 printf("  example: low %u med %u high %u trans %u budget avg %u (no art: high %u)\n", e.low, e.med, e.high, e.trans, bud.avg, z.high);
                 expect(e.low > z.low && e.med > z.med && e.high > z.high, "alert_meter_video: a video block costs more than the same block with no alert art");
                 // The meter has no alert gate of its own (the screen budget is for the scan frame, 54584 here, and the built-in's own alerts are
-        // 13x it), so "normal budget" is: no dearer than the built-in's HIGH alert, which the board runs.
-        expect(e.worst <= rite.worst, "alert_meter_video: the example's steady video (HIGH full screen) is inside the normal budget (no dearer than the built-in HIGH alert)");
+                // 13x it), so "normal budget" is: no dearer than the built-in's HIGH alert, which the board runs.
+                expect(e.worst <= rite.worst, "alert_meter_video: the example's steady video (HIGH full screen) is no dearer than the built-in HIGH alert");
                 expect(e.trans > e.worst, "alert_meter_video: its transition frame costs more than its steady frame");
             }
         }
@@ -513,7 +513,7 @@ int main() {
         const v2meter::AlertCost g1 = v2meter::alertEstimate(*gb, builtin, sc, 0), g2 = v2meter::alertEstimate(*gb2, builtin, sc, 0);
         printf("  gibson: trans %u (%.1f fps) steady %u\n", g1.trans, 1e6 / (g1.trans * v2meter::kUnitUs), g1.worst);
         expect(g1.trans > vid.worst && g1.trans == g2.trans, "alert_meter_fx_warn: the figure is the heavier of in and out, above the steady figure");
-        expect(g1.transSlow == (g1.trans * v2meter::kUnitUs > 100000.0), "alert_meter_fx_warn: Gibson warns exactly when its figure is under 10 fps");
+        expect(g1.transSlow && g2.transSlow, "alert_meter_fx_warn: Gibson at 480x320 sets transSlow (9.1 fps today), in or out");
         expect(g1.worst == vid.worst, "alert_meter_fx_warn: the steady figure does not include the transition");
         // A transition on a big enough frame (the heaviest one on a huge sample) is pushed under 10 fps: a warning, not a refusal.
         v2meter::AlertCost slow = g1;
