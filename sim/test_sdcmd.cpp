@@ -802,6 +802,19 @@ static void testV2Policy() {
         {"/themes/x/fonts/big.fnt",            12800, true,  "/themes/x/fonts/big.fnt"},
         {"/themes/x/FONTS/big-2.FNT",          10,    true,  "/themes/x/fonts/big-2.fnt"},
         {"/themes/x/fonts/big.fnt",            12801, false, nullptr},
+        // layer 2 alert videos: video/<name>.vid, name = [a-z0-9_-]{1,19}, at most v2lim::MAX_VIDEO_TOTAL bytes
+        {"/themes/x/video/omen.vid",           10,    true,  "/themes/x/video/omen.vid"},
+        {"/themes/x/VIDEO/Omen-2.VID",         10,    false, nullptr},                   // upper-case name
+        {"/themes/x/VIDEO/omen-2.VID",         393216, true, "/themes/x/video/omen-2.vid"},
+        {"/themes/x/video/omen.vid",           393217, false, nullptr},                 // over the cap
+        {"/themes/x/video/Omen.vid",           10,    false, nullptr},
+        {"/themes/x/video/omen.art",           10,    false, nullptr},
+        {"/themes/x/video/nul.vid",            10,    false, nullptr},                   // DOS device name
+        {"/themes/x/video/abcdefghijklmnopqrs.vid", 10, true, "/themes/x/video/abcdefghijklmnopqrs.vid"},
+        {"/themes/x/video/abcdefghijklmnopqrst.vid", 10, false, nullptr},                // 20
+        {"/themes/x/video/.vid",               10,    false, nullptr},
+        {"/themes/0123456789012345678901234567890/video/abcdefghijklmnopqrs.vid", 10, true,
+         "/themes/0123456789012345678901234567890/video/abcdefghijklmnopqrs.vid"},       // the longest canon
         {"/themes/x/fonts/big.art",            10,    false, nullptr},
         {"/themes/x/fonts/big.json",           10,    false, nullptr},
         {"/themes/0123456789012345678901234567890/fonts/abcdefghijklmnopqrs.fnt", 10, true,
@@ -836,6 +849,8 @@ static void testV2Policy() {
         {"/themes/x/SETS/bars.json.OLD",       0, true,  "/themes/x/sets/bars.json.old"},
         {"/themes/x/art/logo.art.tmp",         0, true,  "/themes/x/art/logo.art.tmp"},
         {"/themes/x/fonts/big.fnt",            0, true,  "/themes/x/fonts/big.fnt"},
+        {"/themes/x/video/omen.vid.tmp",       0, true,  "/themes/x/video/omen.vid.tmp"},
+        {"/themes/x/VIDEO/omen.vid",           0, true,  "/themes/x/video/omen.vid"},
         {"/themes/v2.txt",                     0, true,  "/themes/v2.txt"},
         {"/themes/v2.txt.tmp",                 0, true,  "/themes/v2.txt.tmp"},
         {"/themes/V2.txt.old",                 0, true,  "/themes/v2.txt.old"},

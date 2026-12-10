@@ -47,9 +47,11 @@ MEDIA = ["a%d.art" % i for i in range(16)] + ["f%d.fnt" % i for i in range(8)]
 MAX_MANIFEST = 8192      # format-2 theme.json
 MAX_SCREEN = 16384       # screens/<id>.json
 MAX_SET = 16384          # sets/<id>.json
+MAX_VIDEO_TOTAL = 393216  # video/<name>.vid (ui/v2/limits.h: all of a theme's videos together; web/designer/test/limits.test.mjs checks it)
 V2_SUBS = (("art", r"[a-z0-9_-]{1,19}\.art", MAX_ART), ("fonts", r"[a-z0-9_-]{1,19}\.fnt", MAX_FONT),
-           ("screens", r"[a-z0-9_]{1,15}\.json", MAX_SCREEN), ("sets", r"[a-z0-9_]{1,15}\.json", MAX_SET))
-V2_EXT = {"art": ".art", "fonts": ".fnt", "screens": ".json", "sets": ".json"}
+           ("screens", r"[a-z0-9_]{1,15}\.json", MAX_SCREEN), ("sets", r"[a-z0-9_]{1,15}\.json", MAX_SET),
+           ("video", r"[a-z0-9_-]{1,19}\.vid", MAX_VIDEO_TOTAL))
+V2_EXT = {"art": ".art", "fonts": ".fnt", "screens": ".json", "sets": ".json", "video": ".vid"}
 MAX_V2TXT = 64           # /themes/v2.txt (device/v2dev.cpp V2TXT_CAP)
 RETRIES = 3              # a failed chunk is resent up to this many times
 DOS_NAMES = {"con", "prn", "aux", "nul"} | {p + str(d) for p in ("com", "lpt") for d in range(10)}
@@ -139,7 +141,7 @@ def is_format2(theme):
 
 
 def v2_files(real, name):
-    """[(device path, bytes)] of a format-2 folder's art/, fonts/, screens/ and sets/ (each sorted). A file with the
+    """[(device path, bytes)] of a format-2 folder's art/, fonts/, screens/, sets/ and video/ (each sorted). A file with the
     subdir's extension must carry a name the device and the loader accept (lower case; device/sdcmd.h, the DOS
     device names too); other files are ignored. A subdir must be a real folder, not a symlink."""
     out = []
@@ -162,6 +164,8 @@ def v2_files(real, name):
             data = read_pack_file(sreal, n, cap)
             if data is not None:
                 out.append(("/themes/%s/%s/%s" % (name, sub, n), data))
+    if sum(len(d) for p, d in out if "/video/" in p) > MAX_VIDEO_TOTAL:
+        raise ValueError("the videos together are over %d bytes" % MAX_VIDEO_TOTAL)
     return out
 
 
@@ -475,16 +479,17 @@ def selftest_files(check):
         v2 = pack("v2-pack", theme=b'{ "format": 2, "name": "X" }\n')
         for sub, n, body in (("screens", "scan.json", b"{}"), ("screens", "about.json", b"{}"), ("sets", "bars.json", b"{}"),
                              ("art", "logo.art", b"A"), ("art", "my-pic_2.art", b"A"), ("fonts", "big.fnt", b"F"),
+                             ("video", "omen.vid", b"V"), ("video", "notes.txt", b"X"),
                              ("screens", "notes.txt", b"X"), ("other", "x.json", b"X")):
             os.makedirs(os.path.join(v2, sub), exist_ok=True)
             with open(os.path.join(v2, sub, n), "wb") as fh:
                 fh.write(body)
         name, files = pack_files(v2)
-        check("format 2: art, fonts, screens, sets (each sorted), then theme.json last; nothing else",
+        check("format 2: art, fonts, screens, sets, video (each sorted), then theme.json last; nothing else",
               [f[0] for f in files] == ["/themes/v2-pack/art/logo.art", "/themes/v2-pack/art/my-pic_2.art",
                                         "/themes/v2-pack/fonts/big.fnt", "/themes/v2-pack/screens/about.json",
                                         "/themes/v2-pack/screens/scan.json", "/themes/v2-pack/sets/bars.json",
-                                        "/themes/v2-pack/theme.json"])
+                                        "/themes/v2-pack/video/omen.vid", "/themes/v2-pack/theme.json"])
         d = pack("v1-subdirs")                                  # no "format": 2: subdirs are not sent
         os.mkdir(os.path.join(d, "screens"))
         with open(os.path.join(d, "screens", "scan.json"), "wb") as fh:
@@ -492,12 +497,17 @@ def selftest_files(check):
         check("a v1 pack's screens/ is not sent", [f[0] for f in pack_files(d)[1]] == ["/themes/v1-subdirs/theme.json"])
         for sub, n, what in (("screens", "Scan.json", "upper-case id"), ("screens", "a" * 16 + ".json", "16-char id"),
                              ("sets", "bad-id.json", "'-' in an id"), ("art", "a" * 20 + ".art", "20-char name"),
-                             ("fonts", "con.fnt", "DOS device name")):
+                             ("fonts", "con.fnt", "DOS device name"), ("video", "Omen.vid", "upper-case video name")):
             d = pack("v2-bad-%s" % what.replace(" ", "-").replace("'", ""), theme=b'{"format": 2}')
             os.mkdir(os.path.join(d, sub))
             with open(os.path.join(d, sub, n), "wb") as fh:
                 fh.write(b"x")
             check("format 2: %s/%s (%s) refused before sending" % (sub, n, what), refused(d, "not a name"))
+        d = pack("v2-bigvid", theme=b'{"format": 2}')
+        os.mkdir(os.path.join(d, "video"))
+        with open(os.path.join(d, "video", "omen.vid"), "wb") as fh:
+            fh.write(b"x" * (MAX_VIDEO_TOTAL + 1))
+        check("format 2: a video over 393216 bytes refused before sending", refused(d, "over 393216"))
         d = pack("v2-symsub", theme=b'{"format": 2}')
         os.symlink(td, os.path.join(d, "screens"))
         check("format 2: a symlinked screens/ refused", refused(d, "not a folder"))

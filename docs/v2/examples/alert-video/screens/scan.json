@@ -1,0 +1,18 @@
+{
+  "engine": "scan",
+  "bg": "void",
+  "blocks": [
+    {"type": "radar", "rect": [8, 60, 153, 153]},
+    {"type": "channel", "rect": [168, 52, 100, 24]},
+    {"type": "badge", "rect": [168, 84, 62, 62]},
+    {"type": "count", "rect": [372, 52, 100, 68], "source": "wifi.count", "on_tap": "filter:wifi"},
+    {"type": "count", "rect": [372, 124, 100, 68], "source": "wifi5.count", "on_tap": "filter:wifi5"},
+    {"type": "count", "rect": [372, 196, 100, 68], "source": "ble.count", "label": "BLE", "accent": "amber", "on_tap": "filter:ble"},
+    {"type": "spectrum", "rect": [168, 196, 196, 72]},
+    {"type": "group", "rect": [8, 52, 356, 44], "on_tap": "open:threat"},
+    {"include": "bars"},
+    {"type": "alert", "rect": [96, 44, 288, 228], "video": "card.vid", "in": "cut", "words": {"eye": {"rect": [216, 52, 48, 48]}, "name": {"rect": [104, 104, 272, 40]}, "why": {"rect": [104, 154, 272, 20]}, "device": {"rect": [104, 184, 272, 20], "plate": true}, "conf": {"rect": [104, 220, 272, 40]}}, "when": "scan.alert.low"},
+    {"type": "alert", "rect": [96, 44, 288, 228], "video": "card.vid", "in": "gibson", "in_ms": 1200, "out": "bleed", "out_ms": 800, "words": {"eye": {"rect": [216, 52, 48, 48]}, "name": {"rect": [104, 104, 272, 40]}, "why": {"rect": [104, 154, 272, 20]}, "device": {"rect": [104, 184, 272, 20], "plate": true}, "conf": {"rect": [104, 220, 272, 40]}}, "when": "scan.alert.med"},
+    {"type": "alert", "rect": [0, 0, 480, 320], "video": "full.vid", "in": "bleed", "in_ms": 1500, "out": "gibson", "out_ms": 1000, "words": {"eye": {"rect": [216, 20, 48, 48]}, "name": {"rect": [40, 90, 400, 40]}, "why": {"rect": [40, 140, 400, 20]}, "device": {"rect": [40, 170, 400, 20], "plate": true}, "conf": {"rect": [40, 210, 400, 40]}}, "when": "scan.alert.high"}
+  ]
+}

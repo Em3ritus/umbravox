@@ -823,6 +823,35 @@ block keeps the v1 takeover. The built-in theme's alert block sits at the hero r
 difference is in the UMBRAVOX palette, where the first ~5 ms of a LOW/MED alert differ from v1 by a few pixels just
 outside the hero, because v1 lets the opening frames spill past its card and the block clips to its rect.
 
+### Video alerts and transitions (alerts-l2)
+
+An alert block may play a video (`video/<name>.vid`) instead of a rite, with a transition in and a transition out and
+the firmware's words placed by the theme (`docs/v2/format.md`, "The alert block"). The transition core is `ui/alert_fx.h`:
+integer only, masks in 2x2 cells, any fade on the 16-entry palette. Every rule is in `ui/v2/loader.cpp` and `assets.cpp`, so
+the designer gets it through wasm. The built-in rites, layer 1's `rite` and `clip`, and the built-in theme draw as before.
+The meter charges a video block's video instead of its rite and warns when a transition frame is under 10 fps. The video
+cap (`v2lim::MAX_VIDEO_TOTAL`, 393216) was measured on the board (below); the meter's transition figures (`kFxCost`) are
+host-derived.
+
+Measured 2026-12-09 (Waveshare, the alert-video example loaded with 274104 bytes of video, logs in the owner's notes):
+free PSRAM 2576276 with no pack media, 1218916 with a pack's radar clip and alert sound loaded (the drop, 1356848, is
+`MAX_CLIP + MAX_SOUND`). Room for video: 1218916 + 274104 = 1493020; less 1 MiB is 444444; rounded down to 64 KiB, 393216.
+The dedup table (32768 slots of 124 bytes, 4 MB) is most of what PSRAM holds, so shrinking it is how to raise this cap.
+
+The same session timed alerts with `TEST` and `FRAMELOG 1`. Every alert frame composes and pushes the whole alert rect: a
+480x320 video alert costs ~183 ms a frame (~88 ms compose, ~93 ms push at 40 MHz), so ~5 fps; a 288x228 card ~140 ms; the
+built-in theme's alerts ~206 ms (4.5-4.9 fps). The worst transition frame was ~1.1x a plain video frame for Bleed and ~1.2x
+for Gibson, well under `kFxCost` (3.1x, 1.7x): the meter over-warns, and is left as it is until the alert path is faster.
+
+How to measure the video cap on the board. The radar clip (`MAX_CLIP`, 780312 bytes) and the alert sound (`MAX_SOUND`, 576020
+bytes) are allocated when a pack that uses them is selected (`device/themeload.cpp`), not at boot: together 1356332 bytes, 1.29 MiB,
+more than the 1 MiB margin. So a boot-time free-PSRAM reading overstates what is free. Either (a) run a session with a pack whose
+`radar.vid` and `alert.snd` are both selected and a full alert-video theme loaded, play both, and read the lowest free PSRAM seen
+(`heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM)`), or (b) take the boot free PSRAM and subtract `MAX_CLIP + MAX_SOUND`. Then
+subtract the 1 MiB margin and round down to a multiple of 64 KiB: that is `v2lim::MAX_VIDEO_TOTAL`. Change it in `ui/v2/limits.h`
+and in `web/designer/js/limits.json` and `tools/sdput.py` (the designer's limits test and a `static_assert` in `device/sdcmd.h`
+fail until they agree), then update the message in `putPolicy`.
+
 ## Speed meter (plan 5c)
 
 The engine builds draw SCAN in bounded 16-row slices and only what changed: the engine's dirty regions on wide

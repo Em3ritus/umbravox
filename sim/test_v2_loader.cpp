@@ -6,6 +6,7 @@
 #include "../ui/v2/nav.h"
 #include "../ui/v2/data.h"
 #include "../ui/scan_render.h"   // scanr::Rite (an alert block's rite holds its value)
+#include "../ui/alert_fx.h"      // alertfx::Fx (an alert block's in and out hold its values)
 #include "v2_min_fixture.h"
 #include <algorithm>
 #include <cstdio>
@@ -1728,6 +1729,205 @@ static void scan_without_alert_loads() {
     loads(withAlert(text(100, 120, 100, 20, "A")), "scan_without_alert_loads: no alert block: the built-in takeover (rule 3)");
 }
 
+// ---- alerts layer 2: video files and the alert block's new keys (spec 2026-12-05-alert-video-transitions-design.md) ----
+static const std::string kVid = ",\"videos\":[\"omen.vid\"]";
+static void fx_names_roundtrip() {
+    static const char* const names[] = {"cut", "bleed", "runerain", "hexdecode", "cascade", "sigil", "tube", "possession", "burn", "invocation", "gibson"};
+    bool all = alertfx::FX_N == 11;
+    for (int i = 0; i < 11; ++i) {
+        alertfx::Fx f = alertfx::FX_N;
+        if (!alertfx::fxFrom(names[i], f) || f != (alertfx::Fx)i || strcmp(alertfx::fxName(f), names[i])) { all = false; printf("    %s\n", names[i]); }
+    }
+    alertfx::Fx f = alertfx::FX_CUT;
+    expect(all && alertfx::FX_BLEED == 1 && alertfx::FX_GIBSON == 10, "fx_names_roundtrip: all eleven names, in the loader's order");
+    expect(!alertfx::fxFrom("fade", f) && !alertfx::fxFrom("", f) && !alertfx::fxFrom("Bleed", f) && !alertfx::fxFrom("bleedx", f),
+           "fx_names_roundtrip: fade, empty, a capital and a longer name are not transitions");
+    expect(!strcmp(alertfx::fxName(alertfx::FX_N), "") && !strcmp(alertfx::fxName((alertfx::Fx)200), ""), "fx_names_roundtrip: out of range names nothing");
+}
+static void alert_video_loads() {
+    if (loads(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"in\":\"bleed\",\"in_ms\":2600,\"out\":\"gibson\""), kVid), "alert_video_loads: loads")) {
+        const Block& b = scanAt(9);
+        expect(T.nVideos == 1 && !strcmp(T.videos[0], "omen.vid") && T.nAlertX == 1 && b.alertX == 0, "alert_video_loads: the video listed, one alertX slot");
+        const AlertX& x = T.alertX[0];
+        expect(x.video == 0 && x.fxIn == alertfx::FX_BLEED && x.inMs == 2600 && x.fxOut == alertfx::FX_GIBSON && x.outMs == 800 && !x.words,
+               "alert_video_loads: video 0, in bleed 2600 ms, out gibson at its default 800 ms, no words");
+        expect(b.rite == kRiteTheme && b.art == 0xFF, "alert_video_loads: no rite, no clip");
+    }
+    if (loads(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"out_ms\":3000,\"in_ms\":100"), kVid), "alert_video_loads: video alone")) {
+        const AlertX& x = T.alertX[scanAt(9).alertX];
+        expect(T.nAlertX == 1 && x.fxIn == alertfx::FX_CUT && x.fxOut == alertfx::FX_CUT && x.inMs == 100 && x.outMs == 3000,
+               "alert_video_loads: in and out default to cut; 100 and 3000 ms are in range");
+    }
+    if (loads(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\""), kVid), "alert_video_loads: defaults"))
+        expect(T.alertX[0].inMs == 1200 && T.alertX[0].outMs == 800, "alert_video_loads: in_ms 1200 and out_ms 800 by default");
+    if (loads(withAlert(alertBlk(",\"when\":\"scan.alert\",\"rite\":\"ward\""), kVid), "alert_video_loads: a rite block beside a listed video"))
+        expect(scanAt(9).alertX == 0xFF && T.nAlertX == 0 && T.nVideos == 1, "alert_video_loads: a rite block has no alertX slot");
+    refuses(withAlert(blk("text", 0, 100, 100, 20, ",\"text\":\"A\",\"video\":\"omen.vid\""), kVid), "screens/scan.json: unknown key \"video\"", "alert_video_loads: video on a text block");
+    refusesPrefix(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":7"), kVid), "screens/scan.json: ", "alert_video_loads: a number is not a video name");
+}
+static void alert_video_manifest() {
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[\"omen.mp4\"]"), "bad video file \"omen.mp4\"", "alert_video_manifest: .vid only");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[\"Omen.vid\"]"), "bad video file \"Omen.vid\"", "alert_video_manifest: the art name rule");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[\"a.vid\",\"a.vid\"]"), "video \"a.vid\" listed twice", "alert_video_manifest: twice");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[\"a.vid\",\"b.vid\",\"c.vid\",\"d.vid\",\"e.vid\"]"), "too many videos", "alert_video_manifest: five");
+    loads(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[\"a.vid\",\"b.vid\",\"c.vid\",\"d.vid\"]"), "alert_video_manifest: four");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\""), ",\"videos\":[],\"videos\":[]"), "key \"videos\" twice", "alert_video_manifest: key twice");
+}
+static void alert_video_exclusive() {
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"rite\":\"ward\""), kVid), "screen \"scan\": block 9: alert: video and rite are exclusive",
+            "alert_video_exclusive: video with rite");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"clip\":\"a.art\",\"video\":\"omen.vid\""), kVid + kArtA), "screen \"scan\": block 9: alert: video and clip are exclusive",
+            "alert_video_exclusive: video with clip");
+}
+static void alert_fx_needs_video() {
+    const char* want = "screen \"scan\": block 9: alert: in and out need a video";
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"rite\":\"ward\",\"in\":\"bleed\"")), want, "alert_fx_needs_video: in on a rite block");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"clip\":\"a.art\",\"out\":\"burn\""), kArtA), want, "alert_fx_needs_video: out on a clip block");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"in\":\"cut\"")), want, "alert_fx_needs_video: in cut with no video");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"out_ms\":900")), want, "alert_fx_needs_video: out_ms with no video");
+}
+static void alert_fx_unknown() {
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"in\":\"fade\""), kVid), "screen \"scan\": block 9: bad in", "alert_fx_unknown: in fade");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"out\":\"Bleed\""), kVid), "screen \"scan\": block 9: bad out", "alert_fx_unknown: out Bleed");
+    refusesPrefix(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"in\":3"), kVid), "screens/scan.json: ", "alert_fx_unknown: a number (as readChoice: not a string)");
+}
+static void alert_fx_ms_range() {
+    for (const char* k : {"in_ms", "out_ms"})
+        for (const char* v : {"99", "3001", "0", "-5", "65636", "1200.5", "\"1200\""}) {
+            const std::string want = std::string("screen \"scan\": block 9: bad ") + k;
+            refuses(withAlert(alertBlk(std::string(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"") + k + "\":" + v), kVid), want.c_str(),
+                    std::string("alert_fx_ms_range: ") + k + " " + v);
+        }
+}
+static void alert_video_unlisted() {
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"x.vid\""), kVid), "video \"x.vid\" not listed", "alert_video_unlisted: another name");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"")), "video \"omen.vid\" not listed", "alert_video_unlisted: no videos at all");
+}
+static void alert_video_odd_rect() {
+    const char* want = "screen \"scan\": block 9: alert: video needs an even rect";
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"", "[96,44,287,228]"), kVid), want, "alert_video_odd_rect: 287 wide");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"", "[96,44,288,227]"), kVid), want, "alert_video_odd_rect: 227 tall");
+    loads(withAlert(alertBlk(",\"when\":\"scan.alert\",\"rite\":\"ward\"", "[96,44,287,227]"), kVid), "alert_video_odd_rect: a rite block may be odd");
+}
+static void alert_x_count() {
+    // Nine alert blocks with video: the ninth is refused while its file is parsed (before any screen rule).
+    std::string nine, eight;
+    for (int i = 0; i < 9; ++i) {
+        const std::string a = alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"");
+        nine += (i ? "," : "") + a;
+        if (i < 8) eight += (i ? "," : "") + a;
+    }
+    refuses(withAlert(nine, kVid), "screen \"scan\": block 17: alert: more than 8 alert blocks with video or words", "alert_x_count: nine");
+    refuses(withAlert(eight, kVid), "screen \"scan\": block 10: covers the alert block", "alert_x_count: eight get past the count (then overlap)");
+}
+
+// ---- alerts layer 2, Task 8: placed words (spec "The alert block's new keys": words; plan decision 3) ----
+static const std::string kVidFont = ",\"videos\":[\"omen.vid\"],\"fonts\":[\"grim.fnt\"]";
+static const char* const kWordKeys[AW_N] = {"eye", "name", "why", "device", "conf"};
+// The spec's example, five lines (one key replaced or dropped through `swap`: line key -> its whole "key": {...} text, "" drops it).
+static std::string wordsJson(const std::map<std::string, std::string>& swap = {}) {
+    std::map<std::string, std::string> l = {{"name", "\"name\":{\"rect\":[40,200,400,36],\"font\":\"grim.fnt\"}"},
+                                            {"why", "\"why\":{\"rect\":[40,240,400,16]}"},
+                                            {"conf", "\"conf\":{\"rect\":[40,262,400,20],\"font\":\"grim.fnt\"}"},
+                                            {"eye", "\"eye\":{\"rect\":[224,150,32,32]}"},
+                                            {"device", "\"device\":{\"rect\":[40,286,400,14]}"}};
+    for (const auto& s : swap) l[s.first] = s.second;
+    std::string o;
+    for (const char* k : {"name", "why", "conf", "eye", "device"}) if (!l[k].empty()) o += (o.empty() ? "" : ",") + l[k];
+    return ",\"words\":{" + o + "}";
+}
+static Files wordsTheme(const std::string& words, const std::string& extra = "", const std::string& rect = "[0,0,480,320]") {
+    return withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\",\"in\":\"invocation\",\"in_ms\":1600" + extra + words, rect), kVidFont);
+}
+static void words_loads() {
+    if (loads(wordsTheme(wordsJson()), "words_loads: the spec's example")) {
+        const Block& b = scanAt(9);
+        expect(b.alertX == 0 && T.nAlertX == 1 && T.alertX[0].words, "words_loads: one alertX slot, words on");
+        const AlertX& x = T.alertX[0];
+        expect(rectIs(x.line[AW_NAME].r, 40, 200, 400, 36) && rectIs(x.line[AW_WHY].r, 40, 240, 400, 16) && rectIs(x.line[AW_CONF].r, 40, 262, 400, 20) &&
+                   rectIs(x.line[AW_EYE].r, 224, 150, 32, 32) && rectIs(x.line[AW_DEVICE].r, 40, 286, 400, 14),
+               "words_loads: each line's rect");
+        expect(x.line[AW_NAME].font == 0 && x.line[AW_CONF].font == 0 && x.line[AW_WHY].font == 0xFF && x.line[AW_EYE].font == 0xFF && x.line[AW_DEVICE].font == 0xFF,
+               "words_loads: name and conf grim.fnt (font 0), the rest the 5x7");
+        bool noPlate = true;
+        for (int i = 0; i < AW_N; ++i) noPlate = noPlate && !x.line[i].plate;
+        expect(noPlate, "words_loads: no plate unless asked");
+    }
+    if (loads(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400,16],\"plate\":true,\"font\":\"5x7\"}"}})), "words_loads: a plate, font 5x7"))
+        expect(T.alertX[0].line[AW_WHY].plate && T.alertX[0].line[AW_WHY].font == 0xFF && !T.alertX[0].line[AW_NAME].plate, "words_loads: why has a plate and the 5x7");
+    // In a group: the lines are in the block's own space (relative to the group, as its rect) and move with it to the screen's.
+    {
+        Files f = withAlert("{\"type\":\"group\",\"rect\":[16,8,464,312],\"when\":\"scan.alert\",\"blocks\":[" +
+                                alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"" + wordsJson(), "[0,0,464,312]") + "]}", kVidFont);
+        if (loads(f, "words_loads: a group at 16,8"))
+            expect(rectIs(T.alertX[0].line[AW_NAME].r, 56, 208, 400, 36) && rectIs(T.alertX[0].line[AW_DEVICE].r, 56, 294, 400, 14) &&
+                       rectIs(T.alertX[0].line[AW_EYE].r, 240, 158, 32, 32) && rectIs(scanAt(10).r, 16, 8, 464, 312),
+                   "words_loads: the lines move with the block to the screen's space");
+        f = withAlert("{\"type\":\"group\",\"rect\":[16,8,464,312],\"when\":\"scan.alert\",\"blocks\":[" +
+                          alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"" + wordsJson(), "[0,0,464,296]") + "]}", kVidFont);
+        refuses(f, "screen \"scan\": block 10: alert: words device is outside the block", "words_loads: a group's child is checked in its own space");
+    }
+    refuses(wordsTheme(",\"words\":{\"name\":{\"rect\":[40,200,400,36]},\"nme\":{\"rect\":[0,0,9,9]}}"), "screen \"scan\": block 9: alert: bad words", "words_loads: an unknown line");
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400,16],\"ink\":\"red\"}"}})), "screen \"scan\": block 9: alert: bad words", "words_loads: an unknown line key");
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"plate\":true}"}})), "screen \"scan\": block 9: alert: bad words", "words_loads: a line with no rect");
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400]}"}})), "screen \"scan\": block 9: alert: bad words", "words_loads: a bad rect");
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400,16],\"plate\":1}"}})), "screen \"scan\": block 9: alert: bad words", "words_loads: plate not a boolean");
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400,16]},\"why\":{\"rect\":[40,240,400,16]}"}})), "screen \"scan\": block 9: alert: bad words",
+            "words_loads: a line twice");
+    refuses(wordsTheme(",\"words\":true"), "screen \"scan\": block 9: alert: bad words", "words_loads: not an object");
+    refuses(withAlert(blk("text", 0, 100, 100, 20, ",\"text\":\"A\"" + wordsJson()), kVidFont), "screens/scan.json: unknown key \"words\"", "words_loads: words on a text block");
+}
+static void words_needs_all() {
+    const char* want = "screen \"scan\": block 9: alert: words needs name, why, device, conf and eye";
+    for (const char* k : kWordKeys) refuses(wordsTheme(wordsJson({{k, ""}})), want, std::string("words_needs_all: no ") + k);
+    refuses(wordsTheme(",\"words\":{}"), want, "words_needs_all: none");
+}
+static void words_outside() {
+    refuses(wordsTheme(wordsJson(), "", "[0,0,480,298]"), "screen \"scan\": block 9: alert: words device is outside the block", "words_outside: device past the bottom");
+    refuses(wordsTheme(wordsJson({{"eye", "\"eye\":{\"rect\":[440,150,32,32]}"}}), "", "[0,0,464,320]"), "screen \"scan\": block 9: alert: words eye is outside the block", "words_outside: eye past the right");
+    refuses(wordsTheme(wordsJson(), "", "[42,0,438,320]"), "screen \"scan\": block 9: alert: words name is outside the block", "words_outside: name at x 40 left of a block at 42");
+    loads(wordsTheme(wordsJson(), "", "[40,72,440,228]"), "words_outside: lines touching the block's left and bottom edges are inside");
+}
+static void words_overlap() {
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,235,400,16]}"}})), "screen \"scan\": block 9: alert: words name and why overlap", "words_overlap: why into name");
+    refuses(wordsTheme(wordsJson({{"eye", "\"eye\":{\"rect\":[224,170,32,32]}"}})), "screen \"scan\": block 9: alert: words eye and name overlap", "words_overlap: eye into name");
+    loads(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,236,400,16]}"}})), "words_overlap: touching is not overlapping");
+}
+static void words_too_small_5x7() {
+    for (int i = 0; i < AW_N; ++i) {
+        int w = 0, h = 0;
+        scanr::alertLineMin(i, nullptr, w, h);
+        const int x = i == AW_EYE ? 224 : 40, y = i == AW_EYE ? 150 : i == AW_NAME ? 200 : i == AW_WHY ? 240 : i == AW_CONF ? 262 : 286;
+        auto line = [&](int lw, int lh) {
+            return std::string("\"") + kWordKeys[i] + "\":{\"rect\":[" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(lw) + "," + std::to_string(lh) + "]}";
+        };
+        loads(wordsTheme(wordsJson({{kWordKeys[i], line(w, h)}})), std::string("words_too_small_5x7: ") + kWordKeys[i] + " at its minimum " + std::to_string(w) + "x" + std::to_string(h));
+        const std::string want = std::string("screen \"scan\": block 9: alert: words ") + kWordKeys[i] + " too small (min " + std::to_string(w) + "x" + std::to_string(h) + ")";
+        refuses(wordsTheme(wordsJson({{kWordKeys[i], line(w - 1, h)}})), want.c_str(), std::string("words_too_small_5x7: ") + kWordKeys[i] + " 1 px narrow");
+        refuses(wordsTheme(wordsJson({{kWordKeys[i], line(w, h - 1)}})), want.c_str(), std::string("words_too_small_5x7: ") + kWordKeys[i] + " 1 px short");
+    }
+    int ew = 0, eh = 0, nw = 0, nh = 0, ww = 0, wh = 0, cw = 0, ch = 0, dw = 0, dh = 0;
+    scanr::alertLineMin(AW_EYE, nullptr, ew, eh); scanr::alertLineMin(AW_NAME, nullptr, nw, nh); scanr::alertLineMin(AW_WHY, nullptr, ww, wh);
+    scanr::alertLineMin(AW_CONF, nullptr, cw, ch); scanr::alertLineMin(AW_DEVICE, nullptr, dw, dh);
+    expect(ew == ui::RUNE_S * 2 + 2 && eh == ew && nh == Font::H * 2 + 2 && wh == Font::H + 2 && ch == Font::H * 2 + 2 && dh == Font::H + 2 &&
+               ww == Font::width("WWWWWWWWWWWWWWWWWWW", 1) + 2 && dw == Font::width("WWWWWWWWWWWWWWWWWWWWWWW", 1) + 2 && cw == Font::width("HIGH", 2) + 2,
+           "words_too_small_5x7: the minimums: the rune, the 5x7 lines (19 and 23 glyphs), HIGH at 2, each +2 px of outline");
+    int lw = 0, lh = 0;
+    scanr::alertWordsMin(lw, lh, false);
+    expect(nw - 2 + scanr::alertNameMargin(false) <= lw && ww - 2 + scanr::kAlertDetailMargin <= lw, "words_too_small_5x7: alertWordsMin is at least the lines' widths (one source)");
+}
+static void words_font_unlisted() {
+    refuses(wordsTheme(wordsJson({{"why", "\"why\":{\"rect\":[40,240,400,16],\"font\":\"x.fnt\"}"}})), "font \"x.fnt\" not listed", "words_font_unlisted: another name");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert.high\",\"video\":\"omen.vid\"" + wordsJson(), "[0,0,480,320]"), kVid), "font \"grim.fnt\" not listed",
+            "words_font_unlisted: no fonts at all");
+}
+static void words_on_rite_block() {
+    const char* want = "screen \"scan\": block 9: alert: words need a video";
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert.high\",\"rite\":\"ward\"" + wordsJson(), "[0,0,480,320]"), kVidFont), want, "words_on_rite_block: a rite");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert.high\",\"clip\":\"a.art\"" + wordsJson(), "[0,0,480,320]"), kVidFont + kArtA), want, "words_on_rite_block: a clip");
+    refuses(withAlert(alertBlk(",\"when\":\"scan.alert.high\"" + wordsJson(), "[0,0,480,320]"), kVidFont), want, "words_on_rite_block: the theme's rite");
+}
+
 // B_NONE (BlockType 0, the retired classic slot) is never loaded: no type string picks it.
 static void none_never_picked() {
     refuses(withX("{\"type\":\"\",\"rect\":[0,0,100,20]}"), "screen \"x\": unknown block type \"\"", "none_never_picked: an empty type");
@@ -1883,6 +2083,17 @@ static int topLevel(const Theme& t, int s) {   // a screen's top-level blocks (n
 }
 static bool isProblem(int i, const char* file, int item, int child, const char* key) {
     return i < D.n && !strcmp(D.p[i].file, file) && D.p[i].item == item && D.p[i].child == child && !strcmp(D.p[i].key, key);
+}
+
+// Layer 2: a dropped item gives back the alertX slot its video alert block took (a group whose later child fails).
+static void draft_alert_x_restored() {
+    const std::string grp = "{\"type\":\"group\",\"rect\":[96,44,288,228],\"when\":\"scan.alert\",\"blocks\":[" +
+                            alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"", "[0,0,288,228]") + "," +
+                            text(0, 0, 60, 12, "B", ",\"colour\":1") + "]}";
+    Files f = withAlert(alertBlk(",\"when\":\"scan.alert\",\"video\":\"omen.vid\"") + "," + grp, kVid);
+    const bool drawable = draftOf(f);
+    expect(drawable && D.n >= 1 && TD.nAlertX == 1 && TD.alertX[0].video == 0 && TD.alertX[1].inMs == 0,
+           "draft_alert_x_restored: the dropped group's slot is given back (nAlertX " + std::to_string(TD.nAlertX) + problems() + ")");
 }
 
 static void draft_bad_block_dropped() {
@@ -2135,6 +2346,10 @@ int main() {
     draft_all_unreachable(); draft_engine_twice_listed();
     alert_block_loads(); alert_rite_default(); alert_rite_and_clip_refused(); alert_clip(); alert_needs_alert_mode(); alert_too_small();
     alert_scan_only(); alert_coverage(); alert_covered(); scan_without_alert_loads(); draft_alert_coverage_listed();
+    fx_names_roundtrip(); alert_video_loads(); alert_video_manifest(); alert_video_exclusive(); alert_fx_needs_video(); alert_fx_unknown();
+    alert_fx_ms_range(); alert_video_unlisted(); alert_video_odd_rect(); alert_x_count();
+    words_loads(); words_needs_all(); words_outside(); words_overlap(); words_too_small_5x7(); words_font_unlisted(); words_on_rite_block();
+    draft_alert_x_restored();
     expect(drafts > 400, "draft invariant checked on " + std::to_string(drafts) + " loads");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

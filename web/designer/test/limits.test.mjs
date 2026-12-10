@@ -95,3 +95,12 @@ test('every numeric limit appears in docs/theme-packs.md', () => {
       assert.ok(forms.some((f) => doc.includes(f)), k + ' (' + forms.join(' / ') + ') missing from the docs');
     }
   });
+
+test('MAX_VIDEO_TOTAL equals v2lim::MAX_VIDEO_TOTAL in ui/v2/limits.h (one source for the designer and tools/sdput.py)', () => {
+  const m = /constexpr\s+unsigned\s+MAX_VIDEO_TOTAL\s*=\s*(\d+)\s*;/.exec(read('ui/v2/limits.h'));
+  assert.ok(m, 'MAX_VIDEO_TOTAL not found in ui/v2/limits.h');
+  assert.equal(limits.MAX_VIDEO_TOTAL, Number(m[1]));
+  const sd = /^MAX_VIDEO_TOTAL\s*=\s*(\d+)/m.exec(read('tools/sdput.py'));
+  assert.ok(sd, 'MAX_VIDEO_TOTAL not found in tools/sdput.py');
+  assert.equal(Number(sd[1]), limits.MAX_VIDEO_TOTAL, 'tools/sdput.py');
+});

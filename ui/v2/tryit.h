@@ -90,9 +90,10 @@ inline const char* noteFor(const uieng::Hit& h) {
         "open this alert",                             // AlertOpen
         "close this alert",                            // AlertClose
         "dismiss the alert",                           // AlertDismiss
+        "skip the alert's out",                        // AlertSkipOut
     };
-    // AlertDismiss must stay uieng::Action's last value for this to cover a new one (layout_engine.h is firmware: no sentinel).
-    static_assert(sizeof kAction / sizeof kAction[0] == (size_t)uieng::Action::AlertDismiss + 1, "one note per uieng::Action");
+    // AlertSkipOut must stay uieng::Action's last value for this to cover a new one (layout_engine.h is firmware: no sentinel).
+    static_assert(sizeof kAction / sizeof kAction[0] == (size_t)uieng::Action::AlertSkipOut + 1, "one note per uieng::Action");
     const int a = (int)h.action;
     if (a >= 0 && a < (int)(sizeof kAction / sizeof kAction[0])) return kAction[a];
     static char fallback[48];
@@ -139,16 +140,27 @@ public:
         fire_ = true; fireAt_ = now;
         a.active = true; a.age = 0;
         a.conf = level == 0 ? ui::CONF_LOW : level == 1 ? ui::CONF_MED : ui::CONF_HIGH;
+        v2sample::alertWords(a);   // the static preview's words (withMode), so placed lines show here too
     }
 
     // True while a fired alert is in the sample scene (a tap on it, or fireAlert(-1), takes it down).
     bool alertOn() const { return set_ && set_->scan.alert.active; }
 
+    // The designer's Fire alert timeline (2.0 alerts, layer 2: in, hold, then this): takes the fired alert down at `now` as a tap
+    // on it does (apply's AlertDismiss: fireAlert off), then one step at `now` with the touch as last sampled, so the runner
+    // starts the out there (its in progress from the last step's age, as the board's). R_NONE and nothing done with no alert up.
+    Result dismiss(uint32_t now) {
+        if (!alertOn()) return R_NONE;
+        fireAlert(-1, now);
+        cancelInput();   // as apply's AlertDismiss
+        return step(now, wasDown_, lastX_, lastY_);
+    }
+
     // One touch sample (panel coordinates; up: down false). R_MOVED: the screen or theme changed (or the runner re-entered
     // its screen); R_DEVICE: a hit that only the board can carry out (lastHit, lastNote); R_NONE: nothing to tell.
     Result step(uint32_t now, bool down, int x, int y) {
         pal::setTheme(palette_);
-        lastNow_ = now;
+        lastNow_ = now; lastX_ = x; lastY_ = y;
         if (fire_) { const uint32_t age = now - fireAt_; set_->scan.alert.age = age > 0xFFFF ? 0xFFFF : (uint16_t)age; }
         const v2theme::Theme* theme0 = &r_->theme();
         const int screen0 = r_->screen();
@@ -410,6 +422,7 @@ private:
     uint32_t downs_ = 0, lastNow_ = 0, fireAt_ = 0;
     bool fire_ = false;
     int scroll_ = 0;
+    int lastX_ = -1, lastY_ = -1;   // the last step's touch point (dismiss steps with it)
     uieng::Hit lastHit_ = kNoHit;
     char lastKey_[64] = "";
     const char* lastNote_ = "";

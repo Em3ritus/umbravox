@@ -19,6 +19,9 @@
 // uinav::Screen order; ui/v2/runner.h asserts the match) or a plain block screen.
 // 2.0 alerts: alert draws the alert takeover in its rect, on the scan engine screen only, while its "when" (one of the four
 // scan.alert modes) is on; "rite" or "clip" (a listed picture), not both.
+// 2.0 alerts, layer 2: or "video" (a listed video, played 2x: its frames are the rect halved), with "in"/"out" transitions
+// (alertfx::Fx, ui/alert_fx.h) and their lengths "in_ms"/"out_ms"; such a block holds a Theme::alertX slot. Its "words"
+// place the five alert lines (eye, name, why, device, conf), each in a rect with an optional font and plate.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -61,6 +64,15 @@ constexpr uint8_t kRiteTheme = 0xFF;
 void alertMinSize(int& w, int& h, bool high);
 
 struct Rect16 { int16_t x, y, w, h; };
+// 2.0 alerts, layer 2: an alert block's placed words, one line each (font 0xFF = the built-in 5x7, else Theme::fonts), and
+// its video and transitions (video 0xFF none, else Theme::videos; fxIn/fxOut alertfx::Fx; inMs/outMs 100..3000; words: the
+// five lines are placed, else layer 1's layout). Only an alert block with a video or words has one (Block::alertX).
+enum AlertLineId : uint8_t { AW_EYE, AW_NAME, AW_WHY, AW_DEVICE, AW_CONF, AW_N };
+// The "words" keys of the lines, in AlertLineId order. A line's rect is in its block's space (a group child's: the group's,
+// made the screen's with the block's); the eye is a rune and draws in no font.
+constexpr const char* kAlertLineName[AW_N] = {"eye", "name", "why", "device", "conf"};
+struct AlertLine { Rect16 r; uint8_t font; bool plate; };
+struct AlertX { uint8_t video, fxIn, fxOut; uint16_t inMs, outMs; bool words; AlertLine line[AW_N]; };
 // kind 0 none, 1 role (themepack::Role), 2 RGB565 (as uieng::ColorRef), 3 mix (stage 4: "mix:a,b,n/d" = Canvas::mix of two
 // roles, v = a | b << 5 | n << 10 | (d - 1) << 13), 4 the row's colour (a cell only: "band" on Codex = domr::bandColor,
 // "conf" on Omens = v1's confidence colour; stage 4b), 5 the Detail scene's band colour (stage 6a, plan decision 3: "band" as a
@@ -123,6 +135,7 @@ struct Block {
     bool modeNot;                                    // "!": shown while the mode is off
     // 2.0 alerts: an alert block's rite (kRiteTheme, else a scanr::Rite value); its clip is art (the picture index, 0xFF none).
     uint8_t rite;
+    uint8_t alertX;                                  // layer 2: its Theme::alertX slot, 0xFF none (any block but an alert with video/words)
 };
 // One cell of a list's row template, placed relative to the row. field / when: an index into the list source's fields
 // (v2data::fieldName), 0xFF none. when: drawn only when that field reads non-empty / true (whenNot: empty / false).
@@ -149,6 +162,9 @@ struct Theme {
     char sets[v2lim::MAX_SETS][v2lim::MAX_ID + 1];  // set ids (their blocks are copied into screens at load)
     char art[v2lim::MAX_ART_FILES][v2lim::MAX_FILE + 1];
     char fonts[v2lim::MAX_FONT_FILES][v2lim::MAX_FILE + 1];
+    char videos[v2lim::MAX_VIDEO_FILES][v2lim::MAX_FILE + 1];   // 2.0 alerts, layer 2: "videos" (video/<name>.vid)
+    uint8_t nVideos, nAlertX;
+    AlertX alertX[v2lim::MAX_ALERT_X];             // alert blocks with a video or words (Block::alertX)
     Cell cells[v2lim::MAX_CELLS];                   // list row templates (stage 4)
     uint16_t nCells;
     int screenFor(ScreenKind c) const;              // the screen that wraps c (wraps(i) == c), or -1
@@ -169,7 +185,7 @@ bool colourFrom(const char* s, Color& out);
 // Reads a theme-relative file ("theme.json", "sets/<id>.json", "screens/<id>.json") into buf.
 // Returns the bytes read, -1 when the file is missing, -2 when it is larger than cap.
 using ReadFn = long (*)(void* ctx, const char* path, char* buf, size_t cap);
-// A file's size in bytes, or -1 when it is missing (art and fonts are measured before they are read).
+// A file's size in bytes, or -1 when it is missing (art, fonts and videos are measured before they are read).
 using SizeFn = long (*)(void* ctx, const char* path);
 struct Source { ReadFn read; void* ctx; SizeFn size; };   // size: nullptr for the built-in theme (it has no assets)
 

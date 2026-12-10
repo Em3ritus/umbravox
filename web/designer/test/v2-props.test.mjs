@@ -9,6 +9,7 @@ import { createV2 } from '../v2/js/bridge.js';
 import { COMMON, TEXT_KEYS, PROPS, CELL_PROPS } from '../v2/js/props.js';
 import { NEW_BLOCK, insertIndex } from '../v2/js/newblock.js';
 import { loadModule, walk } from './_v2wasm.mjs';
+import { buildVideo } from '../js/radarvideo.js';
 
 const DOC = fs.readFileSync(path.join(ROOT, 'docs/v2/format.md'), 'utf8');
 const TYPES = ['text', 'value', 'picture', 'button', 'group', 'count', 'badge', 'channel', 'radar', 'spectrum', 'list', 'para', 'map', 'chart', 'touchpad', 'alert'];
@@ -17,7 +18,7 @@ const set = (a) => [...new Set(a)].sort();
 
 test('table shape: every type, unique keys, kinds, ranges, help, samples', () => {
   assert.deepEqual(Object.keys(PROPS).sort(), TYPES.slice().sort());
-  const KINDS = ['int', 'colour', 'text', 'enum', 'art', 'font', 'source', 'json'];
+  const KINDS = ['int', 'colour', 'text', 'enum', 'art', 'font', 'video', 'source', 'json'];
   for (const [t, list] of Object.entries(PROPS)) {
     assert.equal(new Set(names(list)).size, list.length, `${t}: duplicate key`);
     for (const p of list) {
@@ -126,13 +127,17 @@ const makeFont = () => {   // sim/fontfix.h: a valid h=8 font of 95 glyphs, all 
   for (let i = 0; i < 95; i++) f.push(4, 0, 0, 0);
   return Buffer.from(f);
 };
+const makeVideo = (w, h) => buildVideo([new Uint8Array(w * h).fill(3), new Uint8Array(w * h).fill(9)], Uint8Array.from({ length: 32 }, (_, i) => i * 7), w, h);
+// Layer 2's alert keys need a video on the block (the loader: "in and out need a video", "words need a video").
+const NEEDS_VIDEO = ['in', 'in_ms', 'out', 'out_ms', 'words'];
 const baseFiles = () => {
   const m = new Map(Object.entries(walk(BASE)).map(([p, d]) => [p, { bytes: new Uint8Array(d), size: d.length }]));
   const put = (p, b) => m.set(p, { bytes: new Uint8Array(b), size: b.length });
   const th = JSON.parse(dec.decode(m.get('theme.json').bytes));
-  th.art = ['a.art']; th.fonts = ['f.fnt'];
+  th.art = ['a.art']; th.fonts = ['f.fnt']; th.videos = ['v.vid'];
   put('theme.json', Buffer.from(JSON.stringify(th)));
   put('art/a.art', makeArt(60, 50)); put('fonts/f.fnt', makeFont());
+  put('video/v.vid', makeVideo(170, 108));   // the new alert block's rect (newblock.js 340x216) halved
   return m;
 };
 // Where each type's block is added (the screen whose engine takes it) and the rect and keys it needs.
@@ -155,7 +160,8 @@ function trial(type, extra) {
   if (ONE.includes(type)) f.blocks = f.blocks.filter((b) => b.type !== type);   // one per screen: swap the demo's own
   // the demo's scan ends with its alert block, and nothing may follow (cover) it: a block under test goes in where the editor puts it
   const item = insertIndex(f.blocks, type);   // the editor's own place (newblock.js insertIndex)
-  f.blocks.splice(item, 0, { type, ...BASEBLOCK[type], ...extra });
+  const needs = type === 'alert' && Object.keys(extra).some((k) => NEEDS_VIDEO.includes(k)) && !('video' in extra) ? { video: 'v.vid' } : {};
+  f.blocks.splice(item, 0, { type, ...BASEBLOCK[type], ...needs, ...extra });
   const b = enc.encode(JSON.stringify(f));
   files.set(p, { bytes: b, size: b.length });
   const r = v2.load(files);
@@ -230,8 +236,12 @@ import { fieldsFor } from '../v2/js/panel.js';
 const RITES = ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon'];
 const blankEd = () => createEditor(new Map(Object.entries(walk(path.join(ROOT, 'docs/v2/examples/blank'))).map(([p, d]) => [p, { bytes: new Uint8Array(d), size: d.length }])), v2);
 const scanJson = (ed) => JSON.parse(dec.decode(ed.files().get('screens/scan.json').bytes));
-test('alert: the table has when, rite (theme\'s choice + six) and clip (a picture); no colour keys', () => {
-  assert.deepEqual(names(PROPS.alert), ['clip', 'rite', 'when']);
+test('alert: the table has when, rite (theme\'s choice + six), clip (a picture) and layer 2\'s video keys; no colour keys', () => {
+  assert.deepEqual(names(PROPS.alert), ['clip', 'in', 'in_ms', 'out', 'out_ms', 'rite', 'video', 'when', 'words']);
+  const fx = ['cut', 'bleed', 'runerain', 'hexdecode', 'cascade', 'sigil', 'tube', 'possession', 'burn', 'invocation', 'gibson'];
+  for (const k of ['in', 'out']) { const p = PROPS.alert.find((x) => x.key === k); assert.equal(p.kind, 'enum'); assert.deepEqual(p.values.slice().sort(), fx.slice().sort(), k); }
+  for (const k of ['in_ms', 'out_ms']) { const p = PROPS.alert.find((x) => x.key === k); assert.equal(p.min, 100); assert.equal(p.max, 3000); assert.equal(p.slider, true, k); }
+  assert.equal(PROPS.alert.find((x) => x.key === 'video').kind, 'video');
   const rite = PROPS.alert.find((p) => p.key === 'rite'), clip = PROPS.alert.find((p) => p.key === 'clip');
   assert.deepEqual(rite.values, RITES); assert.equal(rite.kind, 'enum');
   assert.equal(clip.kind, 'art');
@@ -254,6 +264,26 @@ test('alert: props round-trip an alert block unchanged', () => {
   assert.equal(ed.setKey(s, k, 'rite', undefined).ok, true);   // theme's choice: the key goes
   assert.equal('rite' in scanJson(ed).blocks.at(-1), false);
 });
+test('alert: props round-trip a video block with in, in_ms, out, out_ms and words unchanged', () => {
+  const ed = blankEd(), s = ed.result.screens.findIndex((x) => x.id === 'scan');
+  assert.equal(ed.addBlock(s, 'alert').ok, true);
+  const k = ed.blocks(s).findIndex((b) => b.label.startsWith('alert'));
+  const add = ed.addAsset('video/v.vid', makeVideo(170, 108));
+  assert.equal(add.ok, true, add.reason);
+  assert.deepEqual(JSON.parse(dec.decode(ed.files().get('theme.json').bytes)).videos, ['v.vid'], 'listed in theme.json "videos"');
+  const words = { eye: { rect: [278, 60, 32, 32] }, name: { rect: [132, 100, 300, 24] }, why: { rect: [132, 130, 300, 12] }, device: { rect: [132, 146, 300, 12], plate: true }, conf: { rect: [132, 162, 300, 20] } };
+  const want = { video: 'v.vid', in: 'invocation', in_ms: 1600, out: 'bleed', out_ms: 900, words };
+  for (const [key, v] of Object.entries(want)) { const r = ed.setKey(s, k, key, v); assert.equal(r.ok, true, `${key}: ${r.reason}`); }
+  const before = JSON.stringify(scanJson(ed));
+  const item = scanJson(ed).blocks.at(-1);
+  assert.deepEqual(item, { type: 'alert', rect: [124, 52, 340, 216], when: 'scan.alert', ...want });
+  const f = fieldsFor('alert', item);
+  for (const [key, v] of Object.entries(want)) assert.deepEqual(f.find((x) => x.key === key).value, v, key);
+  for (const x of f) if (x.value !== undefined) assert.equal(ed.setKey(s, k, x.key, x.value).changed, false, `${x.key} set to what it is`);
+  assert.equal(JSON.stringify(scanJson(ed)), before);
+  assert.equal(ed.setKey(s, k, 'rite', 'comet').ok, false, 'a rite with a video: the loader refuses');
+  assert.equal(ed.removeAsset('video/v.vid').ok, false, 'a used video cannot be removed');
+});
 test('alert: the loader judges when, rite with clip, and the size floor', () => {
   const ed = blankEd(), s = ed.result.screens.findIndex((x) => x.id === 'scan');
   ed.addBlock(s, 'alert');
@@ -265,4 +295,38 @@ test('alert: the loader judges when, rite with clip, and the size floor', () => 
   const small = ed.setRect(s, k, [124, 52, 100, 60]);
   assert.equal(small.ok, false); assert.match(small.reason, /too small/);
   assert.equal(scanJson(ed).blocks.at(-1).when, 'scan.alert');
+});
+
+// ---- alerts layer 2, Task 10: the Words section's starting place and the stage's line rects ----
+import { defaultWords } from '../v2/js/alertwords.js';
+test('alert words: the designer\'s first layout is one the loader takes; line rects move with the block; the stage frame', () => {
+  const ed = blankEd(), s = ed.result.screens.findIndex((x) => x.id === 'scan');
+  ed.addBlock(s, 'alert');
+  const k = ed.blocks(s).findIndex((b) => b.label.startsWith('alert'));
+  assert.equal(ed.addAsset('video/v.vid', makeVideo(170, 108)).ok, true);
+  assert.equal(ed.setKey(s, k, 'video', 'v.vid').ok, true);
+  assert.deepEqual(ed.wordsOf(s, k).lines, [], 'no words yet');
+  const w = defaultWords([124, 52, 340, 216], (l) => v2.lineMin(l, -1));
+  const r = ed.setKey(s, k, 'words', w);
+  assert.equal(r.ok, true, r.reason);
+  const got = ed.wordsOf(s, k);
+  assert.deepEqual(got.lines.map((l) => l.line).sort(), ['conf', 'device', 'eye', 'name', 'why']);
+  assert.deepEqual(got.off, [0, 0], 'a top-level block: the stage frame is the file\'s');
+  // a line dragged on the stage: stored in the block's frame; too small: the loader's reason, nothing changes
+  const name = got.lines.find((l) => l.line === 'name');
+  assert.equal(ed.setWordRect(s, k, 'name', [name.rect[0], name.rect[1], name.rect[2] - 10, name.rect[3]]).ok, true);
+  const min = v2.lineMin('name', -1);
+  const small = ed.setWordRect(s, k, 'name', [name.rect[0], name.rect[1], min.w - 1, name.rect[3]]);
+  assert.equal(small.ok, false); assert.match(small.reason, new RegExp(`words name too small \\(min ${min.w}x${min.h}\\)`));
+  assert.equal(ed.setWordPlate(s, k, 'why', true).ok, true);
+  assert.equal(scanJson(ed).blocks.at(-1).words.why.plate, true);
+  assert.equal(ed.setWordPlate(s, k, 'why', false).ok, true);
+  assert.equal('plate' in scanJson(ed).blocks.at(-1).words.why, false);
+  // moving the block moves its lines (they are in the block's frame)
+  const before = scanJson(ed).blocks.at(-1).words.eye.rect;
+  assert.equal(ed.setRect(s, k, [120, 48, 340, 216]).ok, true);
+  assert.deepEqual(scanJson(ed).blocks.at(-1).words.eye.rect, [before[0] - 4, before[1] - 4, before[2], before[3]]);
+  // a full-screen block: the first layout fits too
+  const full = defaultWords([0, 0, 480, 320], (l) => v2.lineMin(l, -1));
+  for (const [l, v] of Object.entries(full)) assert.ok(v.rect[0] >= 0 && v.rect[1] >= 0 && v.rect[0] + v.rect[2] <= 480 && v.rect[1] + v.rect[3] <= 320, l);
 });

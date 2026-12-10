@@ -1,5 +1,6 @@
 // assets.cpp -- see assets.h.
 #include "assets.h"
+#include "../themepack.h"   // themepack::parseVideo (2.0 alerts, layer 2)
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,6 +9,7 @@ namespace v2assets {
 namespace {
 
 static_assert(ANIM_AREA_MAX == 25600 && artpack::MAX_ART_TOTAL == 393216, "the numbers in the reasons below");
+static_assert(v2lim::MAX_VIDEO_TOTAL == 393216, "the number in the tests' reasons");
 
 bool say(char* why, size_t cap, const char* fmt, ...) {
     if (why && cap) {
@@ -56,13 +58,59 @@ bool loadAll(const v2theme::Source& src, const v2theme::Theme& t, Loaded& out, A
         if (!fontpack::parse(static_cast<const uint8_t*>(slot), (size_t)got, out.font[i], &r)) return say(why, cap, "%s: %s", path, r ? r : "bad font");
         out.view.font[i] = &out.font[i];
     }
+    // Videos (2.0 alerts, layer 2; plan decisions 1, 2): every listed video is measured before anything is read, a missing one
+    // refused, and all of them together (named or not: what the theme ships) at most MAX_VIDEO_TOTAL bytes. Only one an alert
+    // block names is read and parsed: at the size of the first such block (its rect halved), every other block naming it the
+    // same. Not held to the animated budget below (the meter charges them).
+    size_t vtotal = 0;
+    for (int i = 0; i < t.nVideos; ++i) {
+        const v2theme::Block* first = nullptr;
+        for (int k = 0; k < t.nBlocks && !first; ++k) {
+            const v2theme::Block& b = t.blocks[k];
+            if (b.type == v2theme::B_ALERT && b.alertX < t.nAlertX && t.alertX[b.alertX].video == i) first = &b;
+        }
+        char path[40];
+        snprintf(path, sizeof path, "video/%.23s", t.videos[i]);
+        const long n = src.size ? src.size(src.ctx, path) : -1;
+        if (n >= 0 && (size_t)n > v2lim::MAX_VIDEO_TOTAL - vtotal) return say(why, cap, "video: over %u bytes in all", (unsigned)v2lim::MAX_VIDEO_TOTAL);
+        if (!first) {   // listed, named by no block: charged, never read
+            if (n < 0) return say(why, cap, "%s missing", path);   // readOne's
+            vtotal += (size_t)n;
+            continue;
+        }
+        long got = 0;
+        void*& slot = out.bytes[v2lim::MAX_ART_FILES + v2lim::MAX_FONT_FILES + i];
+        if (!readOne(src, path, v2lim::MAX_VIDEO_TOTAL - vtotal, alloc, slot, got, why, cap)) return false;
+        vtotal += (size_t)got;
+        themepack::Clip c{};
+        char r[64];
+        if (!themepack::parseVideo(static_cast<const uint8_t*>(slot), (size_t)got, c, first->r.w / 2, first->r.h / 2, r, sizeof r))
+            return say(why, cap, "%s: %s", path, r);
+        for (int k = 0; k < t.nBlocks; ++k) {
+            const v2theme::Block& b = t.blocks[k];
+            if (b.type != v2theme::B_ALERT || b.alertX >= t.nAlertX || t.alertX[b.alertX].video != i) continue;
+            if (b.r.w / 2 != c.w || b.r.h / 2 != c.h) return say(why, cap, "%s: video is %dx%d, the block needs %dx%d", path, c.w, c.h, b.r.w / 2, b.r.h / 2);
+        }
+        out.video[i] = scanr::RadarVideo{c.w, c.h, c.frames, c.fps, c.px, c.pal};
+        out.view.video[i] = &out.video[i];
+    }
     // Pictures: exactly their art's size; an alert block's clip (2.0 alerts) inside its rect, never scaled; a screen's
-    // animated ones within the v1 budget.
+    // animated ones within the v1 budget. An alert block's placed words in a theme font (layer 2) big enough for it.
     for (int s = 0; s < t.nScreens; ++s) {
         const v2theme::Screen& sc = t.screens[s];
         long anim = 0;
         for (int k = 0; k < sc.n; ++k) {
             const v2theme::Block& b = t.blocks[sc.first + k];
+            // 2.0 alerts, layer 2: a placed line in a theme font is measured with it (the loader measured the 5x7 ones).
+            if (b.type == v2theme::B_ALERT && b.alertX < t.nAlertX && t.alertX[b.alertX].words)
+                for (int i = 0; i < v2theme::AW_N; ++i) {
+                    const v2theme::AlertLine& l = t.alertX[b.alertX].line[i];
+                    if (i == v2theme::AW_EYE || l.font >= t.nFonts) continue;
+                    int w = 0, h = 0;
+                    scanr::alertLineMin(i, &out.font[l.font], w, h);
+                    if (l.r.w < w || l.r.h < h)
+                        return say(why, cap, "screen \"%s\": block %d: alert: words %s too small for %s (min %dx%d)", sc.id, k, v2theme::kAlertLineName[i], t.fonts[l.font], w, h);
+                }
             const bool clip = b.type == v2theme::B_ALERT;
             if ((b.type != v2theme::B_PICTURE && !clip) || b.art >= t.nArt) continue;
             const artpack::Art& a = out.art[b.art];

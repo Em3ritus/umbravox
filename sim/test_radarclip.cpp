@@ -184,6 +184,72 @@ int main() {
         pal::clearPacks();
     }
 
+    puts("== parseVideo: an alert video (alerts layer 2), any aspect, exactly the size the block asks");
+    {
+        // UVRV, version, w, h, fps, frames (u16 LE), 0, 0, [32-byte palette when version 2], frames x ceil(w*h/2) bytes.
+        auto vid = [](int w, int h, int frames, int version = 2, int fps = 12) {
+            const size_t fb = ((size_t)w * h + 1) / 2, pal = version == 2 ? CLIP_PAL_BYTES : 0;
+            std::vector<uint8_t> v(CLIP_HDR + pal + (size_t)frames * fb, 0);
+            v[0] = 'U'; v[1] = 'V'; v[2] = 'R'; v[3] = 'V'; v[4] = (uint8_t)version; v[5] = (uint8_t)w; v[6] = (uint8_t)h; v[7] = (uint8_t)fps;
+            v[8] = (uint8_t)(frames & 255); v[9] = (uint8_t)(frames >> 8);
+            for (size_t i = CLIP_HDR; i < v.size(); i++) v[i] = (uint8_t)(i * 13);
+            return v;
+        };
+        Clip c; char why[64] = "x";
+        auto v = vid(144, 114, 3);
+        check("video_parse_sizes: a v2 144x114 file parses at 144x114",
+              parseVideo(v.data(), v.size(), c, 144, 114, why, sizeof why) && !why[0] && c.w == 144 && c.h == 114 && c.frames == 3 && c.fps == 12 &&
+              c.pal == v.data() + CLIP_HDR && c.px == v.data() + CLIP_HDR + CLIP_PAL_BYTES);
+        auto v1 = vid(144, 114, 2, 1);
+        check("video_parse_sizes: version 1 (grey) parses, no palette", parseVideo(v1.data(), v1.size(), c, 144, 114, why, sizeof why) && c.pal == nullptr && c.px == v1.data() + CLIP_HDR);
+        auto odd = vid(25, 13, 2);   // an odd pixel count: frames are ceil(w*h/2) bytes
+        check("video_parse_sizes: 25x13 (odd pixel count) parses", parseVideo(odd.data(), odd.size(), c, 25, 13, why, sizeof why) && c.w == 25 && c.h == 13);
+        auto bad = [&](const char* label, const std::vector<uint8_t>& x, int w, int h, const char* want) {
+            c.px = (const uint8_t*)1; c.pal = (const uint8_t*)1; why[0] = 0;
+            const bool ok = parseVideo(x.data(), x.size(), c, w, h, why, sizeof why);
+            char m[200]; snprintf(m, sizeof m, "video_parse_sizes: %s -> \"%s\" (got \"%s\")", label, want, why);
+            check(m, !ok && c.px == nullptr && c.pal == nullptr && !strcmp(why, want));
+        };
+        bad("144x114 asked as 102x102", v, 102, 102, "video is 144x114, the block needs 102x102");
+        bad("144x114 asked as 144x116", v, 144, 116, "video is 144x114, the block needs 144x116");
+        { auto x = vid(241, 10, 1); bad("241 wide", x, 241, 10, "video must be at most 240x160"); }
+        { auto x = vid(240, 161, 1); bad("161 tall", x, 240, 161, "video must be at most 240x160"); }
+        { auto x = vid(240, 160, 1); check("video_parse_sizes: 240x160 (a 480x320 block) parses", parseVideo(x.data(), x.size(), c, 240, 160, why, sizeof why)); }
+        { auto x = vid(0, 0, 1); bad("0x0 asked as 0x0", x, 0, 0, "video size must be at least 1x1"); }
+        bad("empty", std::vector<uint8_t>(), 144, 114, "video is too short");
+        { auto x = v; x[0] = 'X'; bad("magic", x, 144, 114, "video is not a UVRV file"); }
+        { auto x = v; x[4] = 3; bad("version 3", x, 144, 114, "video version is not 1 or 2"); }
+        { auto x = vid(144, 114, 3, 2, 0); bad("fps 0", x, 144, 114, "video fps must be 1 to 30"); }
+        { auto x = vid(144, 114, 3, 2, 31); bad("fps 31", x, 144, 114, "video fps must be 1 to 30"); }
+        { auto x = vid(144, 114, 0); bad("no frames", x, 144, 114, "video frames must be 1 to 150"); }
+        { auto x = vid(20, 20, 151); bad("151 frames", x, 20, 20, "video frames must be 1 to 150"); }
+        { auto x = vid(20, 20, 150); check("video_parse_sizes: 150 frames parses (no radar.vid size cap)", parseVideo(x.data(), x.size(), c, 20, 20, why, sizeof why) && c.frames == 150); }
+        { auto x = vid(240, 160, 150); check("video_parse_sizes: 150 frames of 240x160 parse (the theme's total is v2assets')", parseVideo(x.data(), x.size(), c, 240, 160, why, sizeof why)); }
+        { auto x = v; x[11] = 1; bad("reserved", x, 144, 114, "video reserved bytes are not zero"); }
+        { auto x = v; x.pop_back(); bad("one byte short", x, 144, 114, "video length does not match its frames"); }
+        { auto x = v; x.push_back(0); bad("one byte long", x, 144, 114, "video length does not match its frames"); }
+        { auto x = v; x.resize(CLIP_HDR + 10); bad("cut in the palette", x, 144, 114, "video is too short"); }
+        check("video_parse_sizes: a null why buffer is fine", !parseVideo(v.data(), v.size(), c, 102, 102, nullptr, 0));
+        check("video_parse_sizes: null data", !parseVideo(nullptr, 0, c, 144, 114, why, sizeof why) && c.px == nullptr);
+        // parseClip is unchanged: still square 24..102 and its own messages.
+        Clip r; char rw[64];
+        check("video_parse_sizes: parseClip still refuses a non-square file", !parseClip(v.data(), v.size(), r, rw, sizeof rw) && !strcmp(rw, "radar.vid must be square"));
+        // Every prefix of a good file is refused, and every one-byte mutation never yields a clip reading past the buffer.
+        bool prefixes = true, mut = true;
+        for (size_t n = 0; n < v.size(); n += (n < 64 ? 1 : 97)) if (parseVideo(v.data(), n, c, 144, 114, nullptr, 0)) prefixes = false;
+        check("video_parse_sizes: every prefix refused", prefixes);
+        srand(7);
+        for (int i = 0; i < 4000; ++i) {
+            auto x = vid(20, 20, 3);
+            x[(size_t)rand() % 16] = (uint8_t)rand();
+            if (parseVideo(x.data(), x.size(), c, 20, 20, nullptr, 0)) {
+                const size_t fb = ((size_t)c.w * c.h + 1) / 2;
+                if (c.px < x.data() || c.px + (size_t)c.frames * fb > x.data() + x.size() || c.w != 20 || c.h != 20) mut = false;
+            }
+        }
+        check("video_parse_sizes: header mutations never yield frames outside the buffer", mut);
+    }
+
     puts("== fuzz: mutations never yield a clip that reads outside its buffer");
     {
         srand(12345);

@@ -91,8 +91,10 @@ inline void stateOf(const v2theme::Theme& t, int screen, int block, const v2data
 
 // A screen (an engine screen or a plain block screen), composed whole: the strip (its columns only) filled with the
 // screen's bg, every block that meets the strip in file order, then the ring. The caller does not compose any v1 screen under it.
+// linger (2.0 alerts, layer 2): a finished video alert block's out, drawn over the blocks inside its rect only, before the
+// ring (the way out stays on top); null for none (the runner's lingering out, Runner::lingerPlay).
 inline void compose(scanr::S& s, const v2theme::Theme& t, int screen, const BlockState* st, const v2data::Ctx& d,
-                    const Assets& a, const Ring& ring) {
+                    const Assets& a, const Ring& ring, const alertfx::Play* linger = nullptr) {
     scanr::resetText();
     const v2theme::Screen& sc = t.screens[screen];
     const uint64_t modes = modeBits(d);   // once per strip, not per block
@@ -113,14 +115,19 @@ inline void compose(scanr::S& s, const v2theme::Theme& t, int screen, const Bloc
         if (r.y >= s.y0 + s.h || r.y + r.h <= s.y0 || r.x >= s.hi || r.x + r.w <= s.lo) continue;
         drawBlock(s, t, bi, st[i], d, a, modes);
     }
+    if (linger) {
+        const uieng::Rect& r = linger->area;
+        scanr::S c = clipTo(s, v2theme::Rect16{(int16_t)r.x, (int16_t)r.y, (int16_t)r.w, (int16_t)r.h});
+        if (c.h > 0 && c.hi > c.lo) alertfx::draw(c, *linger);
+    }
     drawRing(s, ring);
 }
 
 // After today's whole screen in the v1-chrome fallback: only the ring. Otherwise compose() (the v1-pending path, a
 // palette change while the runner owns the screen, goes through here; sim/test_v2_pixels over_equals_compose).
 inline void over(scanr::S& s, const v2theme::Theme& t, int screen, const BlockState* st, const v2data::Ctx& c,
-                 const Assets& a, const Ring& ring, bool v1Chrome) {
-    if (v1Chrome) drawRing(s, ring); else compose(s, t, screen, st, c, a, ring);
+                 const Assets& a, const Ring& ring, bool v1Chrome, const alertfx::Play* linger = nullptr) {
+    if (v1Chrome) drawRing(s, ring); else compose(s, t, screen, st, c, a, ring, linger);
 }
 
 }  // namespace v2draw

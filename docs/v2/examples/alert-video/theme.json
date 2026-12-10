@@ -1,0 +1,10 @@
+{
+  "format": 2,
+  "board": "waveshare35",
+  "name": "ALERT VIDEO",
+  "author": "Em3ritus",
+  "start": "scan",
+  "videos": ["card.vid", "full.vid"],
+  "sets": ["bars"],
+  "screens": ["scan", "domain", "codex", "menu", "mesh", "omens", "echoes", "attune", "aspect", "detail", "files", "about", "themes"]
+}

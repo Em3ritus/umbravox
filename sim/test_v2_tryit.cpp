@@ -2,6 +2,7 @@
 // list gesture, way out and router order as the board, reach the screens the runner tests expect; a device action is
 // announced and changes nothing. ASan/UBSan.
 #include "../ui/v2/tryit.h"
+#include "../ui/v2/view.h"
 #include "../ui/v2/builtin.h"
 #include "v2_frames.h"
 #include "v2_min_fixture.h"
@@ -334,7 +335,7 @@ static void bridge_chip_tap_and_hold() {
 
 static void every_action_has_a_note() {
     bool all = true;
-    for (int a = 0; a <= (int)uieng::Action::AlertDismiss; ++a) {
+    for (int a = 0; a <= (int)uieng::Action::AlertSkipOut; ++a) {
         const uieng::Hit h{"x", {}, (uieng::Action)a, 0, nullptr, ""};
         const char* n = v2try::noteFor(h);
         if (!n || !n[0] || !strcmp(n, "use x")) { all = false; printf("    action %d has no note\n", a); }
@@ -462,6 +463,81 @@ static void no_block_falls_back_to_v1() {
     }
 }
 
+// Review fix 1 (Try it): fireAlert's age saturates at 0xFFFF ms; a held HIGH video alert keeps playing its video past it.
+static v2theme::Theme VIDALERT;
+static void video_runs_past_age_cap_tryit() {
+    printf("video past the age cap\n");
+    v2min::Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"VID\",\"author\":\"Em3ritus\",\"start\":\"scan\",\"videos\":[\"hi.vid\"],\"screens\":[" + v2min::ids() + "]}");
+    f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[" + v2min::scanGo() +
+        ",{\"type\":\"alert\",\"rect\":[0,0,480,320],\"video\":\"hi.vid\",\"in\":\"bleed\",\"in_ms\":1000,\"when\":\"scan.alert\"}]}";
+    static std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
+    char why[96] = {0};
+    if (!v2theme::load(v2theme::Source{&v2min::readMem, &f, nullptr}, VIDALERT, scratch.data(), scratch.size(), why, sizeof why)) {
+        expect(false, std::string("video_runs_past_age_cap_tryit: theme loads: ") + why); return;
+    }
+    static std::vector<uint8_t> px((size_t)(240 * 160 / 2) * 3);
+    for (size_t i = 0; i < px.size(); ++i) px[i] = (uint8_t)(i * 29 + i / 61);
+    static const scanr::RadarVideo vid{240, 160, 3, 10, px.data()};
+    static v2draw::Assets as = {}; as.video[0] = &vid;
+    Rig r(&VIDALERT, &as);
+    r.d->step(r.now, false, -1, -1);
+    r.d->fireAlert(2, r.now);
+    r.d->step(r.now + 70000, false, -1, -1);
+    const std::vector<uint16_t> a(r.d->frame(), r.d->frame() + 480 * 320);
+    r.d->step(r.now + 70100, false, -1, -1);
+    expect(r.d->alertOn() && memcmp(a.data(), r.d->frame(), 480 * 320 * 2) != 0, "video_runs_past_age_cap_tryit: past 65535 ms the video still moves");
+}
+
+// alerts layer 2, Task 10: Try it's Fire alert timeline. dismiss(now) takes the fired alert down as a tap on it does, so the
+// runner plays the out; Try it's frames are the static preview's (v2view::drawAlert) at the same alert ages (one timeline), and
+// after the out the never-fired rig's. The alert-video example: HIGH full screen, Bleed in 1500 ms, Gibson out 1000 ms.
+static v2theme::Theme AV;
+static v2assets::Loaded AVA;
+static bool haveAV = false;
+static bool sameFrame(const uint16_t* a, const std::vector<uint16_t>& b) { return !memcmp(a, b.data(), 480 * 320 * 2); }
+static void dismiss_plays_out() {
+    printf("dismiss plays the out\n");
+    if (!haveAV) { expect(false, "dismiss_plays_out: the alert-video example loads"); return; }
+    const int scr = AV.screenFor(v2theme::C_SCAN);
+    const std::unique_ptr<v2sample::Set> s(new v2sample::Set(v2sample::demo(pal::TH_UMBRAVOX)));
+    std::vector<uint16_t> want(480 * 320);
+    const uint32_t inMs = 1500, outMs = 1000, outAt = inMs + 2000;
+    Rig r(&AV, &AVA.view), calm(&AV, &AVA.view), tapped(&AV, &AVA.view);
+    expect(r.d->dismiss(r.now) == v2try::R_NONE && !r.d->alertOn(), "dismiss_plays_out: with no alert up, dismiss does nothing");
+    const uint32_t t0 = r.now + 40;
+    r.d->fireAlert(2, t0);
+    tapped.d->fireAlert(2, t0);
+    int bad = 0;
+    std::string first;
+    auto check = [&](uint32_t ms, int32_t out, const char* what) {
+        pal::setTheme(pal::TH_UMBRAVOX);
+        const bool ok = v2view::drawAlert(AV, B, scr, *s, 2, ms, out, want.data(), &AVA.view) && sameFrame(r.d->frame(), want);
+        if (!ok && !bad++) first = std::string(what) + " at ms " + std::to_string(ms);
+    };
+    for (uint32_t ms = 0; ms <= outAt; ms += 40) {
+        r.d->step(t0 + ms, false, -1, -1); tapped.d->step(t0 + ms, false, -1, -1); calm.d->step(t0 + ms, false, -1, -1);
+        check(ms, -1, ms < inMs ? "the in" : "the hold");
+    }
+    r.d->step(t0 + outAt, false, -1, -1); tapped.d->step(t0 + outAt, false, -1, -1);   // the last shown frame, at the dismiss
+    expect(r.d->alertOn(), "dismiss_plays_out: the alert is up before the dismiss");
+    const v2try::Result res = r.d->dismiss(t0 + outAt);
+    expect(!r.d->alertOn() && res != v2try::R_DEVICE, "dismiss_plays_out: dismiss takes the alert down, not a board-only action");
+    tapped.d->step(t0 + outAt, true, 240, 160);   // a tap on the HIGH block, at the same time
+    expect(!tapped.d->alertOn(), "dismiss_plays_out: a tap on the alert takes it down too");
+    bool outShown = false, sameAsTap = true;
+    for (uint32_t ms = outAt + 40; ms <= outAt + outMs + 200; ms += 40) {
+        r.d->step(t0 + ms, false, -1, -1); tapped.d->step(t0 + ms, false, 240, 160); calm.d->step(t0 + ms, false, -1, -1);
+        check(ms, (int32_t)outAt, "the out");
+        const bool asCalm = !memcmp(r.d->frame(), calm.d->frame(), 480 * 320 * 2);
+        if (ms < outAt + outMs - 40) outShown |= !asCalm;
+        if (ms == outAt + outMs + 200) expect(asCalm, "dismiss_plays_out: after the out the frame is the never-fired one");
+        sameAsTap &= !memcmp(r.d->frame(), tapped.d->frame(), 480 * 320 * 2);
+    }
+    expect(bad == 0, "dismiss_plays_out: every frame (in, hold, out) equals the static preview's drawAlert at the same age" + (bad ? " (first differs: " + first + ")" : std::string()));
+    expect(outShown, "dismiss_plays_out: the out is drawn (the frame is not the never-fired one during it)");
+    expect(sameAsTap, "dismiss_plays_out: the out after dismiss equals the out after a tap on the alert");
+}
+
 int main(int, char** argv) {
     pal::setTheme(pal::TH_UMBRAVOX);
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
@@ -473,6 +549,10 @@ int main(int, char** argv) {
     const v2theme::Source src = v2frames::dirSource(dir);
     haveEx = v2theme::load(src, EX, scratch.data(), scratch.size(), why, sizeof why) && v2assets::load(src, EX, EXA, &malloc, &free, why, sizeof why);
     if (!haveEx) printf("  blocks-demo: %s\n", why);
+    v2frames::Dir avDir{(slash == std::string::npos ? std::string(".") : self.substr(0, slash)) + "/../docs/v2/examples/alert-video"};
+    const v2theme::Source avSrc = v2frames::dirSource(avDir);
+    haveAV = v2theme::load(avSrc, AV, scratch.data(), scratch.size(), why, sizeof why) && v2assets::load(avSrc, AV, AVA, &malloc, &free, why, sizeof why);
+    if (!haveAV) printf("  alert-video: %s\n", why);
 
     starts_on_start();
     tap_follows_theme();
@@ -490,7 +570,8 @@ int main(int, char** argv) {
     example_theme_walks();
     fire_alert_switches_modes();
     tap_dismisses_alert();
-    no_block_falls_back_to_v1();
+    no_block_falls_back_to_v1(); video_runs_past_age_cap_tryit();
+    dismiss_plays_out();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

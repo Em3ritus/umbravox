@@ -4,6 +4,8 @@
 #pragma once
 #include "v2_samples.h"
 
+#include <cstdio>
+
 namespace v2sample {
 
 // Mesh node rows whose diagnostics are known and fresh (the fixture's own rows have none, so they read as stale).
@@ -25,6 +27,15 @@ inline const mshr::MeshNode* freshNodes() {
 // True when `m` is a real mode and its scene was changed so modeOn(m, ctx(s, engineOf(m))) holds; false (s untouched) for
 // M_NONE and anything past M_N. Each case starts from the fixture's own demo for that scene, so the result does not depend
 // on what s held before.
+// The words a real alert carries (ui/project.h fills them from the engine), so a theme's placed alert lines show in the
+// designer's previews (the static one here, Try it's fireAlert).
+inline void alertWords(scanr::AlertScene& a) {
+    a.threat = ui::TH_DRONE;
+    std::snprintf(a.label, sizeof a.label, "%s", ui::threatName(ui::TH_DRONE));
+    std::snprintf(a.why, sizeof a.why, "%s", "DRONEID");
+    std::snprintf(a.name, sizeof a.name, "%s", "AA:BB:CC:DD");
+}
+
 inline bool withMode(Set& s, v2data::Mode m) {
     using namespace v2data;
     if (m <= M_NONE || m >= M_N) return false;
@@ -84,6 +95,7 @@ inline bool withMode(Set& s, v2data::Mode m) {
         s.scan = scanfix::demo(s.scan.theme, now);
         s.scan.alert.active = true;   // the scene a shown (not dismissed) alert gives; the any-level mode reads MED
         s.scan.alert.conf = m == M_SCAN_ALERT_LOW ? ui::CONF_LOW : m == M_SCAN_ALERT_HIGH ? ui::CONF_HIGH : ui::CONF_MED;
+        alertWords(s.scan.alert);
         break;
     default: return false;
     }

@@ -105,6 +105,42 @@ export function validateClip(c) {
   return null;
 }
 
+// ---- 2.0 alerts, layer 2: an alert block's video -------------------------------------------------------------------
+// video/<name>.vid (ui/themepack.h parseVideo): radar.vid's format with the size rule "the block's rect halved", any aspect:
+// w x h exactly, w <= 240, h <= 160, 1 to 150 frames at CLIP_FPS. Each frame is ceil(w*h/2) bytes (two pixels a byte, high
+// nibble first, packed over the whole frame). `frames`: w*h levels (no palette: version 1, grey in the theme's colours) or
+// palette indexes (palette: 32 bytes, version 2). Returns the file's bytes; throws Error(reason) on what the device refuses.
+export const VIDEO_MAX_W = 240, VIDEO_MAX_H = 160, VIDEO_MAX_FRAMES = 150;
+// How many frames of a w x h video fit in `bytesLeft` (what is left of the theme's video total, v2lim::MAX_VIDEO_TOTAL, after
+// the other videos), counting the 44-byte header and palette; at most VIDEO_MAX_FRAMES, 0 when not even one fits.
+export function videoFrameBudget(w, h, bytesLeft) {
+  const room = bytesLeft - CLIP_HEADER - PAL_BYTES;
+  return room <= 0 ? 0 : Math.min(VIDEO_MAX_FRAMES, Math.floor(room / Math.ceil((w * h) / 2)));
+}
+export function buildVideo(frames, palette, w, h) {
+  if (!frames || !frames.length) throw new Error('no frames');
+  if (!(Number.isInteger(w) && Number.isInteger(h) && w >= 1 && h >= 1 && w <= VIDEO_MAX_W && h <= VIDEO_MAX_H)) throw new Error(`a video is 1x1 to ${VIDEO_MAX_W}x${VIDEO_MAX_H}`);
+  if (frames.length > VIDEO_MAX_FRAMES) throw new Error(`too many frames (${frames.length}; at most ${VIDEO_MAX_FRAMES})`);
+  if (palette && palette.length !== PAL_BYTES) throw new Error(`the video palette must be ${PAL_BYTES} bytes`);
+  const fb = Math.ceil((w * h) / 2), head = CLIP_HEADER + (palette ? PAL_BYTES : 0);
+  const out = new Uint8Array(head + frames.length * fb);
+  out.set([0x55, 0x56, 0x52, 0x56, palette ? 2 : 1, w, h, CLIP_FPS, frames.length & 255, frames.length >> 8, 0, 0]);
+  if (palette) out.set(palette, CLIP_HEADER);
+  frames.forEach((f, k) => {
+    if (f.length !== w * h) throw new Error(`frame ${k} is the wrong size (${f.length} px, want ${w * h})`);
+    out.set(packLevels(f), head + k * fb);
+  });
+  return out;
+}
+
+// The source rect a w x h target takes from a srcW x srcH picture: the largest of the target's aspect, centred across, and
+// `vpos` (0 top .. 1 bottom) down the spare height. A square target is the radar clip's old crop.
+export function cropRect(srcW, srcH, w, h, vpos = 0.5) {
+  if (srcW * h > srcH * w) { const sw = (srcH * w) / h; return { sx: (srcW - sw) / 2, sy: 0, sw, sh: srcH }; }
+  const sh = (srcW * h) / w;
+  return { sx: 0, sy: (srcH - sh) * vpos, sw: srcW, sh };
+}
+
 // ---- colour -------------------------------------------------------------------------------------------------------
 // The captured frames are RGBA; they become either grey levels (greyFrames, painted in the theme's colours) or indexes
 // into one 16-colour palette for the whole clip (quantizeColour, kept as the video's own colours).
@@ -167,17 +203,17 @@ export function quantizeColour(rgbaFrames, { dither = true, strength = 20, width
   return { palette, frames };
 }
 
-// Browser only: seek a <video> through its length at CLIP_FPS, crop a square (full width, `vpos` 0..1 from the top
-// to the bottom of the spare height) and scale it to CLIP_SIZE. Resolves to an array of RGBA frames.
+// Browser only: seek a <video> through its length at CLIP_FPS, crop it to the target's aspect (cropRect: centred across,
+// `vpos` 0..1 from the top to the bottom of the spare height) and scale it to width x height (the radar clip's CLIP_SIZE
+// square by default; an alert block's video is its rect halved). Resolves to an array of RGBA frames.
 // onProgress(done, total) is called after each frame. Never touched by the Node tests.
-export async function grabFrames(video, { vpos = 0.5, maxSeconds = 12, onProgress } = {}) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = CLIP_SIZE;
+export async function grabFrames(video, { vpos = 0.5, maxSeconds = 12, maxFrames = 150, onProgress, width = CLIP_SIZE, height = width } = {}) {
+  const cv = document.createElement('canvas'); cv.width = width; cv.height = height;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   if (!video.videoWidth || !video.videoHeight) throw new Error('this browser cannot show the picture of this video (some codecs, like HEVC, only play with sound here): try another browser, or convert it to H.264 or a GIF');
-  const side = Math.min(video.videoWidth, video.videoHeight);
-  const sx = (video.videoWidth - side) / 2, sy = (video.videoHeight - side) * vpos;
-  const secs = Math.min(video.duration, maxSeconds), total = Math.max(1, Math.min(150, Math.floor(secs * CLIP_FPS)));
+  const { sx, sy, sw, sh } = cropRect(video.videoWidth, video.videoHeight, width, height, vpos);
+  const secs = Math.min(video.duration, maxSeconds), total = Math.max(1, Math.min(150, maxFrames, Math.floor(secs * CLIP_FPS)));
   const frames = [];
   for (let k = 0; k < total; k++) {
     await new Promise((res, rej) => {
@@ -186,8 +222,8 @@ export async function grabFrames(video, { vpos = 0.5, maxSeconds = 12, onProgres
       video.addEventListener('seeked', ok, { once: true }); video.addEventListener('error', bad, { once: true });
       video.currentTime = Math.min(video.duration - 0.001, k / CLIP_FPS);
     });
-    ctx.drawImage(video, sx, sy, side, side, 0, 0, CLIP_SIZE, CLIP_SIZE);
-    frames.push(Uint8ClampedArray.from(ctx.getImageData(0, 0, CLIP_SIZE, CLIP_SIZE).data));
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, width, height);
+    frames.push(Uint8ClampedArray.from(ctx.getImageData(0, 0, width, height).data));
     if (onProgress) onProgress(k + 1, total);
   }
   return frames;
@@ -197,11 +233,11 @@ export async function grabFrames(video, { vpos = 0.5, maxSeconds = 12, onProgres
 // A <video> element cannot play a GIF, so the browser's ImageDecoder (WebCodecs) reads it frame by frame. `delaysMs` is each
 // GIF frame's display time; the result is the GIF frame index showing at each 12 fps tick, cut at 12 s. A zero or missing
 // delay counts as 100 ms, as browsers treat it.
-export function gifPlan(delaysMs, maxSeconds = 12) {
+export function gifPlan(delaysMs, maxSeconds = 12, maxTicks = 150) {
   if (!delaysMs.length) throw new Error('no frames');
   const d = delaysMs.map((x) => (x > 0 ? x : 100));
   const total = d.reduce((a, b) => a + b, 0);
-  const ticks = Math.max(1, Math.min(Math.floor(maxSeconds * CLIP_FPS), 150, Math.ceil(total * CLIP_FPS / 1000 - 1e-9)));
+  const ticks = Math.max(1, Math.min(Math.floor(maxSeconds * CLIP_FPS), 150, maxTicks, Math.ceil(total * CLIP_FPS / 1000 - 1e-9)));
   const out = [];
   let idx = 0, end = d[0];
   for (let k = 0; k < ticks; k++) {
@@ -216,8 +252,8 @@ export function isGifFile(f) { return !!f && (f.type === 'image/gif' || /\.gif$/
 
 export const gifSupported = () => typeof ImageDecoder !== 'undefined';
 
-// Same square centre crop and levels as grabFrames, from a GIF File.
-export async function grabGifFrames(file, { vpos = 0.5, onProgress } = {}) {
+// Same crop and size as grabFrames ({width, height}: the radar clip's square by default), from a GIF File.
+export async function grabGifFrames(file, { vpos = 0.5, maxFrames = 150, onProgress, width = CLIP_SIZE, height = width } = {}) {
   if (!gifSupported()) throw new Error('this browser cannot read GIFs (use Chrome, Edge or Safari, or convert it to a video)');
   const dec = new ImageDecoder({ data: file.stream(), type: 'image/gif' });
   try {
@@ -229,17 +265,16 @@ export async function grabGifFrames(file, { vpos = 0.5, onProgress } = {}) {
       delays.push(image.duration ? image.duration / 1000 : 0);
       imgs.push(image);
     }
-    const plan = gifPlan(delays);
-    const cv = document.createElement('canvas'); cv.width = cv.height = CLIP_SIZE;
+    const plan = gifPlan(delays, 12, maxFrames);
+    const cv = document.createElement('canvas'); cv.width = width; cv.height = height;
     const ctx = cv.getContext('2d', { willReadFrequently: true });
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    const w = imgs[0].displayWidth, h = imgs[0].displayHeight, side = Math.min(w, h);
-    const sx = (w - side) / 2, sy = (h - side) * vpos;
+    const { sx, sy, sw, sh } = cropRect(imgs[0].displayWidth, imgs[0].displayHeight, width, height, vpos);
     const frames = [];
     for (let k = 0; k < plan.length; k++) {
-      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, CLIP_SIZE, CLIP_SIZE);   // transparent pixels read as black
-      ctx.drawImage(imgs[plan[k]], sx, sy, side, side, 0, 0, CLIP_SIZE, CLIP_SIZE);
-      frames.push(Uint8ClampedArray.from(ctx.getImageData(0, 0, CLIP_SIZE, CLIP_SIZE).data));
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, width, height);   // transparent pixels read as black
+      ctx.drawImage(imgs[plan[k]], sx, sy, sw, sh, 0, 0, width, height);
+      frames.push(Uint8ClampedArray.from(ctx.getImageData(0, 0, width, height).data));
       if (onProgress) onProgress(k + 1, plan.length);
     }
     imgs.forEach((i) => i.close());

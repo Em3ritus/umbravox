@@ -22,6 +22,12 @@
 // ends (plan decision 1): a list press taps nothing, and a "v2" hit listed before the flip is refused (its payload
 // carries the mode generation). Row taps by the list's spec: Codex OpenDeviceDetail, Omens AlertOpen (key = the alert id),
 // Files FileSelect (payload = the visible row, key = its absolute index; the device applies it by fileSelectIndex).
+//
+// 2.0 alerts, layer 2 (spec "Timing"): a video alert block that stops being shown because the alert went inactive (dismissed or
+// ended) leaves its picture's out transition playing in its rect: the lingering out. The scan.alert modes are already off, so
+// the screen lays out as without an alert; the out is drawn over it in that rect only (compose's linger), and takes one tap
+// target there (AlertSkipOut, first in the hit list: tapHit ends the out, nothing for the device). It ends at out progress
+// 1024, on that tap, when any alert block is shown again (a new alert cuts it), or when the screen changes.
 #pragma once
 #include <string.h>
 #include "theme.h"
@@ -88,7 +94,7 @@ public:
     bool onBuiltin() const { return theme_ == builtin_; }
     int screen() const { return screen_; }
     int menuScreen() const { return theme_->menu; }
-    void setAssets(const v2draw::Assets* a) { assets_ = a; invalidateAll(); }
+    void setAssets(const v2draw::Assets* a) { assets_ = a; linger_ = Linger{}; lingerEnd_ = uieng::Rect{}; invalidateAll(); }   // (an out holds the old assets' video)
 
     // The v1 screen the current screen stands for (an engine screen's), or on a plain block screen the v1 screen left behind.
     uinav::Screen v1Screen() const { return (uinav::Screen)lastV1Screen_; }
@@ -100,6 +106,17 @@ public:
         enter(screen);
     }
     void back() { enter(popBack()); }   // history entries that wrap Detail are skipped (Detail needs a row)
+    // ---- 2.0 alerts, layer 2: the lingering out ----
+    // block: the screen-relative block whose out plays (-1 none); start: the present it began at; from: its out progress then
+    // (1024 - the in's progress when dismissed during the in, else 0); videoMs0: the video's clock then (it keeps running);
+    // seed: the alert's (v2draw::alertSeed), as its frames were drawn with.
+    struct Linger { int16_t block = -1; uint32_t start = 0; uint16_t from = 0; uint32_t videoMs0 = 0; uint32_t seed = 0; };
+    bool lingering() const { return linger_.block >= 0; }
+    // The out frame the last present worked out (every strip of the frame draws this one): false when none.
+    bool lingerPlay(alertfx::Play& out) const { if (!lingering()) return false; out = lingerPlay_; return true; }
+    static constexpr int kSkipOut = 0xFF;   // the AlertSkipOut hit's block byte (never a block: MAX_BLOCKS_PER_SCREEN < 0xFF)
+    static_assert(v2lim::MAX_BLOCKS_PER_SCREEN < kSkipOut, "the skip target's payload must not name a block");
+
     // The router moved to engine screen s (the caller calls this only when it changed): true when the
     // current theme screen changed.
     bool follow(uinav::Screen s) {
@@ -226,9 +243,19 @@ public:
             const int bi = sc.first + i;
             const v2theme::Block& b = theme_->blocks[bi];
             if (!v2draw::shownUnder(*theme_, bi, modeBits_)) {
-                if (flip && v2draw::shownUnder(*theme_, bi, wasBits)) mark(b.r);   // turned off: its rect repaints
+                if (flip && v2draw::shownUnder(*theme_, bi, wasBits)) { mark(b.r); startLinger(i, d, now); }   // turned off: its rect repaints
                 memset(&st_[i], 0, sizeof st_[i]); continue;
             }   // (turned on: its sig 0 differs, so it is marked below)
+            if (b.type == v2theme::B_ALERT && v2draw::alertVideoX(*theme_, b)) {   // layer 2: a video moves every frame: its whole rect
+                // Its clock: anchored once when the alert is first seen (now - age, while the age is still below its cap: the
+                // device saturates it at 60 s), then now - anchor, so a held alert's video keeps looping.
+                const scanr::AlertScene* al = d.sc.scan ? &d.sc.scan->alert : nullptr;
+                if (al && al->active && (!videoAnchored_ || !havePrevAlert_ || !scanpres::sameAlert(prevAlert_, *al))) { videoAnchor_ = now - al->age; videoAnchored_ = true; }
+                st_[i].videoClock = true; st_[i].videoMs = now - videoAnchor_;
+                st_[i].sig = 1;
+                mark(b.r);
+                continue;
+            }
             if (b.type == v2theme::B_ALERT) {   // 2.0 alerts: animated while it settles, then only what still moves (as v1's takeover)
                 v2draw::BlockState n = st_[i];
                 const scanr::AlertScene* al = d.sc.scan ? &d.sc.scan->alert : nullptr;
@@ -274,6 +301,7 @@ public:
         }
         if (d.sc.scan) prevAlert_ = d.sc.scan->alert; else prevAlert_ = scanr::AlertScene{};
         havePrevAlert_ = true;
+        stepLinger(now, v1Chrome);
         v2draw::Ring ring{false, 0, 0, 0};
         int rx, ry;
         uint32_t held;
@@ -304,12 +332,12 @@ public:
     // In the fallback, after today's whole screen: only the ring; otherwise compose() (v2draw::over).
     void over(scanr::S& s, const v2data::Ctx& d, bool v1Chrome) const {
         static const v2draw::Assets none = {};
-        v2draw::over(s, *theme_, screen_, st_, withPick(d), assets_ ? *assets_ : none, ring_, v1Chrome);
+        v2draw::over(s, *theme_, screen_, st_, withPick(d), assets_ ? *assets_ : none, ring_, v1Chrome, lingering() ? &lingerPlay_ : nullptr);
     }
     // The current screen (an engine screen or a plain block screen), composed whole from its blocks.
     void compose(scanr::S& s, const v2data::Ctx& d) const {
         static const v2draw::Assets none = {};
-        v2draw::compose(s, *theme_, screen_, st_, withPick(d), assets_ ? *assets_ : none, ring_);
+        v2draw::compose(s, *theme_, screen_, st_, withPick(d), assets_ ? *assets_ : none, ring_, lingering() ? &lingerPlay_ : nullptr);
     }
     // The theme picker the themes.* sources read (the device fills it when wantsPicker() lands on a screen).
     v2pick::Picker& picker() { return pick_; }
@@ -365,6 +393,10 @@ public:
             h.add("alert", uieng::Rect{0, 0, v2lim::PANEL_W, v2lim::PANEL_H}, uieng::Action::AlertDismiss, 0, nullptr, "Dismiss the alert");
             return;
         }
+        if (lingering()) {   // layer 2: the lingering out's skip, first (it wins over the blocks drawn under the out)
+            const v2theme::Rect16& r = theme_->blocks[sc.first + linger_.block].r;
+            h.add("v2", uieng::Rect{r.x, r.y, r.w, r.h}, uieng::Action::AlertSkipOut, payloadOf(kSkipOut), nullptr, "Skip the alert's out");
+        }
         for (int i = sc.n - 1; i >= 0 && h.count < CAP; --i) {
             const v2theme::Block& b = theme_->blocks[sc.first + i];
             if (b.type == v2theme::B_ALERT && v2draw::shownUnder(*theme_, sc.first + i, modeBits_))
@@ -390,8 +422,13 @@ public:
     }
     // A committed "v2" hit from hits(): refused when it was taken on another screen or under other modes (a press
     // queued before a change; a mode flip ends the press).
+    // The lingering out's skip (AlertSkipOut) is consumed here: the out ends, its rect repaints, nothing for the device.
     bool tapHit(int payload, const v2data::Ctx& c, uieng::Hit& out) {
         if (payload < 0 || (payload & ~0xFF) != (payloadOf(0) & ~0xFF)) return false;
+        if ((payload & 0xFF) == kSkipOut) {
+            if (lingering()) { lingerEnd_ = toRect(theme_->blocks[theme_->screens[screen_].first + linger_.block].r); linger_ = Linger{}; force_ = true; }
+            return false;
+        }
         return tap(payload & 0xFF, c, out);
     }
     // The touch sampler's hold fired on holdRect(): the screen's on_hold block, or today's bridge chip in the fallback.
@@ -422,6 +459,35 @@ private:
         const v2theme::Screen& sc = theme_->screens[screen_];
         for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].hold.kind && v2draw::shownUnder(*theme_, sc.first + i, modeBits_)) return i;
         return -1;
+    }
+    // Layer 2: block i (screen-relative) was just turned off by a mode flip. A video block whose alert went inactive (not a
+    // level flip: the alert still on) starts its out, from the in's progress at the last present's age.
+    void startLinger(int i, const v2data::Ctx& d, uint32_t now) {
+        const int bi = theme_->screens[screen_].first + i;
+        const v2theme::AlertX* x = v2draw::alertVideoX(*theme_, theme_->blocks[bi]);
+        if (!x || !v2draw::alertOutLen(*x) || !havePrevAlert_ || !prevAlert_.active) return;
+        if (d.sc.scan && d.sc.scan->alert.active) return;
+        if (lingering()) lingerEnd_ = toRect(theme_->blocks[theme_->screens[screen_].first + linger_.block].r);   // (marked anyway: one out at a time)
+        const int prog = v2draw::alertInProgress(*x, prevAlert_.age);
+        const uint32_t v0 = st_[i].videoClock ? st_[i].videoMs : prevAlert_.age;   // the video's clock at the last present (st_ not yet cleared)
+        linger_ = Linger{(int16_t)i, now, (uint16_t)(prog < 1024 ? 1024 - prog : 0), v0, v2draw::alertSeed(prevAlert_, bi)};
+    }
+    // Once per present, after the blocks: the out's frame for now, or its end (at 1024, when an alert block is shown again,
+    // or in the v1-chrome fallback). Its rect is marked every frame and once more when it ends.
+    void stepLinger(uint32_t now, bool v1Chrome) {
+        if (lingerEnd_.w > 0) { markRect(lingerEnd_); lingerEnd_ = uieng::Rect{}; }
+        if (!lingering()) return;
+        const v2theme::Screen& sc = theme_->screens[screen_];
+        const v2theme::Block& b = theme_->blocks[sc.first + linger_.block];
+        mark(b.r);
+        bool alertShown = false;
+        for (int i = 0; i < sc.n; ++i) alertShown |= theme_->blocks[sc.first + i].type == v2theme::B_ALERT && v2draw::shownUnder(*theme_, sc.first + i, modeBits_);
+        const v2theme::AlertX* x = v2draw::alertVideoX(*theme_, b);
+        const uint32_t L = x ? v2draw::alertOutLen(*x) : 0, el = now - linger_.start, from = linger_.from;
+        const uint64_t t = L ? from + (uint64_t)el * (1024u - from) / L : 1024u;
+        if (alertShown || v1Chrome || t >= 1024) { linger_ = Linger{}; return; }
+        lingerPlay_ = alertfx::Play{toRect(b.r), x->video < v2lim::MAX_VIDEO_FILES && assets_ ? assets_->video[x->video] : nullptr, linger_.videoMs0 + el,
+                                    (alertfx::Fx)x->fxOut, true, (int)t, from * L / 1024u + el, linger_.seed, L};
     }
     int payloadOf(int block) const { return (int)(modeGen_ & 0x7F) << 16 | screen_ << 8 | block; }
     // The context the blocks read: the picker, the screen context, the list's rows and (stage 4b) the shown para block's
@@ -456,6 +522,7 @@ private:
         if (w >= 0) lastV1Screen_ = w;
         memset(st_, 0, sizeof st_);
         havePrevAlert_ = false;
+        linger_ = Linger{}; lingerEnd_ = uieng::Rect{};       // an out belongs to its screen
         ring_ = v2draw::Ring{false, 0, 0, 0};
         sched_.reset(v2lim::PANEL_H);
         invalidateAll();
@@ -739,6 +806,11 @@ private:
     uint64_t modeBits_ = 1;      // stage 4b: the modes of the last present (v2draw::modeBits; bit 0 M_NONE)
     scanr::AlertScene prevAlert_;   // 2.0 alerts: the alert of the last present (its blocks repaint only what moves once settled)
     bool havePrevAlert_ = false;
+    Linger linger_;                 // layer 2: the lingering out (block -1: none)
+    alertfx::Play lingerPlay_{};    // its frame at the last present
+    uint32_t videoAnchor_ = 0;      // layer 2: the video clock's anchor (now - age when the alert was first seen)
+    bool videoAnchored_ = false;
+    uieng::Rect lingerEnd_{};       // an out ended outside present (the skip tap): its rect, marked by the next present
     uint8_t modeGen_ = 0;        // stage 4b: mode flips so far (in "v2" hit payloads: a hit from before a flip is refused)
     char tapKey_[20] = "", pressName_[33] = "", tapName_[33] = "";
     uint8_t pressBand_ = 0, tapBand_ = 0;

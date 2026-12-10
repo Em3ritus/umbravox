@@ -325,6 +325,55 @@ EMSCRIPTEN_KEEPALIVE const uint16_t* uv2_render(int screen, int palette) {
     return g_fb;
 }
 
+// 2.0 alerts, layer 2 (the designer's Fire alert, static preview): uv2_render with the sample scene's alert at `level` (0 LOW,
+// 1 MED, 2 HIGH) on the runner's timeline at alert age `ms` (v2view::drawAlert): outAt < 0 never dismissed; outAt >= 0 dismissed
+// at outAt, so ms > outAt draws the lingering out (then the screen without the alert). Stateless; null on bad arguments.
+EMSCRIPTEN_KEEPALIVE const uint16_t* uv2_render_alert(int screen, int palette, int level, uint32_t ms, int32_t outAt) {
+    if (!screenOk(screen) || !palOk(palette) || !builtin() || level < 0 || level > 2) return nullptr;
+    pal::setTheme((uint8_t)palette);
+    if (!v2view::drawAlert(g_theme, g_builtin, screen, sample(palette), level, ms, outAt, g_fb, &g_assets.view)) return nullptr;
+    return g_fb;
+}
+
+namespace {
+int g_timing[2] = {0, 0};
+}  // namespace
+// The video alert block screen `screen` shows at `level` (0 LOW, 1 MED, 2 HIGH; the last shown, the topmost): 1 and then
+// uv2_alert_timing_value(k) (0 its in's length in ms, 1 its out's, as the runner plays them: cut is 0); 0 when no video alert
+// block shows at that level (a rite, a clip, or the built-in look: nothing to time); -1 on bad arguments.
+EMSCRIPTEN_KEEPALIVE int uv2_alert_timing(int screen, int level) {
+    g_timing[0] = g_timing[1] = 0;
+    if (!screenOk(screen) || level < 0 || level > 2) return -1;
+    std::unique_ptr<v2sample::Set> set(new v2sample::Set(sample(g_setPal < 0 ? 0 : g_setPal)));
+    v2sample::withMode(*set, level == 0 ? v2data::M_SCAN_ALERT_LOW : level == 1 ? v2data::M_SCAN_ALERT_MED : v2data::M_SCAN_ALERT_HIGH);
+    const uint64_t bits = v2draw::modeBits(v2sample::ctx(*set, g_theme.wraps(screen)));
+    const v2theme::Screen& sc = g_theme.screens[screen];
+    int found = 0;
+    for (int k = 0; k < sc.n; ++k) {
+        const v2theme::Block& b = g_theme.blocks[sc.first + k];
+        const v2theme::AlertX* x = b.type == v2theme::B_ALERT ? v2draw::alertVideoX(g_theme, b) : nullptr;
+        if (!x || !v2draw::shownUnder(g_theme, sc.first + k, bits)) continue;
+        g_timing[0] = (int)v2draw::alertInLen(*x); g_timing[1] = (int)v2draw::alertOutLen(*x); found = 1;
+    }
+    return found;
+}
+EMSCRIPTEN_KEEPALIVE int uv2_alert_timing_value(int k) { return k == 0 || k == 1 ? g_timing[k] : 0; }
+
+// The smallest rect a placed alert line takes (scanr::alertLineMin, the loader's own rule): line 0 eye, 1 name, 2 why, 3 device,
+// 4 conf (v2theme::AW_*); font: an index in the loaded theme's fonts, -1 the 5x7. w | h << 16; -1 on bad arguments or a font
+// that is not loaded.
+EMSCRIPTEN_KEEPALIVE int uv2_alert_line_min(int line, int font) {
+    if (line < 0 || line >= v2theme::AW_N || font < -1 || font >= v2lim::MAX_FONT_FILES) return -1;
+    const fontpack::Font* f = nullptr;
+    if (font >= 0) {
+        f = g_drawable && g_assetsHeld && font < g_theme.nFonts ? g_assets.view.font[font] : nullptr;
+        if (!f) return -1;
+    }
+    int w = 0, h = 0;
+    scanr::alertLineMin(line, f, w, h);
+    return w | h << 16;
+}
+
 // Role `role` (0..19, the order of the theme.json colour names) at `palette` as RGB565, the device's own roleColor; -1 on bad arguments.
 EMSCRIPTEN_KEEPALIVE int uv2_role_rgb(int palette, int role) {
     if (!palOk(palette) || role < 0 || role >= themepack::N_COLORS) return -1;
@@ -388,6 +437,9 @@ EMSCRIPTEN_KEEPALIVE int uv2_try_alert(int level, uint32_t now) {
     g_try.fireAlert(level, now);
     return 1;
 }
+// The Fire alert timeline's dismiss (2.0 alerts, layer 2): the fired alert taken down at `now` as a tap on it does, so its out
+// plays (v2try::Driver::dismiss); then as uv2_try_step's result. 0 with no alert up or no try.
+EMSCRIPTEN_KEEPALIVE int uv2_try_dismiss(uint32_t now) { return g_trying ? (int)g_try.dismiss(now) : 0; }
 // 1 while a fired alert is up (a tap on it takes it down); 0 otherwise or with no try.
 EMSCRIPTEN_KEEPALIVE int uv2_try_alert_on() { return g_trying && g_try.alertOn() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE void uv2_try_end() { g_trying = false; }

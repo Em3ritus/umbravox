@@ -33,7 +33,7 @@ sheet: $(BIN)
 	./$(BIN) sheet.png --sheet 6
 
 clean:
-	rm -f $(BIN) ws_preview_png v2_goldens v2_areas v2_features $(TESTS) sdcmd_console snd_check bench_draw bench_art *.png
+	rm -f $(BIN) ws_preview_png v2_goldens v2_areas v2_features $(TESTS) sdcmd_console snd_check bench_draw bench_art bench_alert_fx alert_fx_sheet *.png
 
 # The host tests each carry their own main(), so each links as its own
 # binary. They are listed explicitly rather than globbed: a test that stops
@@ -132,10 +132,10 @@ v2-goldens: v2_goldens
 v2-goldens-check: v2_goldens
 	./v2_goldens --check v2_goldens.json
 
-test_v2_pixels: test_v2_pixels.cpp ../ui/v2/loop.h ../ui/v2/frame.h engine_pixels.inc ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc
+test_v2_pixels: test_v2_pixels.cpp fontfix.h ../ui/alert_fx.h ../ui/v2/loop.h ../ui/v2/frame.h engine_pixels.inc ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc
 	$(CXX) $(CXXFLAGS) -o $@ test_v2_pixels.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-test_v2_view: test_v2_view.cpp artfix.h v2_min_fixture.h ../ui/v2/meter.h ../ui/v2/assets.h ../ui/v2/loop.h ../ui/v2/view.h v2_samples.h v2_mode_samples.h ../ui/v2/frame.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc
+test_v2_view: test_v2_view.cpp artfix.h v2_min_fixture.h ../ui/v2/meter.h ../ui/v2/assets.h ../ui/v2/loop.h ../ui/v2/view.h v2_samples.h v2_mode_samples.h ../ui/v2/frame.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc $(wildcard ../docs/v2/examples/alert-video/*.json ../docs/v2/examples/alert-video/*/*)
 	$(CXX) $(CXXFLAGS) -o $@ test_v2_view.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
 test_v2_assets: test_v2_assets.cpp v2_min_fixture.h artfix.h fontfix.h ../ui/v2/assets.h $(V2_SRC) ../ui/v2/draw.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/artpack.cpp ../ui/artpack.h ../ui/fontpack.cpp ../ui/fontpack.h ../ui/v2/data.h ../ui/v2/nav.h $(ENGINE_HDR)
@@ -150,7 +150,7 @@ v2_areas: v2_areas.cpp ../ui/v2/meter.h ../ui/v2/meter_weights.inc ../ui/v2/loop
 v2_features: v2_features.cpp ../ui/v2/meter.h ../ui/v2/meter_weights.inc ../ui/v2/loop.h ../ui/v2/view.h v2_samples.h ../ui/v2/runner.h ../ui/v2/draw.h ../ui/v2/builtin.h ../ui/v2/theme.h ../ui/v2/limits.h $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) $(ENGINE_HDR) $(wildcard *_fixture.h)
 	$(CXX) $(CXXFLAGS) -o $@ v2_features.cpp $(V2_FRAME_SRC) -lm
 
-test_v2_example: test_v2_example.cpp $(V2_FRAME_DEPS) $(wildcard ../docs/v2/examples/blocks-demo/*.json ../docs/v2/examples/blocks-demo/*/*.json ../docs/v2/examples/blank/*.json ../docs/v2/examples/blank/*/*.json)
+test_v2_example: test_v2_example.cpp $(V2_FRAME_DEPS) $(wildcard ../docs/v2/examples/blocks-demo/*.json ../docs/v2/examples/blocks-demo/*/*.json ../docs/v2/examples/blank/*.json ../docs/v2/examples/blank/*/*.json ../docs/v2/examples/alert-video/*.json ../docs/v2/examples/alert-video/*/*.json ../docs/v2/examples/alert-video/video/*.vid)
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_example.cpp $(V2_FRAME_SRC) -lm
 
 # Owner previews (not a test): ./v2_png <themeDir> <screenId> <out.png> [--theme N]
@@ -169,10 +169,10 @@ test_v2_gesture: test_v2_gesture.cpp v2_min_fixture.h v2_list_fixture.h v2_omens
 v2-builtin-check:
 	@python3 -I ../tools/embed_v2_builtin.py --check
 
-test_v2_tryit: test_v2_tryit.cpp ../ui/v2/tryit.h v2_mode_samples.h v2_samples.h v2_frames.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/escape.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h ../ui/v2/builtin_theme.inc ../ui/router.h ../ui/input_events.h ../ui/pending_hit.h ../ui/project.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.cpp $(PAL_DEPS) $(wildcard ../docs/v2/examples/blocks-demo/*.json ../docs/v2/examples/blocks-demo/*/*.json)
+test_v2_tryit: test_v2_tryit.cpp ../ui/v2/tryit.h v2_mode_samples.h v2_samples.h v2_frames.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/escape.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/limits.h ../ui/v2/builtin_theme.inc ../ui/router.h ../ui/input_events.h ../ui/pending_hit.h ../ui/project.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.cpp $(PAL_DEPS) $(wildcard ../docs/v2/examples/blocks-demo/*.json ../docs/v2/examples/blocks-demo/*/*.json ../docs/v2/examples/alert-video/*.json ../docs/v2/examples/alert-video/*/*) ../ui/v2/view.h ../ui/v2/loop.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_tryit.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
-test_v2_runner: test_v2_runner.cpp v2_min_fixture.h v2_settings_fixture.h ../ui/v2/loop.h v2_list_fixture.h v2_menu_detail_fixture.h ../device/clients.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h ../ui/v2/frame.h ../ui/v2/scan_blocks.h ../ui/v2/picker.h scan_fixture.h menu_fixture.h detail_fixture.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/escape.h ../ui/v2/boot_choice.h ../ui/v2/builtin_theme.inc ../ui/router.h ../ui/input_events.h ../ui/v2/limits.h $(ENGINE_HDR) ../ui/themelayout.cpp $(PAL_DEPS)
+test_v2_runner: test_v2_runner.cpp ../ui/alert_fx.h v2_min_fixture.h v2_settings_fixture.h ../ui/v2/loop.h v2_list_fixture.h v2_menu_detail_fixture.h ../device/clients.h v2_omens_files_fixture.h omens_fixture.h files_fixture.h ../ui/v2/frame.h ../ui/v2/scan_blocks.h ../ui/v2/picker.h scan_fixture.h menu_fixture.h detail_fixture.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/theme.h ../ui/v2/data.h ../ui/v2/nav.h ../ui/v2/escape.h ../ui/v2/boot_choice.h ../ui/v2/builtin_theme.inc ../ui/router.h ../ui/input_events.h ../ui/v2/limits.h $(ENGINE_HDR) ../ui/themelayout.cpp $(PAL_DEPS)
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_v2_runner.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
 
 test_themelayout: test_themelayout.cpp ../ui/themelayout.cpp ../ui/themelayout.h ../ui/layout_engine.h
@@ -480,7 +480,7 @@ test_bundled_themes: test_bundled_themes.cpp $(HDR) $(PAL_DEPS)
 test_node_queue: test_node_queue.cpp ../device/node_queue.h ../device/mesh.h
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -o $@ test_node_queue.cpp
 
-TESTS = test_v2_cases test_v2_meter test_fontpack test_screen_style test_style_render test_packassets test_art_draw test_artpack test_text_font test_art_switches test_cosmic_clip test_cvlt_clip test_packmedia test_soundpack test_alert_tone test_radarclip test_radar_video test_scan_fx test_alert_takeover test_scan_frame test_meter test_alert_gate test_alert_repeat test_sweep_styles test_theme_art test_scan_layout test_radar_window test_sweep_tail test_mesh_timing_queue test_node_queue test_bundled_themes test_ws28_touch test_clean_radar test_oui_registry test_alert_history test_alert_demo test_storage_paths test_settings_controls test_display_controls test_evidence_csv test_probe_ui test_probe_evidence test_client_ui test_clients test_gpx test_mesh_telemetry test_pcap test_ap_info test_active_discovery test_poi test_header test_ble_bridge test_sight_order test_scan_latency test_input_presentation test_canvas test_portrait test_touchmap test_files test_sdcmd test_dedup test_twinbudget test_meshlive test_blerecycle test_discoverypolicy test_applog test_wiglerow test_plotproj test_footer test_chanplan test_gnss test_gpshint test_signatures test_wifi_auth test_settings test_nav test_csv test_wigle test_logging test_mesh test_phase test_cluster test_rehome test_ble_ad test_themepack test_themelayout test_elog test_palette test_muffin test_motif test_sweep test_enrollwin test_autolog test_idlemode test_perflog test_trig test_contrast test_pack_parity test_layout_engine test_layout_override test_engine_pixels test_layout_pack test_ring_gen test_scan_present test_scan_render test_scan_engine test_domain_present test_domain_render test_domain_engine test_codex_present test_codex_render test_codex_engine test_menu_present test_menu_render test_menu_engine test_mesh_present test_mesh_render test_mesh_engine test_omens_present test_omens_render test_omens_engine test_echoes_present test_echoes_render test_echoes_engine test_attune_present test_attune_render test_attune_engine test_aspect_present test_aspect_render test_aspect_engine test_detail_present test_detail_render test_detail_engine test_files_present test_files_render test_files_engine test_router test_project test_v2_json test_v2_loader test_v2_builtin test_v2_runner test_v2_nav test_v2_draw test_v2_pixels test_v2_assets test_v2_example test_v2_scan_draw test_v2_picker test_v2_lists test_v2_list_draw test_v2_gesture test_v2_tryit test_v2_view
+TESTS = test_alert_fx test_v2_cases test_v2_meter test_fontpack test_screen_style test_style_render test_packassets test_art_draw test_artpack test_text_font test_art_switches test_cosmic_clip test_cvlt_clip test_packmedia test_soundpack test_alert_tone test_radarclip test_radar_video test_scan_fx test_alert_takeover test_scan_frame test_meter test_alert_gate test_alert_repeat test_sweep_styles test_theme_art test_scan_layout test_radar_window test_sweep_tail test_mesh_timing_queue test_node_queue test_bundled_themes test_ws28_touch test_clean_radar test_oui_registry test_alert_history test_alert_demo test_storage_paths test_settings_controls test_display_controls test_evidence_csv test_probe_ui test_probe_evidence test_client_ui test_clients test_gpx test_mesh_telemetry test_pcap test_ap_info test_active_discovery test_poi test_header test_ble_bridge test_sight_order test_scan_latency test_input_presentation test_canvas test_portrait test_touchmap test_files test_sdcmd test_dedup test_twinbudget test_meshlive test_blerecycle test_discoverypolicy test_applog test_wiglerow test_plotproj test_footer test_chanplan test_gnss test_gpshint test_signatures test_wifi_auth test_settings test_nav test_csv test_wigle test_logging test_mesh test_phase test_cluster test_rehome test_ble_ad test_themepack test_themelayout test_elog test_palette test_muffin test_motif test_sweep test_enrollwin test_autolog test_idlemode test_perflog test_trig test_contrast test_pack_parity test_layout_engine test_layout_override test_engine_pixels test_layout_pack test_ring_gen test_scan_present test_scan_render test_scan_engine test_domain_present test_domain_render test_domain_engine test_codex_present test_codex_render test_codex_engine test_menu_present test_menu_render test_menu_engine test_mesh_present test_mesh_render test_mesh_engine test_omens_present test_omens_render test_omens_engine test_echoes_present test_echoes_render test_echoes_engine test_attune_present test_attune_render test_attune_engine test_aspect_present test_aspect_render test_aspect_engine test_detail_present test_detail_render test_detail_engine test_files_present test_files_render test_files_engine test_router test_project test_v2_json test_v2_loader test_v2_builtin test_v2_runner test_v2_nav test_v2_draw test_v2_pixels test_v2_assets test_v2_example test_v2_scan_draw test_v2_picker test_v2_lists test_v2_list_draw test_v2_gesture test_v2_tryit test_v2_view
 
 # The committed cosmic-clone emblem must be what the converter makes of ui/muffin.h.
 emblem-check:
@@ -570,6 +570,16 @@ bench_v2_settings: bench_v2_settings.cpp ../ui/v2/loop.h v2_settings_fixture.h .
 
 bench_v2_weights: bench_v2_weights.cpp ../ui/v2/loop.h v2_samples.h ../ui/v2/frame.h ../ui/v2/runner.h $(V2_SRC) ../ui/v2/gesture.h ../ui/v2/context.h ../ui/v2/escape.h ../ui/router.h $(wildcard *_fixture.h) $(ENGINE_HDR) ../ui/themelayout.h ../ui/themelayout.cpp $(PAL_DEPS) ../ui/v2/compose.h ../ui/v2/draw.h ../ui/v2/nav.h ../ui/v2/data.h ../ui/v2/theme.h ../ui/v2/limits.h ../ui/v2/builtin.h ../ui/v2/builtin_theme.inc
 	$(CXX) $(CXXFLAGS) -o $@ bench_v2_weights.cpp $(V2_SRC) ../ui/themelayout.cpp $(PAL_DEPS) -lm
+
+test_alert_fx: test_alert_fx.cpp ../ui/alert_fx.h ../ui/scan_render.h ../ui/palette.h $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ test_alert_fx.cpp $(PAL_DEPS) -lm
+
+# Per-transition host draw time at 480x320, t = 512, and its ratio to the plain video rect (not part of `test`).
+alert_fx_sheet: alert_fx_sheet.cpp png_writer.h ../ui/alert_fx.h ../ui/scan_render.h $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ alert_fx_sheet.cpp $(PAL_DEPS) -lm
+
+bench_alert_fx: bench_alert_fx.cpp ../ui/alert_fx.h ../ui/scan_render.h $(PAL_DEPS)
+	$(CXX) $(CXXFLAGS) -o $@ bench_alert_fx.cpp $(PAL_DEPS) -lm
 
 bench: bench_draw bench_v2_scan bench_v2_lists bench_v2_menu_detail bench_v2_settings bench_v2_weights
 	@./bench_draw 2000

@@ -19,13 +19,14 @@ export const TOTAL_MS = 120000;
 export const totalMsFor = (size) => (size <= 9728 ? TOTAL_MS : TOTAL_MS + (size >> 10) * 300);
 export const MARGIN_MS = 2000;                // the page gives up this long before the device would
 // Size caps (device/sdcmd.h maxSize): theme.json max(themepack::MAX_JSON, v2lim::MAX_MANIFEST), ui/v2/limits.h
-// MAX_SCREEN_FILE / MAX_SET_FILE, artpack::MAX_ART, fontpack::MAX_FONT, V2TXT_MAX.
-export const CAPS = { 'theme.json': 8192, screens: 16384, sets: 16384, art: limits.MAX_ART, fonts: limits.MAX_FONT, 'v2.txt': 64 };
+// MAX_SCREEN_FILE / MAX_SET_FILE, artpack::MAX_ART, fontpack::MAX_FONT, v2lim::MAX_VIDEO_TOTAL (2.0 alerts, layer 2: one video
+// may be all of a theme's video bytes), V2TXT_MAX.
+export const CAPS = { 'theme.json': 8192, screens: 16384, sets: 16384, art: limits.MAX_ART, fonts: limits.MAX_FONT, video: limits.MAX_VIDEO_TOTAL, 'v2.txt': 64 };
 
 // The loader's name rules (ui/v2/loader.cpp idOk, fileNameOk): lower case only, as the device compares exactly.
 const ID = '[a-z0-9_]{1,15}', NAME = '[a-z0-9_-]{1,19}', FOLDER = '[A-Za-z0-9_-]{1,31}';
 const V2_PATH = '/themes/(?:v2\\.txt|' + FOLDER + '/(?:theme\\.json|screens/' + ID + '\\.json|sets/' + ID + '\\.json|art/' +
-  NAME + '\\.art|fonts/' + NAME + '\\.fnt))';
+  NAME + '\\.art|fonts/' + NAME + '\\.fnt|video/' + NAME + '\\.vid))';
 const DEC = '(?:0|[1-9][0-9]{0,9})';
 const R_SDPUT = new RegExp('^SDPUT (' + V2_PATH + ') [1-9][0-9]{0,9} [0-9a-f]{8}$');
 const ALLOWED = [
@@ -61,25 +62,26 @@ const FILE_RE = [
   [new RegExp('^sets/(' + ID + ')\\.json$'), 'sets'],
   [new RegExp('^art/(' + NAME + ')\\.art$'), 'art'],
   [new RegExp('^fonts/(' + NAME + ')\\.fnt$'), 'fonts'],
+  [new RegExp('^video/(' + NAME + ')\\.vid$'), 'video'],
 ];
 function kindOf(p) {
   for (const [re, k] of FILE_RE) { const m = re.exec(p); if (m) return m[1] === undefined || folderOk(m[1]) ? k : null; }
   return null;
 }
-const ORDER = ['screens', 'sets', 'art', 'fonts'];
+const ORDER = ['screens', 'sets', 'art', 'fonts', 'video'];
 
 // folder, files (Map path -> {bytes, size}) -> {steps: [{path, bytes}], deadlineMs: [ms per step], totalMs}.
-// Subfolders first (screens, sets, art, fonts, each sorted), theme.json, then /themes/v2.txt = folder + "\n", so a
+// Subfolders first (screens, sets, art, fonts, video, each sorted), theme.json, then /themes/v2.txt = folder + "\n", so a
 // theme is selected only after every file of it landed. Throws (naming the file) on anything the device would refuse.
 export function planV2Install(folder, files) {
   if (!folderOk(folder)) {
     throw new Error('The folder name "' + String(folder) + '" is not one the device accepts. ' + limits.folderName.text + ' DOS device names (CON, NUL, COM1...) are refused too.');
   }
-  const groups = { screens: [], sets: [], art: [], fonts: [] };
+  const groups = { screens: [], sets: [], art: [], fonts: [], video: [] };
   let manifest = null;
   for (const [p, e] of files) {
     const k = kindOf(p);
-    if (!k) throw new Error(p + ' is not a file a format-2 theme installs (theme.json, screens/<id>.json, sets/<id>.json, art/<name>.art, fonts/<name>.fnt; ids and names lower case).');
+    if (!k) throw new Error(p + ' is not a file a format-2 theme installs (theme.json, screens/<id>.json, sets/<id>.json, art/<name>.art, fonts/<name>.fnt, video/<name>.vid; ids and names lower case).');
     const b = e && e.bytes;
     if (!(b instanceof Uint8Array)) throw new Error(p + ' has no bytes.');
     if (e.size !== undefined && e.size !== b.length) throw new Error(p + ' is ' + e.size + ' bytes, more than the page read; it cannot be installed.');

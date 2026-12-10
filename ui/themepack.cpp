@@ -431,24 +431,40 @@ bool parseEmblem(const uint8_t* data, size_t n, Emblem& out, char* why, size_t w
     return err == nullptr;
 }
 
-static const char* clipCheck(const uint8_t* d, size_t n, Clip& out) {
-    if (!d || n < (size_t)CLIP_HDR) return "radar.vid is too short";
-    if (d[0] != 'U' || d[1] != 'V' || d[2] != 'R' || d[3] != 'V') return "radar.vid is not a UVRV file";
-    if (d[4] != 1 && d[4] != 2) return "radar.vid version is not 1 or 2";
+// One check for radar.vid and an alert video (2.0 alerts, layer 2). w == 0: radar.vid's rules (square 24..102, the file
+// within MAX_CLIP) and messages. Otherwise an alert video's: at most MAX_VIDEO_W x MAX_VIDEO_H, exactly w x h (kWrongSize:
+// parseVideo words it with both sizes), up to MAX_VIDEO_FRAMES frames, no file cap (v2assets caps the theme's videos).
+static const char kWrongSize[] = "video size does not match";
+static const char* clipCheck(const uint8_t* d, size_t n, Clip& out, int w, int h) {
+    const bool video = w != 0;
+    if (!d || n < (size_t)CLIP_HDR) return video ? "video is too short" : "radar.vid is too short";
+    if (d[0] != 'U' || d[1] != 'V' || d[2] != 'R' || d[3] != 'V') return video ? "video is not a UVRV file" : "radar.vid is not a UVRV file";
+    if (d[4] != 1 && d[4] != 2) return video ? "video version is not 1 or 2" : "radar.vid version is not 1 or 2";
     const bool colour = d[4] == 2;
-    if (d[5] != d[6]) return "radar.vid must be square";
-    if (d[5] < CLIP_MIN) return "radar.vid must be at least 24x24";
-    if (d[5] > CLIP_W) return "radar.vid must be at most 102x102";
-    const size_t fb = clipFrameBytes(d[5]);
-    if (d[7] < 1 || d[7] > 30) return "radar.vid fps must be 1 to 30";
+    size_t fb;
+    unsigned most;
     const size_t head = (size_t)CLIP_HDR + (colour ? (size_t)CLIP_PAL_BYTES : 0);
-    if (n < head) return "radar.vid is too short";
+    if (video) {
+        if (d[5] > MAX_VIDEO_W || d[6] > MAX_VIDEO_H) return "video must be at most 240x160";
+        if (d[5] < 1 || d[6] < 1) return "video size must be at least 1x1";
+        if (d[5] != w || d[6] != h) return kWrongSize;
+        fb = ((size_t)d[5] * (size_t)d[6] + 1) / 2;
+        most = MAX_VIDEO_FRAMES;
+    } else {
+        if (d[5] != d[6]) return "radar.vid must be square";
+        if (d[5] < CLIP_MIN) return "radar.vid must be at least 24x24";
+        if (d[5] > CLIP_W) return "radar.vid must be at most 102x102";
+        fb = clipFrameBytes(d[5]);
+        const unsigned fit = (unsigned)((MAX_CLIP - head) / fb);
+        most = fit < (unsigned)MAX_CLIP_FRAMES ? fit : (unsigned)MAX_CLIP_FRAMES;   // 149 for a 102x102 clip with a palette
+    }
+    if (d[7] < 1 || d[7] > 30) return video ? "video fps must be 1 to 30" : "radar.vid fps must be 1 to 30";
+    if (n < head) return video ? "video is too short" : "radar.vid is too short";
     const unsigned frames = (unsigned)d[8] | ((unsigned)d[9] << 8);
-    const unsigned fit = (unsigned)((MAX_CLIP - head) / fb);
-    const unsigned most = fit < (unsigned)MAX_CLIP_FRAMES ? fit : (unsigned)MAX_CLIP_FRAMES;   // 149 for a 102x102 clip with a palette
-    if (frames < 1 || frames > most) return most == 149 ? "radar.vid frames must be 1 to 149" : "radar.vid frames must be 1 to 150";
-    if (d[10] || d[11]) return "radar.vid reserved bytes are not zero";
-    if (n != head + (size_t)frames * fb) return "radar.vid length does not match its frames";
+    if (frames < 1 || frames > most)
+        return video ? "video frames must be 1 to 150" : most == 149 ? "radar.vid frames must be 1 to 149" : "radar.vid frames must be 1 to 150";
+    if (d[10] || d[11]) return video ? "video reserved bytes are not zero" : "radar.vid reserved bytes are not zero";
+    if (n != head + (size_t)frames * fb) return video ? "video length does not match its frames" : "radar.vid length does not match its frames";
     out.w = d[5]; out.h = d[6]; out.fps = d[7]; out.frames = (uint16_t)frames; out.px = d + head;
     out.pal = colour ? d + CLIP_HDR : nullptr;
     return nullptr;
@@ -456,10 +472,25 @@ static const char* clipCheck(const uint8_t* d, size_t n, Clip& out) {
 
 bool parseClip(const uint8_t* data, size_t n, Clip& out, char* why, size_t whyCap) {
     out.px = nullptr; out.pal = nullptr;
-    const char* err = clipCheck(data, n, out);
+    const char* err = clipCheck(data, n, out, 0, 0);
     if (err) { out.px = nullptr; out.pal = nullptr; }
     if (why && whyCap) {
         if (!err) why[0] = 0;
+        else { strncpy(why, err, whyCap - 1); why[whyCap - 1] = 0; }
+    }
+    return err == nullptr;
+}
+
+bool parseVideo(const uint8_t* data, size_t n, Clip& out, int w, int h, char* why, size_t whyCap) {
+    out.px = nullptr; out.pal = nullptr;
+    // A request outside 1..240 x 1..160 matches no file; w 0 would select radar.vid's rules.
+    const char* err = w < 1 || h < 1 ? "video size must be at least 1x1"
+                    : w > MAX_VIDEO_W || h > MAX_VIDEO_H ? "video must be at most 240x160"
+                    : clipCheck(data, n, out, w, h);
+    if (err) { out.px = nullptr; out.pal = nullptr; }
+    if (why && whyCap) {
+        if (!err) why[0] = 0;
+        else if (err == kWrongSize) snprintf(why, whyCap, "video is %dx%d, the block needs %dx%d", data[5], data[6], w, h);
         else { strncpy(why, err, whyCap - 1); why[whyCap - 1] = 0; }
     }
     return err == nullptr;

@@ -13,6 +13,7 @@
 #include "theme.h"
 #include "data.h"
 #include "../scan_render.h"
+#include "../alert_fx.h"
 
 namespace v2draw {
 
@@ -22,8 +23,13 @@ namespace v2draw {
 // text: 95 chars (stage 6a): a clip of at most MAX_CLIP 95, and an unclipped line keeps more than the 80 chars of the 480-px
 // panel at scale 1, so a Detail line is never cut before it leaves the panel. The runner's 64 states are in PSRAM (v2dev Live).
 constexpr int TEXT_CAP = v2lim::MAX_CLIP + 1;
-struct BlockState { uint32_t sig; char text[TEXT_CAP]; uint8_t tone; bool pressed, selected, on, disabled; uint8_t frame; uint32_t motion, at; };
-struct Assets { const artpack::Art* art[v2lim::MAX_ART_FILES]; const fontpack::Font* font[v2lim::MAX_FONT_FILES]; };
+// videoClock/videoMs (2.0 alerts, layer 2): a video alert block's video clock, set by the runner (it runs on, uncapped, past the
+// scene's alert age, which saturates); with videoClock false the block's video runs on the alert's age.
+struct BlockState { uint32_t sig; char text[TEXT_CAP]; uint8_t tone; bool pressed, selected, on, disabled; uint8_t frame; uint32_t motion, at;
+                    bool videoClock; uint32_t videoMs; };
+// video (2.0 alerts, layer 2): Theme::videos' parsed frames, null for one no alert block names (never read).
+struct Assets { const artpack::Art* art[v2lim::MAX_ART_FILES]; const fontpack::Font* font[v2lim::MAX_FONT_FILES];
+                const scanr::RadarVideo* video[v2lim::MAX_VIDEO_FILES]; };
 
 // The same buffer narrowed to the rows and columns of r (stride kept); empty (h 0) when disjoint.
 scanr::S clipTo(const scanr::S& s, const v2theme::Rect16& r);
@@ -58,6 +64,29 @@ void drawBlock(scanr::S& s, const v2theme::Theme& t, int block, const BlockState
 // The same, with the screen's modes already worked out (modeBits(d)): compose works them out once per strip.
 void drawBlock(scanr::S& s, const v2theme::Theme& t, int block, const BlockState& st, const v2data::Ctx& d, const Assets& a,
                uint64_t modes);
+
+// 2.0 alerts, layer 2: a video alert block (spec "Timing"). Its seed is stable for the alert (its threat and the block,
+// theme-wide index), never the time, so a frame redrawn in strips or later at the same age is the same. A cut ignores its
+// length: an in or out of length 0 (the in is over at once; the out does not linger).
+inline uint32_t alertSeed(const scanr::AlertScene& a, int block) { return ((uint32_t)a.threat + 1u) * 2654435761u ^ ((uint32_t)block + 1u) * 0x85EBCA6Bu; }
+inline uint32_t alertInLen(const v2theme::AlertX& x) { return x.fxIn == alertfx::FX_CUT ? 0u : x.inMs; }
+inline uint32_t alertOutLen(const v2theme::AlertX& x) { return x.fxOut == alertfx::FX_CUT ? 0u : x.outMs; }
+// The in's progress at scene age `age`, 0..1024 (1024: the hold).
+inline int alertInProgress(const v2theme::AlertX& x, uint32_t age) {
+    const uint32_t L = alertInLen(x);
+    return !L || age >= L ? 1024 : (int)(age * 1024u / L);
+}
+// Block b's layer 2 keys when it is an alert block with a video, else null (a rite or clip block: layer 1).
+inline const v2theme::AlertX* alertVideoX(const v2theme::Theme& t, const v2theme::Block& b) {
+    return b.type == v2theme::B_ALERT && b.alertX < t.nAlertX && t.alertX[b.alertX].video != 0xFF ? &t.alertX[b.alertX] : nullptr;
+}
+// The video alert block at the alert's age: while the in plays, alertfx::draw (in) alone (the words never half-transitioned);
+// then the video (looping from the in's start), the transition's hold overlay, the words (x.words: in their placed rects,
+// scanr::alertTextPlaced with the theme's fonts; else layer 1's layout, outlined; their own reveal from age - in), and at
+// HIGH layer 1's alarm border. v: the block's video, null when not loaded (black); videoMs: its clock (BlockState::videoMs,
+// or the age); the in's progress, the overlay and the words run on the age. fonts: Assets::font (a null entry: the 5x7).
+void alertVideoBlock(scanr::S& s, const scanr::AlertScene& al, const uieng::Rect& area, const v2theme::AlertX& x,
+                     const scanr::RadarVideo* v, uint32_t seed, uint32_t videoMs, const fontpack::Font* const* fonts);
 
 // The way-out feedback: a ring under the finger, filling clockwise from 12 o'clock in 16 steps.
 struct Ring { bool on; int16_t x, y; uint8_t step; };   // step 0..16

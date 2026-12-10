@@ -9,6 +9,7 @@
 #include "nav.h"
 #include "../layout_engine.h"   // uieng::builtinChrome: the map block's body bound (stage 5)
 #include "../scan_render.h"     // scanr::Rite and scanr::alertWordsMin (ui/scan_alert.h): the alert block (2.0 alerts)
+#include "../alert_fx.h"        // alertfx::fxFrom: an alert block's "in" and "out" (2.0 alerts, layer 2)
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -122,13 +123,16 @@ enum Key : uint64_t {
     K_CLIP = 1ull << 41,
     // 2.0 alerts
     K_RITE = 1ull << 42,
+    // 2.0 alerts, layer 2
+    K_VIDEO = 1ull << 43, K_IN = 1ull << 44, K_OUT = 1ull << 45, K_IN_MS = 1ull << 46, K_OUT_MS = 1ull << 47, K_WORDS = 1ull << 48,
 };
 const char* const kKeys[] = {"type", "rect", "screen", "bg", "frame", "on_tap", "on_hold", "text", "ink", "font", "scale",
                              "fit", "align", "valign", "underline", "source", "template", "tones", "show", "art", "label",
                              "icon", "pressed", "selected", "blocks", "include", "text_y", "accent",
                              "row_h", "rows", "empty_y", "edge", "disabled", "text_x",
                              "when", "line_h", "lines", "empty_y2", "ink2", "scrollbar",
-                             "inks", "clip", "rite"};
+                             "inks", "clip", "rite",
+                             "video", "in", "out", "in_ms", "out_ms", "words"};
 constexpr int kNKeys = sizeof kKeys / sizeof kKeys[0];
 static_assert(kNKeys <= 64, "one bit per key");
 constexpr uint64_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD | K_WHEN;
@@ -145,7 +149,8 @@ const uint64_t kAllowed[] = {0, COMMON | TEXTF | K_TEXT | K_EDGE,   // B_NONE: n
                              K_TYPE | K_RECT | K_INKS,    // map (plan decision 9): its rect and its inks only
                              K_TYPE | K_RECT | K_WHEN | K_INKS,    // chart (stage 6a, plan decision 4): likewise, and a mode (Detail hides it on the clients page)
                              K_TYPE | K_RECT | K_WHEN | K_INKS,    // touchpad (stage 6b, plan Names): as the chart
-                             K_TYPE | K_RECT | K_WHEN | K_RITE | K_CLIP};   // alert (2.0 alerts): no colour keys, no taps (the firmware dismisses)
+                             K_TYPE | K_RECT | K_WHEN | K_RITE | K_CLIP |   // alert (2.0 alerts): no colour keys, no taps (the firmware dismisses)
+                                 K_VIDEO | K_IN | K_OUT | K_IN_MS | K_OUT_MS | K_WORDS};  // ... layer 2: a video, its transitions, its words
 static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_ALERT + 1, "one key set per block type");
 // An alert's "rite" names, in scanr::Rite order (the Block holds the value; theme.h does not include scan_alert.h, ruling R1).
 const char* const kRites[] = {"supernova", "vortex", "comet", "lockon", "ward", "summon"};
@@ -169,7 +174,7 @@ int pick(const char* s, const char* const* names, int n) {
     return -1;
 }
 
-bool fileNameOk(const char* s, const char* ext) {     // ^[a-z0-9_-]{1,19}\.(art|fnt)$
+bool fileNameOk(const char* s, const char* ext) {     // ^[a-z0-9_-]{1,19}\.(art|fnt|vid)$
     const size_t n = strlen(s);
     if (n < 5 || n > (size_t)v2lim::MAX_FILE || strcmp(s + n - 4, ext)) return false;
     for (size_t i = 0; i < n - 4; ++i) {
@@ -202,6 +207,11 @@ struct Ctx {
     Color padInk[2] = {};                          // ... and its cross and dot (a touchpad's only; the map's inks hold the other six)
     bool clipPic = false;                          // the block being parsed: its "clip" was a string (an alert's picture, named in clipArt;
     char clipArt[32] = {};                         // parseBlock resolves it once the type is known: a value's clip is a number)
+    char video[32] = {};                           // the block being parsed: layer 2 (2.0 alerts) "video", "in"/"out" (alertfx::Fx) and
+    uint8_t fxIn = 0, fxOut = 0;                   // "in_ms"/"out_ms"; parseBlock moves them into a Theme::alertX slot
+    uint16_t inMs = 0, outMs = 0;
+    uint8_t wordsGot = 0;                          // ... its "words": the lines given (bit AW_*) and each one's rect, font and plate
+    AlertLine wline[AW_N] = {};
 #if UV2_DRAFT
     Draft* d = nullptr;                            // draft mode only (loadDraft); nullptr for load(). Draft-only state lives in
                                                    // d->w, not here, so load()'s stack grows by this pointer only
@@ -397,6 +407,63 @@ bool readSmall(Ctx& c, v2json::Reader& r, int bi, const char* what, int lo, int 
     if (v < lo || v > hi) return say(c.why, c.whyCap, "%s: block %d: bad %s", c.label, bi, what);
     out = (uint8_t)v;
     return true;
+}
+
+// A transition's length (2.0 alerts, layer 2): an integer v2lim::MIN_FX_MS..MAX_FX_MS, refused as readSmall refuses.
+bool readMs(Ctx& c, v2json::Reader& r, int bi, const char* what, uint16_t& out) {
+    long v;
+    if (!r.integer(v) || v < v2lim::MIN_FX_MS || v > v2lim::MAX_FX_MS) return say(c.why, c.whyCap, "%s: block %d: bad %s", c.label, bi, what);
+    out = (uint16_t)v;
+    return true;
+}
+
+// A transition's name (2.0 alerts, layer 2: alertfx::fxFrom), refused as readChoice refuses.
+bool readFx(Ctx& c, v2json::Reader& r, int bi, const char* what, uint8_t& out) {
+    char v[32];
+    if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
+    alertfx::Fx f;
+    if (!alertfx::fxFrom(v, f)) return say(c.why, c.whyCap, "%s: block %d: bad %s", c.label, bi, what);
+    out = (uint8_t)f;
+    return true;
+}
+
+// A "font" value: "5x7" (0xFF) or a font the manifest lists (its Theme::fonts index); else the unlisted-font refusal.
+bool fontIndex(Ctx& c, v2json::Reader& r, uint8_t& out) {
+    char v[32];
+    if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
+    if (!strcmp(v, "5x7")) { out = 0xFF; return true; }
+    for (int i = 0; i < c.out.nFonts; ++i) if (!strcmp(c.out.fonts[i], v)) { out = (uint8_t)i; return true; }
+    return say(c.why, c.whyCap, "font \"%s\" not listed", v);
+}
+
+// An alert block's "words" (2.0 alerts, layer 2; spec "The alert block's new keys"): {"<line>": {"rect": [x, y, w, h],
+// "font"?: font, "plate"?: true|false}, ...} with each line (kAlertLineName) at most once, into c.wordsGot and c.wline;
+// parseBlock checks that all five are there, inside the block, big enough and apart.
+bool readWords(Ctx& c, v2json::Reader& r, int bi) {
+    char key[32];
+    c.wordsGot = 0;
+    if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+    while (r.nextKey(key, sizeof key)) {
+        const int i = pick(key, kAlertLineName, AW_N);
+        if (i < 0 || (c.wordsGot >> i & 1u)) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+        c.wordsGot |= (uint8_t)(1u << i);
+        AlertLine& l = c.wline[i];
+        l = AlertLine{{0, 0, 0, 0}, 0xFF, false};
+        unsigned got = 0;   // bit 0 rect, 1 font, 2 plate
+        if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+        while (r.nextKey(key, sizeof key)) {
+            static const char* const kLineKeys[3] = {"rect", "font", "plate"};
+            const int k = pick(key, kLineKeys, 3);
+            if (k < 0 || (got >> k & 1u)) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+            got |= 1u << k;
+            if (k == 0 && !rect(r, l.r)) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+            if (k == 1 && !fontIndex(c, r, l.font)) return false;
+            if (k == 2 && !r.boolean(l.plate)) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+        }
+        if (!r.ok()) return jsonFail(c.why, c.whyCap, c.path, r);
+        if (!(got & 1u)) return say(c.why, c.whyCap, "%s: block %d: alert: bad words", c.label, bi);
+    }
+    return r.ok() || jsonFail(c.why, c.whyCap, c.path, r);
 }
 
 // {"bg": colour, "ink": colour}
@@ -621,6 +688,12 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
         }
         return readSmall(c, r, bi, "clip", v2lim::MIN_CLIP, v2lim::MAX_CLIP, b.value.clip);
     case K_RITE: return readChoice(c, r, bi, "rite", kRites, 6, b.rite);
+    case K_VIDEO: return r.str(c.video, sizeof c.video) || jsonFail(c.why, c.whyCap, c.path, r);   // parseBlock resolves it
+    case K_IN: return readFx(c, r, bi, "in", c.fxIn);
+    case K_OUT: return readFx(c, r, bi, "out", c.fxOut);
+    case K_IN_MS: return readMs(c, r, bi, "in_ms", c.inMs);
+    case K_OUT_MS: return readMs(c, r, bi, "out_ms", c.outMs);
+    case K_WORDS: return readWords(c, r, bi);
     case K_ROW_H: {
         long v;
         if (!r.integer(v) || v < v2lim::MIN_ROW_H || v > v2lim::MAX_ROW_H)
@@ -636,13 +709,7 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
             return say(c.why, c.whyCap, "%s: block %d: %s", c.label, bi, tail);
         return true;
     }
-    case K_FONT: {
-        char v[32];
-        if (!r.str(v, sizeof v)) return jsonFail(c.why, c.whyCap, c.path, r);
-        if (!strcmp(v, "5x7")) { b.font = 0xFF; return true; }
-        for (int i = 0; i < c.out.nFonts; ++i) if (!strcmp(c.out.fonts[i], v)) { b.font = (uint8_t)i; return true; }
-        return say(c.why, c.whyCap, "font \"%s\" not listed", v);
-    }
+    case K_FONT: return fontIndex(c, r, b.font);
     case K_SCALE: return readSmall(c, r, bi, "scale", 1, 4, b.scale);
     case K_FIT: {   // an integer 1..4 (text, value, button), or true / false (a para, stage 5): marked 0x80 until the type is known
         if (r.peek() != 't' && r.peek() != 'f') return readSmall(c, r, bi, "fit", 1, 4, b.fit);
@@ -762,8 +829,10 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     memset(&b, 0, sizeof b);
     b.group = -1; b.str = 0xFFFF; b.font = 0xFF; b.scale = 1; b.align = AL_CENTER; b.valign = VA_MIDDLE;
     b.art = 0xFF; b.frame.art = 0xFF; b.ink = Color{1, R_TEXT}; b.textY = 0xFF; b.textX = 0xFF;   // mode: 0 = M_NONE
-    b.rite = kRiteTheme;
+    b.rite = kRiteTheme; b.alertX = 0xFF;
     c.clipPic = false; c.clipArt[0] = 0;
+    c.video[0] = 0; c.fxIn = c.fxOut = alertfx::FX_CUT; c.inMs = 1200; c.outMs = 800;   // plan decision 4: the defaults
+    c.wordsGot = 0;
     ++n;
     char key[32], type[32] = "", cls[32] = "", include[32] = "";
     uint64_t seen = 0;
@@ -817,6 +886,21 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     if ((seen & K_CLIP) && c.clipPic != (b.type == B_ALERT)) return say(c.why, c.whyCap, "%s: block %d: bad clip", c.label, bi);
     if (b.type == B_ALERT) {   // 2.0 alerts (spec "The alert block"); its clip's size is checked against the art by v2assets
         if ((seen & K_RITE) && (seen & K_CLIP)) return say(c.why, c.whyCap, "%s: block %d: alert: rite and clip are exclusive", c.label, bi);
+        // layer 2 (spec "The alert block's new keys"; plan decisions 1, 4): a video, not with rite or clip; transitions only
+        // with a video; its frames are the rect halved, so the rect is even; at most MAX_ALERT_X such blocks in a theme.
+        if ((seen & K_VIDEO) && (seen & K_RITE)) return say(c.why, c.whyCap, "%s: block %d: alert: video and rite are exclusive", c.label, bi);
+        if ((seen & K_VIDEO) && (seen & K_CLIP)) return say(c.why, c.whyCap, "%s: block %d: alert: video and clip are exclusive", c.label, bi);
+        if ((seen & (K_IN | K_OUT | K_IN_MS | K_OUT_MS)) && !(seen & K_VIDEO))
+            return say(c.why, c.whyCap, "%s: block %d: alert: in and out need a video", c.label, bi);
+        if ((seen & K_WORDS) && !(seen & K_VIDEO)) return say(c.why, c.whyCap, "%s: block %d: alert: words need a video", c.label, bi);   // plan decision 3
+        int vi = -1;
+        if (seen & K_VIDEO) {
+            for (int i = 0; i < c.out.nVideos && vi < 0; ++i) if (!strcmp(c.out.videos[i], c.video)) vi = i;
+            if (vi < 0) return say(c.why, c.whyCap, "video \"%s\" not listed", c.video);   // as an unlisted art
+            if ((b.r.w & 1) || (b.r.h & 1)) return say(c.why, c.whyCap, "%s: block %d: alert: video needs an even rect", c.label, bi);
+            if (c.out.nAlertX >= v2lim::MAX_ALERT_X)
+                return say(c.why, c.whyCap, "%s: block %d: alert: more than %d alert blocks with video or words", c.label, bi, v2lim::MAX_ALERT_X);
+        }
         if (seen & K_CLIP) {
             int k = -1;
             for (int i = 0; i < c.out.nArt && k < 0; ++i) if (!strcmp(c.out.art[i], c.clipArt)) k = i;
@@ -828,6 +912,31 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         int w = 0, h = 0;
         alertMinSize(w, h, b.mode == v2data::M_SCAN_ALERT || b.mode == v2data::M_SCAN_ALERT_HIGH);   // ruling R3: can it show at HIGH
         if (b.r.w < w || b.r.h < h) return say(c.why, c.whyCap, "%s: block %d: alert: rect too small for the alert words (min %dx%d)", c.label, bi, w, h);
+        if (seen & K_WORDS) {   // plan decision 3: all five lines, each inside the block (its own space), big enough for the 5x7
+                                // (a theme font's lines: v2assets, once the font is read), no two overlapping
+            if (c.wordsGot != (1u << AW_N) - 1) return say(c.why, c.whyCap, "%s: block %d: alert: words needs name, why, device, conf and eye", c.label, bi);
+            for (int i = 0; i < AW_N; ++i) {
+                const Rect16& q = c.wline[i].r;
+                if (q.x < b.r.x || q.y < b.r.y || q.x + q.w > b.r.x + b.r.w || q.y + q.h > b.r.y + b.r.h)
+                    return say(c.why, c.whyCap, "%s: block %d: alert: words %s is outside the block", c.label, bi, kAlertLineName[i]);
+                if (c.wline[i].font != 0xFF && i != AW_EYE) continue;
+                int lw = 0, lh = 0;
+                scanr::alertLineMin(i, nullptr, lw, lh);
+                if (q.w < lw || q.h < lh) return say(c.why, c.whyCap, "%s: block %d: alert: words %s too small (min %dx%d)", c.label, bi, kAlertLineName[i], lw, lh);
+            }
+            for (int i = 0; i < AW_N; ++i)
+                for (int j = i + 1; j < AW_N; ++j)
+                    if (overlaps(c.wline[i].r, c.wline[j].r))
+                        return say(c.why, c.whyCap, "%s: block %d: alert: words %s and %s overlap", c.label, bi, kAlertLineName[i], kAlertLineName[j]);
+        }
+        if (vi >= 0) {   // every rule passed: take the slot (a set's copies share it: the same keys)
+            AlertX& x = c.out.alertX[c.out.nAlertX];
+            memset(&x, 0, sizeof x);
+            x.video = (uint8_t)vi; x.fxIn = c.fxIn; x.fxOut = c.fxOut; x.inMs = c.inMs; x.outMs = c.outMs;
+            x.words = (seen & K_WORDS) != 0;
+            if (x.words) memcpy(x.line, c.wline, sizeof x.line);
+            b.alertX = c.out.nAlertX++;
+        }
     }
     if (seen & K_FIT) {   // stage 5: a para's fit is true / false, every other block's an integer
         const bool asBool = (b.fit & 0x80) != 0;
@@ -906,6 +1015,8 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
             ch.r.x = (int16_t)(ch.r.x + b.r.x);
             ch.r.y = (int16_t)(ch.r.y + b.r.y);
             ch.group = (int16_t)at;
+            if (ch.type == B_ALERT && ch.alertX < c.out.nAlertX && c.out.alertX[ch.alertX].words)   // its placed lines move with it
+                for (AlertLine& l : c.out.alertX[ch.alertX].line) { l.r.x = (int16_t)(l.r.x + b.r.x); l.r.y = (int16_t)(l.r.y + b.r.y); }
         }
     }
     return true;
@@ -917,13 +1028,14 @@ bool overlaps(const Rect16& a, const Rect16& b) {
 
 // Draft mode: one top-level item of a file's "blocks" (its index: item) at blocks[c.first + n]. Kept: its blocks' origins
 // are recorded (a screen's; a set's blocks are moved and cleared later, so they carry none) and true. Failing a rule (the
-// item is valid JSON): recorded, everything it wrote to the Theme (blocks, strings, cells) undone, the item skipped and true.
+// item is valid JSON): recorded, everything it wrote to the Theme (blocks, strings, cells, alertX slots) undone, the item skipped and true.
 // A syntax error: recorded once, the partial item undone and false (the file ends, keeping the blocks before it).
 // Out of line so the Reader copy (the mark) is on the draft path's stack only.
 __attribute__((noinline)) bool draftItem(Ctx& c, v2json::Reader& r, int& n, int item) {
     const v2json::Reader mark = r;
     const int at = n;
     const uint16_t strings = c.out.nStrings, cells = c.out.nCells;
+    const uint8_t alertXs = c.out.nAlertX;
     c.d->w.failKey[0] = 0;
     c.d->w.failChild = -1;
     c.d->w.included = false;
@@ -940,6 +1052,8 @@ __attribute__((noinline)) bool draftItem(Ctx& c, v2json::Reader& r, int& n, int 
     const int cellEnd = c.out.nCells < v2lim::MAX_CELLS ? c.out.nCells + 1 : v2lim::MAX_CELLS;   // readCells fills cells[nCells] first
     memset(c.out.cells + cells, 0, (size_t)(cellEnd - cells) * sizeof c.out.cells[0]);
     c.out.nCells = cells;
+    memset(c.out.alertX + alertXs, 0, (size_t)(c.out.nAlertX - alertXs) * sizeof c.out.alertX[0]);   // layer 2: a dropped alert's slot
+    c.out.nAlertX = alertXs;
     const bool syntax = !r.ok();
     r = mark;
     if (r.skip()) return true;                     // valid JSON (a wrong type or a too-long string counts): carry on
@@ -1223,7 +1337,7 @@ bool listed(const char (*names)[v2lim::MAX_FILE + 1], int count, const char* v) 
     return false;
 }
 
-// A manifest list of file names ("art", "fonts") into names[]; ext ".art"/".fnt". Draft mode: a bad name is recorded and
+// A manifest list of file names ("art", "fonts", "videos") into names[]; ext ".art"/".fnt"/".vid". Draft mode: a bad name is recorded and
 // left out; false only on a syntax error.
 bool fileList(v2json::Reader& r, char (*names)[v2lim::MAX_FILE + 1], uint8_t& count, int max, const char* ext, const char* kind,
               const char* tooMany, char* why, size_t whyCap, Draft* d, const char* key) {
@@ -1278,7 +1392,7 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
     char key[32], start[32] = "", board[32] = "", name[32] = "", author[32] = "", menu[32] = "";
     long format = 0;
     bool sawFormat = false, sawBoard = false, sawName = false, sawAuthor = false, sawStart = false, sawScreens = false;
-    bool sawSets = false, sawMenu = false, sawArt = false, sawFonts = false;
+    bool sawSets = false, sawMenu = false, sawArt = false, sawFonts = false, sawVideos = false;
     if (!r.objectBegin()) {
         jsonFail(why, whyCap, "theme.json", r);
         if (d) note(*d, why, "theme.json", -1, -1, -1, "");
@@ -1289,7 +1403,8 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
                    : !strcmp(key, "name") ? &sawName : !strcmp(key, "author") ? &sawAuthor
                    : !strcmp(key, "start") ? &sawStart : !strcmp(key, "screens") ? &sawScreens
                    : !strcmp(key, "sets") ? &sawSets : !strcmp(key, "menu") ? &sawMenu
-                   : !strcmp(key, "art") ? &sawArt : !strcmp(key, "fonts") ? &sawFonts : nullptr;
+                   : !strcmp(key, "art") ? &sawArt : !strcmp(key, "fonts") ? &sawFonts
+                   : !strcmp(key, "videos") ? &sawVideos : nullptr;
         if (!seen) {
             say(why, whyCap, "unknown key \"%s\"", key);
             if (!kept(d, why, key)) return false;
@@ -1323,6 +1438,11 @@ bool loadImpl(const Source& src, Theme& out, char* scratch, size_t scratchCap, c
             }
         } else if (seen == &sawFonts) {
             if (!fileList(r, out.fonts, out.nFonts, v2lim::MAX_FONT_FILES, ".fnt", "font", "too many fonts", why, whyCap, d, key)) {
+                if (!d) return false;
+                if (!r.ok()) { note(*d, why, "theme.json", -1, -1, -1, key); d->w.ended = true; break; }
+            }
+        } else if (seen == &sawVideos) {   // 2.0 alerts, layer 2 (plan decision 1)
+            if (!fileList(r, out.videos, out.nVideos, v2lim::MAX_VIDEO_FILES, ".vid", "video", "too many videos", why, whyCap, d, key)) {
                 if (!d) return false;
                 if (!r.ok()) { note(*d, why, "theme.json", -1, -1, -1, key); d->w.ended = true; break; }
             }

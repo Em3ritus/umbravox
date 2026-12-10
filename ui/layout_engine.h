@@ -259,7 +259,8 @@ enum class Action : int { OpenGps, OpenMesh, PowerDetail, ToggleLogging,
                           ToggleLabels, MeshEnroll, MeshResetNet,
                           SettingStep, SettingPage, SettingReset,
                           ThemeStep, OrientToggle, Back, CodexPage,
-                          FileSelect, FileDelete, FileConfirmYes, FileConfirmNo, MarkPoi, DetailPage, MeshPage, ClientPage, EchoPage, DisplayControl, SettingsControl, FilePage, FileRefresh, AlertTest, AlertPage, AlertOpen, AlertClose, AlertDismiss };
+                          FileSelect, FileDelete, FileConfirmYes, FileConfirmNo, MarkPoi, DetailPage, MeshPage, ClientPage, EchoPage, DisplayControl, SettingsControl, FilePage, FileRefresh, AlertTest, AlertPage, AlertOpen, AlertClose, AlertDismiss,
+                          AlertSkipOut };   // 2.0 alerts, layer 2: skip a video alert's lingering out (the runner's own; nothing for the device)
 // Stable Nav payloads; MENU is in the header and Files is an explicit launcher.
 // Scan=0,
 // Domain=1, Codex=2, Menu=3 are fixed (the oracle asserts those nav payloads).

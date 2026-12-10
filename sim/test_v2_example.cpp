@@ -176,6 +176,30 @@ int main(int, char** argv) {
             expect(n == 8 && distinct, "blank_menu: eight buttons, each leads to a different screen, each at least 44x44");
         }
     }
+    // 2.0 alerts, layer 2: the alert-video example (a MED card and a HIGH full-screen video block, tools/video2radar.py --rect)
+    // loads strictly, its two videos parse at the blocks' halved rects, and its videos stay inside the 400 KB budget.
+    {   v2frames::Dir vdir{(slash == std::string::npos ? std::string(".") : self.substr(0, slash)) + "/../docs/v2/examples/alert-video"};
+        Theme V;
+        char vwhy[96] = "";
+        const v2theme::Source vsrc = v2frames::dirSource(vdir);
+        const bool vok = load(vsrc, V, scratch.data(), scratch.size(), vwhy, sizeof vwhy);
+        expect(vok, std::string("alert_video_loads: strict (") + vwhy + ")");
+        if (vok) {
+            v2assets::Loaded VL;
+            const bool aok = v2assets::load(vsrc, V, VL, &malloc, &free, vwhy, sizeof vwhy);
+            expect(aok, std::string("alert_video_loads: assets (") + vwhy + ")");
+            expect(V.nVideos == 2 && V.nAlertX == 3, "alert_video_shape: two videos, three video alert blocks (LOW, MED, HIGH)");
+            if (aok) {
+                const scanr::RadarVideo* card = VL.view.video[0];
+                const scanr::RadarVideo* full = VL.view.video[1];
+                expect(card && full && card->w == 144 && card->h == 114 && full->w == 240 && full->h == 160 && card->frames >= 1 && full->frames >= 1,
+                       "alert_video_frames: card 144x114, full 240x160");
+                expect(card && full && (size_t)card->frames * ((card->w * card->h + 1) / 2) + (size_t)full->frames * ((full->w * full->h + 1) / 2) <= 400u * 1024u,
+                       "alert_video_size: the videos together are at most 400 KB");
+                v2assets::release(VL, &free);
+            }
+        }
+    }
     v2assets::release(L, &free);
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

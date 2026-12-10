@@ -167,12 +167,21 @@ function widget(f, id, text, model, sugg, onPick) {
     input.value = text; input.addEventListener('change', onPick);
     return { root: input, input, get: () => input.value, put: (t) => { input.value = t; }, inputs: [input] };
   };
-  if (f.kind === 'art' || f.kind === 'font') { const w = sel(f.kind === 'art' ? model.art : model.fonts, '(none)'); w.input.id = id; return w; }
+  if (f.kind === 'art' || f.kind === 'font' || f.kind === 'video') { const w = sel(f.kind === 'art' ? model.art : f.kind === 'video' ? model.videos || [] : model.fonts, '(none)'); w.input.id = id; return w; }
   if (f.kind === 'enum') { const w = sel(f.values, '(default)'); w.input.id = id; return w; }
   const input = mk('input'); input.type = f.kind === 'int' ? 'number' : 'text'; input.value = text; input.id = id;
   if (f.kind === 'int') { input.step = 1; if (f.min !== undefined) input.min = f.min; if (f.max !== undefined) input.max = f.max; }
   else { input.spellcheck = false; input.autocomplete = 'off'; if (f.kind === 'json') input.placeholder = 'JSON'; }
   const root = mk('div', 'pw'), inputs = [input];
+  if (f.kind === 'int' && f.entry && f.entry.slider) {   // a slider beside the number (the number stays the value; leaving the slider applies it)
+    const r = mk('input', 'pslider'); r.type = 'range'; r.min = f.min; r.max = f.max; r.step = 50; r.value = text === '' ? '' : text;
+    if (text === '') r.value = String(f.entry.sample);
+    r.setAttribute('aria-label', (f.label || f.key) + ' slider');
+    r.addEventListener('input', () => { input.value = r.value; });
+    r.addEventListener('change', onPick);
+    input.addEventListener('input', () => { if (input.value !== '') r.value = input.value; });
+    root.append(r); inputs.push(r);
+  }
   if (sugg && sugg.length) {
     const dl = mk('datalist'); dl.id = id + '-l';
     for (const n of sugg) { const o = mk('option'); o.value = n; dl.append(o); }

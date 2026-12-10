@@ -1,6 +1,6 @@
 // Designer 2.0: the editor page. The theme is untrusted: everything from it goes in with textContent.
-import { createV2, problemLine } from './bridge.js';
-import { themeFiles, readZip, readSelected, fetchBuiltin, CAP } from './files.js';
+import { createV2, problemLine, ALERT_LINES } from './bridge.js';
+import { themeFiles, readZip, readSelected, fetchBuiltin, capFor } from './files.js';
 import { createEditor } from './editor.js';
 import { attach, downloadGate, rowAdapter } from './canvas.js';
 import { fieldsFor, cellFields, itemOf, listed, renderPanel, flushPanel } from './panel.js';
@@ -9,9 +9,10 @@ import { screenRows } from './screens.js';
 import { PROPS } from './props.js';
 import { initTabs } from './tabs.js';
 import { layoutMap, drawMap } from './map.js';
-import { createTryIt } from './tryit.js';
+import { createTryIt, HOLD_MS } from './tryit.js';
+import { defaultWords } from './alertwords.js';
 import { checksTable, meterText, alertNote } from './checks.js';
-import { NAME_RULE, suggestName, pictureBytes, fontBytes, renderAssetList } from './assets.js';
+import { CAPS, NAME_RULE, suggestName, pictureBytes, fontBytes, videoBytes, renderAssetList } from './assets.js';
 import { installV2, installGate, canInstall, installFailNote, planV2Install, defaultFolder } from './v2install.js';
 import { wrapWebSerial, usbSupported, folderOk, Cancelled, ESP_NATIVE_USB, BAUD } from '../../js/usbinstall.js';
 
@@ -47,12 +48,48 @@ function syncFire(ms) {                              // Fire alert: Scan screens
   const scan = ms.includes('scan.alert'), box = $('firealert'), cur = $('mode').value;
   $('firewrap').hidden = !scan;
   box.value = Object.keys(FIRE_MODE).find((k) => FIRE_MODE[k] === cur) || 'off';
+  const lv = fireLevel();
+  if (fx && (fx.screen !== sel || fx.level !== lv)) stopFire();
+  $('replayalert').hidden = !(lv >= 0 && v2 && theme && v2.alertTiming(sel, lv));
 }
 function fireAlertEdit() {                           // off puts the Mode box back to As sampled, only when it showed an alert
   const v = $('firealert').value, m = $('mode'), cur = m.value;
   if (v !== 'off') m.value = FIRE_MODE[v]; else if (Object.values(FIRE_MODE).includes(cur) || cur === 'scan.alert') m.value = '';
-  if (theme) { drawFrame(); if (overlay) overlay.render(); }
   syncFire(v2.modes(sel));
+  if (fireLevel() >= 0) playFire();                  // a video alert block plays its in, a 2 s hold and its out (playFire: else nothing)
+  if (theme) { drawFrame(); if (overlay) overlay.render(); }
+}
+
+// ---- 2.0 alerts, layer 2: the static preview's Fire alert on a video alert block ----
+// The runner's own timeline (bridge renderAlert, v2view::drawAlert): the in from the alert's first frame, a HOLD_MS hold, then the
+// dismiss and its out, then a short rest on the screen without the alert. Out of the animation (and while the lines are moved
+// on the stage) the frame is the hold, settled. A rite or a clip has no timeline: the Mode box's forced mode draws it, as before.
+const FIRE_LEVEL = { low: 0, med: 1, high: 2 }, SETTLED_MS = 3000, REST_MS = 600;
+let fx = null;                                       // {screen, level, t, t0, raf}: the animation in progress
+function fireLevel() { return $('firewrap').hidden ? -1 : FIRE_LEVEL[$('firealert').value] ?? -1; }
+function stopFire() { if (fx) { cancelAnimationFrame(fx.raf); fx = null; } }
+function playFire() {
+  stopFire();
+  const lv = fireLevel(), t = lv >= 0 ? v2.alertTiming(sel, lv) : null;
+  if (!t || wordsOverlay) return;
+  fx = { screen: sel, level: lv, t, t0: performance.now(), raf: 0 };
+  const step = () => {
+    if (!fx) return;
+    drawFrame();
+    if (performance.now() - fx.t0 < fx.t.inMs + HOLD_MS + fx.t.outMs + REST_MS) fx.raf = requestAnimationFrame(step);
+    else { fx = null; drawFrame(); }
+  };
+  fx.raf = requestAnimationFrame(step);
+}
+// The Fire alert's frame now, or null when it does not apply (then the Mode box's forced mode draws).
+function alertFrame() {
+  if (!v2 || !theme) return null;
+  if (wordsOverlay) { const t = v2.alertTiming(sel, wordsLevel); return t ? v2.renderAlert(sel, palette(), wordsLevel, t.inMs + SETTLED_MS, -1) : null; }
+  const lv = fireLevel();
+  if (lv < 0) return null;
+  if (fx && fx.screen === sel && fx.level === lv) return v2.renderAlert(sel, palette(), lv, performance.now() - fx.t0, fx.t.inMs + HOLD_MS);
+  const t = v2.alertTiming(sel, lv);
+  return t ? v2.renderAlert(sel, palette(), lv, t.inMs + SETTLED_MS, -1) : null;
 }
 
 function showIgnored(list) {
@@ -60,7 +97,7 @@ function showIgnored(list) {
 }
 
 function drawFrame() {                               // the picture only (cheap enough for every drag step)
-  const img = v2.renderMode(sel, palette(), mode());
+  const img = alertFrame() || v2.renderMode(sel, palette(), mode());
   const g = $('view').getContext('2d');
   if (img) g.putImageData(img, 0, 0); else g.clearRect(0, 0, 480, 320);
   drawRow();
@@ -326,8 +363,11 @@ function buildPanelNow() {
     renderPanel(host, { title: b.label, note: b.locked ? `This block is locked: ${b.lockReason || 'it cannot be edited here'}.` : 'This block\'s type cannot be read.', locked: true, fields: [] }, null);
     return;
   }
+  const fields = fieldsFor(item.type, item);
+  if (item.type === 'alert' && item.video !== undefined)   // a video block: its transitions are everyday settings
+    for (const f of fields) if (['in', 'in_ms', 'out', 'out_ms'].includes(f.key)) f.group = 'main';
   const model = { title: b.label, note: 'Blank removes the key (the device default). Enter or leaving the field applies it.', locked: false,
-    fields: fieldsFor(item.type, item), art: listed(parsed('theme.json'), 'art'), fonts: listed(parsed('theme.json'), 'fonts'),
+    fields, art: listed(parsed('theme.json'), 'art'), fonts: listed(parsed('theme.json'), 'fonts'), videos: listed(parsed('theme.json'), 'videos'),
     palette: v2.roleColours(palette()),              // the roles as the preview palette paints them (the swatches follow the picker)
     ctx: { screens: theme.screens.map((x) => x.id), modes: v2.modes(sel), engine: ed.screenEngine(sel) } };
   const k = s.k, scr = sel, want = focusKey; focusKey = null;
@@ -454,7 +494,159 @@ function updateTools() {
   const g = downloadGate(ed.result, statuses());
   $('download').disabled = !g.ok; $('dlnote').textContent = g.why;
   updateInstall();
-  buildBlocks(); buildPanel(); buildAssets(); updateRow();
+  buildBlocks(); buildPanel(); buildAssets(); updateRow(); buildAlertCard();
+}
+
+// ---- 2.0 alerts, layer 2: the alert block's card (what it plays, its video, its words) ----
+const alertMsg = (t) => { $('alertmsg').textContent = t; };
+let wordsOverlay = null, wordsFor = null, wordsLevel = 2, wordsLine = null, srcWant = null;   // the lines on the stage (an attach() over wordshost)
+function selectedAlert() {                           // the selected alert block {k, b, item}, or null
+  const s = overlay && overlay.selected(), b = s && ed ? ed.blocks(sel)[s.k] : null;
+  if (!b || b.locked) return null;
+  const at = srcOf(b), item = itemOf(parsed(at.path), at.b);
+  return item && item.type === 'alert' ? { k: s.k, b, item } : null;
+}
+function alertEdit(run, say) {                       // one edit of the alert block: the loader judges it
+  if (!ed) return false;
+  flushPanel();
+  const r = run();
+  if (!r.ok) { alertMsg(r.reason); buildAlertCard(); return false; }
+  alertMsg(say || '');
+  if (r.changed) { forceJson = true; refresh(); }
+  return true;
+}
+function buildAlertCard() {
+  const a = selectedAlert();
+  $('alertcard').hidden = !a;
+  if (!a) { srcWant = null; if (wordsOverlay) stopWords(); return; }
+  if (wordsOverlay && (wordsFor.screen !== sel || wordsFor.k !== a.k)) stopWords();
+  const src = a.item.video !== undefined ? 'video' : a.item.clip !== undefined ? 'picture' : 'rite';
+  if (srcWant && srcWant !== 'video') srcWant = null;
+  for (const r of document.querySelectorAll('input[name=alertsrc]')) r.checked = r.value === (srcWant || src);
+  $('vidform').hidden = (srcWant || src) !== 'video';
+  $('vidnote').textContent = `The video is made ${a.b.w >> 1} x ${a.b.h >> 1} pixels (the block halved; drawn 2x), cropped to the block's shape, 12 frames a second, its own 16 colours.`;
+  if (!$('vidname').value && a.item.video === undefined) $('vidname').value = 'alert';
+  $('wordsbox').hidden = src !== 'video';
+  const w = ed.wordsOf(sel, a.k), on = !w.err && w.lines.length > 0;
+  $('wordson').checked = on;
+  $('wordsedit').disabled = !on;
+  $('wordsedit').setAttribute('aria-pressed', String(!!wordsOverlay));
+  $('wordsedit').textContent = wordsOverlay ? 'Done moving the lines' : 'Move the lines on the stage';
+  const tb = $('wordlines'); tb.replaceChildren();
+  if (on) {
+    const fonts = listed(parsed('theme.json'), 'fonts');
+    const head = el('tr'); head.append(el('th', '', 'Line'), el('th', '', 'Font'), el('th', '', 'Plate')); tb.append(head);
+    for (const line of ALERT_LINES) {
+      const l = w.lines.find((x) => x.line === line);
+      if (!l) continue;
+      const tr = el('tr'), fs = el('select'), pl = el('input');
+      fs.setAttribute('aria-label', `${line}: font`);
+      for (const n of ['', ...fonts]) { const o = el('option', '', n || '5x7'); o.value = n; fs.append(o); }
+      if (l.font && !fonts.includes(l.font)) { const o = el('option', '', l.font); o.value = l.font; fs.append(o); }
+      fs.value = l.font; fs.disabled = line === 'eye'; if (line === 'eye') fs.title = 'The eye is a rune: it takes no font';
+      fs.addEventListener('change', () => alertEdit(() => ed.setWordFont(sel, a.k, line, fs.value), fs.value ? `${line} is drawn in ${fs.value}.` : `${line} is drawn in the 5x7.`));
+      pl.type = 'checkbox'; pl.checked = l.plate; pl.setAttribute('aria-label', `${line}: a dark plate behind it`);
+      pl.addEventListener('change', () => alertEdit(() => ed.setWordPlate(sel, a.k, line, pl.checked)));
+      const td = (x) => { const c = el('td'); c.append(x); return c; };
+      tr.append(el('td', '', line), td(fs), td(pl)); tb.append(tr);
+    }
+  }
+  if (wordsOverlay) wordsOverlay.render();
+}
+function chooseSource(v) {
+  const a = selectedAlert();
+  if (!a) return;
+  const LAYER2 = { video: undefined, in: undefined, in_ms: undefined, out: undefined, out_ms: undefined, words: undefined };
+  if (v === 'rite') { srcWant = null; alertEdit(() => ed.setKeys(sel, a.k, { clip: undefined, ...LAYER2 }), 'The alert plays a built-in rite.'); return; }
+  if (v === 'picture') {
+    const art = listed(parsed('theme.json'), 'art');
+    srcWant = null;
+    if (!art.length) { alertMsg('Add a picture under Pictures & fonts first (it must fit inside the block).'); buildAlertCard(); return; }
+    alertEdit(() => ed.setKeys(sel, a.k, { rite: undefined, ...LAYER2, clip: a.item.clip || art[0] }), `The alert plays the picture ${a.item.clip || art[0]}; pick another under Picture instead of an animation.`);
+    return;
+  }
+  srcWant = 'video';                                 // a video: one the theme has that fits, else the converter below
+  const vids = listed(parsed('theme.json'), 'videos');
+  for (const n of vids) {
+    const r = ed.setKeys(sel, a.k, { rite: undefined, clip: undefined, video: n });
+    if (r.ok) { srcWant = null; alertMsg(`The alert plays the video ${n}.`); if (r.changed) { forceJson = true; refresh(); } return; }
+  }
+  alertMsg(vids.length ? 'No video of the theme is this block\'s size: convert one below.' : 'Convert a GIF or a video below.');
+  buildAlertCard();
+}
+async function addVideo() {
+  const a = selectedAlert(), f = $('vidfile').files[0], name = $('vidname').value.trim();
+  if (!a) return;
+  if (!f) { alertMsg('Choose a GIF or a video first.'); return; }
+  if (!NAME_RULE.test(name)) { alertMsg('The name is 1 to 19 characters from a-z, 0-9, _ and -.'); return; }
+  const w = a.b.w >> 1, h = a.b.h >> 1, mine = ed, k = a.k, scr = sel;
+  try {
+    let left = CAPS.videoAll, cut = '';
+    for (const [p, v] of ed.files()) if (/^video\/[^/]+$/.test(p) && p !== `video/${name}.vid`) left -= v.size;
+    const bytes = await videoBytes(f, w, h, (t) => alertMsg(t), left, (n) => { cut = ` It was shortened to ${n} frames (${(n / 12).toFixed(1)} s) to fit the theme's video room.`; });
+    if (ed !== mine || sel !== scr) { alertMsg('The theme changed while converting; not added.'); return; }
+    const r1 = ed.addAsset(`video/${name}.vid`, bytes);
+    if (!r1.ok) { alertMsg(r1.reason); return; }
+    const r2 = ed.setKeys(scr, k, { rite: undefined, clip: undefined, video: `${name}.vid` });
+    srcWant = null;
+    forceJson = true; refresh();
+    alertMsg(r2.ok ? `Added video/${name}.vid (${w} x ${h}, ${bytes.length} bytes); the alert plays it.${cut}` : `Added video/${name}.vid, but the block did not take it: ${r2.reason}`);
+  } catch (e) { alertMsg(`Could not use that file: ${e.message}`); }
+}
+function wordsOn(on) {
+  const a = selectedAlert();
+  if (!a) return;
+  if (!on) { if (wordsOverlay) stopWords(); alertEdit(() => ed.setKey(sel, a.k, 'words', undefined), 'The words use the built-in layout.'); return; }
+  const w = defaultWords(a.item.rect, (l) => v2.lineMin(l, -1));
+  alertEdit(() => ed.setKey(sel, a.k, 'words', w), 'Each line has a place of its own: move them on the stage.');
+}
+// The lines as the canvas's blocks (attach() reuses the text block's handles): x, y on the stage; a drag is one edit.
+function wordsAdapter(scr, k) {
+  const lines = () => { const w = ed.wordsOf(scr, k); return w.err ? [] : w.lines; };
+  const no = (reason) => () => ({ ok: false, reason, changed: false });
+  return {
+    blocks: () => lines().map((l, i) => ({ x: l.rect[0], y: l.rect[1], w: l.rect[2], h: l.rect[3], label: l.line, group: -1, locked: false, item: i, child: -1 })),
+    setRect: (_, i, rect) => { const l = lines()[i]; if (!l) return { ok: false, reason: 'no such line' }; wordsLine = l; return ed.setWordRect(scr, k, l.line, rect); },
+    move: no('the lines have no order'), remove: no('all five lines are needed (a missing line would hide a safety word)'), duplicate: no('each line is there once'),
+    beginDrag: () => ed.beginDrag(), endDrag: () => ed.endDrag(), abortDrag: () => ed.abortDrag(),
+  };
+}
+function lineMinText() {                             // the loader's minimum for the line being dragged (wasm lineMin, its font)
+  const l = wordsLine;
+  if (!l) return '';
+  const fi = l.font ? listed(parsed('theme.json'), 'fonts').indexOf(l.font) : -1, m = v2.lineMin(l.line, fi);
+  return m ? `${l.line}: at least ${m.w} x ${m.h} px${l.font ? ` in ${l.font}` : ''}.` : '';
+}
+function startWords() {
+  const a = selectedAlert();
+  if (!a || wordsOverlay) return;
+  stopFire();
+  const when = a.item.when;
+  wordsLevel = when === 'scan.alert.low' ? 0 : when === 'scan.alert.med' ? 1 : 2;
+  wordsFor = { screen: sel, k: a.k }; wordsLine = null;
+  $('overlay').hidden = true; $('wordshost').hidden = false;
+  wordsOverlay = attach($('wordshost'), $('view'), wordsAdapter(sel, a.k), {
+    screen: () => sel, frame: () => drawFrame(), refresh: () => refresh(),
+    status: (t) => { $('editstatus').textContent = [t, lineMinText()].filter(Boolean).join(' '); },
+    changed: () => { const c = wordsOverlay && wordsOverlay.selected(); if (c) { wordsLine = ed.wordsOf(sel, a.k).lines[c.k] || null; $('editstatus').textContent = lineMinText(); } },
+  });
+  $('editstatus').textContent = 'Drag a line to move it, its handles to resize it. Done puts the blocks back.';
+  drawFrame(); buildAlertCard();
+}
+function stopWords() {
+  if (!wordsOverlay) return;
+  wordsOverlay.destroy(); wordsOverlay = null; wordsFor = null; wordsLine = null;
+  $('wordshost').hidden = true; $('overlay').hidden = false;
+  if (theme) drawFrame();
+  if (!$('alertcard').hidden) { $('wordsedit').setAttribute('aria-pressed', 'false'); $('wordsedit').textContent = 'Move the lines on the stage'; }
+}
+function wireAlertCard() {
+  for (const r of document.querySelectorAll('input[name=alertsrc]')) r.addEventListener('change', () => { if (r.checked) chooseSource(r.value); });
+  $('vidadd').addEventListener('click', addVideo);
+  $('vidfile').addEventListener('change', () => { const f = $('vidfile').files[0]; if (f) $('vidname').value = suggestName(f.name) || 'alert'; });
+  $('wordson').addEventListener('change', () => wordsOn($('wordson').checked));
+  $('wordsedit').addEventListener('click', () => { if (wordsOverlay) stopWords(); else startWords(); buildAlertCard(); });
+  $('replayalert').addEventListener('click', () => { playFire(); });
 }
 
 // ---- pictures and fonts ----
@@ -535,7 +727,7 @@ const hooks = {
 };
 
 function stopEditing() {
-  leaveTry(); dropRow();
+  leaveTry(); dropRow(); stopWords(); stopFire();
   if (overlay) { overlay.destroy(); overlay = null; }
   ed = null; $('editstatus').textContent = '';
 }
@@ -577,7 +769,7 @@ async function fromFolder(list, current) {
   const byPath = new Map(list.map((f) => [f.webkitRelativePath || f.name, f]));
   const { entries, ignored } = await readSelected([...byPath.keys()], async (p) => {
     const f = byPath.get(p);                         // only theme files get here; each read is capped
-    return { bytes: new Uint8Array(await f.slice(0, CAP).arrayBuffer()), size: f.size };
+    return { bytes: new Uint8Array(await f.slice(0, capFor(p)).arrayBuffer()), size: f.size };
   });
   if (current()) show(entries, ignored);
 }
@@ -707,12 +899,13 @@ function tryState(s) {
   $('modeedit').setAttribute('aria-pressed', String(!on)); $('modetry').setAttribute('aria-pressed', String(on));
   $('trystrip').hidden = !on;
   for (const c of document.querySelectorAll('.wscol, .tools')) c.inert = on;
-  for (const id of ['palette', 'mode', 'firealert', 'viewscreen', 'viewmap']) $(id).disabled = on;
+  for (const id of ['palette', 'mode', 'firealert', 'replayalert', 'viewscreen', 'viewmap']) $(id).disabled = on;
   if (on) {
     const sc = theme && theme.screens[s.screenId];
     $('tryscreen').textContent = sc ? sc.id : '';
     $('tryback').hidden = !s.canBack;
     $('tryfirewrap').hidden = !(sc && v2.modes(s.screenId).includes('scan.alert')); $('tryfire').value = s.alert;
+    $('tryreplay').hidden = !s.replay || $('tryfirewrap').hidden;
     $('trypal').textContent = $('palette').selectedOptions[0] ? $('palette').selectedOptions[0].textContent : '';
     $('trynote').textContent = s.note ? `On the board this would: ${s.note}` : '';
   } else if (theme && v2) {                          // back to what was shown before Try it began
@@ -724,7 +917,7 @@ function tryState(s) {
 function leaveTry() { if (tryMode) tryMode.stop(); }
 function enterTry() {
   if (!tryMode || !theme || !ed || tryMode.running() || inst.busy) return;
-  flushPanel();
+  flushPanel(); stopWords(); stopFire();
   const cur = overlay && overlay.selected();
   tryKept = { map: mapShown, ed, sel, k: cur ? cur.k : null };
   if (mapShown) showView(false);
@@ -732,7 +925,8 @@ function enterTry() {
   if (!tryMode.start(palette())) { tryKept = null; $('editstatus').textContent = 'Try it could not start: the theme is not complete enough to run.'; }
 }
 function setupTry() {
-  tryMode = createTryIt({ tryit: v2.tryit, draw: drawTryFrame, onState: tryState, raf: (f) => requestAnimationFrame(f), caf: (i) => cancelAnimationFrame(i), now: () => performance.now(), doc: document });
+  tryMode = createTryIt({ tryit: v2.tryit, draw: drawTryFrame, onState: tryState, raf: (f) => requestAnimationFrame(f), caf: (i) => cancelAnimationFrame(i), now: () => performance.now(), doc: document,
+    timing: (lv) => { const s = v2.tryit.screen(); return s >= 0 ? v2.alertTiming(s, lv) : null; } });
   const c = $('view');
   const at = (e) => { const r = c.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * 480 / r.width), Math.round((e.clientY - r.top) * 320 / r.height)]; };   // tryit.js clamps to the panel
   const send = (type) => (e) => { if (!tryMode.running()) return; if (type === 'down' && e.button !== 0) return; e.preventDefault(); if (type === 'down') { try { c.setPointerCapture(e.pointerId); } catch {} } tryMode.pointer(type, ...at(e)); };
@@ -743,6 +937,7 @@ function setupTry() {
   $('modeedit').addEventListener('click', leaveTry); $('modetry').addEventListener('click', enterTry);
   $('tryback').addEventListener('click', () => tryMode.back()); $('tryrestart').addEventListener('click', () => tryMode.restart());
   $('tryfire').addEventListener('change', () => tryMode.alert($('tryfire').value));
+  $('tryreplay').addEventListener('click', () => tryMode.replay());
 }
 
 async function boot() {
@@ -766,7 +961,7 @@ async function boot() {
   $('example').addEventListener('click', () => guard(async (current) => { const m = await fetchBuiltin(new URL('../example/', import.meta.url).href); if (current()) show(m, []); }));
   $('folder').addEventListener('change', (e) => { const l = [...e.target.files]; e.target.value = ''; guard((c) => fromFolder(l, c)); });
   $('zip').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) guard((c) => fromZip(f, c)); });
-  wireScreens(); wireSets();
+  wireScreens(); wireSets(); wireAlertCard();
   $('viewscreen').addEventListener('click', () => showView(false));
   $('viewmap').addEventListener('click', () => showView(true));
   $('undo').addEventListener('click', () => { const keep = theme && theme.screens[sel] ? theme.screens[sel].id : null; if (ed && ed.undo()) { overlay.select(null); theme = ed.result; const at = theme.screens.findIndex((x) => x.id === keep); sel = at >= 0 ? at : Math.max(0, theme.start); forceJson = true; refresh(); $('editstatus').textContent = ''; } });

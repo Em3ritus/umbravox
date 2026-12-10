@@ -101,6 +101,13 @@ struct Clip { uint8_t w, h, fps; uint16_t frames; const uint8_t* px; const uint8
 // failure returns false with a short reason in why (if whyCap > 0) and `out.px` is null.
 bool parseClip(const uint8_t* data, size_t n, Clip& out, char* why, size_t whyCap);
 
+// An alert video (2.0 alerts, layer 2: video/<name>.vid): radar.vid's format, version 1 or 2, any aspect up to
+// MAX_VIDEO_W x MAX_VIDEO_H, exactly w x h (the alert block's rect halved), 1..30 fps, 1..MAX_VIDEO_FRAMES frames of
+// ceil(w * h / 2) bytes, and the length must match. No per-file size cap here: v2assets caps a theme's videos in total.
+// Validated before `out.px` is set; on failure false, a short reason in why (if whyCap > 0), `out.px`/`out.pal` null.
+constexpr int MAX_VIDEO_W = 240, MAX_VIDEO_H = 160, MAX_VIDEO_FRAMES = 150;
+bool parseVideo(const uint8_t* data, size_t n, Clip& out, int w, int h, char* why, size_t whyCap);
+
 // alert.snd, the optional file that replaces the built-in alert beeps: 'U','V','S','N', version 1, 0, rate (u16 LE,
 // 16000), three u32 LE sample counts (LOW, MED, HIGH; each 0..MAX_SND_SAMPLES (96000)), then the 16-bit little-endian mono
 // samples of LOW, MED, HIGH back to back. At least one count is non-zero; a level with count 0 keeps the built-in beep.

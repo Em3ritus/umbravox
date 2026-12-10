@@ -26,6 +26,11 @@
 .v2host{position:relative; width:960px; max-width:100%}
 .v2host .v2view{width:100%}
 .v2overlay{position:absolute; inset:0; touch-action:none}
+.wordshost{position:absolute; inset:0; z-index:2}
+.wordshost .v2overlay .box{border-color:rgba(255,191,64,.7)}
+.alertcard{margin-top:12px; padding-top:8px; border-top:1px solid rgba(214,188,255,.2)}
+.pslider{width:140px; vertical-align:middle; margin-right:6px}
+.wordlines{border-collapse:collapse; margin-top:6px} .wordlines td,.wordlines th{padding:2px 8px 2px 0; text-align:left; font-size:12px}
 .v2overlay .box{position:absolute; border:1px solid transparent; cursor:move}
 .v2overlay .box:hover{border-color:rgba(214,188,255,.6)}
 .v2overlay .box.sel{border-color:var(--green); box-shadow:0 0 0 1px rgba(0,0,0,.6)}
