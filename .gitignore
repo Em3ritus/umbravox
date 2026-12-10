@@ -133,6 +133,7 @@ sim/v2_features
 sim/test_project
 
 sim/test_input_presentation
+sim/test_frame_mirror
 
 sim/test_scan_latency
 sim/bench_scan

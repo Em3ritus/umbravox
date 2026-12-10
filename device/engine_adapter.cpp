@@ -619,18 +619,38 @@ bool service(int budgetStrips) {
     const uint32_t earlyTransfer=sliceTransferUs_;
     uint32_t pushedNow = 0;
     if (done && buffered_) {
-        pushedNow = frame_.present(cur_ == uinav::Screen::Menu, [](uieng::Rect r, const uint16_t* px, int stride) {
+        // The sink sends each rectangle and copies its rows into the front mirror (presentMirrored): each pushed
+        // pixel is read from the PSRAM back frame once, into the internal strip buffer, then written to the mirror
+        // and sent from there (alert speed, docs/superpowers/specs/2026-12-10-alert-speed-design.md). The mirror
+        // write is counted as transfer time in [eng] (it was "diff" before).
+        pushedNow = frame_.presentMirrored(cur_ == uinav::Screen::Menu, [](uieng::Rect r, const uint16_t* px, uint16_t* front, int stride) {
             const uint32_t t = micros();
             gfx_->startWrite();
+#if defined(WS_C5_35) || defined(WS_C5_28) || defined(UMBRAVOX_SCAN_ENGINE)
+            // The panel's bus is Arduino_HWSPI over the global SPI (device/main.cpp): send with SPI's own pixel
+            // writer, which swaps bytes as it fills the 64-byte FIFO (no per-32-pixel software swap, the GFX path).
+            // It reads 32-bit words, so the window is widened to even columns: the extra pixel is the back frame's,
+            // which equals the mirror and the panel outside the changed rectangle.
+            const int x0 = r.x & ~1, x1 = (r.x + r.w + 1) & ~1;   // W_ is even, so x1 <= W_
+            const int n = x1 - x0;
+            gfx_->writeAddrWindow(x0, r.y, n, r.h);
+            for (int y=r.y; y<r.y+r.h; ++y) {
+                memcpy(buf_, px+y*stride+x0, n*sizeof(uint16_t));
+                memcpy(front+y*stride+x0, buf_, n*sizeof(uint16_t));
+                SPI.writePixels(buf_, (uint32_t)n*2);
+            }
+#else
             gfx_->writeAddrWindow(r.x, r.y, r.w, r.h);
             // Fully composed rectangle, one window; no intervening loop/GPS.
             for (int y=r.y; y<r.y+r.h; ++y) {
                 // GFX's C5 SPI writer reads pairs even for an odd pixel count.
                 // Pad the internal bounce row; never over-read the PSRAM frame.
                 memcpy(buf_, px+y*stride+r.x, r.w*sizeof(uint16_t));
+                memcpy(front+y*stride+r.x, buf_, r.w*sizeof(uint16_t));
                 buf_[r.w] = 0;
                 gfx_->writePixels(buf_, r.w);
             }
+#endif
             gfx_->endWrite();
             sliceTransferUs_ += micros()-t;
         },stagedY0_,stagedY1_);
