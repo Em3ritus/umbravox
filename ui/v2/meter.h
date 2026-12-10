@@ -331,7 +331,9 @@ inline Status judge(const Cost& c, const Budget& b) {
 // compose medians on the built-in theme in Task 5 (private/logs/bootprobe-alerts-v2-2026-12-02.txt): LOW/MED redraw many cheap
 // pixels dearly (4.2; the board needs >= 4.03), HIGH redraws fewer, cheaper ones (2.2: R7 said 2.5, but the raised-alert walk now also charges HIGH's full-screen compose, which made 2.5 +16%). Both err high by design (the project's
 // accuracy bar, docs/v2/format.md "Accuracy"). Calibrated on one theme: a third-party alert block is an estimate.
-constexpr double kAlertPixelRatioLowMed = 4.2, kAlertPixelRatioHigh = 2.2;
+// Refit 2026-12-10 after the hepta and radar table speedups (board 31.1/31.4/32.2 ms LOW/MED/HIGH, private/logs/alertcal-builtin-2026-12-10.txt):
+// an alert pixel is now cheaper than a scan pixel; estimates 33.0/33.0/34.0 ms (+6/+5/+6%).
+constexpr double kAlertPixelRatioLowMed = 0.84, kAlertPixelRatioHigh = 0.25;
 inline double alertPixelRatio(int lv) { return lv >= 2 ? kAlertPixelRatioHigh : kAlertPixelRatioLowMed; }
 
 // The estimate per alert level (mean frame while that level's alert shows, meter units) and the worst of them.
@@ -339,15 +341,20 @@ inline double alertPixelRatio(int lv) { return lv >= 2 ? kAlertPixelRatioHigh : 
 // that frame is under 10 fps, a warning and never a refusal (kTransitionWarn). Both are 0/false with no video block.
 struct AlertCost { uint32_t low, med, high, worst; uint32_t trans = 0; bool transSlow = false; };
 
-// ---- Video alerts and transitions (alerts-l2). NO board numbers were used for these two tables: they are derived and need a board check.
-// One unit = 0.22 us on the Waveshare (tools/meterfit_v2.py). A video block redraws its whole rect every frame, 2x, like the radar's
-// video: kVideoPixel1000 = the radar block's board-fitted weight (kWeight[B_RADAR] = 1595 units per 1000 px) rounded up to 1600.
-constexpr uint16_t kVideoPixel1000 = 1600;
+// ---- Video alerts and transitions (alerts-l2). One unit = 0.22 us on the Waveshare (tools/meterfit_v2.py).
+// Board fit 2026-12-10 on docs/v2/examples/alert-video (private/logs/alertcal-video-2026-12-10.txt: compose medians 31.9/34.5/37.2 ms for
+// the 288x228 card at LOW/MED and the 480x320 video at HIGH; scan with no alert 5.2 ms). The board's cost barely grows with the area
+// (+5 ms for 2.3x the pixels): a shown video block costs kVideoBlock units (~25 ms, cause not yet profiled) plus kVideoPixel1000 per
+// 1000 px of its rect. Its rect is charged only as video, never also as composed scan pixels. Estimates 34.8/34.8/39.3 ms (+9/+1/+6%).
+constexpr uint32_t kVideoBlock = 114500;
+constexpr uint16_t kVideoPixel1000 = 232;
 constexpr double kUnitUs = 0.22;
 constexpr int kFxN = 11;   // alertfx::FX_N (the test checks it)
-// A transition frame's cost over the plain video's, in percent, per alertfx::Fx (cut, bleed, runerain, hexdecode, cascade, sigil, tube,
-// possession, burn, invocation, gibson): the host's worst-strip ratios from sim/bench_alert_fx (16-row strips) rounded UP to 0.1.
-constexpr uint16_t kFxCost[kFxN] = {100, 310, 140, 120, 190, 240, 140, 200, 150, 270, 170};
+// A transition frame's cost over the plain video's (kVideoBlock + its pixels), in percent, per alertfx::Fx (cut, bleed, runerain, hexdecode,
+// cascade, sigil, tube, possession, burn, invocation, gibson): the host's worst-strip ratios from sim/bench_alert_fx (16-row strips) rounded
+// UP to 0.1, except bleed, board-fitted (full-screen bleed in peaks at 62 ms over a 37 ms steady frame: 180 gives 65.7 ms). Gibson's board
+// peak on the card (~45 ms over 34) is under its 170. The other eight are not board-checked.
+constexpr uint16_t kFxCost[kFxN] = {100, 180, 140, 120, 190, 240, 140, 200, 150, 270, 170};
 constexpr const char* kTransitionWarn = "alert transition below 10 fps";
 // Sets the warning from a transition frame of `units`: under 10 fps (100000 us) it warns.
 inline void applyTransitionFps(AlertCost& c, uint32_t units) {
@@ -405,11 +412,15 @@ inline AlertCost alertEstimate(const v2theme::Theme& t, const v2theme::Theme& bu
     uint32_t* dst[3] = {&out.low, &out.med, &out.high};
     for (int lv = 0; lv < 3; ++lv) {
         *h = t;
-        for (int k = 0; k < sc.n; ++k)
-            if (!detail::shownAtLevel(t, sc.first + k, lv)) h->blocks[sc.first + k].r = v2theme::Rect16{0, 0, 0, 0};
+        for (int k = 0; k < sc.n; ++k) {
+            const v2theme::Block& b = t.blocks[sc.first + k];
+            // A video block is opaque and redraws its whole rect itself: its area is charged once, as video (below), not also as composed pixels.
+            const bool video = b.type == v2theme::B_ALERT && b.alertX < t.nAlertX && t.alertX[b.alertX].video != 0xFF;
+            if (video || !detail::shownAtLevel(t, sc.first + k, lv)) h->blocks[sc.first + k].r = v2theme::Rect16{0, 0, 0, 0};
+        }
         const uint64_t base = run(*h, builtin, screen, palette, nullptr, nullptr, lv).avg;   // with the alert raised: its other blocks show
-        // A rite or clip block: the per-level ratio (layer 1). A video block draws no rite: it is charged the video's 2x draw of its
-        // whole rect (kVideoPixel per pixel) INSTEAD; its transition frame adds kFxCost of the heavier of in/out on that.
+        // A rite or clip block: the per-level ratio (layer 1). A video block draws no rite: it is charged kVideoBlock plus kVideoPixel per
+        // pixel of its whole rect INSTEAD; its transition frame adds kFxCost of the heavier of in/out on that.
         double add = 0, fxAdd = 0;
         const v2theme::Rect16 full{0, 0, (int16_t)v2loop::W, (int16_t)v2loop::H};
         for (int k = 0; k < sc.n; ++k) {
@@ -421,7 +432,7 @@ inline AlertCost alertEstimate(const v2theme::Theme& t, const v2theme::Theme& bu
             const v2theme::AlertX& x = t.alertX[b.alertX];
             const unsigned fi = x.fxIn < kFxN ? x.fxIn : 0, fo = x.fxOut < kFxN ? x.fxOut : 0;
             const unsigned worstPct = kFxCost[fi] > kFxCost[fo] ? kFxCost[fi] : kFxCost[fo];
-            const double v = px * (double)kVideoPixel1000 / 1000.0;
+            const double v = kVideoBlock + px * (double)kVideoPixel1000 / 1000.0;
             add += v;
             fxAdd += v * (worstPct - 100) / 100.0;
         }

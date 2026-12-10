@@ -516,14 +516,15 @@ The meter never converts to milliseconds. It compares costs: predicted % = the t
 the same screen.
 
 A Scan screen with an alert block also gets an "Alert (worst)" figure: the alert block's pixels at its worst level, each
-charged as 4.2 scan pixels at LOW and MED and 2.2 at HIGH (the ratios measured on the Waveshare against the built-in
-theme's alert frames), judged like the average frame. Like the rest it errs high.
+charged as 0.84 scan pixels at LOW and MED and 0.25 at HIGH (the ratios measured on the Waveshare against the built-in
+theme's alert frames, refit 2026-12-10), judged like the average frame. Like the rest it errs high.
 
-A video block is charged for its video instead of its rite: its whole rect, 2x, at 1600 units per 1000 px (the radar's
-weight, rounded up). While a transition plays, its frame adds a percentage per transition (`kFxCost` in `ui/v2/meter.h`, the
-dearer of the block's `in` and `out`). A transition frame under 10 fps raises the warning `alert transition below 10 fps`.
-It is a warning, never a refusal. The video weight and the transition figures are provisional: they come from host
-timings, not the board, and wait for a board measurement.
+A video block is charged for its video instead of its rite, and its rect is not also charged as scan pixels: a fixed
+114500 units per shown video block plus 232 units per 1000 px of its rect (`kVideoBlock`, `kVideoPixel1000`, fitted on the
+Waveshare against the alert-video example). While a transition plays, its frame adds a percentage of that video cost per
+transition (`kFxCost` in `ui/v2/meter.h`, the dearer of the block's `in` and `out`). A transition frame under 10 fps raises
+the warning `alert transition below 10 fps`. It is a warning, never a refusal. Bleed's figure is from the board; the other
+transitions' figures come from host timings and err high.
 
 The weights are in `ui/v2/meter_weights.inc`. They were measured on the Waveshare 3.5" on 2026-12-02 with
 `tools/meterfit_v2.py` (see the file header). `kWeightFrame` is the fixed cost of a frame that composed anything. Full-screen
