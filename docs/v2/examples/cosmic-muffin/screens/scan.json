@@ -1,0 +1,19 @@
+{
+  "engine": "scan",
+  "bg": "void",
+  "blocks": [
+    {"type": "group", "rect": [16, 52, 228, 116], "when": "!scan.alert.high", "blocks": [
+      {"type": "count", "rect": [0, 0, 112, 56], "source": "wifi.count", "on_tap": "filter:wifi"},
+      {"type": "count", "rect": [116, 0, 112, 56], "source": "wifi5.count", "on_tap": "filter:wifi5"},
+      {"type": "count", "rect": [0, 60, 112, 56], "source": "ble.count", "on_tap": "filter:ble"}
+    ]},
+    {"type": "channel", "rect": [132, 124, 112, 24], "when": "!scan.alert"},
+    {"type": "spectrum", "rect": [16, 178, 228, 86], "when": "!scan.alert"},
+    {"type": "radar", "rect": [256, 56, 209, 209], "when": "!scan.alert"},
+    {"type": "group", "rect": [256, 56, 209, 44], "on_tap": "open:threat", "when": "!scan.alert"},
+    {"type": "alert", "rect": [256, 56, 209, 209], "when": "scan.alert.low"},
+    {"type": "alert", "rect": [256, 56, 209, 209], "when": "scan.alert.med"},
+    {"include": "bars"},
+    {"type": "alert", "rect": [0, 0, 480, 320], "when": "scan.alert.high"}
+  ]
+}

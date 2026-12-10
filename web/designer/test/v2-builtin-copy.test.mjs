@@ -45,3 +45,19 @@ test('site copy has the blank theme (designer/v2/blank/) beside the built-in, an
   assert.match(fs.readFileSync(path.join(ROOT, 'web/designer/v2/index.html'), 'utf8'), /id="blank"/);
   assert.match(fs.readFileSync(path.join(ROOT, 'web/designer/v2/js/viewer.js'), 'utf8'), /\$\('blank'\)[\s\S]{0,200}\.\.\/blank\//);
 });
+
+// Stage 8: the gallery themes (docs/v2/examples/slick, cvlt, cosmic-muffin) are starting points: copied beside the built-in
+// (designer/v2/gallery/<folder>/), each loads, and the page's Gallery picker lists them and fetches ../gallery/<folder>/.
+test('site copy has the gallery themes (designer/v2/gallery/<folder>/), and the page offers each in its Gallery picker', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'web/designer/v2/index.html'), 'utf8');
+  for (const f of ['slick', 'cvlt', 'cosmic-muffin']) {
+    const copy = walk(path.join(tmp, 'designer/v2/gallery', f));
+    const src = walk(path.join(ROOT, 'docs/v2/examples', f));
+    assert.ok(copy['theme.json'], `${f}: theme.json`);
+    assert.deepEqual(Object.keys(copy).sort(), Object.keys(src).sort(), f);
+    assert.equal(loadFiles(copy).ok, 1, `${f} loads`);
+    assert.match(html, new RegExp(`<option value="${f}"[^>]*data-palette="\\d+"`), `${f} option with its palette`);
+  }
+  assert.match(html, /<select id="gallery"/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'web/designer/v2/js/viewer.js'), 'utf8'), /\$\('gallery'\)[\s\S]{0,400}\.\.\/gallery\//);
+});

@@ -1,0 +1,35 @@
+{
+  "engine": "domain",
+  "bg": "void",
+  "blocks": [
+    {"type": "group", "rect": [8, 52, 312, 216], "bg": "panel"},
+    {"type": "group", "rect": [8, 52, 312, 1], "bg": "edge"},
+    {"type": "group", "rect": [8, 267, 312, 1], "bg": "edge"},
+    {"type": "group", "rect": [8, 52, 1, 216], "bg": "edge"},
+    {"type": "group", "rect": [319, 52, 1, 216], "bg": "edge"},
+    {"type": "button", "rect": [8, 52, 312, 44], "on_tap": "filter:located"},
+    {"type": "text", "rect": [16, 57, 296, 14], "text": "LOCATED APs", "scale": 2, "align": "left", "text_y": 0, "ink": "bright"},
+    {"type": "value", "rect": [16, 75, 296, 8], "source": "domain.header", "align": "left", "text_y": 0, "ink": "text"},
+    {"type": "text", "rect": [16, 87, 296, 8], "text": "Tap an AP for full details", "align": "left", "text_y": 0, "ink": "dim"},
+    {"type": "list", "rect": [8, 96, 312, 168], "source": "domain.rows", "row_h": 56, "on_tap": "open",
+     "rows": [
+       {"kind": "frame", "rect": [0, 0, 312, 56], "ink": "edge"},
+       {"kind": "box", "rect": [0, 0, 3, 56], "ink": "band"},
+       {"kind": "text", "rect": [8, 4, 296, 28], "field": "label", "scale": 2, "wrap": 2, "ink": "bright"},
+       {"kind": "text", "rect": [8, 36, 296, 7], "field": "mac", "ink": "dim"},
+       {"kind": "text", "rect": [8, 46, 296, 7], "field": "stats", "ink": "band"}
+     ]},
+    {"type": "text", "rect": [16, 110, 296, 8], "text": "NO LOCATED APs", "align": "left", "text_y": 0, "ink": "text", "when": "domain.empty"},
+    {"type": "text", "rect": [16, 124, 296, 8], "text": "Capture with a GPS fix.", "align": "left", "text_y": 0, "ink": "dim", "when": "domain.empty"},
+    {"type": "text", "rect": [16, 138, 296, 8], "text": "All discoveries: CODEX", "align": "left", "text_y": 0, "ink": "dim", "when": "domain.empty"},
+
+    {"type": "map", "rect": [328, 52, 144, 168]},
+
+    {"type": "group", "rect": [328, 224, 144, 44], "bg": "panel"},
+    {"type": "group", "rect": [372, 224, 56, 1], "bg": "edge"},
+    {"type": "group", "rect": [372, 267, 56, 1], "bg": "edge"},
+    {"type": "button", "rect": [328, 224, 44, 44], "bg": "panel", "edge": "edge", "label": "IN", "scale": 2, "text_y": 15, "ink": "bright", "on_tap": "range:-"},
+    {"type": "button", "rect": [428, 224, 44, 44], "bg": "panel", "edge": "edge", "label": "OUT", "scale": 2, "text_y": 15, "ink": "bright", "on_tap": "range:+"},
+    {"include": "bars"}
+  ]
+}
