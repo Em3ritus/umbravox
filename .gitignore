@@ -135,6 +135,7 @@ sim/test_project
 sim/test_input_presentation
 sim/test_frame_mirror
 sim/test_row_swap
+sim/test_dma_plan
 
 sim/test_scan_latency
 sim/bench_scan

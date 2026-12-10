@@ -2375,8 +2375,8 @@ void loop() {
                  (unsigned long)m.maxSliceUs, (unsigned long)m.renderPerMille(iv),
                  (unsigned long)m.diffUs,(unsigned long)m.entryMaxMs,(unsigned long)loopGapMax,
                  (unsigned long)m.capFrames,(unsigned long)m.bleReports);
-#if defined(WS_C5_35) || defined(WS_C5_28) || defined(UMBRAVOX_SCAN_ENGINE)
-            logf("[dma] on %d setup %d blocks %lu stalls %lu\n", (int)paneldma::ready(), paneldma::setupError(), (unsigned long)paneldma::blocks(), (unsigned long)paneldma::stalls());
+#if defined(WS_C5_35) || defined(WS_C5_28)
+            logf("[dma] on %d setup %d align %lu blocks %lu stalls %lu\n", (int)paneldma::ready(), paneldma::setupError(), (unsigned long)paneldma::alignment(), (unsigned long)paneldma::blocks(), (unsigned long)paneldma::stalls());
 #endif
             loopGapMax=0;
             uint32_t gap, missed, dropped;

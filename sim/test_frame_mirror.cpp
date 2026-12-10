@@ -57,6 +57,24 @@ int main() {
         assert(b.panel == b.back && b.front == b.back);
         assert(a.panel == b.panel && a.front == b.front);
     }
+    // A DMA stall (device/panel_dma.cpp): the mirror took rows the panel never got. invalidate() before the next
+    // present must resend the whole frame, so the panel catches up even where front == back.
+    {
+        Run c, d; stageFrame(c, d, 6);
+        bool drop = true;
+        d.f.presentMirrored(false, [&](uieng::Rect r, const uint16_t* px, uint16_t* front, int s) {
+            if (!drop) d.blit(r, px, s);
+            drop = false;   // the first rectangle is mirrored but never reaches the panel
+            for (int y = r.y; y < r.y + r.h; ++y) std::memcpy(front + y * s + r.x, px + y * s + r.x, r.w * 2);
+        });
+        assert(d.front == d.back && d.panel != d.back);
+        d.f.invalidate();
+        d.f.presentMirrored(false, [&](uieng::Rect r, const uint16_t* px, uint16_t* front, int s) {
+            d.blit(r, px, s);
+            for (int y = r.y; y < r.y + r.h; ++y) std::memcpy(front + y * s + r.x, px + y * s + r.x, r.w * 2);
+        });
+        assert(d.panel == d.back);
+    }
     std::puts("test_frame_mirror: ok");
     return 0;
 }
