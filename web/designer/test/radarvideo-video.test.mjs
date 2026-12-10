@@ -57,12 +57,12 @@ test('cropRect: the square radar crop is the old one (a square block of the smal
 import { videoFrameBudget, gifPlan } from '../js/radarvideo.js';
 import limitsJson from '../js/limits.json' with { type: 'json' };
 
-test('videoFrameBudget: a full-screen 240x160 clip fits 109 frames in the 2 MiB total, fewer when another video is there', () => {
+test('videoFrameBudget: a full-screen 240x160 clip fits 20 frames in the 384 KiB total, fewer when another video is there', () => {
   const left = limitsJson.MAX_VIDEO_TOTAL;
-  assert.equal(videoFrameBudget(240, 160, left), 109);
-  assert.equal(CLIP_HEADER + PAL_BYTES + 109 * 19200 <= left, true);
-  assert.equal(CLIP_HEADER + PAL_BYTES + 110 * 19200 <= left, false);
-  assert.equal(videoFrameBudget(240, 160, left - 500000), Math.floor((left - 500000 - 44) / 19200));
+  assert.equal(videoFrameBudget(240, 160, left), 20);
+  assert.equal(CLIP_HEADER + PAL_BYTES + 20 * 19200 <= left, true);
+  assert.equal(CLIP_HEADER + PAL_BYTES + 21 * 19200 <= left, false);
+  assert.equal(videoFrameBudget(240, 160, left - 100000), Math.floor((left - 100000 - 44) / 19200));
 });
 test('videoFrameBudget: a small clip is capped at 150 frames, and no room gives 0', () => {
   assert.equal(videoFrameBudget(40, 40, limitsJson.MAX_VIDEO_TOTAL), 150);

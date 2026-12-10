@@ -830,8 +830,18 @@ the firmware's words placed by the theme (`docs/v2/format.md`, "The alert block"
 integer only, masks in 2x2 cells, any fade on the 16-entry palette. Every rule is in `ui/v2/loader.cpp` and `assets.cpp`, so
 the designer gets it through wasm. The built-in rites, layer 1's `rite` and `clip`, and the built-in theme draw as before.
 The meter charges a video block's video instead of its rite and warns when a transition frame is under 10 fps. The video
-cap (`v2lim::MAX_VIDEO_TOTAL`, 2097152) and the meter's transition figures (`kFxCost`) are host-derived and provisional,
-pending a board measurement.
+cap (`v2lim::MAX_VIDEO_TOTAL`, 393216) was measured on the board (below); the meter's transition figures (`kFxCost`) are
+host-derived.
+
+Measured 2026-12-09 (Waveshare, the alert-video example loaded with 274104 bytes of video, logs in the owner's notes):
+free PSRAM 2576276 with no pack media, 1218916 with a pack's radar clip and alert sound loaded (the drop, 1356848, is
+`MAX_CLIP + MAX_SOUND`). Room for video: 1218916 + 274104 = 1493020; less 1 MiB is 444444; rounded down to 64 KiB, 393216.
+The dedup table (32768 slots of 124 bytes, 4 MB) is most of what PSRAM holds, so shrinking it is how to raise this cap.
+
+The same session timed alerts with `TEST` and `FRAMELOG 1`. Every alert frame composes and pushes the whole alert rect: a
+480x320 video alert costs ~183 ms a frame (~88 ms compose, ~93 ms push at 40 MHz), so ~5 fps; a 288x228 card ~140 ms; the
+built-in theme's alerts ~206 ms (4.5-4.9 fps). The worst transition frame was ~1.1x a plain video frame for Bleed and ~1.2x
+for Gibson, well under `kFxCost` (3.1x, 1.7x): the meter over-warns, and is left as it is until the alert path is faster.
 
 How to measure the video cap on the board. The radar clip (`MAX_CLIP`, 780312 bytes) and the alert sound (`MAX_SOUND`, 576020
 bytes) are allocated when a pack that uses them is selected (`device/themeload.cpp`), not at boot: together 1356332 bytes, 1.29 MiB,

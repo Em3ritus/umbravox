@@ -142,8 +142,8 @@ and their edge colour are the firmware's, so they stay readable. `when` is requi
   16 colours) with 1..30 fps and 1..150 frames. Its frames are exactly the block's rect halved, so the rect needs even sides
   (`alert: video needs an even rect`) and a file of another size is refused (`video/x.vid: video is WxH, the block needs WxH`).
   An unlisted name is refused (`video "x" not listed`). At most 8 alert blocks in a theme may have a video or words
-  (`alert: more than 8 alert blocks with video or words`). At most 4 files, and all of them together at most 2097152 bytes
-  (`video: over 2097152 bytes in all`). That total is provisional: it is a host-derived figure, pending a board measurement.
+  (`alert: more than 8 alert blocks with video or words`). At most 4 files, and all of them together at most 393216 bytes
+  (`video: over 393216 bytes in all`), the PSRAM the Waveshare has left once a pack's radar clip and alert sound are loaded.
   Videos do not count against the 25600 px of animation; the speed meter charges them.
 - `in` / `out` (optional, only with a video; `alert: in and out need a video`): the transition that brings the video in, and
   the one that takes it out. One of `cut`, `bleed`, `runerain`, `hexdecode`, `cascade`, `sigil`, `tube`, `possession`,
@@ -429,7 +429,7 @@ actions.
 ## Pictures and fonts
 
 Read once at boot: each file is measured first and refused over its cap (art 196608 bytes, fonts 12800 bytes), all
-art together at most 393216 bytes, all videos together at most 2097152 bytes (provisional, pending a board measurement). A screen's animated pictures cover at most 25600 px; frame delays below 50 ms
+art together at most 393216 bytes, all videos together at most 393216 bytes. A screen's animated pictures cover at most 25600 px; frame delays below 50 ms
 count as 50 ms.
 
 ## Limits (provisional)
@@ -444,7 +444,7 @@ count as 50 ms.
 | blocks | 96 per screen (after includes), 1024 per theme (set definitions count while loading) |
 | strings (texts, templates, labels) | 8192 bytes per theme |
 | pictures / fonts / videos | 16 / 4 / 4 |
-| videos together | 2097152 bytes (provisional: host-derived, pending a board measurement) |
+| videos together | 393216 bytes (measured on the board) |
 | alert blocks with a video or words | 8 per theme |
 | a transition's length | 100..3000 ms |
 | list cells | 12 per list, 256 per theme; one list per screen |

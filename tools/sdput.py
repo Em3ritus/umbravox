@@ -47,7 +47,7 @@ MEDIA = ["a%d.art" % i for i in range(16)] + ["f%d.fnt" % i for i in range(8)]
 MAX_MANIFEST = 8192      # format-2 theme.json
 MAX_SCREEN = 16384       # screens/<id>.json
 MAX_SET = 16384          # sets/<id>.json
-MAX_VIDEO_TOTAL = 2097152  # video/<name>.vid (ui/v2/limits.h: all of a theme's videos together; web/designer/test/limits.test.mjs checks it)
+MAX_VIDEO_TOTAL = 393216  # video/<name>.vid (ui/v2/limits.h: all of a theme's videos together; web/designer/test/limits.test.mjs checks it)
 V2_SUBS = (("art", r"[a-z0-9_-]{1,19}\.art", MAX_ART), ("fonts", r"[a-z0-9_-]{1,19}\.fnt", MAX_FONT),
            ("screens", r"[a-z0-9_]{1,15}\.json", MAX_SCREEN), ("sets", r"[a-z0-9_]{1,15}\.json", MAX_SET),
            ("video", r"[a-z0-9_-]{1,19}\.vid", MAX_VIDEO_TOTAL))
@@ -507,7 +507,7 @@ def selftest_files(check):
         os.mkdir(os.path.join(d, "video"))
         with open(os.path.join(d, "video", "omen.vid"), "wb") as fh:
             fh.write(b"x" * (MAX_VIDEO_TOTAL + 1))
-        check("format 2: a video over 2097152 bytes refused before sending", refused(d, "over 2097152"))
+        check("format 2: a video over 393216 bytes refused before sending", refused(d, "over 393216"))
         d = pack("v2-symsub", theme=b'{"format": 2}')
         os.symlink(td, os.path.join(d, "screens"))
         check("format 2: a symlinked screens/ refused", refused(d, "not a folder"))

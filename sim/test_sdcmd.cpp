@@ -805,8 +805,8 @@ static void testV2Policy() {
         // layer 2 alert videos: video/<name>.vid, name = [a-z0-9_-]{1,19}, at most v2lim::MAX_VIDEO_TOTAL bytes
         {"/themes/x/video/omen.vid",           10,    true,  "/themes/x/video/omen.vid"},
         {"/themes/x/VIDEO/Omen-2.VID",         10,    false, nullptr},                   // upper-case name
-        {"/themes/x/VIDEO/omen-2.VID",         2097152, true, "/themes/x/video/omen-2.vid"},
-        {"/themes/x/video/omen.vid",           2097153, false, nullptr},                 // over the cap
+        {"/themes/x/VIDEO/omen-2.VID",         393216, true, "/themes/x/video/omen-2.vid"},
+        {"/themes/x/video/omen.vid",           393217, false, nullptr},                 // over the cap
         {"/themes/x/video/Omen.vid",           10,    false, nullptr},
         {"/themes/x/video/omen.art",           10,    false, nullptr},
         {"/themes/x/video/nul.vid",            10,    false, nullptr},                   // DOS device name

@@ -213,8 +213,8 @@ static void video_loads() {
     refuses(gone, "video/spare.vid missing", "video_loads: a listed video no block names must still be there");
     Fake heavy = videoTheme(vidAlert("omen.vid"), "[\"spare.vid\",\"omen.vid\"]");
     heavy.f["video/omen.vid"] = vidBytes(144, 114, 1);
-    heavy.f["video/spare.vid"] = std::string(2097152 - 100, 'x');   // within the cap alone; omen.vid then passes it
-    refuses(heavy, "video: over 2097152 bytes in all", "video_loads: a listed video no block names is charged against the total");
+    heavy.f["video/spare.vid"] = std::string(393216 - 100, 'x');   // within the cap alone; omen.vid then passes it
+    refuses(heavy, "video: over 393216 bytes in all", "video_loads: a listed video no block names is charged against the total");
 }
 static void video_wrong_size() {
     Fake k = videoTheme(vidAlert("omen.vid"));
@@ -230,17 +230,17 @@ static void video_missing() {
     refuses(videoTheme(vidAlert("omen.vid")), "video/omen.vid missing", "video_missing");
 }
 static void video_over_total() {
-    // Three ~1 MB videos, one block each (LOW, MED, HIGH: each shown alone).
+    // Three ~330 KB videos, one block each (LOW, MED, HIGH: each shown alone).
     Fake k = videoTheme(vidAlert("a.vid", "scan.alert.low") + "," + vidAlert("b.vid", "scan.alert.med") + "," + vidAlert("c.vid", "scan.alert.high"),
                         "[\"a.vid\",\"b.vid\",\"c.vid\"]");
-    k.f["video/a.vid"] = k.f["video/b.vid"] = k.f["video/c.vid"] = vidBytes(144, 114, 127);
+    k.f["video/a.vid"] = k.f["video/b.vid"] = k.f["video/c.vid"] = vidBytes(144, 114, 40);
     k.reads = 0;
-    refuses(k, "video: over 2097152 bytes in all", "video_over_total: three ~1 MB videos");
+    refuses(k, "video: over 393216 bytes in all", "video_over_total: three ~330 KB videos");
     // Measured before it is read: one file over the whole cap is never read.
     Fake big = videoTheme(vidAlert("omen.vid"));
     big.f["video/omen.vid"] = vidBytes(144, 114, 1);
-    big.forceSize = 2097153;
-    refuses(big, "video: over 2097152 bytes in all", "video_over_total: one file over the cap (by its size)");
+    big.forceSize = 393217;
+    refuses(big, "video: over 393216 bytes in all", "video_over_total: one file over the cap (by its size)");
     Fake b2 = big; loadTheme(b2); char why[96]; b2.reads = 0; loadAssets(b2, why); v2assets::release(L, &countFree);
     expect(b2.reads == 0, "video_over_total: read never called");
 }

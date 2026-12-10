@@ -63,10 +63,11 @@ constexpr int MAX_CLIP = 95;
 constexpr int MIN_PAD_W = 64;
 constexpr int MIN_PAD_H = 64;
 // 2.0 alerts, layer 2 (plan decisions 1, 2, 4): an alert block's video (video/<name>.vid, listed in "videos"), all of a
-// theme's videos together in bytes (PROVISIONAL: replaced in Task 5 by the board's free PSRAM measurement), the alert blocks
+// theme's videos together in bytes (measured on the Waveshare 2026-12-09: free PSRAM with a pack's radar clip and alert sound
+// loaded, less a 1 MiB margin, rounded down to 64 KiB; docs/design-notes.md), the alert blocks
 // with a video or words (each holds a Theme::alertX slot), and a transition's length in ms.
 constexpr int MAX_VIDEO_FILES = 4;
-constexpr unsigned MAX_VIDEO_TOTAL = 2097152;
+constexpr unsigned MAX_VIDEO_TOTAL = 393216;
 constexpr int MAX_ALERT_X = 8;
 constexpr int MIN_FX_MS = 100;
 constexpr int MAX_FX_MS = 3000;

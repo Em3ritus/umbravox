@@ -9,7 +9,7 @@ namespace v2assets {
 namespace {
 
 static_assert(ANIM_AREA_MAX == 25600 && artpack::MAX_ART_TOTAL == 393216, "the numbers in the reasons below");
-static_assert(v2lim::MAX_VIDEO_TOTAL == 2097152, "the number in the tests' reasons");
+static_assert(v2lim::MAX_VIDEO_TOTAL == 393216, "the number in the tests' reasons");
 
 bool say(char* why, size_t cap, const char* fmt, ...) {
     if (why && cap) {

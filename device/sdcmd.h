@@ -379,7 +379,7 @@ inline bool sessionFile(const char* path, Path& out) {
 constexpr const char* NOT_ALLOWED = "path not allowed";
 
 // The message below spells the video cap out; it must follow the loader's (the one source is v2lim::MAX_VIDEO_TOTAL).
-static_assert(v2lim::MAX_VIDEO_TOTAL == 2097152, "putPolicy's \"a video max 2097152 bytes\" message is stale: update it");
+static_assert(v2lim::MAX_VIDEO_TOTAL == 393216, "putPolicy's \"a video max 393216 bytes\" message is stale: update it");
 
 // nullptr = allowed (out filled); otherwise the reason for "ERR <reason>".
 inline const char* putPolicy(const char* path, uint32_t size, Path& out) {
@@ -391,7 +391,7 @@ inline const char* putPolicy(const char* path, uint32_t size, Path& out) {
              : out.kind == K_SET        ? "too large (a set max 16384 bytes)"
              : out.kind == K_V2ART      ? "too large (a picture max 196608 bytes)"
              : out.kind == K_V2FONT     ? "too large (a font max 12800 bytes)"
-             : out.kind == K_V2VIDEO    ? "too large (a video max 2097152 bytes)"
+             : out.kind == K_V2VIDEO    ? "too large (a video max 393216 bytes)"
              : out.kind == K_V2TXT      ? "too large (v2.txt max 64 bytes)"
              : out.kind == K_EMBLEM     ? "too large (emblem.bin max 9728 bytes)"
              : out.kind == K_SOUND      ? "too large (alert.snd max 576020 bytes)"
