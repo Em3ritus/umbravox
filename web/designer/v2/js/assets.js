@@ -3,10 +3,11 @@
 // Theme text and file names go into the page with textContent only.
 import { imageToArt, artToBin, grabGifArt } from '../../js/artfmt.js';
 import { encodeFont, parseBdf, rasteriseFont } from '../../js/fontfmt.js';
-import { grabFrames, grabGifFrames, isGifFile, quantizeColour, buildVideo, VIDEO_MAX_FRAMES } from '../../js/radarvideo.js';
+import { grabFrames, grabGifFrames, isGifFile, quantizeColour, buildVideo, videoFrameBudget, VIDEO_MAX_FRAMES } from '../../js/radarvideo.js';
+import limits from '../../js/limits.json' with { type: 'json' };
 
 // videoAll: v2lim::MAX_VIDEO_TOTAL, all of a theme's videos together (the loader's cap; one video may be all of it).
-export const CAPS = { art: 196608, artAll: 393216, font: 12800, videoAll: 2097152 };
+export const CAPS = { art: 196608, artAll: 393216, font: 12800, videoAll: limits.MAX_VIDEO_TOTAL };
 export const NAME_RULE = /^[a-z0-9_-]{1,19}$/;       // the device's file-name rule, without the extension
 const MAX_SRC = 2048;                                // a source picture larger than this (either side) is refused before drawing
 
@@ -43,23 +44,29 @@ export async function fontBytes(file, px) {
 
 // Any GIF or video the browser plays -> the bytes of an alert block's video/<name>.vid: the block's rect halved (w x h), cropped
 // centred to that aspect, 12 fps, Keep colours (one 16-colour palette for the clip, as the radar converter's "Keep colours").
-// onProgress(text) says what it is doing. The loader still judges the file (size, the total cap).
-export async function videoBytes(file, w, h, onProgress = () => {}) {
+// onProgress(text) says what it is doing. The loader still judges the file (size, the total cap), but the clip is cut to the
+// frames that fit `bytesLeft` (the total cap less the theme's other videos) so it is not made only to be refused.
+// Resolves to the file's bytes; `onShortened(frames)` is called when the clip
+// was held to the most frames that fit (a source of exactly that length also reports it).
+export async function videoBytes(file, w, h, onProgress = () => {}, bytesLeft = CAPS.videoAll, onShortened = () => {}) {
+  const fit = videoFrameBudget(w, h, bytesLeft);
+  if (fit < 1) throw new Error('the theme\'s other videos leave no room for this one (remove one first)');
   const progress = (d, n) => onProgress(`Converting ${d} / ${n} frames...`);
   let rgba;
   onProgress('Reading the file...');
-  if (isGifFile(file)) rgba = await grabGifFrames(file, { width: w, height: h, onProgress: progress });
+  if (isGifFile(file)) rgba = await grabGifFrames(file, { width: w, height: h, maxFrames: fit, onProgress: progress });
   else {
     const url = URL.createObjectURL(file);
     try {
       const v = document.createElement('video');
       v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
       await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('the browser cannot play this video (try a GIF, or an H.264 MP4 or WebM)')); });
-      rgba = await grabFrames(v, { width: w, height: h, onProgress: progress });
+      rgba = await grabFrames(v, { width: w, height: h, maxFrames: fit, onProgress: progress });
     } finally { URL.revokeObjectURL(url); }
   }
   onProgress('Choosing colours...');
   await new Promise((r) => setTimeout(r, 20));
+  if (rgba.length >= fit && fit < VIDEO_MAX_FRAMES) onShortened(rgba.length);
   const q = quantizeColour(rgba.slice(0, VIDEO_MAX_FRAMES), { width: w, height: h });
   return buildVideo(q.frames, q.palette, w, h);
 }

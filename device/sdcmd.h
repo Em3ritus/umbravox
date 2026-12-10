@@ -378,6 +378,9 @@ inline bool sessionFile(const char* path, Path& out) {
 
 constexpr const char* NOT_ALLOWED = "path not allowed";
 
+// The message below spells the video cap out; it must follow the loader's (the one source is v2lim::MAX_VIDEO_TOTAL).
+static_assert(v2lim::MAX_VIDEO_TOTAL == 2097152, "putPolicy's \"a video max 2097152 bytes\" message is stale: update it");
+
 // nullptr = allowed (out filled); otherwise the reason for "ERR <reason>".
 inline const char* putPolicy(const char* path, uint32_t size, Path& out) {
     if (!themeFile(path, out, false)) { out = Path(); return NOT_ALLOWED; }

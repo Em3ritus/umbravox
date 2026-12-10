@@ -12,7 +12,7 @@ import { layoutMap, drawMap } from './map.js';
 import { createTryIt, HOLD_MS } from './tryit.js';
 import { defaultWords } from './alertwords.js';
 import { checksTable, meterText, alertNote } from './checks.js';
-import { NAME_RULE, suggestName, pictureBytes, fontBytes, videoBytes, renderAssetList } from './assets.js';
+import { CAPS, NAME_RULE, suggestName, pictureBytes, fontBytes, videoBytes, renderAssetList } from './assets.js';
 import { installV2, installGate, canInstall, installFailNote, planV2Install, defaultFolder } from './v2install.js';
 import { wrapWebSerial, usbSupported, folderOk, Cancelled, ESP_NATIVE_USB, BAUD } from '../../js/usbinstall.js';
 
@@ -581,14 +581,16 @@ async function addVideo() {
   if (!NAME_RULE.test(name)) { alertMsg('The name is 1 to 19 characters from a-z, 0-9, _ and -.'); return; }
   const w = a.b.w >> 1, h = a.b.h >> 1, mine = ed, k = a.k, scr = sel;
   try {
-    const bytes = await videoBytes(f, w, h, (t) => alertMsg(t));
+    let left = CAPS.videoAll, cut = '';
+    for (const [p, v] of ed.files()) if (/^video\/[^/]+$/.test(p) && p !== `video/${name}.vid`) left -= v.size;
+    const bytes = await videoBytes(f, w, h, (t) => alertMsg(t), left, (n) => { cut = ` It was shortened to ${n} frames (${(n / 12).toFixed(1)} s) to fit the theme's video room.`; });
     if (ed !== mine || sel !== scr) { alertMsg('The theme changed while converting; not added.'); return; }
     const r1 = ed.addAsset(`video/${name}.vid`, bytes);
     if (!r1.ok) { alertMsg(r1.reason); return; }
     const r2 = ed.setKeys(scr, k, { rite: undefined, clip: undefined, video: `${name}.vid` });
     srcWant = null;
     forceJson = true; refresh();
-    alertMsg(r2.ok ? `Added video/${name}.vid (${w} x ${h}, ${bytes.length} bytes); the alert plays it.` : `Added video/${name}.vid, but the block did not take it: ${r2.reason}`);
+    alertMsg(r2.ok ? `Added video/${name}.vid (${w} x ${h}, ${bytes.length} bytes); the alert plays it.${cut}` : `Added video/${name}.vid, but the block did not take it: ${r2.reason}`);
   } catch (e) { alertMsg(`Could not use that file: ${e.message}`); }
 }
 function wordsOn(on) {

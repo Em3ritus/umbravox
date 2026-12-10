@@ -21,7 +21,7 @@ export const MARGIN_MS = 2000;                // the page gives up this long bef
 // Size caps (device/sdcmd.h maxSize): theme.json max(themepack::MAX_JSON, v2lim::MAX_MANIFEST), ui/v2/limits.h
 // MAX_SCREEN_FILE / MAX_SET_FILE, artpack::MAX_ART, fontpack::MAX_FONT, v2lim::MAX_VIDEO_TOTAL (2.0 alerts, layer 2: one video
 // may be all of a theme's video bytes), V2TXT_MAX.
-export const CAPS = { 'theme.json': 8192, screens: 16384, sets: 16384, art: limits.MAX_ART, fonts: limits.MAX_FONT, video: 2097152, 'v2.txt': 64 };
+export const CAPS = { 'theme.json': 8192, screens: 16384, sets: 16384, art: limits.MAX_ART, fonts: limits.MAX_FONT, video: limits.MAX_VIDEO_TOTAL, 'v2.txt': 64 };
 
 // The loader's name rules (ui/v2/loader.cpp idOk, fileNameOk): lower case only, as the device compares exactly.
 const ID = '[a-z0-9_]{1,15}', NAME = '[a-z0-9_-]{1,19}', FOLDER = '[A-Za-z0-9_-]{1,31}';

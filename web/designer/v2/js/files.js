@@ -1,9 +1,10 @@
 // Designer 2.0 viewer: which files make a theme, the zip reader and the built-in fetch. No DOM: tests run it in node.
 // An entry is {bytes, size}: `bytes` holds at most CAP bytes, `size` is the real length (the bridge answers "too big" itself).
+import limits from '../../js/limits.json' with { type: 'json' };
 export const CAP = 262144;
 // 2.0 alerts, layer 2: a video/<name>.vid can be as large as all of a theme's videos together (v2lim::MAX_VIDEO_TOTAL), so a
 // video keeps up to that many bytes; every other file CAP.
-export const VIDEO_CAP = 2097152;
+export const VIDEO_CAP = limits.MAX_VIDEO_TOTAL;
 export const capFor = (p) => (/(^|\/)video\/[^/]+$/.test(p) ? VIDEO_CAP : CAP);
 
 export const MAX_ENTRIES = 4096, MAX_TOTAL = 64 * 1024 * 1024;   // zip entries read, and bytes copied from all of them

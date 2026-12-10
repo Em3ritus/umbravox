@@ -111,6 +111,12 @@ export function validateClip(c) {
 // nibble first, packed over the whole frame). `frames`: w*h levels (no palette: version 1, grey in the theme's colours) or
 // palette indexes (palette: 32 bytes, version 2). Returns the file's bytes; throws Error(reason) on what the device refuses.
 export const VIDEO_MAX_W = 240, VIDEO_MAX_H = 160, VIDEO_MAX_FRAMES = 150;
+// How many frames of a w x h video fit in `bytesLeft` (what is left of the theme's video total, v2lim::MAX_VIDEO_TOTAL, after
+// the other videos), counting the 44-byte header and palette; at most VIDEO_MAX_FRAMES, 0 when not even one fits.
+export function videoFrameBudget(w, h, bytesLeft) {
+  const room = bytesLeft - CLIP_HEADER - PAL_BYTES;
+  return room <= 0 ? 0 : Math.min(VIDEO_MAX_FRAMES, Math.floor(room / Math.ceil((w * h) / 2)));
+}
 export function buildVideo(frames, palette, w, h) {
   if (!frames || !frames.length) throw new Error('no frames');
   if (!(Number.isInteger(w) && Number.isInteger(h) && w >= 1 && h >= 1 && w <= VIDEO_MAX_W && h <= VIDEO_MAX_H)) throw new Error(`a video is 1x1 to ${VIDEO_MAX_W}x${VIDEO_MAX_H}`);
@@ -201,13 +207,13 @@ export function quantizeColour(rgbaFrames, { dither = true, strength = 20, width
 // `vpos` 0..1 from the top to the bottom of the spare height) and scale it to width x height (the radar clip's CLIP_SIZE
 // square by default; an alert block's video is its rect halved). Resolves to an array of RGBA frames.
 // onProgress(done, total) is called after each frame. Never touched by the Node tests.
-export async function grabFrames(video, { vpos = 0.5, maxSeconds = 12, onProgress, width = CLIP_SIZE, height = width } = {}) {
+export async function grabFrames(video, { vpos = 0.5, maxSeconds = 12, maxFrames = 150, onProgress, width = CLIP_SIZE, height = width } = {}) {
   const cv = document.createElement('canvas'); cv.width = width; cv.height = height;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   if (!video.videoWidth || !video.videoHeight) throw new Error('this browser cannot show the picture of this video (some codecs, like HEVC, only play with sound here): try another browser, or convert it to H.264 or a GIF');
   const { sx, sy, sw, sh } = cropRect(video.videoWidth, video.videoHeight, width, height, vpos);
-  const secs = Math.min(video.duration, maxSeconds), total = Math.max(1, Math.min(150, Math.floor(secs * CLIP_FPS)));
+  const secs = Math.min(video.duration, maxSeconds), total = Math.max(1, Math.min(150, maxFrames, Math.floor(secs * CLIP_FPS)));
   const frames = [];
   for (let k = 0; k < total; k++) {
     await new Promise((res, rej) => {
@@ -227,11 +233,11 @@ export async function grabFrames(video, { vpos = 0.5, maxSeconds = 12, onProgres
 // A <video> element cannot play a GIF, so the browser's ImageDecoder (WebCodecs) reads it frame by frame. `delaysMs` is each
 // GIF frame's display time; the result is the GIF frame index showing at each 12 fps tick, cut at 12 s. A zero or missing
 // delay counts as 100 ms, as browsers treat it.
-export function gifPlan(delaysMs, maxSeconds = 12) {
+export function gifPlan(delaysMs, maxSeconds = 12, maxTicks = 150) {
   if (!delaysMs.length) throw new Error('no frames');
   const d = delaysMs.map((x) => (x > 0 ? x : 100));
   const total = d.reduce((a, b) => a + b, 0);
-  const ticks = Math.max(1, Math.min(Math.floor(maxSeconds * CLIP_FPS), 150, Math.ceil(total * CLIP_FPS / 1000 - 1e-9)));
+  const ticks = Math.max(1, Math.min(Math.floor(maxSeconds * CLIP_FPS), 150, maxTicks, Math.ceil(total * CLIP_FPS / 1000 - 1e-9)));
   const out = [];
   let idx = 0, end = d[0];
   for (let k = 0; k < ticks; k++) {
@@ -247,7 +253,7 @@ export function isGifFile(f) { return !!f && (f.type === 'image/gif' || /\.gif$/
 export const gifSupported = () => typeof ImageDecoder !== 'undefined';
 
 // Same crop and size as grabFrames ({width, height}: the radar clip's square by default), from a GIF File.
-export async function grabGifFrames(file, { vpos = 0.5, onProgress, width = CLIP_SIZE, height = width } = {}) {
+export async function grabGifFrames(file, { vpos = 0.5, maxFrames = 150, onProgress, width = CLIP_SIZE, height = width } = {}) {
   if (!gifSupported()) throw new Error('this browser cannot read GIFs (use Chrome, Edge or Safari, or convert it to a video)');
   const dec = new ImageDecoder({ data: file.stream(), type: 'image/gif' });
   try {
@@ -259,7 +265,7 @@ export async function grabGifFrames(file, { vpos = 0.5, onProgress, width = CLIP
       delays.push(image.duration ? image.duration / 1000 : 0);
       imgs.push(image);
     }
-    const plan = gifPlan(delays);
+    const plan = gifPlan(delays, 12, maxFrames);
     const cv = document.createElement('canvas'); cv.width = width; cv.height = height;
     const ctx = cv.getContext('2d', { willReadFrequently: true });
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';

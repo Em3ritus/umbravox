@@ -52,3 +52,24 @@ test('cropRect: a tall source into a wide block keeps the full width, centred do
 test('cropRect: the square radar crop is the old one (a square block of the smaller side)', () => {
   assert.deepEqual(cropRect(640, 480, 102, 102), { sx: 80, sy: 0, sw: 480, sh: 480 });
 });
+
+// Final review I1: the converter keeps only the frames that fit the bytes the theme has left under the videos' total.
+import { videoFrameBudget, gifPlan } from '../js/radarvideo.js';
+import limitsJson from '../js/limits.json' with { type: 'json' };
+
+test('videoFrameBudget: a full-screen 240x160 clip fits 109 frames in the 2 MiB total, fewer when another video is there', () => {
+  const left = limitsJson.MAX_VIDEO_TOTAL;
+  assert.equal(videoFrameBudget(240, 160, left), 109);
+  assert.equal(CLIP_HEADER + PAL_BYTES + 109 * 19200 <= left, true);
+  assert.equal(CLIP_HEADER + PAL_BYTES + 110 * 19200 <= left, false);
+  assert.equal(videoFrameBudget(240, 160, left - 500000), Math.floor((left - 500000 - 44) / 19200));
+});
+test('videoFrameBudget: a small clip is capped at 150 frames, and no room gives 0', () => {
+  assert.equal(videoFrameBudget(40, 40, limitsJson.MAX_VIDEO_TOTAL), 150);
+  assert.equal(videoFrameBudget(240, 160, 40), 0);
+  assert.equal(videoFrameBudget(240, 160, -5), 0);
+});
+test('gifPlan: a tick cap shortens the plan', () => {
+  assert.equal(gifPlan([100, 100, 100, 100, 100, 100, 100, 100, 100, 100], 12).length, 12);
+  assert.equal(gifPlan([100, 100, 100, 100, 100, 100, 100, 100, 100, 100], 12, 5).length, 5);
+});
