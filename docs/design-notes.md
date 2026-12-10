@@ -823,6 +823,16 @@ block keeps the v1 takeover. The built-in theme's alert block sits at the hero r
 difference is in the UMBRAVOX palette, where the first ~5 ms of a LOW/MED alert differ from v1 by a few pixels just
 outside the hero, because v1 lets the opening frames spill past its card and the block clips to its rect.
 
+### Video alerts and transitions (alerts-l2)
+
+An alert block may play a video (`video/<name>.vid`) instead of a rite, with a transition in and a transition out and
+the firmware's words placed by the theme (`docs/v2/format.md`, "The alert block"). The transition core is `ui/alert_fx.h`:
+integer only, masks in 2x2 cells, any fade on the 16-entry palette. Every rule is in `ui/v2/loader.cpp` and `assets.cpp`, so
+the designer gets it through wasm. The built-in rites, layer 1's `rite` and `clip`, and the built-in theme draw as before.
+The meter charges a video block's video instead of its rite and warns when a transition frame is under 10 fps. The video
+cap (`v2lim::MAX_VIDEO_TOTAL`, 2097152) and the meter's transition figures (`kFxCost`) are host-derived and provisional,
+pending a board measurement.
+
 ## Speed meter (plan 5c)
 
 The engine builds draw SCAN in bounded 16-row slices and only what changed: the engine's dirty regions on wide

@@ -13,6 +13,7 @@ A worked example: `docs/v2/examples/blocks-demo/` (preview a screen with `make -
   screens/<id>.json   one file per screen listed in the manifest
   sets/<id>.json      shared blocks (header, footer...) placed into screens with "include"
   art/<name>.art      pictures (v1 .art files)        fonts/<name>.fnt   fonts (v1 .fnt files)
+  video/<name>.vid    alert videos (UVRV files, see The alert block)
 ```
 
 The folder name follows the v1 rule: 1-31 letters, digits, `-` or `_`.
@@ -31,6 +32,8 @@ The folder name follows the v1 rule: 1-31 letters, digits, `-` or `_`.
 - `menu` (optional): the screen the `menu` action opens; default: the `menu` engine screen.
 - `sets` (optional): up to 4 set ids (same rule as screen ids). `art` / `fonts` (optional): up to 16 / 4 file names
   matching `[a-z0-9_-]{1,19}.art` / `.fnt`. Every file a block names must be listed here.
+- `videos` (optional): up to 4 file names matching `[a-z0-9_-]{1,19}.vid`, for alert blocks. Refused: `bad video file "x"`,
+  `video "x" listed twice`, `too many videos`.
 - Any other key is refused.
 
 ## Screens and sets
@@ -124,9 +127,8 @@ on any other screen (`... needs the scan screen`).
 `{"type": "alert", "rect": [96, 44, 288, 228], "rite": "ward", "when": "scan.alert"}`: today's alert takeover (the
 fill, the rite, then the firmware's words: the eye rune, the threat name, the why, the device name, the confidence),
 drawn in its rect while its `when` is on. It is for the `scan` engine screen only (`alert needs the scan screen`).
-It takes `rite`, `clip`, `when`, and layer 2's `video`, `in`, `in_ms`, `out`, `out_ms` and `words` only (2.0 alerts,
-layer 2: a video with its transitions and placed words; written up in full with the layer's docs). It takes no colour keys: the words and their edge colour are the firmware's,
-so they stay readable. `when` is required and must be one of `scan.alert` (any level), `scan.alert.low`,
+It takes `rite`, `clip`, `when`, `video`, `in`, `in_ms`, `out`, `out_ms` and `words` only. It takes no colour keys: the words
+and their edge colour are the firmware's, so they stay readable. `when` is required and must be one of `scan.alert` (any level), `scan.alert.low`,
 `scan.alert.med` or `scan.alert.high`, with no `!` (`alert: when must be an alert mode`).
 
 - `rite` (optional): `supernova`, `vortex`, `comet`, `lockon`, `ward` or `summon`. Left out, the rite is today's choice
@@ -135,6 +137,31 @@ so they stay readable. `when` is required and must be one of `scan.alert` (any l
   the rite under the words, never scaled, centred. It must fit inside the rect (`alert: clip does not fit the rect`). An
   animated clip counts against the screen's 25600 px of animation (see Pictures and fonts), so it cannot fill a block
   that can show at HIGH; a still picture can.
+- `video` (optional, not with `rite` or `clip`; `alert: video and rite are exclusive`, `alert: video and clip are exclusive`):
+  a file listed in `videos`, played in place of the rite under the words, looping, at 2x. The file is a UVRV video (version 1 or 2,
+  16 colours) with 1..30 fps and 1..150 frames. Its frames are exactly the block's rect halved, so the rect needs even sides
+  (`alert: video needs an even rect`) and a file of another size is refused (`video/x.vid: video is WxH, the block needs WxH`).
+  An unlisted name is refused (`video "x" not listed`). At most 8 alert blocks in a theme may have a video or words
+  (`alert: more than 8 alert blocks with video or words`). At most 4 files, and all of them together at most 2097152 bytes
+  (`video: over 2097152 bytes in all`). That total is provisional: it is a host-derived figure, pending a board measurement.
+  Videos do not count against the 25600 px of animation; the speed meter charges them.
+- `in` / `out` (optional, only with a video; `alert: in and out need a video`): the transition that brings the video in, and
+  the one that takes it out. One of `cut`, `bleed`, `runerain`, `hexdecode`, `cascade`, `sigil`, `tube`, `possession`,
+  `burn`, `invocation`, `gibson`. Left out, `cut`. Any other name is refused (`bad in` / `bad out`).
+- `in_ms` / `out_ms` (optional, only with a video): the transition's length, 100..3000 ms, default 1200 and 800. A `cut`
+  ignores its length. Out of range is refused (`bad in_ms` / `bad out_ms`).
+- `words` (optional, only with a video; `alert: words need a video`): where the firmware's words go, instead of the built-in
+  layout. An object with all five lines, each `{"rect": [x, y, w, h], "font": "name", "plate": true}`: `eye`, `name`, `why`,
+  `device`, `conf`. `rect` is required. `font` is `5x7` or a listed font (default `5x7`). `plate` (default false) puts a
+  solid dark strip behind the line. A line's rect is in the same space as the block's own rect: the screen for a block on the
+  screen, the group for a block inside a group. Each line must lie inside the block (`alert: words eye is outside the block`),
+  be big enough for its longest text (`alert: words name too small (min WxH)`; in a theme font, `screen "scan": block 3: alert:
+  words name too small for big.fnt (min WxH)`), and not overlap another line (`alert: words name and why overlap`). A missing
+  line is refused (`alert: words needs name, why, device, conf and eye`), because a missing line would hide a safety word.
+  Anything else wrong is `alert: bad words`. The words' text and colours are the firmware's and every line has a dark outline.
+- Timing: the video starts with the `in` transition. The words appear when the in ends, with their own rune-resolve. A tap
+  during the in dismisses at once, and the out starts as far through as the in had got: out progress 1024 minus the in's
+  progress (of 1024), so it hides only what was shown.
 - Size: a block that can show at HIGH (its `when` is `scan.alert` or `scan.alert.high`) is at least 153x216; a block
   for LOW or MED only is at least 153x100. Smaller is refused (`alert: rect too small for the alert words (min WxH)`).
 - A tap on a shown alert block dismisses the alert, ahead of every other block's tap. At HIGH a tap anywhere dismisses.
@@ -402,7 +429,7 @@ actions.
 ## Pictures and fonts
 
 Read once at boot: each file is measured first and refused over its cap (art 196608 bytes, fonts 12800 bytes), all
-art together at most 393216 bytes. A screen's animated pictures cover at most 25600 px; frame delays below 50 ms
+art together at most 393216 bytes, all videos together at most 2097152 bytes (provisional, pending a board measurement). A screen's animated pictures cover at most 25600 px; frame delays below 50 ms
 count as 50 ms.
 
 ## Limits (provisional)
@@ -416,7 +443,10 @@ count as 50 ms.
 | modes | 47 named modes besides none (a 64-bit mask) |
 | blocks | 96 per screen (after includes), 1024 per theme (set definitions count while loading) |
 | strings (texts, templates, labels) | 8192 bytes per theme |
-| pictures / fonts | 16 / 4 |
+| pictures / fonts / videos | 16 / 4 / 4 |
+| videos together | 2097152 bytes (provisional: host-derived, pending a board measurement) |
+| alert blocks with a video or words | 8 per theme |
+| a transition's length | 100..3000 ms |
 | list cells | 12 per list, 256 per theme; one list per screen |
 | para lines | 16 per page |
 
@@ -488,6 +518,12 @@ the same screen.
 A Scan screen with an alert block also gets an "Alert (worst)" figure: the alert block's pixels at its worst level, each
 charged as 4.2 scan pixels at LOW and MED and 2.2 at HIGH (the ratios measured on the Waveshare against the built-in
 theme's alert frames), judged like the average frame. Like the rest it errs high.
+
+A video block is charged for its video instead of its rite: its whole rect, 2x, at 1600 units per 1000 px (the radar's
+weight, rounded up). While a transition plays, its frame adds a percentage per transition (`kFxCost` in `ui/v2/meter.h`, the
+dearer of the block's `in` and `out`). A transition frame under 10 fps raises the warning `alert transition below 10 fps`.
+It is a warning, never a refusal. The video weight and the transition figures are provisional: they come from host
+timings, not the board, and wait for a board measurement.
 
 The weights are in `ui/v2/meter_weights.inc`. They were measured on the Waveshare 3.5" on 2026-12-02 with
 `tools/meterfit_v2.py` (see the file header). `kWeightFrame` is the fixed cost of a frame that composed anything. Full-screen
