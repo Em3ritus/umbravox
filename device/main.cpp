@@ -42,6 +42,7 @@ static unsigned consoleDwell=220;
 #if defined(UMBRAVOX_SCAN_ENGINE)
 #include "../ui/project.h"
 #include "engine_adapter.h"   // Shared native UI engine, all screens
+#include "panel_dma.h"         // [dma] line: the panel push state
 #include "v2dev.h"            // UMBRAVOX 2.0 runner (UMBRAVOX_V2 builds only; empty otherwise)
 #include "../ui/scan_frame.h"   // FRAMELOG line format (plan 5c)
 #include "../ui/router.h"       // uinav::Screen (FRAMELOG tells Scan frames from the rest)
@@ -2374,6 +2375,9 @@ void loop() {
                  (unsigned long)m.maxSliceUs, (unsigned long)m.renderPerMille(iv),
                  (unsigned long)m.diffUs,(unsigned long)m.entryMaxMs,(unsigned long)loopGapMax,
                  (unsigned long)m.capFrames,(unsigned long)m.bleReports);
+#if defined(WS_C5_35) || defined(WS_C5_28) || defined(UMBRAVOX_SCAN_ENGINE)
+            logf("[dma] on %d setup %d blocks %lu stalls %lu\n", (int)paneldma::ready(), paneldma::setupError(), (unsigned long)paneldma::blocks(), (unsigned long)paneldma::stalls());
+#endif
             loopGapMax=0;
             uint32_t gap, missed, dropped;
             touch::samplingStats(gap, missed, dropped);

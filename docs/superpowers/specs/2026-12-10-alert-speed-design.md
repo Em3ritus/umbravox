@@ -35,3 +35,16 @@ what any alert looks like.
 - ui/frame_present.h: a present variant whose sink also updates the front mirror, so present skips its own
   memcpy back->front. Host-tested: same rectangles, same pushed count, front == back afterwards.
 - Each step measured with the same alertfps run and the bootprobe gate.
+
+## Approach 2 (DMA push, built after approach 1 left transfer at ~73 ms per alert frame)
+- device/panel_dma.cpp: one AHB GDMA TX channel connected to SPI2, two ping-pong blocks of up to 4092 bytes carved
+  from the existing internal strip buffer `buf_` (no new buffer). Per rectangle the CPU fills one block (whole rows,
+  read once from the PSRAM back frame, written to the front mirror and byte-swapped into the block: ui/row_swap.h,
+  host-tested) while the bus sends the other. Done inside gfx->startWrite()/endWrite(), so Arduino SPI stays the bus
+  owner; SPI2's user and dma_conf registers are put back afterwards. A block that does not finish in 20 ms turns DMA
+  off for the session (the CPU loop is the fallback, also used if the channel cannot be set up). The 10 s log has a
+  `[dma]` line (on, setup error, blocks, stalls).
+- Board (Waveshare, built-in theme, TEST): alert frame gap median 145 -> 98-107 ms over four runs; transfer per alert
+  frame ~74 -> ~37 ms (wire time ~36 ms); scan compose unchanged. A panel GRAM read-back of a 16-pixel test pattern
+  written by the DMA path and by the CPU path gave identical bytes. SD reads and writes still work with DMA pushes
+  between them.

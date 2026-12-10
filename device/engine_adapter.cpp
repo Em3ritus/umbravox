@@ -18,6 +18,7 @@
 #include "touch.h"
 #include "../ui/pending_hit.h"
 #include "../ui/frame_present.h"
+#include "panel_dma.h"
 #include <Arduino_GFX_Library.h>
 #include "../ui/layout_engine.h"
 #include "../ui/router.h"
@@ -70,7 +71,7 @@ bool sweepOn_ = true;   // bench only (V2SWEEP): false freezes the Scan sweep; n
 
 Arduino_TFT* gfx_ = nullptr;
 int          W_ = 0, H_ = 0;
-uint16_t     buf_[480 * 16];               // ONE shared strip buffer for every screen
+alignas(4) uint16_t buf_[480 * 16];        // ONE shared strip buffer for every screen (also the DMA push's ping-pong)
 uint32_t     sliceTransferUs_ = 0, sliceCompareUs_ = 0;
 uinav::Screen cur_ = uinav::Screen::Scan;  // the screen currently composed
 uinav::Router router_;                     // navigation authority (remembers DETAIL origin)
@@ -290,6 +291,9 @@ void begin(Arduino_TFT* gfx, int W, int H) {
     buffered_ = front && back;
     if (buffered_) { frame_.begin(front, back, W, H); *flogState() = FrameLogState{}; new (flogState() + 1) alertrepeat::Table(); }
     else { free(front); free(back); Serial.println("ui: frame allocation failed; progressive fallback"); }
+#if defined(WS_C5_35) || defined(WS_C5_28) || defined(UMBRAVOX_SCAN_ENGINE)
+    if (buffered_) Serial.printf("panel: DMA push %s\n", paneldma::begin(buf_) ? "on" : "off");
+#endif
     eScan_.reset(W, H); eDomain_.reset(W, H); eCodex_.reset(W, H); eMenu_.reset(W, H);
     eMesh_.reset(W, H); eOmens_.reset(W, H); eEchoes_.reset(W, H); eAttune_.reset(W, H);
     eAspect_.reset(W, H); eDetail_.reset(W, H); eFiles_.reset(W, H);
@@ -634,10 +638,14 @@ bool service(int budgetStrips) {
             const int x0 = r.x & ~1, x1 = (r.x + r.w + 1) & ~1;   // W_ is even, so x1 <= W_
             const int n = x1 - x0;
             gfx_->writeAddrWindow(x0, r.y, n, r.h);
-            for (int y=r.y; y<r.y+r.h; ++y) {
-                memcpy(buf_, px+y*stride+x0, n*sizeof(uint16_t));
-                memcpy(front+y*stride+x0, buf_, n*sizeof(uint16_t));
-                SPI.writePixels(buf_, (uint32_t)n*2);
+            // GDMA sends a block of rows from one half of buf_ while the CPU copies (and byte-swaps) the next block
+            // into the other half and into the front mirror (panel_dma.h). The CPU loop is the fallback.
+            if (!paneldma::ready() || !paneldma::push(px, front, stride, x0, r.y, n, r.h, reinterpret_cast<uint8_t*>(buf_), sizeof buf_)) {
+                for (int y=r.y; y<r.y+r.h; ++y) {
+                    memcpy(buf_, px+y*stride+x0, n*sizeof(uint16_t));
+                    memcpy(front+y*stride+x0, buf_, n*sizeof(uint16_t));
+                    SPI.writePixels(buf_, (uint32_t)n*2);
+                }
             }
 #else
             gfx_->writeAddrWindow(r.x, r.y, r.w, r.h);
