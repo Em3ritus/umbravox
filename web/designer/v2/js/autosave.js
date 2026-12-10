@@ -73,6 +73,7 @@ export function createAutosave(store, { delay = 1000, now = () => Date.now(), pr
     previous: () => (prev ? read(prev) : Promise.resolve(null)),
     // Copy the saved work to Previous save as it is (even for the same theme), before something else replaces it on screen.
     async keepCurrent() {
+      self.flushNow();                                 // a write still waiting on the timer is part of the current work
       await writing;
       if (!prev) return;
       try { const old = await store.get(); if (old && Array.isArray(old.files) && old.files.length) await prev.set(old); } catch (e) { self.lastError = String((e && e.message) || e); }

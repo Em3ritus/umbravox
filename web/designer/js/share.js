@@ -46,3 +46,14 @@ export function galleryEntry(index, folder) {
   const palette = Number.isInteger(e.palette) && e.palette >= 0 && e.palette < PALETTE_OPTIONS.length ? e.palette : 0;
   return { ok: true, entry: { ...e, palette } };
 }
+
+// What the editor remembers about a gallery theme it opened: the folder (for "based on") and the name (for the rename check).
+// reset() runs at the start of every load; fromGallery() only after the gallery theme really replaced the editor.
+export function createShareInfo() {
+  const s = {
+    basedOn: '', galleryName: '',
+    reset() { s.basedOn = ''; s.galleryName = ''; },
+    fromGallery(folder, entry) { s.basedOn = folder; s.galleryName = String((entry && entry.name) || ''); },
+  };
+  return s;
+}

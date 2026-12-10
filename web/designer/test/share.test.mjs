@@ -44,3 +44,14 @@ test('shareUrl palette: an integer 0-3 adds the form option text; anything else 
   for (const p of [7, -1, 1.5, '2', null, undefined, NaN]) assert.equal(new URL(shareUrl({ name: 'X' }, '', p)).searchParams.has('palette'), false, String(p));
   assert.equal(shareUrl({ name: 'X', author: 'A' }, 'b-1'), shareUrl({ name: 'X', author: 'A' }, 'b-1', null));
 });
+
+import { createShareInfo } from '../js/share.js';
+test('shareInfo: a link open sets based-on, and opening anything else clears it', () => {
+  const s = createShareInfo();
+  assert.equal(s.basedOn + s.galleryName, '');
+  s.fromGallery('neon', { name: 'NEON' });
+  assert.match(shareUrl({ name: 'X' }, s.basedOn), /based-on=neon/);
+  s.reset();                                    // what guard() does at the start of every load
+  assert.equal(s.galleryName, '');
+  assert.doesNotMatch(shareUrl({ name: 'X' }, s.basedOn), /based-on/);
+});

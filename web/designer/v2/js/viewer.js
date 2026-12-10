@@ -7,7 +7,7 @@ import { fieldsFor, cellFields, itemOf, listed, renderPanel, flushPanel } from '
 import { createAutosave, idbStore, memoryStore } from './autosave.js';
 import { screenRows } from './screens.js';
 import { PROPS } from './props.js';
-import { shareUrl, THEMES_SITE } from '../../js/share.js';
+import { shareUrl, THEMES_SITE, createShareInfo } from '../../js/share.js';
 import { initTabs } from './tabs.js';
 import { layoutMap, drawMap } from './map.js';
 import { createTryIt, HOLD_MS } from './tryit.js';
@@ -736,7 +736,7 @@ function stopEditing() {
 
 function show(entries, extraIgnored) {
   leaveTry();
-  if (jsonDirty() && !confirm('The JSON box has text you have not applied. Drop it and open the other theme?')) { $('jstatus').textContent = 'Kept your text; the other theme was not opened.'; return; }
+  if (jsonDirty() && !confirm('The JSON box has text you have not applied. Drop it and open the other theme?')) { $('jstatus').textContent = 'Kept your text; the other theme was not opened.'; return false; }
   if (ed) $('jtext').value = jBase;                  // dropped with the user's say-so: the reload below is not a second question
   $('restored').hidden = true;                       // the banner is about the theme that was restored, not this one
   const { files, ignored } = themeFiles(entries);
@@ -748,17 +748,19 @@ function show(entries, extraIgnored) {
   showProblems(r);
   if (!r.drawable) {
     verdict(`Refused: ${r.why}`, 'bad');
-    theme = null; buildChecks(); $('stage').hidden = true; return;
+    theme = null; buildChecks(); $('stage').hidden = true; return false;
   }
   ed = e; theme = r; bgFor = null; sel = Math.max(0, r.start);     // refused but drawable: look at it and fix it; nothing is enabled by this
   $('stage').hidden = false;
   overlay = attach($('host'), $('view'), ed, hooks);
   report(r); buildList(); drawSelected(); updateTools(); showJson(true);
+  return true;                                       // the editor now holds this theme
 }
 
 let gen = 0;                                         // load counter: a slower earlier load never overwrites a newer one
 async function guard(fn) {
   const mine = ++gen;
+  shareInfo.reset();                                 // any load forgets the gallery theme; openFromLink sets it again after show()
   leaveTry();
   showIgnored([]); heading(''); showProblems(null);
   try { await fn(() => mine === gen); } catch (e) {
@@ -796,7 +798,7 @@ const download = () => { saveZip(); };
 
 // Share: save the same zip, then open the community repository's submission form filled in. The page cannot attach the zip;
 // the person drags it in. basedOn and galleryName are set when a gallery theme is opened (kept here, '' until then).
-const shareInfo = { basedOn: '', galleryName: '' };
+const shareInfo = createShareInfo();
 function share() {
   const m = $('sharemsg');
   if (!ed || !v2ShareState(downloadGate(ed.result, statuses()), theme.name, shareInfo.galleryName).enabled) return;
@@ -983,8 +985,8 @@ async function openFromLink(restored) {
   await guard(async (current) => {
     if (!current()) return;
     $('palette').value = String(r.entry.palette);
-    shareInfo.basedOn = folder; shareInfo.galleryName = String(r.entry.name || '');   // before show(): it enables Share from these
-    show(r.files, []);
+    shareInfo.fromGallery(folder, r.entry);          // before show(): it enables Share from these
+    if (!show(r.files, [])) shareInfo.reset();       // declined or refused: the editor still holds something else
   });
 }
 
