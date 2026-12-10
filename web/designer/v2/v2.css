@@ -183,6 +183,7 @@
 .checks{border-collapse:collapse; font-size:12px; width:100%}
 .checks th,.checks td{padding:2px 6px 2px 0; text-align:left; font-weight:400; white-space:nowrap}
 .checks thead th{color:var(--muted); font-size:10px; letter-spacing:.08em; text-transform:uppercase}
+#sharemsg.warn{color:var(--amber, #e0a030)} #sharemsg.err{color:var(--red, #e05050)}
 .checks td.num{text-align:right} .checks .warn{color:var(--amber)}
 .checks td:nth-child(2){display:flex; align-items:center; gap:5px}
 .checks .linkbtn{font:inherit; color:var(--violet-hi); background:none; border:0; padding:0; cursor:pointer; text-decoration:underline}

@@ -802,7 +802,8 @@ function share() {
   if (!ed || !v2ShareState(downloadGate(ed.result, statuses()), theme.name, shareInfo.galleryName).enabled) return;
   const warn = v2ShareState({ ok: true }, theme.name, shareInfo.galleryName).warn;
   if (warn) { m.className = 'msg tiny warn'; m.textContent = warn; return; }
-  const folder = saveZip();
+  let folder;
+  try { folder = saveZip(); } catch (e) { m.className = 'msg tiny err'; m.textContent = 'Could not make the zip: ' + e.message; return; }
   window.open(shareUrl({ name: theme.name, author: theme.author }, shareInfo.basedOn, palette()), '_blank', 'noopener');
   m.className = 'msg tiny';
   m.textContent = 'Saved ' + folder + '.zip. The submission form should have opened in a new tab: drag the zip into it, tick the boxes and submit. If no tab opened, allow pop-ups for this page and press Share again.';
