@@ -1424,7 +1424,7 @@ static void video_block_in_hold() {
 // why on a plate. The words alone are drawn by alertTextPlaced into a sentinel buffer to find the word pixels.
 static Theme wordsT;
 static const v2theme::Rect16 kLines[v2theme::AW_N] = {{224, 150, 32, 32}, {40, 200, 400, 36}, {40, 240, 400, 16}, {40, 286, 400, 14}, {40, 262, 400, 20}};
-static bool loadWordsTheme(Theme& t) {
+static bool loadWordsTheme(Theme& t, const v2theme::Rect16* kLines = ::kLines) {
     auto r = [](const v2theme::Rect16& q) { return "[" + std::to_string(q.x) + "," + std::to_string(q.y) + "," + std::to_string(q.w) + "," + std::to_string(q.h) + "]"; };
     v2min::Files f = v2min::files("{\"format\":2,\"board\":\"waveshare35\",\"name\":\"ALERT\",\"author\":\"Em3ritus\",\"start\":\"scan\",\"videos\":[\"w.vid\"],\"fonts\":[\"grim.fnt\"],\"screens\":[" + v2min::ids() + "]}");
     f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[" + v2min::scanGo() + ",{\"type\":\"alert\",\"rect\":[0,0," + std::to_string(W) + "," + std::to_string(H) +
@@ -1510,6 +1510,46 @@ static void placed_words() {
     pal::TEXT = keepText; pal::BRIGHT = keepBright;
 }
 
+// Final review M1: at HIGH the alarm (a 4 px border, corner brackets 10..44 px in) is drawn under the placed words, so a line
+// that touches the block's edge keeps every word pixel. The eye's rune is put at the top-left corner, across the border and
+// the bracket; the alarm alone is drawn into a sentinel buffer to prove the rune and the alarm really overlap.
+static void alarm_under_words() {
+    Theme t;
+    v2theme::Rect16 lines[v2theme::AW_N]; for (int i = 0; i < v2theme::AW_N; ++i) lines[i] = kLines[i];
+    lines[v2theme::AW_EYE] = {2, 2, 32, 32};
+    if (!loadWordsTheme(t, lines)) { expect(false, "alarm_under_words: theme loads"); return; }
+    const int bi = alertBlockAt(t, uieng::Rect{0, 0, W, H});
+    if (bi < 0 || !t.alertX[t.blocks[bi].alertX].words) { expect(false, "alarm_under_words: the block has words"); return; }
+    const v2theme::AlertX& x = t.alertX[t.blocks[bi].alertX];
+    pal::setTheme(pal::TH_UMBRAVOX);
+    static const WordsFix fix;
+    v2draw::Assets as = kNoAssets; as.video[0] = &fix.v; as.font[0] = &fix.font;
+    scanr::ScanScene sc = scanfix::demo(pal::TH_UMBRAVOX);
+    sc.alert = alert(ui::CONF_HIGH); sc.alert.age = 3000;
+    expect(scanr::alertLevel(sc.alert) == 2, "alarm_under_words: the scene is HIGH");
+    const Fb got = frame(sc, kScanCompose, C_SCAN, &t, false, as);
+    const Fb ink = wordsAlone(sc.alert, x, as.font);
+    Fb alarm((size_t)W * H, kSentinel);
+    std::vector<uint16_t> buf((size_t)W * STRIP);
+    for (int y = 0; y < H; y += STRIP) {
+        std::fill(buf.begin(), buf.end(), kSentinel);
+        scanr::S s(buf.data(), W, y, STRIP);
+        scanr::Rc r{s, 0, 0, W, H};
+        scanr::alertAlarm(r, scanr::alertEdge(sc.alert.conf), (int)sc.alert.age);
+        memcpy(alarm.data() + (size_t)y * W, buf.data(), buf.size() * 2);
+    }
+    int words = 0, wrong = 0, both = 0;
+    for (int py = 0; py < H; ++py) for (int px = 0; px < W; ++px) {
+        const size_t i = (size_t)py * W + px;
+        if (ink[i] == kSentinel || ink[i] == pal::VOID) continue;
+        ++words;
+        if (got[i] != ink[i]) ++wrong;
+        if (alarm[i] != kSentinel) ++both;
+    }
+    expect(words > 0 && both > 0, "alarm_under_words: the rune and the alarm overlap (" + std::to_string(both) + " of " + std::to_string(words) + " word px)");
+    expect(wrong == 0, "alarm_under_words: every word pixel is the word's, the alarm is under it (" + std::to_string(wrong) + " px differ)");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
@@ -1518,6 +1558,7 @@ int main() {
     alert_block_matches_takeover(); alert_block_rite_override(); alert_block_clip(); alert_block_level_flip();
     video_block_in_hold();
     placed_words();
+    alarm_under_words();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

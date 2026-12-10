@@ -731,11 +731,12 @@ void alertVideoBlock(S& s, const scanr::AlertScene& al, const uieng::Rect& area,
     const bool hi = scanr::alertLevel(al) == 2;
     const uint16_t edge = scanr::alertEdge(al.conf);
     scanr::Rc r{s, area.x, area.y, area.w, area.h};
+    // The alarm goes under the words (final review M1): a placed line may touch the block's edge, and nothing may hide the words.
+    if (hi) scanr::alertAlarm(r, edge, (int)age);
     // The words (plan decision 6: their own reveal from the in's end): placed in the theme's rects (outlined, plates), else
     // layer 1's layout with the outline.
     if (x.words) scanr::alertTextPlaced(s, al, edge, (int)(age - L), scanr::beatFor(hi), x.line, fonts);
     else scanr::alertText(r, al, edge, (int)(age - L), scanr::beatFor(hi), true);
-    if (hi) scanr::alertAlarm(r, edge, (int)age);
 }
 
 void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data::Ctx& d, const Assets& a) {
