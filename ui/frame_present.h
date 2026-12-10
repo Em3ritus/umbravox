@@ -96,6 +96,15 @@ public:
     }
     // Returns the pixels sent to the panel (the speed meter's "pushed").
     template<class Sink> uint32_t present(bool menu, Sink&& send, int y0=0, int y1=-1) {
+        auto s = [&](uieng::Rect r, const uint16_t* px, uint16_t* front, int stride) {
+            send(r, px, stride);
+            for (int y = r.y; y < r.y + r.h; ++y) std::memcpy(front + y*stride + r.x, px + y*stride + r.x, r.w * sizeof(uint16_t));
+        };
+        return presentMirrored(menu, s, y0, y1);
+    }
+    // As present(), but the sink also copies the rows it sends into the front mirror:
+    // send(rect, back, front, stride). On the device that reads each pushed pixel from PSRAM once.
+    template<class Sink> uint32_t presentMirrored(bool menu, Sink&& send, int y0=0, int y1=-1) {
         uint32_t pushed = 0;
         compareY0_ = valid_ ? y0 : 0;
         compareY1_ = valid_ && y1>=0 ? y1 : h_;
@@ -116,9 +125,8 @@ public:
             if (!q.used) continue;
             if (q.hi > q.lo && q.bottom > q.top) {
                 const uieng::Rect r{q.lo, q.top, q.hi - q.lo, q.bottom - q.top};
-                send(r, back_, w_);
+                send(r, back_, front_, w_);
                 pushed += (uint32_t)r.w * (uint32_t)r.h;
-                for (int y = r.y; y < r.y + r.h; ++y) std::memcpy(front_ + y*w_ + r.x, back_ + y*w_ + r.x, r.w * sizeof(uint16_t));
             }
             q.used = false;
         }
@@ -144,9 +152,7 @@ private:
             if(hi>lo && bottom>top)r={lo,top,hi-lo,bottom-top};
         }
         if(!r.w)return 0;
-        send(r,back_,w_);
-        for(int y=r.y;y<r.y+r.h;++y)
-            std::memcpy(front_+y*w_+r.x,back_+y*w_+r.x,r.w*sizeof(uint16_t));
+        send(r,back_,front_,w_);
         return (uint32_t)r.w * (uint32_t)r.h;
     }
     static constexpr int MaxRows=320;

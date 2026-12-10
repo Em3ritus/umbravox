@@ -18,6 +18,7 @@
 #include "touch.h"
 #include "../ui/pending_hit.h"
 #include "../ui/frame_present.h"
+#include "panel_dma.h"
 #include <Arduino_GFX_Library.h>
 #include "../ui/layout_engine.h"
 #include "../ui/router.h"
@@ -70,7 +71,8 @@ bool sweepOn_ = true;   // bench only (V2SWEEP): false freezes the Scan sweep; n
 
 Arduino_TFT* gfx_ = nullptr;
 int          W_ = 0, H_ = 0;
-uint16_t     buf_[480 * 16];               // ONE shared strip buffer for every screen
+alignas(4) uint16_t buf_[480 * 16];        // ONE shared strip buffer for every screen (also the DMA push's ping-pong)
+bool         dmaStalled_ = false;          // a DMA block never reached the panel (panel_dma.h): repaint the frame
 uint32_t     sliceTransferUs_ = 0, sliceCompareUs_ = 0;
 uinav::Screen cur_ = uinav::Screen::Scan;  // the screen currently composed
 uinav::Router router_;                     // navigation authority (remembers DETAIL origin)
@@ -290,6 +292,9 @@ void begin(Arduino_TFT* gfx, int W, int H) {
     buffered_ = front && back;
     if (buffered_) { frame_.begin(front, back, W, H); *flogState() = FrameLogState{}; new (flogState() + 1) alertrepeat::Table(); }
     else { free(front); free(back); Serial.println("ui: frame allocation failed; progressive fallback"); }
+#if defined(WS_C5_35) || defined(WS_C5_28)
+    if (buffered_) Serial.printf("panel: DMA push %s\n", paneldma::begin(buf_, sizeof buf_) ? "on" : "off");
+#endif
     eScan_.reset(W, H); eDomain_.reset(W, H); eCodex_.reset(W, H); eMenu_.reset(W, H);
     eMesh_.reset(W, H); eOmens_.reset(W, H); eEchoes_.reset(W, H); eAttune_.reset(W, H);
     eAspect_.reset(W, H); eDetail_.reset(W, H); eFiles_.reset(W, H);
@@ -619,21 +624,50 @@ bool service(int budgetStrips) {
     const uint32_t earlyTransfer=sliceTransferUs_;
     uint32_t pushedNow = 0;
     if (done && buffered_) {
-        pushedNow = frame_.present(cur_ == uinav::Screen::Menu, [](uieng::Rect r, const uint16_t* px, int stride) {
+        // The sink sends each rectangle and copies its rows into the front mirror (presentMirrored): each pushed
+        // pixel is read from the PSRAM back frame once, into the internal strip buffer, then written to the mirror
+        // and sent from there (alert speed, docs/superpowers/specs/2026-12-10-alert-speed-design.md). The mirror
+        // write is counted as transfer time in [eng] (it was "diff" before).
+        pushedNow = frame_.presentMirrored(cur_ == uinav::Screen::Menu, [](uieng::Rect r, const uint16_t* px, uint16_t* front, int stride) {
             const uint32_t t = micros();
             gfx_->startWrite();
+#if defined(WS_C5_35) || defined(WS_C5_28) || defined(UMBRAVOX_SCAN_ENGINE)
+            // The panel's bus is Arduino_HWSPI over the global SPI (device/main.cpp): send with SPI's own pixel
+            // writer, which swaps bytes as it fills the 64-byte FIFO (no per-32-pixel software swap, the GFX path).
+            // It reads 32-bit words, so the window is widened to even columns: the extra pixel is the back frame's,
+            // which equals the mirror and the panel outside the changed rectangle.
+            const int x0 = r.x & ~1, x1 = (r.x + r.w + 1) & ~1;   // W_ is even, so x1 <= W_
+            const int n = x1 - x0;
+            gfx_->writeAddrWindow(x0, r.y, n, r.h);
+            // GDMA sends a block of rows from one half of buf_ while the CPU copies (and byte-swaps) the next block
+            // into the other half and into the front mirror (panel_dma.h). The CPU loop is the fallback.
+            auto res = paneldma::Push::NotSent;
+            if (paneldma::ready()) res = paneldma::push(px, front, stride, x0, r.y, n, r.h, reinterpret_cast<uint8_t*>(buf_), sizeof buf_);
+            if (res == paneldma::Push::Stalled) dmaStalled_ = true;   // repaint everything after this present
+            if (res == paneldma::Push::NotSent) {
+                for (int y=r.y; y<r.y+r.h; ++y) {
+                    memcpy(buf_, px+y*stride+x0, n*sizeof(uint16_t));
+                    memcpy(front+y*stride+x0, buf_, n*sizeof(uint16_t));
+                    SPI.writePixels(buf_, (uint32_t)n*2);
+                }
+            }
+#else
             gfx_->writeAddrWindow(r.x, r.y, r.w, r.h);
             // Fully composed rectangle, one window; no intervening loop/GPS.
             for (int y=r.y; y<r.y+r.h; ++y) {
                 // GFX's C5 SPI writer reads pairs even for an odd pixel count.
                 // Pad the internal bounce row; never over-read the PSRAM frame.
                 memcpy(buf_, px+y*stride+r.x, r.w*sizeof(uint16_t));
+                memcpy(front+y*stride+r.x, buf_, r.w*sizeof(uint16_t));
                 buf_[r.w] = 0;
                 gfx_->writePixels(buf_, r.w);
             }
+#endif
             gfx_->endWrite();
             sliceTransferUs_ += micros()-t;
         },stagedY0_,stagedY1_);
+        // After a DMA stall the mirror holds rows the panel never got: the next present resends whole regions.
+        if (dmaStalled_) { dmaStalled_ = false; frame_.invalidate(); }
     }
     const uint32_t diff=sliceCompareUs_+micros()-presentationStart-(sliceTransferUs_-earlyTransfer);
     FrameLogState* const fl = flogState();
