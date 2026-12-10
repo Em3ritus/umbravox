@@ -841,7 +841,15 @@ The dedup table (32768 slots of 124 bytes, 4 MB) is most of what PSRAM holds, so
 The same session timed alerts with `TEST` and `FRAMELOG 1`. Every alert frame composes and pushes the whole alert rect: a
 480x320 video alert costs ~183 ms a frame (~88 ms compose, ~93 ms push at 40 MHz), so ~5 fps; a 288x228 card ~140 ms; the
 built-in theme's alerts ~206 ms (4.5-4.9 fps). The worst transition frame was ~1.1x a plain video frame for Bleed and ~1.2x
-for Gibson, well under `kFxCost` (3.1x, 1.7x): the meter over-warns, and is left as it is until the alert path is faster.
+for Gibson, well under `kFxCost` (3.1x, 1.7x): the meter over-warned. Refit below (2026-12-10).
+
+Refit 2026-12-10, after the DMA push and the heptagram and radar tables made the alert path faster (Waveshare, `TEST` with
+`FRAMELOG 1`, logs `alertcal-builtin-2026-12-10.txt` and `alertcal-video-2026-12-10.txt` in the owner's notes). Compose
+medians: built-in 31.1/31.4/32.2 ms LOW/MED/HIGH (was 134.6/132.6/154.8); alert-video 31.9/34.5/37.2 ms (card, card,
+full screen), full-screen Bleed in peaking at 62 ms. Compose barely grows with the alert's area: ~26 ms is spent whenever an
+alert is up, whatever its size (not yet profiled; the next place to look for alert speed). The meter now charges an alert
+pixel 0.84 (LOW/MED) and 0.25 (HIGH) scan pixels, a video block a fixed `kVideoBlock` plus `kVideoPixel1000` per 1000 px
+(its rect no longer also charged as scan pixels), and Bleed 1.8x the plain video. Every figure is 1 to 9% over the board.
 
 How to measure the video cap on the board. The radar clip (`MAX_CLIP`, 780312 bytes) and the alert sound (`MAX_SOUND`, 576020
 bytes) are allocated when a pack that uses them is selected (`device/themeload.cpp`), not at boot: together 1356332 bytes, 1.29 MiB,

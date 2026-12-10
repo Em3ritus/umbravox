@@ -416,15 +416,15 @@ int main() {
 
     // alert_meter_worst_level: HIGH (full screen) costs more than LOW (hero block); the built-in's estimates meet the project's
     // accuracy bar (docs/v2/format.md "Accuracy": errs high, within 10 points of the board) against the Waveshare's compose medians
-    // from Task 5 (private/logs/bootprobe-alerts-v2-2026-12-02.txt; one meter unit = 0.22 us of compose time).
+    // after the hepta and radar table speedups (private/logs/alertcal-builtin-2026-12-10.txt; one meter unit = 0.22 us of compose time).
     {
-        constexpr double kBoardComposeMsLow = 134.6, kBoardComposeMsMed = 132.6, kBoardComposeMsHigh = 154.8, kUnitUs = 0.22;
+        constexpr double kBoardComposeMsLow = 31.1, kBoardComposeMsMed = 31.4, kBoardComposeMsHigh = 32.2, kUnitUs = 0.22;
         const int sc = screenIdx(builtin, "scan");
         const v2meter::AlertCost a = v2meter::alertEstimate(builtin, builtin, sc, 0);
         const double lowMs = a.low * kUnitUs / 1000, medMs = a.med * kUnitUs / 1000, highMs = a.high * kUnitUs / 1000;
         printf("  alert: low %u (%.1f ms) med %u (%.1f ms) high %u (%.1f ms) worst %u\n", a.low, lowMs, a.med, medMs, a.high, highMs, a.worst);
         auto bar = [&](double est, double board) { return est >= board && est <= board * 1.10; };
-        expect(v2meter::kAlertPixelRatioLowMed == 4.2 && v2meter::kAlertPixelRatioHigh == 2.2, "alert_meter_worst_level: ratios are 4.2 (LOW/MED) and 2.2 (HIGH) (ruling R7, HIGH adjusted)");
+        expect(v2meter::kAlertPixelRatioLowMed == 0.84 && v2meter::kAlertPixelRatioHigh == 0.25, "alert_meter_worst_level: ratios are 0.84 (LOW/MED) and 0.25 (HIGH) (refit 2026-12-10)");
         expect(a.high > a.low && a.high > a.med && a.worst == a.high, "alert_meter_worst_level: HIGH (full screen) costs more than LOW/MED (hero block)");
         expect(a.low > 0 && a.low == a.med, "alert_meter_worst_level: LOW and MED share the hero block and cost the same");
         expect(bar(lowMs, kBoardComposeMsLow), "alert_meter_worst_level: LOW is >= the board's compose median and within 10 points");
@@ -457,8 +457,8 @@ int main() {
         expect(ok && w.high > a.high && w.low == a.low && w.med == a.med, "alert_only_block_charged: a block shown only at HIGH adds cost at HIGH and none at LOW/MED");
     }
 
-    // Layer 2 (video alerts): a video block is charged kVideoPixel per pixel (the radar video's weight), a transition adds
-    // kFxCost[fx] x that per pixel (the heavier of in/out), and a transition under 10 fps warns (no refusal).
+    // Layer 2 (video alerts): a video block is charged kVideoBlock plus kVideoPixel per pixel (board-fitted), a transition adds
+    // kFxCost[fx] of that (the heavier of in/out), and a transition under 10 fps warns (no refusal).
     {
         const int sc = screenIdx(builtin, "scan");
         auto withVideo = [&](uint8_t fxIn, uint8_t fxOut, bool video) {
@@ -480,8 +480,8 @@ int main() {
         const v2meter::AlertCost vid = v2meter::alertEstimate(*vc, builtin, sc, 0);
         printf("  video: low %u high %u worst %u (rite worst %u)\n", vid.low, vid.high, vid.worst, rite.worst);
         {
-            // (a) the video's 2x draw is charged: more than the same alert blocks with no area; (b) the example's HIGH full-screen
-            // video is no dearer than the built-in HIGH alert at steady state (transSlow is allowed during its transition).
+            // (a) the video is charged: more than the same alert blocks with no area; (b) the example meets the board bar per level
+            // and for its heaviest transition frame (alert_meter_video_board, below).
             std::unique_ptr<Theme> ex(new Theme());
             const bool ok = loadDir("../docs/v2/examples/alert-video", *ex);
             const int es = ok ? screenIdx(*ex, "scan") : -1;
@@ -494,13 +494,18 @@ int main() {
                 const v2meter::Budget bud = v2meter::budget(builtin, C_SCAN, 0);
                 printf("  example: low %u med %u high %u trans %u budget avg %u (no art: high %u)\n", e.low, e.med, e.high, e.trans, bud.avg, z.high);
                 expect(e.low > z.low && e.med > z.med && e.high > z.high, "alert_meter_video: a video block costs more than the same block with no alert art");
-                // The meter has no alert gate of its own (the screen budget is for the scan frame, 54584 here, and the built-in's own alerts are
-                // 13x it), so "normal budget" is: no dearer than the built-in's HIGH alert, which the board runs.
-                expect(e.worst <= rite.worst, "alert_meter_video: the example's steady video (HIGH full screen) is no dearer than the built-in HIGH alert");
+                // alert_meter_video_board: the example against the Waveshare (private/logs/alertcal-video-2026-12-10.txt): compose medians per
+                // level (LOW cut, MED gibson, HIGH bleed in), and the heaviest transition frame (HIGH bleed in, full screen, 62 ms peak).
+                constexpr double kVidMsLow = 31.9, kVidMsMed = 34.5, kVidMsHigh = 37.2, kVidTransPeakMs = 62.0, kU = 0.22;
+                auto bar = [&](double est, double board) { return est >= board && est <= board * 1.10; };
+                printf("  example ms: low %.1f med %.1f high %.1f trans %.1f\n", e.low * kU / 1000, e.med * kU / 1000, e.high * kU / 1000, e.trans * kU / 1000);
+                expect(bar(e.low * kU / 1000, kVidMsLow), "alert_meter_video_board: LOW is >= the board's compose median and within 10 points");
+                expect(bar(e.med * kU / 1000, kVidMsMed), "alert_meter_video_board: MED is >= the board's compose median and within 10 points");
+                expect(bar(e.high * kU / 1000, kVidMsHigh), "alert_meter_video_board: HIGH is >= the board's compose median and within 10 points");
+                expect(bar(e.trans * kU / 1000, kVidTransPeakMs), "alert_meter_video_board: the transition figure is >= the board's peak frame and within 10 points");
                 expect(e.trans > e.worst, "alert_meter_video: its transition frame costs more than its steady frame");
             }
         }
-        expect(v2meter::kVideoPixel1000 >= v2meter::kWeight[B_RADAR], "alert_meter_video: kVideoPixel is at least the radar video's weight");
         expect(vid.trans == 0 && !vid.transSlow, "alert_meter_fx_warn: Cut adds nothing and never warns");
         expect(rite.trans == 0 && !rite.transSlow, "alert_meter_builtin_unchanged: the built-in has no transition figure and no warning");
         expect(v2meter::kFxN == alertfx::FX_N, "alert_meter_fx_warn: kFxCost has one entry per transition");
@@ -513,7 +518,7 @@ int main() {
         const v2meter::AlertCost g1 = v2meter::alertEstimate(*gb, builtin, sc, 0), g2 = v2meter::alertEstimate(*gb2, builtin, sc, 0);
         printf("  gibson: trans %u (%.1f fps) steady %u\n", g1.trans, 1e6 / (g1.trans * v2meter::kUnitUs), g1.worst);
         expect(g1.trans > vid.worst && g1.trans == g2.trans, "alert_meter_fx_warn: the figure is the heavier of in and out, above the steady figure");
-        expect(g1.transSlow && g2.transSlow, "alert_meter_fx_warn: Gibson at 480x320 sets transSlow (9.1 fps today), in or out");
+        expect(g1.transSlow == (g1.trans * v2meter::kUnitUs > 100000.0) && g2.transSlow == g1.transSlow, "alert_meter_fx_warn: Gibson at 480x320 warns exactly when its figure is under 10 fps, in or out");
         expect(g1.worst == vid.worst, "alert_meter_fx_warn: the steady figure does not include the transition");
         // A transition on a big enough frame (the heaviest one on a huge sample) is pushed under 10 fps: a warning, not a refusal.
         v2meter::AlertCost slow = g1;
