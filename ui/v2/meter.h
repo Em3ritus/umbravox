@@ -335,7 +335,25 @@ constexpr double kAlertPixelRatioLowMed = 4.2, kAlertPixelRatioHigh = 2.2;
 inline double alertPixelRatio(int lv) { return lv >= 2 ? kAlertPixelRatioHigh : kAlertPixelRatioLowMed; }
 
 // The estimate per alert level (mean frame while that level's alert shows, meter units) and the worst of them.
-struct AlertCost { uint32_t low, med, high, worst; };
+// Layer 2 adds `trans`, the heaviest per-level frame while a transition plays (the heavier of a block's in/out), and `transSlow`:
+// that frame is under 10 fps, a warning and never a refusal (kTransitionWarn). Both are 0/false with no video block.
+struct AlertCost { uint32_t low, med, high, worst; uint32_t trans = 0; bool transSlow = false; };
+
+// ---- Video alerts and transitions (alerts-l2). NO board numbers were used for these two tables: they are derived and need a board check.
+// One unit = 0.22 us on the Waveshare (tools/meterfit_v2.py). A video block redraws its whole rect every frame, 2x, like the radar's
+// video: kVideoPixel1000 = the radar block's board-fitted weight (kWeight[B_RADAR] = 1595 units per 1000 px) rounded up to 1600.
+constexpr uint16_t kVideoPixel1000 = 1600;
+constexpr double kUnitUs = 0.22;
+constexpr int kFxN = 11;   // alertfx::FX_N (the test checks it)
+// A transition frame's cost over the plain video's, in percent, per alertfx::Fx (cut, bleed, runerain, hexdecode, cascade, sigil, tube,
+// possession, burn, invocation, gibson): the host's worst-strip ratios from sim/bench_alert_fx (16-row strips) rounded UP to 0.1.
+constexpr uint16_t kFxCost[kFxN] = {100, 310, 140, 120, 190, 240, 140, 200, 150, 270, 170};
+constexpr const char* kTransitionWarn = "alert transition below 10 fps";
+// Sets the warning from a transition frame of `units`: under 10 fps (100000 us) it warns.
+inline void applyTransitionFps(AlertCost& c, uint32_t units) {
+    c.trans = units;
+    c.transSlow = units > 0 && (double)units * kUnitUs > 100000.0;
+}
 
 namespace detail {
 // Whether block `k` of the theme shows at alert level `lv` (0 LOW, 1 MED, 2 HIGH; the alert is up; -1: no alert): its own "when" and every
@@ -390,11 +408,35 @@ inline AlertCost alertEstimate(const v2theme::Theme& t, const v2theme::Theme& bu
         for (int k = 0; k < sc.n; ++k)
             if (!detail::shownAtLevel(t, sc.first + k, lv)) h->blocks[sc.first + k].r = v2theme::Rect16{0, 0, 0, 0};
         const uint64_t base = run(*h, builtin, screen, palette, nullptr, nullptr, lv).avg;   // with the alert raised: its other blocks show
-        const double add = alertPixels(t, screen, lv) * alertPixelRatio(lv) * scanPx1000 / 1000.0;
+        // Every alert block: the per-level ratio (as layer 1). A video block adds the video's 2x draw of its whole rect on top
+        // (kVideoPixel per pixel; the estimate "includes" the video, so it errs high); its transition frame adds kFxCost of the
+        // heavier of in/out on that, per frame while it plays.
+        double add = 0, fxAdd = 0;
+        const v2theme::Rect16 full{0, 0, (int16_t)v2loop::W, (int16_t)v2loop::H};
+        for (int k = 0; k < sc.n; ++k) {
+            const v2theme::Block& b = t.blocks[sc.first + k];
+            if (b.type != v2theme::B_ALERT || !detail::shownAtLevel(t, sc.first + k, lv)) continue;
+            const uint64_t px = detail::overlap(uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}, full);
+            const bool video = b.alertX < t.nAlertX && t.alertX[b.alertX].video != 0xFF;
+            add += px * alertPixelRatio(lv) * scanPx1000 / 1000.0;
+            if (!video) continue;
+            const v2theme::AlertX& x = t.alertX[b.alertX];
+            const unsigned fi = x.fxIn < kFxN ? x.fxIn : 0, fo = x.fxOut < kFxN ? x.fxOut : 0;
+            const unsigned worstPct = kFxCost[fi] > kFxCost[fo] ? kFxCost[fi] : kFxCost[fo];
+            const double v = px * (double)kVideoPixel1000 / 1000.0;
+            add += v;
+            fxAdd += v * (worstPct - 100) / 100.0;
+        }
         const uint64_t sum = base + (uint64_t)(add + 0.5);
+        if (fxAdd > 0) {
+            const uint64_t tr = sum + (uint64_t)(fxAdd + 0.5);
+            const uint32_t t32 = tr > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)tr;
+            if (t32 > out.trans) out.trans = t32;
+        }
         *dst[lv] = sum > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)sum;
         if (*dst[lv] > out.worst) out.worst = *dst[lv];
     }
+    applyTransitionFps(out, out.trans);
     return out;
 }
 

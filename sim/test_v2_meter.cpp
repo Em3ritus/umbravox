@@ -2,6 +2,7 @@
 #include "../ui/v2/meter.h"
 #include "../ui/v2/builtin.h"
 #include "../ui/themelayout.h"
+#include "../ui/alert_fx.h"
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -454,6 +455,52 @@ int main() {
         }
         const v2meter::AlertCost w = ok ? v2meter::alertEstimate(*g, builtin, sc, 0) : v2meter::AlertCost{0, 0, 0, 0};
         expect(ok && w.high > a.high && w.low == a.low && w.med == a.med, "alert_only_block_charged: a block shown only at HIGH adds cost at HIGH and none at LOW/MED");
+    }
+
+    // Layer 2 (video alerts): a video block is charged kVideoPixel per pixel (the radar video's weight), a transition adds
+    // kFxCost[fx] x that per pixel (the heavier of in/out), and a transition under 10 fps warns (no refusal).
+    {
+        const int sc = screenIdx(builtin, "scan");
+        auto withVideo = [&](uint8_t fxIn, uint8_t fxOut, bool video) {
+            std::unique_ptr<Theme> g(new Theme(builtin));
+            const Screen& S = g->screens[sc];
+            for (int i = 0; i < S.n; ++i) {
+                Block& b = g->blocks[S.first + i];
+                if (b.type != B_ALERT) continue;
+                if (!video) continue;
+                b.alertX = 0;
+                g->alertX[0] = AlertX{};
+                g->alertX[0].video = 0; g->alertX[0].fxIn = fxIn; g->alertX[0].fxOut = fxOut; g->alertX[0].inMs = 1200; g->alertX[0].outMs = 800;
+                g->nAlertX = 1; g->nVideos = 1;
+            }
+            return g;
+        };
+        const v2meter::AlertCost rite = v2meter::alertEstimate(builtin, builtin, sc, 0);
+        std::unique_ptr<Theme> vc = withVideo(0, 0, true);
+        const v2meter::AlertCost vid = v2meter::alertEstimate(*vc, builtin, sc, 0);
+        printf("  video: low %u high %u worst %u (rite worst %u)\n", vid.low, vid.high, vid.worst, rite.worst);
+        expect(vid.low > rite.low && vid.high > rite.high, "alert_meter_video: a video block costs more than the same rite block");
+        expect(v2meter::kVideoPixel1000 >= v2meter::kWeight[B_RADAR], "alert_meter_video: kVideoPixel is at least the radar video's weight");
+        expect(vid.trans == 0 && !vid.transSlow, "alert_meter_fx_warn: Cut adds nothing and never warns");
+        expect(rite.trans == 0 && !rite.transSlow, "alert_meter_builtin_unchanged: the built-in has no transition figure and no warning");
+        expect(v2meter::kFxN == alertfx::FX_N, "alert_meter_fx_warn: kFxCost has one entry per transition");
+        expect(v2meter::kFxCost[alertfx::FX_CUT] == 100, "alert_meter_fx_warn: Cut costs 1.0x the plain video");
+        for (int f = 0; f < alertfx::FX_N; ++f)
+            expect(v2meter::kFxCost[f] >= 100, std::string("alert_meter_fx_warn: ") + alertfx::kFxNames[f] + " costs at least the plain video");
+        // Gibson in, Cut out at 480x320: the figure is the heavier of in/out, and it warns exactly when it is under 10 fps.
+        std::unique_ptr<Theme> gb = withVideo(alertfx::FX_GIBSON, alertfx::FX_CUT, true);
+        std::unique_ptr<Theme> gb2 = withVideo(alertfx::FX_CUT, alertfx::FX_GIBSON, true);
+        const v2meter::AlertCost g1 = v2meter::alertEstimate(*gb, builtin, sc, 0), g2 = v2meter::alertEstimate(*gb2, builtin, sc, 0);
+        printf("  gibson: trans %u (%.1f fps) steady %u\n", g1.trans, 1e6 / (g1.trans * v2meter::kUnitUs), g1.worst);
+        expect(g1.trans > vid.worst && g1.trans == g2.trans, "alert_meter_fx_warn: the figure is the heavier of in and out, above the steady figure");
+        expect(g1.transSlow == (g1.trans * v2meter::kUnitUs > 100000.0), "alert_meter_fx_warn: Gibson warns exactly when its figure is under 10 fps");
+        expect(g1.worst == vid.worst, "alert_meter_fx_warn: the steady figure does not include the transition");
+        // A transition on a big enough frame (the heaviest one on a huge sample) is pushed under 10 fps: a warning, not a refusal.
+        v2meter::AlertCost slow = g1;
+        v2meter::applyTransitionFps(slow, 500000u);
+        expect(slow.transSlow && std::string(v2meter::kTransitionWarn) == "alert transition below 10 fps", "alert_meter_fx_warn: a figure of 500000 units (9.1 fps) sets the warning text");
+        v2meter::applyTransitionFps(slow, 400000u);
+        expect(!slow.transSlow, "alert_meter_fx_warn: a figure of 400000 units (11.4 fps) does not warn");
     }
 
     printf("%d checks, %d failed\n", checks, fails);
