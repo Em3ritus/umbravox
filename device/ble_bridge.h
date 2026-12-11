@@ -14,4 +14,8 @@ void tick(uint32_t now);
 // Delete every bonded phone and drop the current connection. A forgotten phone must pair again.
 void forgetPhones();
 const char* status();
+// Screenless core only (UMBRAVOX_CORE): open the Just Works pairing window for bridgeauth::PAIR_WINDOW_MS
+// (BOOT button), and whether it is open. Loop task. Elsewhere these do nothing / return false.
+void openPairing(uint32_t now);
+bool pairingOpen(uint32_t now);
 }

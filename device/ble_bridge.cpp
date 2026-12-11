@@ -1,5 +1,6 @@
 #include "ble_bridge.h"
-#if defined(UMBRAVOX_SCAN_ENGINE)
+// The handheld engine builds and the screenless core (UMBRAVOX_CORE, device/core_main.cpp).
+#if defined(UMBRAVOX_SCAN_ENGINE) || defined(UMBRAVOX_CORE)
 #include "ble_bridge_protocol.h"
 #include "ble_bridge_init.h"
 #include "ble_bridge_auth.h"
@@ -19,6 +20,7 @@
 #include <host/ble_hs.h>
 #include <services/gap/ble_svc_gap.h>
 #include <services/gatt/ble_svc_gatt.h>
+#include <host/ble_store.h>
 
 // The bridge streams every captured AP to whoever connects, so by default it
 // requires a bonded, passkey-authenticated link (see ble_bridge_auth.h). Build with
@@ -65,13 +67,87 @@ std::atomic<bool> codeShown{false};   // a pairing attempt has displayed the cur
 // reconnects mid-pairing is asked for the same code the owner is reading. It is
 // replaced (loop task) only after the window expires or a phone has paired.
 uint32_t newCode(){return esp_random()%1000000;}
+#if defined(UMBRAVOX_CORE)
+// Screenless core: no display for a passkey, so Just Works pairing with bonding, but a NEW bond is only
+// accepted while the pairing window is open (opened by the BOOT button, ble_bridge_auth.h); bonded hosts
+// always reconnect. The loop task opens and ticks the window; the NimBLE host task reads it when a new bond
+// is about to be stored. PairWindow is plain fields and isOpen() latches expiry, so every access is under
+// pairMux, like the rx ring under rxMux.
+portMUX_TYPE pairMux=portMUX_INITIALIZER_UNLOCKED;
+bridgeauth::PairWindow pairWin;
+bool windowOpen(uint32_t now){
+    portENTER_CRITICAL(&pairMux);const bool open=bridgeauth::mayPairNew(true,pairWin,now);portEXIT_CRITICAL(&pairMux);
+    return open;
+}
+// NimBLE's own store holds CONFIG_BT_NIMBLE_MAX_BONDS and evicts the oldest bond when it is full; we
+// refuse a new bond before that point, so the owner's hosts are never dropped silently.
+#if defined(CONFIG_BT_NIMBLE_MAX_BONDS)
+constexpr int BOND_LIMIT=CONFIG_BT_NIMBLE_MAX_BONDS<(int)bridgeauth::MAX_BONDS?CONFIG_BT_NIMBLE_MAX_BONDS:(int)bridgeauth::MAX_BONDS;
+#else
+constexpr int BOND_LIMIT=(int)bridgeauth::MAX_BONDS;
+#endif
+// A link is served only after the host task has seen its bond in the store: a bonded host re-encrypting,
+// or a new host whose bond was allowed in while the window was open. Cleared on every connect/disconnect.
+std::atomic<bool> vetted{false};
+// The host task asks the loop task to drop a link whose pairing it refused (never terminate from inside
+// the store callback: the host may hold its lock there).
+std::atomic<bool> dropPending{false};
+bool peerBonded(const ble_addr_t& addr){
+    ble_store_key_sec key{};key.peer_addr=addr;
+    ble_store_value_sec value{};
+    return ble_store_read_peer_sec(&key,&value)==0;
+}
+ble_store_write_fn* storeWrite=nullptr;   // NimBLE's own store (ble_store_config), wrapped below
+// Host task. A pairing that produced keys is persisted through here (a bonded host re-encrypting writes
+// nothing), so this is where a new bond is accepted or refused.
+int coreStoreWrite(int type,const union ble_store_value* value){
+    if(type!=BLE_STORE_OBJ_TYPE_PEER_SEC && type!=BLE_STORE_OBJ_TYPE_OUR_SEC)return storeWrite(type,value);
+    const bool known=peerBonded(value->sec.peer_addr);   // an update to a bond we already hold
+    if(!known){
+        int bonds=0;
+        if(ble_store_util_count(BLE_STORE_OBJ_TYPE_PEER_SEC,&bonds)!=0)bonds=BOND_LIMIT;   // unknown: fail closed
+        const char* why=!windowOpen(millis())?"the pairing window is closed (press BOOT on the core)"
+                       :bonds>=BOND_LIMIT?"bond limit reached (hold BOOT 5 s to forget every host)":nullptr;
+        if(why){
+            vetted=false;dropPending=true;
+            if(type==BLE_STORE_OBJ_TYPE_PEER_SEC)blog("new pairing refused: %s",why);
+            return BLE_HS_EREJECT;
+        }
+    }
+    const int rc=storeWrite(type,value);
+    if(rc==0 && type==BLE_STORE_OBJ_TYPE_PEER_SEC && connection.load()!=NO_CONN){
+        vetted=true;
+        if(!known)blog("new host bonded");
+    }
+    return rc;
+}
+// Host task: the link is encrypted (a new pairing, or a bonded host restoring its keys).
+class SecurityCallbacks:public BLESecurityCallbacks {
+    void onAuthenticationComplete(ble_gap_conn_desc* d) override {
+        if(!d)return;
+        const bool known=d->sec_state.encrypted && peerBonded(d->peer_id_addr);
+        if(known && d->conn_handle==connection.load())vetted=true;
+        blog("link security encrypted=%d bonded=%d known=%d",(int)d->sec_state.encrypted,(int)d->sec_state.bonded,(int)known);
+    }
+} securityCallbacks;
+constexpr uint32_t WRITE_SEC=BLECharacteristic::PROPERTY_WRITE_ENC, READ_SEC=BLECharacteristic::PROPERTY_READ_ENC;
+// Encrypted, and with a bond the core accepted.
+bool linkSecure(uint16_t conn){
+    ble_gap_conn_desc d{};
+    if(conn==NO_CONN || ble_gap_conn_find(conn,&d)!=0)return false;
+    return d.sec_state.encrypted && vetted.load();
+}
+#else
 // Encryption / authentication state of a live link, from the host stack.
 bool linkSecure(uint16_t conn){
     ble_gap_conn_desc d{};
     if(conn==NO_CONN || ble_gap_conn_find(conn,&d)!=0)return false;
     return bridgeauth::mayServe(UMBRAVOX_BRIDGE_AUTH!=0,d.sec_state.encrypted,d.sec_state.authenticated);
 }
-#if UMBRAVOX_BRIDGE_AUTH
+#endif
+#if defined(UMBRAVOX_CORE)
+// (security callbacks above)
+#elif UMBRAVOX_BRIDGE_AUTH
 // Runs on the BLE host task: only record the code and the result.
 class SecurityCallbacks:public BLESecurityCallbacks {
     void onPassKeyNotify(uint32_t passkey) override {
@@ -127,11 +203,17 @@ class ServerCallbacks:public BLEServerCallbacks {
     void onConnect(BLEServer* s,ble_gap_conn_desc* d) override {
         if(selected==OFF || connection!=NO_CONN){s->disconnect(d->conn_handle);return;}
         connection=d->conn_handle;mtu=23;subscribed=false;resetRx();++epoch;securityRequested=dropRequested=false;
+#if defined(UMBRAVOX_CORE)
+        vetted=false;dropPending=false;
+#endif
         s->updateConnParams(d->conn_handle,24,48,0,600);
     }
     void onDisconnect(BLEServer*,ble_gap_conn_desc* d) override {
         if(connection!=d->conn_handle)return;
         connection=NO_CONN;subscribed=false;streaming=false;resetRx();++epoch;pinWin.clear();
+#if defined(UMBRAVOX_CORE)
+        vetted=false;
+#endif
     }
     void onMtuChanged(BLEServer*,ble_gap_conn_desc* d,uint16_t m) override {if(connection==d->conn_handle)mtu=m;}
 } serverCallbacks;
@@ -168,11 +250,22 @@ bool init(){
     if(!BLEDevice::getInitialized())return false; // blescan owns init
     if(!st){
         void* p=heap_caps_malloc(sizeof(State),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
-        if(!p)return false;
+#if defined(UMBRAVOX_CORE)
+        // A core board without PSRAM: internal RAM, and say how much it took.
+        if(!p && (p=heap_caps_malloc(sizeof(State),MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)))
+            blog("no PSRAM: bridge state (%u bytes) in internal RAM",unsigned(sizeof(State)));
+#endif
+        if(!p){blog("no memory for the bridge state (%u bytes)",unsigned(sizeof(State)));return false;}
         st=new(p)State{};
     }
     BLEDevice::setMTU(247);
-#if UMBRAVOX_BRIDGE_AUTH
+#if defined(UMBRAVOX_CORE)
+    // No display: Just Works (no MITM), bonding, LE Secure Connections. New bonds are gated in coreStoreWrite.
+    BLESecurity::setAuthenticationMode(true,false,true);
+    BLESecurity::setCapability(ESP_IO_CAP_NONE);
+    BLEDevice::setSecurityCallbacks(&securityCallbacks);
+    if(!storeWrite){storeWrite=ble_hs_cfg.store_write_cb;ble_hs_cfg.store_write_cb=coreStoreWrite;}   // before the server starts
+#elif UMBRAVOX_BRIDGE_AUTH
     // Handheld shows the code, phone types it: bonding + MITM + LE Secure Connections,
     // and a random 6-digit code per pairing window.
     BLESecurity::setAuthenticationMode(true,true,true);
@@ -308,8 +401,17 @@ void setMode(uint8_t mode){
     blog("%s",mode==WARDRIVEGO?"WarDriveGo enabled":mode==BISCUIT?"Biscuit enabled":mode==RUNE?"Rune enabled":"off");
 }
 void tick(uint32_t now){
+#if defined(UMBRAVOX_CORE)
+    // Every pass: latch the pairing window's expiry (ble_bridge_auth.h), and drop a link whose pairing the
+    // host task refused.
+    portENTER_CRITICAL(&pairMux);pairWin.tick(now);portEXIT_CRITICAL(&pairMux);
+    if(dropPending.exchange(false) && server){
+        const uint16_t c=connection.load();
+        if(c!=NO_CONN)server->disconnect(c);
+    }
+#endif
     if(!st || !server || selected==OFF)return;
-#if UMBRAVOX_BRIDGE_AUTH
+#if UMBRAVOX_BRIDGE_AUTH && !defined(UMBRAVOX_CORE)
     {uint32_t shown;
      // The window ended (expired, or a phone paired): the next phone gets a new code.
      if(codeShown.load() && !pinWin.get(now,shown)){codeShown=false;BLESecurity::setPassKey(true,newCode());blog("pairing code rotated");}}
@@ -340,7 +442,7 @@ void tick(uint32_t now){
         if(uint32_t(now-st->advAt)>=1500){st->advAt=now;if(!BLEDevice::getAdvertising()->isAdvertising())advertise();}
         return;
     }
-#if UMBRAVOX_BRIDGE_AUTH
+#if UMBRAVOX_BRIDGE_AUTH || defined(UMBRAVOX_CORE)
     if(!linkSecure(connection.load())){
         // Unpaired phone: serve nothing, ask it to pair once (Android opens its
         // passkey dialog), and drop it if it never does so it cannot hold the slot.
@@ -404,13 +506,27 @@ void forgetPhones(){
     if(!st || !server)return;   // BLE stack never started: nothing is bonded through us
     const int rc=ble_store_clear();
     pinWin.clear();
+#if defined(UMBRAVOX_CORE)
+    portENTER_CRITICAL(&pairMux);pairWin.close();portEXIT_CRITICAL(&pairMux);
+    vetted=false;
+#endif
     bondsAt=0;bondsCached=0;
     const uint16_t c=connection.load();
     if(c!=NO_CONN)server->disconnect(c);
     blog("forgot all paired phones rc=%d",rc);
 }
 const char* status(){return selected==OFF?"OFF":streaming?"STREAMING":connection!=NO_CONN?"CONNECTED":"ADVERTISING";}
+#if defined(UMBRAVOX_CORE)
+void openPairing(uint32_t now){
+    portENTER_CRITICAL(&pairMux);pairWin.openFor(now,bridgeauth::PAIR_WINDOW_MS);portEXIT_CRITICAL(&pairMux);
+    blog("pairing window open for %lus",(unsigned long)(bridgeauth::PAIR_WINDOW_MS/1000));
+}
+bool pairingOpen(uint32_t now){return windowOpen(now);}
+#else
+void openPairing(uint32_t){}
+bool pairingOpen(uint32_t){return false;}
+#endif
 }
 #else
-namespace blebridge {const char* deviceName(){return "UNAVAILABLE";} Stats stats(){return {};} uint8_t mode(){return 0;} void setMode(uint8_t){} void tick(uint32_t){} void forgetPhones(){} const char* status(){return "UNAVAILABLE";}}
+namespace blebridge {const char* deviceName(){return "UNAVAILABLE";} Stats stats(){return {};} uint8_t mode(){return 0;} void setMode(uint8_t){} void tick(uint32_t){} void forgetPhones(){} const char* status(){return "UNAVAILABLE";} void openPairing(uint32_t){} bool pairingOpen(uint32_t){return false;}}
 #endif

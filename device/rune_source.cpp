@@ -1,5 +1,5 @@
 #include "rune_source.h"
-#if defined(UMBRAVOX_SCAN_ENGINE)
+#if defined(UMBRAVOX_SCAN_ENGINE) || defined(UMBRAVOX_CORE)
 #include "rune_cursor.h"
 #include "fw_version.h"
 #include "capture.h"
@@ -14,7 +14,11 @@
 
 namespace runesource {
 namespace {
-#if defined(WS_C5_28)
+#if defined(UMBRAVOX_CORE) && defined(UMBRAVOX_CORE_XIAO)
+constexpr const char* BOARD="umbravox-core-xiao";      // the screenless core (core_main.cpp)
+#elif defined(UMBRAVOX_CORE)
+constexpr const char* BOARD="umbravox-core-devkit";
+#elif defined(WS_C5_28)
 constexpr const char* BOARD="umbravox-ws-c5-28";
 #elif defined(NM_CYD_C5)
 constexpr const char* BOARD="umbravox-nm-cyd-c5";
@@ -103,6 +107,9 @@ struct Device final : runesession::Source {
         in.gps=ui::Gnss::fresh(now);
         in.pairOpen=enroll::active(now);
         in.band=2;                               // the session overrides it with the band Rune chose
+#if defined(UMBRAVOX_CORE)
+        in.screen=false; in.sd=false;            // no display, no card: Rune logs
+#endif
         return in;
     }
     bool openEnroll() override {enroll::open(millis());return true;}

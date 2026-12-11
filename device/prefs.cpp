@@ -55,8 +55,13 @@ void write(const ui::Settings& s) {
 
 } // namespace
 
+bool begin() {
+    if (!ready) ready = nvs.begin(NS, /*readOnly=*/false);
+    return ready;
+}
+
 bool load(ui::Settings& s) {
-    ready = nvs.begin(NS, /*readOnly=*/false);
+    begin();
     if (!ready) {
         Serial.println("prefs: NVS unavailable, using defaults");
         return false;

@@ -2,7 +2,9 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <SD.h>
+#if !defined(UMBRAVOX_CORE)
 #include "board.h"
+#endif
 #include <unistd.h>
 #include "applog.h"
 #include "elog.h"
@@ -27,7 +29,11 @@ inline void noteStall(uint32_t t0) {
 // SD chip-select, from board.h: CS 10 on the NM-CYD-C5 (its LCD is 23, touch
 // 1), CS 9 on the Waveshare C5 3.5 (LCD 8). On both, SCK/MOSI/MISO (6/7/2)
 // are the display's bus, and the card joins it.
+#if defined(UMBRAVOX_CORE)
+constexpr int SD_CS = -1;   // the screenless core has no card: begin() is never called, present() stays false
+#else
 constexpr int SD_CS = board::PIN_SD_CS;
+#endif
 }
 
 bool begin() {
