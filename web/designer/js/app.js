@@ -22,6 +22,7 @@ import { emptySounds, hasSounds, cutSound, decodeToMono16k, playPcm, soundSecond
 import { usbFilters, boardWords, BOARD_INFO } from './boards.js';
 import { shareUrl, renameWarning, THEMES_SITE } from './share.js';
 import { themeParam, fetchGalleryTheme } from './gallery.js';
+import { wantsChooser } from './chooser.js';
 import { foldSummaries } from './folds.js';
 import { newLayout, setPiece, showPiece, isEmpty, fromJson, rectOf, draftOther, withDrafts, SCREEN, setStyle, setBoardStyle, addDecor, decorNames, isDecor, setCard, cardOf } from './layout.js';
 import { alertFrame, nextMode, editableRects, effectAllowed } from './layout-alert.js';
@@ -1168,6 +1169,8 @@ function buildPresets() {
 }
 
 async function boot() {
+  show(wantsChooser(location.search) ? 'choose' : 'start');
+  $('choose-classic').addEventListener('click', () => show('start'));
   buildPalette();
   syncTabs();
   fillLimits('design', DESIGN_PLACES);
