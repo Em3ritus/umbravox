@@ -17,6 +17,7 @@
 #include "active_discovery.h"
 #include "rehome.h"
 #include "wifi_auth.h"
+#include "node_console.h"
 
 namespace {
 
@@ -134,6 +135,28 @@ void onSent(const wifi_tx_info_t* info, esp_now_send_status_t st) {
 }
 
 Preferences nv;
+
+// Which mesh this node joins (`mesh sigil` / `mesh umbravox` on the console, kept in NVS).
+nodecon::Mode meshMode = nodecon::Mode::Umbravox;
+nodecon::Line conLine{};
+
+// Reads whatever the console has sent. A mode change is saved and applied by a reboot, the
+// same clean re-discovery an enrolment uses; asking for the current mode changes nothing.
+void pollConsole() {
+    while (Serial.available() > 0) {
+        const nodecon::Cmd c = nodecon::feed(conLine, (char)Serial.read());
+        if (c == nodecon::Cmd::None) continue;
+        if (c == nodecon::Cmd::Usage) { Serial.println("usage: mesh [sigil|umbravox]"); continue; }
+        if (c == nodecon::Cmd::Show) { Serial.printf("mesh: mode %s\n", nodecon::modeName(meshMode)); continue; }
+        const nodecon::Mode want = c == nodecon::Cmd::SetSigil ? nodecon::Mode::Sigil : nodecon::Mode::Umbravox;
+        if (want == meshMode) { Serial.printf("mesh: already %s\n", nodecon::modeName(want)); continue; }
+        nv.putUChar("mode", (uint8_t)want);
+        Serial.printf("mesh: switching to %s -- rebooting\n", nodecon::modeName(want));
+        Serial.flush();
+        delay(50);
+        ESP.restart();
+    }
+}
 
 void setNetId(uint8_t id) {
     mesh::netId = id;
@@ -343,6 +366,8 @@ void setup() {
 
     nv.begin("umbravox", false);
     mesh::netId = nv.getUChar("netid", mesh::netId);     // NVS overrides the build default
+    meshMode = nodecon::modeFrom(nv.getUChar("mode", 0));
+    Serial.printf("mesh: mode %s\n", nodecon::modeName(meshMode));
     Serial.printf("mesh: network id %u%s\n", (unsigned)mesh::netId,
                   mesh::netId == 0 ? " (open -- enrol me from a CYD)" : "");
 
@@ -373,6 +398,7 @@ void setup() {
 }
 
 void loop() {
+    pollConsole();
     const uint32_t now = millis();
     if(discovery::service(now,activeRecord)){delay(2);return;}
     receivePending();
