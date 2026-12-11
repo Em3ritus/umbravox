@@ -247,5 +247,27 @@ int main(){
     // Congestion must stop the producer, while startup and millis wrap remain bounded.
     assert(!apReady(4000,0,5));assert(apReady(4000,0,6));
     assert(!apReady(2999,0,12));assert(apReady(2000,UINT32_MAX-2000,12));
+    // window_opens_and_expires: the screenless core's BOOT-button pairing window is
+    // open for PAIR_WINDOW_MS from the press, then closes; wrap-safe like every timer.
+    {using bridgeauth::PairWindow;using bridgeauth::PAIR_WINDOW_MS;
+     static_assert(PAIR_WINDOW_MS==120000,"window length");
+     static_assert(bridgeauth::MAX_BONDS==4 && bridgeauth::FORGET_HOLD_MS==5000,"bond limits");
+     PairWindow w;assert(!w.isOpen(0)&&!w.isOpen(5000));                  // starts closed
+     const uint32_t t=5000;w.openFor(t,PAIR_WINDOW_MS);
+     assert(w.isOpen(t)&&w.isOpen(t+119999)&&!w.isOpen(t+120000));
+     w.openFor(t,PAIR_WINDOW_MS);w.close();assert(!w.isOpen(t+1));          // closed early (bonded, or BOOT again)
+     for(uint32_t s:{0xFFFFFFFFu,0xFFFFFF00u,0xFFFE0000u}){                // around the 32-bit wrap
+         PairWindow v;v.openFor(s,PAIR_WINDOW_MS);
+         assert(v.isOpen(s)&&v.isOpen(s+119999)&&!v.isOpen(s+120000)&&!v.isOpen(s+200000));
+     }
+     PairWindow e;e.openFor(0xFFFFFF00u,PAIR_WINDOW_MS);assert(e.isOpen(0x00000040u));}
+    // unbonded_outside_window_refused: the headless core accepts a new (Just Works)
+    // pairing only while its window is open; the handheld's passkey is its gate.
+    {bridgeauth::PairWindow closed,open;open.openFor(1000,bridgeauth::PAIR_WINDOW_MS);
+     assert(!bridgeauth::mayPairNew(true,closed,1000));
+     assert(bridgeauth::mayPairNew(true,open,1000));
+     assert(!bridgeauth::mayPairNew(true,open,1000+bridgeauth::PAIR_WINDOW_MS));   // expired
+     assert(bridgeauth::mayPairNew(false,closed,1000));
+     assert(bridgeauth::mayPairNew(false,open,1000));}
     puts("bridge protocol, bounds, fragmentation, packet retry, queues and UI: PASS");
 }

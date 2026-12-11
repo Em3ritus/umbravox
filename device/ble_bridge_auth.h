@@ -77,4 +77,25 @@ private:
     std::atomic<uint32_t> until_{0};
     std::atomic<bool> blocked_{false};
 };
+
+// The screenless core has no display for a passkey, so it pairs "Just Works", but
+// only while a window opened by its BOOT button is open; outside it a new phone is
+// refused (bonded phones still reconnect). The handheld keeps its passkey as the gate.
+constexpr uint32_t PAIR_WINDOW_MS = 120000;
+constexpr unsigned MAX_BONDS = 4;            // bonds kept on the screenless core
+constexpr uint32_t FORGET_HOLD_MS = 5000;    // BOOT held this long forgets every bond
+struct PairWindow {
+    uint32_t until = 0;
+    bool open = false;
+    // `ms` must stay below 2^31 for the signed compare.
+    void openFor(uint32_t now, uint32_t ms) { until = now + ms; open = true; }
+    // Signed difference: open from `now` up to, not including, `until`, across the wrap.
+    bool isOpen(uint32_t now) const { return open && (int32_t)(until - now) > 0; }
+    void close() { open = false; }
+};
+// May a phone with no bond start pairing now? Always on the handheld (the passkey is
+// the gate); on the headless core only while the window is open.
+inline bool mayPairNew(bool headless, const PairWindow& w, uint32_t now) {
+    return !headless || w.isOpen(now);
+}
 }
