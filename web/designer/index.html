@@ -10,12 +10,12 @@
 <header class="top">
   <div class="brand"><a href="../" class="logo">UMBRAVOX</a><span class="tag">theme designer</span></div>
   <nav class="steps" aria-label="Steps">
-    <button type="button" class="step" data-view="start" aria-current="page">1&nbsp; Start</button>
+    <button type="button" class="step" data-view="start">1&nbsp; Start</button>
     <button type="button" class="step" data-view="design" disabled>2&nbsp; Design</button>
     <button type="button" class="step" data-view="layout" disabled>3&nbsp; Layout</button>
     <button type="button" class="step" data-view="install" disabled>4&nbsp; Install</button>
   </nav>
-  <a class="step" href="./v2/">Waveshare 2.0 themes</a>
+  <a class="btn go small" href="./v2/">Waveshare 2.0 themes</a>
 </header>
 
 <div id="boot-fail" class="boot-fail" hidden>
@@ -24,8 +24,28 @@
 </div>
 
 <main>
+<!-- ============ 0 CHOOSE A BUILDER ============ -->
+<section id="view-choose" class="view" data-view="choose">
+  <h1>Which builder?</h1>
+  <p class="lede">Pick the one that fits your board. You can come back here any time.</p>
+  <div class="card choose-v2">
+    <h2>2.0 editor</h2>
+    <p>Place every piece of every screen yourself: blocks, images, fonts, sounds, your own menus and alerts.</p>
+    <p class="muted">For the Waveshare 3.5" only (2.0 firmware).</p>
+    <p><a class="btn go" href="./v2/">Open the 2.0 editor &middot; Waveshare 3.5" only</a></p>
+    <p class="muted"><a href="./v2/help.html">How to make a 2.0 theme</a></p>
+  </div>
+  <div class="card">
+    <h2>Classic designer (v1)</h2>
+    <p>Colours, emblem, radar video, alert sounds and a layout for the built-in screens.</p>
+    <p class="muted">For the CYD, Waveshare 2.8" and Waveshare 3.5" (v1 packs still load on 2.0).</p>
+    <p><button type="button" class="btn" id="choose-classic">Open the classic designer</button></p>
+  </div>
+  <p class="muted">Want ideas first? Browse the <a href="https://em3ritus.github.io/umbravox-community-themes/">community gallery</a>.</p>
+</section>
+
 <!-- ============ 1 START ============ -->
-<section id="view-start" class="view" data-view="start">
+<section id="view-start" class="view" data-view="start" hidden>
   <h1>Start from a look you like</h1>
   <p class="lede">Pick a template and change it, begin blank, or open a theme you already made.</p>
   <div id="templates" class="templates"></div>
