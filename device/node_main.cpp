@@ -18,6 +18,7 @@
 #include "rehome.h"
 #include "wifi_auth.h"
 #include "node_console.h"
+#include "sigil_run.h"
 
 namespace {
 
@@ -368,6 +369,10 @@ void setup() {
     mesh::netId = nv.getUChar("netid", mesh::netId);     // NVS overrides the build default
     meshMode = nodecon::modeFrom(nv.getUChar("mode", 0));
     Serial.printf("mesh: mode %s\n", nodecon::modeName(meshMode));
+    if (meshMode == nodecon::Mode::Sigil) {   // a sigil-sense core's cluster, not ours
+        sigilrun::setup(selfMac);
+        return;
+    }
     Serial.printf("mesh: network id %u%s\n", (unsigned)mesh::netId,
                   mesh::netId == 0 ? " (open -- enrol me from a CYD)" : "");
 
@@ -399,6 +404,7 @@ void setup() {
 
 void loop() {
     pollConsole();
+    if (meshMode == nodecon::Mode::Sigil) { sigilrun::loop(); return; }
     const uint32_t now = millis();
     if(discovery::service(now,activeRecord)){delay(2);return;}
     receivePending();
