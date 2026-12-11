@@ -65,16 +65,7 @@ void onPacket(void* buf, wifi_promiscuous_pkt_type_t type) {
     memcpy(r.mac, f + 16, 6);
     r.rssi = (int8_t)p->rx_ctrl.rssi;
     r.sec = sigilwire::secCode(ui::parseAuth(f + 24, ui::beaconBodyLen(sigLen)));
-    if (sigLen >= 38 && f[36] == 0) {          // SSID element first in the body
-        const int n = f[37] > sigilwire::MAX_NAME ? sigilwire::MAX_NAME : f[37];
-        if (38 + f[37] <= sigLen) {
-            for (int k = 0; k < n; k++) {
-                const char c = (char)f[38 + k];
-                r.name[k] = (c >= 32 && c < 127) ? c : '.';
-            }
-            r.nameLen = (uint8_t)n;
-        }
-    }
+    sigilnode::takeSsid(f, sigLen, r);
     portENTER_CRITICAL(&mux);
     if (listening) {
         r.channel = curCh;

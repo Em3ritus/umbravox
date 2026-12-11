@@ -185,6 +185,42 @@ static void queue_full_and_hidden_name() {
     check("repeat updates rssi", rows[0].rssi == -40);
 }
 
+// A management frame whose body starts with an SSID element (24-byte header, 12 fixed bytes).
+static std::vector<uint8_t> mgmt(std::vector<uint8_t> ssid, int declaredLen = -1) {
+    std::vector<uint8_t> f(36, 0);
+    f.push_back(0);
+    f.push_back((uint8_t)(declaredLen < 0 ? ssid.size() : declaredLen));
+    f.insert(f.end(), ssid.begin(), ssid.end());
+    f.insert(f.end(), 4, 0);   // FCS, counted in sig_len
+    return f;
+}
+
+static void ssid_parse() {
+    printf("ssid_parse:\n");
+    Rec r{};
+    auto f = mgmt({'h', 'o', 'm', 'e'});
+    takeSsid(f.data(), (int)f.size(), r);
+    check("plain name", r.nameLen == 4 && !memcmp(r.name, "home", 4));
+    r = Rec{}; f = mgmt({0, 0, 0, 0, 0, 0});
+    takeSsid(f.data(), (int)f.size(), r);
+    check("zero-filled hidden SSID -> no name", r.nameLen == 0);
+    r = Rec{}; f = mgmt({});
+    takeSsid(f.data(), (int)f.size(), r);
+    check("empty SSID -> no name", r.nameLen == 0);
+    r = Rec{}; f = mgmt({'a', 0x07, 'b'});
+    takeSsid(f.data(), (int)f.size(), r);
+    check("control byte -> dot", r.nameLen == 3 && !memcmp(r.name, "a.b", 3));
+    r = Rec{}; f = mgmt(std::vector<uint8_t>(40, 'z'));
+    takeSsid(f.data(), (int)f.size(), r);
+    check("40-byte SSID kept to 32", r.nameLen == 32);
+    r = Rec{}; f = mgmt({'h', 'o'}, 20);
+    takeSsid(f.data(), (int)f.size(), r);
+    check("declared length past the frame -> no name", r.nameLen == 0);
+    r = Rec{}; f = mgmt({'x'}); f[36] = 3;   // first element is not the SSID
+    takeSsid(f.data(), (int)f.size(), r);
+    check("no SSID element -> no name", r.nameLen == 0);
+}
+
 static void short_id() {
     printf("short_id:\n");
     const uint8_t mac[6] = {0x10, 0xBD, 0xA3, 0xCB, 0xF5, 0x04};
@@ -196,7 +232,7 @@ static void short_id() {
 int main() {
     seeks_on_social_channels(); assign_pairs_and_scans(); times_out_to_seeking(); ack_keeps_alive();
     beacon_keeps_alive_and_moves_home(); stop_unpairs(); foreign_core_ignored(); assign_sanitised();
-    wraps_millis(); queue_full_and_hidden_name(); short_id();
+    wraps_millis(); queue_full_and_hidden_name(); ssid_parse(); short_id();
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

@@ -161,6 +161,26 @@ inline Step tick(Node& n, uint32_t now) {
     return s;
 }
 
+// The network name from a beacon or probe response (`f` is the whole frame, `sigLen` its
+// length including the 4-byte FCS), when its body opens with the SSID element. Up to 32
+// bytes, non-printable bytes shown as '.'. A hidden network's name, empty or all zero bytes,
+// leaves nameLen 0, so it never replaces a name already learned (and the core stores it
+// empty, as Sigil's own nodes do).
+inline void takeSsid(const uint8_t* f, int sigLen, sigilwire::Rec& r) {
+    r.nameLen = 0;
+    if (sigLen < 38 || f[36] != 0) return;
+    const int declared = f[37];
+    if (38 + declared > sigLen) return;
+    const int n = declared > sigilwire::MAX_NAME ? sigilwire::MAX_NAME : declared;
+    bool allZero = true;
+    for (int k = 0; k < n; k++) {
+        const uint8_t c = f[38 + k];
+        if (c) allZero = false;
+        r.name[k] = (c >= 32 && c < 127) ? (char)c : '.';
+    }
+    if (!allZero) r.nameLen = (uint8_t)n;
+}
+
 // The short name a Sigil core shows for a board: the last two MAC bytes as upper-case hex.
 inline void shortId(const uint8_t mac[6], char out[5]) { snprintf(out, 5, "%02X%02X", mac[4], mac[5]); }
 
