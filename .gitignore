@@ -152,6 +152,7 @@ sim/test_art_draw
 sim/test_sight_order
 
 sim/test_ble_bridge
+sim/test_sigil_wire
 sim/bridge_png
 
 /sim/test_header

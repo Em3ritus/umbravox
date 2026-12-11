@@ -1,0 +1,249 @@
+// The @SIGIL line protocol, records out: what UMBRAVOX sends Rune so it can be used as a Sigil core.
+//
+// One JSON object per line, "@SIGIL {...}\n". Field names and order follow sigil-sense 439d4b8 (the
+// pinned version; see sim/test_sigil_wire.cpp for the source line behind each record). Anything we
+// cannot fill is left out, never faked. Pure: no Arduino, host-tested.
+//
+// Every formatter writes one whole line into `out`, returns its length (without the terminator) and
+// never writes more than min(cap, MAX_LINE) bytes. On overflow it returns 0 and leaves out[0]==0.
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
+#include "ble_bridge_protocol.h"
+#include "../ui/wifi_auth.h"
+
+namespace sigilwire {
+
+constexpr const char* PREFIX="@SIGIL ";
+constexpr size_t MAX_LINE=bridgewire::MAX_LINE;
+// sigil-sense's GATT UUIDs (ble_ctl.c SIGIL_UUID), so Rune and the Rune Link classify the board as Sigil.
+// No OTA characteristic: an UMBRAVOX board is never offered a sigil-sense image.
+constexpr const char* SVC="53494749-4c53-454e-5345-000000000000";
+constexpr const char* CMD="53494749-4c53-454e-5345-000000000001";
+constexpr const char* EVT="53494749-4c53-454e-5345-000000000002";
+
+// The hub's own fix. Degrees x 1e7 so formatting needs no floating point for the position.
+struct Pos { bool valid=false; int32_t lat7=0, lon7=0; float alt=0; uint8_t fix=0; uint8_t sats=0; float speed=0; };
+struct BleSight { uint8_t mac[6]{}; char name[32]{}; int8_t rssi=0; bool randomAddr=false; uint32_t at=0; };
+struct NodeInfo { char id[5]{}; uint32_t rx=0; uint32_t ageS=0; };
+struct Info {
+    const char* board; char id[5]; const char* fw; bool gps; bool pairOpen;
+    uint8_t band;                 // 0 2g4, 1 5g, 2 dual
+    bool screen=true, sd=true;    // a screenless core sets both false
+};
+
+namespace detail {
+inline bool cont(unsigned char c){return (c&0xC0)==0x80;}
+// Length of the valid UTF-8 sequence at s[0..n), or 0 if it is not one (overlong, surrogate,
+// past U+10FFFF, truncated).
+inline size_t utf8Len(const unsigned char* s,size_t n){
+    const unsigned char c=s[0]; size_t len; unsigned char lo=0x80,hi=0xBF;
+    if(c>=0xC2&&c<=0xDF)len=2; else if(c>=0xE0&&c<=0xEF)len=3; else if(c>=0xF0&&c<=0xF4)len=4; else return 0;
+    if(c==0xE0)lo=0xA0; else if(c==0xED)hi=0x9F; else if(c==0xF0)lo=0x90; else if(c==0xF4)hi=0x8F;
+    if(n<len || s[1]<lo || s[1]>hi)return 0;
+    for(size_t i=2;i<len;++i)if(!cont(s[i]))return 0;
+    return len;
+}
+// Appends to a bounded line; any overflow sticks, and the result is then 0 with out[0]==0.
+struct Line {
+    char* out; size_t cap; size_t n=0; bool ok;
+    Line(char* o,size_t c):out(o),cap(c<MAX_LINE?c:MAX_LINE),ok(o!=nullptr&&cap>0){if(ok)out[0]=0;}
+    // Room for `k` more bytes plus the terminator.
+    bool room(size_t k)const{return ok && n+k<cap;}
+    void put(const char* fmt,...) __attribute__((format(printf,2,3))){
+        if(!ok)return;
+        va_list ap;va_start(ap,fmt);int k=vsnprintf(out+n,cap-n,fmt,ap);va_end(ap);
+        if(k<0||size_t(k)>=cap-n){ok=false;return;}
+        n+=size_t(k);
+    }
+    void str(const char* s,size_t maxIn);
+    void mac(const uint8_t m[6]){put("\"%02X:%02X:%02X:%02X:%02X:%02X\"",m[0],m[1],m[2],m[3],m[4],m[5]);}
+    // Degrees x 1e7 as %.6f would print them, rounded half away from zero, with integers only.
+    void deg(int32_t v7){
+        const bool neg=v7<0; const uint64_t a=neg?uint64_t(-int64_t(v7)):uint64_t(v7);
+        const uint64_t u=(a+5)/10;
+        put("%s%u.%06u",neg&&u?"-":"",unsigned(u/1000000),unsigned(u%1000000));
+    }
+    void pos(const Pos& p){
+        if(!p.valid)return;
+        put(",\"lat\":");deg(p.lat7);put(",\"lon\":");deg(p.lon7);
+        put(",\"alt\":%.1f,\"gps\":%u",double(p.alt),unsigned(p.fix));
+    }
+    size_t end(){
+        put("}\n");
+        if(!ok){if(out&&cap)out[0]=0;return 0;}
+        return n;
+    }
+};
+} // namespace detail
+
+// `s` as a JSON string, quotes included; reads at most `maxIn` bytes and stops at a NUL. Valid UTF-8
+// passes through; ", \ and \n \r \t get short escapes; other control bytes, DEL and bytes that are not
+// valid UTF-8 become \u00XX (so a hostile SSID still parses). Returns the length, or 0 (out[0]==0 when
+// cap>0) if it does not fit with its terminator.
+inline size_t jsonQuote(char* out,size_t cap,const char* s,size_t maxIn){
+    if(!out||!cap)return 0;
+    out[0]=0;
+    const unsigned char* p=reinterpret_cast<const unsigned char*>(s?s:"");
+    size_t n=0;
+    auto put=[&](const char* b,size_t k){if(n+k>=cap)return false;memcpy(out+n,b,k);n+=k;return true;};
+    if(!put("\"",1)){out[0]=0;return 0;}
+    for(size_t i=0;i<maxIn&&p[i];){
+        const unsigned char c=p[i];
+        char esc[8]; const char* b=esc; size_t k;
+        if(c=='"'){b="\\\"";k=2;}
+        else if(c=='\\'){b="\\\\";k=2;}
+        else if(c=='\n'){b="\\n";k=2;}
+        else if(c=='\r'){b="\\r";k=2;}
+        else if(c=='\t'){b="\\t";k=2;}
+        else if(c>=0x20&&c<0x7f){esc[0]=char(c);k=1;}
+        else if(c>=0x80){
+            size_t avail=0; while(avail<4&&i+avail<maxIn&&p[i+avail])++avail;
+            k=detail::utf8Len(p+i,avail);
+            if(k){if(!put(reinterpret_cast<const char*>(p+i),k)){out[0]=0;return 0;}i+=k;continue;}
+            snprintf(esc,sizeof esc,"\\u%04x",unsigned(c));k=6;
+        }
+        else{snprintf(esc,sizeof esc,"\\u%04x",unsigned(c));k=6;}
+        if(!put(b,k)){out[0]=0;return 0;}
+        ++i;
+    }
+    if(!put("\"",1)){out[0]=0;return 0;}
+    out[n]=0;
+    return n;
+}
+
+inline void detail::Line::str(const char* s,size_t maxIn){
+    if(!ok)return;
+    const size_t k=jsonQuote(out+n,cap-n,s,maxIn);
+    if(!k){ok=false;return;}
+    n+=k;
+}
+
+// Sigil's security words (cluster_proto.c ENC_NAMES), chosen as secparse.c does: RSN first, then
+// vendor WPA, then the privacy bit. Enterprise is "WPA2", as Sigil has no word for it. No bits at all
+// means we never learned it: "UNKNOWN", not a guess.
+inline const char* encName(uint16_t a){
+    using namespace ui;
+    if(!a)return "UNKNOWN";
+    if(a&(AUTH_WPA2|AUTH_WPA3|AUTH_OWE)){
+        const bool sae=(a&(AUTH_SAE|AUTH_WPA3))!=0;
+        if(sae&&(a&AUTH_PSK))return "WPA2/WPA3";
+        if(sae)return "WPA3";
+        if(a&AUTH_OWE)return "OWE";
+        return "WPA2";
+    }
+    if(a&AUTH_WPA)return "WPA";
+    if(a&(AUTH_WEP|AUTH_PRIVACY))return "WEP";
+    return "OPEN";
+}
+
+inline size_t fmtInfo(char* out,size_t cap,const Info& in){
+    static const char* const band[]={"2g4","5g","dual"};
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"info\",\"board\":",PREFIX); l.str(in.board,64);
+    l.put(",\"id\":"); l.str(in.id,sizeof in.id);
+    l.put(",\"fw\":"); l.str(in.fw,64);
+    l.put(",\"chip\":\"esp32c5\",\"screen\":%s,\"sd\":%s,\"gps\":%s,\"5g\":true,\"band\":\"%s\",\"role\":\"core\","
+          "\"pair_open\":%s,\"app\":\"umbravox\",\"ota\":false",
+          in.screen?"true":"false",in.sd?"true":"false",in.gps?"true":"false",band[in.band%3],in.pairOpen?"true":"false");
+    return l.end();
+}
+
+inline size_t fmtWifi(char* out,size_t cap,const bridgewire::Ap& a,const Pos& p){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"wifi\",\"mac\":",PREFIX); l.mac(a.mac);
+    l.put(",\"ssid\":"); l.str(a.ssid,sizeof a.ssid);
+    l.put(",\"ch\":%u,\"rssi\":%d,\"enc\":\"%s\"",unsigned(a.channel),int(a.rssi),encName(a.auth));
+    l.pos(p);
+    return l.end();
+}
+
+inline size_t fmtBle(char* out,size_t cap,const BleSight& b,const Pos& p){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"ble\",\"mac\":",PREFIX); l.mac(b.mac);
+    l.put(",\"name\":"); l.str(b.name,sizeof b.name);
+    l.put(",\"rssi\":%d,\"atype\":\"%s\"",int(b.rssi),b.randomAddr?"random":"public");
+    l.pos(p);
+    return l.end();
+}
+
+inline size_t fmtGps(char* out,size_t cap,const Pos& p){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"gps\",\"fix\":%u,\"sats\":%u,\"lat\":",PREFIX,unsigned(p.fix),unsigned(p.sats));
+    l.deg(p.lat7); l.put(",\"lon\":"); l.deg(p.lon7);
+    l.put(",\"alt\":%.1f,\"spd\":%.2f",double(p.alt),double(p.speed));
+    return l.end();
+}
+
+inline size_t fmtStat(char* out,size_t cap,unsigned wifi,unsigned ble,unsigned upS,int ch,bool run){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"stat\",\"wifi\":%u,\"ble\":%u,\"up\":%u,\"ch\":%d,\"run\":%s",PREFIX,wifi,ble,upS,ch,run?"true":"false");
+    return l.end();
+}
+
+inline size_t fmtDrive(char* out,size_t cap,bool run){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"drive\",\"run\":%s",PREFIX,run?"true":"false");
+    return l.end();
+}
+
+// Always "auto": UMBRAVOX plans its own channels; a hand-set list is refused (fmtChansRefused).
+inline size_t fmtChans(char* out,size_t cap,const uint8_t* chans,int n){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"chans\",\"mode\":\"auto\",\"chans\":[",PREFIX);
+    for(int i=0;chans&&i<n;++i)l.put("%s%u",i?",":"",unsigned(chans[i]));
+    l.put("]");
+    return l.end();
+}
+
+inline size_t fmtChansRefused(char* out,size_t cap){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"chans\",\"ok\":false",PREFIX);
+    return l.end();
+}
+
+// A core's status with its node list. `nodes` is always the true total; list entries are added only
+// while the line stays within the cap (and under MAX_LINE), so a big fleet is counted but not all listed.
+inline size_t fmtCluster(char* out,size_t cap,const char* selfId,unsigned nodesTotal,const NodeInfo* list,int n,uint32_t rx){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"cluster\",\"id\":",PREFIX); l.str(selfId,4);
+    l.put(",\"role\":\"core\",\"linked\":true,\"nodes\":%u,\"home\":0,\"rx\":%u,\"tx\":0,\"drop\":0,\"list\":[",
+          nodesTotal,unsigned(rx));
+    constexpr size_t TAIL=3;   // "]}\n"
+    for(int i=0;l.ok&&list&&i<n;++i){
+        char e[64]; char q[16];
+        if(!jsonQuote(q,sizeof q,list[i].id,sizeof list[i].id))break;
+        const int k=snprintf(e,sizeof e,"%s{\"id\":%s,\"rx\":%u,\"age\":%u}",i?",":"",q,unsigned(list[i].rx),unsigned(list[i].ageS));
+        if(k<0||size_t(k)>=sizeof e||!l.room(size_t(k)+TAIL))break;
+        l.put("%s",e);
+    }
+    l.put("]");
+    return l.end();
+}
+
+// node_join / node_lost: Rune asks for the list again on either.
+inline size_t fmtClusterEvent(char* out,size_t cap,const char* ev,const char* nodeId){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"cluster\",\"ev\":",PREFIX); l.str(ev,16);
+    l.put(",\"node\":"); l.str(nodeId,4);
+    return l.end();
+}
+
+inline size_t fmtLoraAbsent(char* out,size_t cap){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"lora\",\"present\":false",PREFIX);
+    return l.end();
+}
+
+// Any Sigil command UMBRAVOX does not implement. The echoed command is bounded so the line always fits.
+inline size_t fmtUnsupported(char* out,size_t cap,const char* cmd){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"err\",\"cmd\":",PREFIX); l.str(cmd,48);
+    l.put(",\"why\":\"unsupported\"");
+    return l.end();
+}
+
+} // namespace sigilwire
