@@ -155,6 +155,7 @@ sim/test_ble_bridge
 sim/test_sigil_wire
 sim/test_rune_session
 sim/test_rune_cursor
+sim/test_core_button
 sim/bridge_png
 
 /sim/test_header
