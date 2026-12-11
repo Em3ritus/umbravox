@@ -38,10 +38,9 @@ std::atomic<unsigned> epoch{0};
 std::atomic<bool> subscribed{false}, streaming{false};
 std::atomic<uint8_t> selected{OFF};
 portMUX_TYPE rxMux=portMUX_INITIALIZER_UNLOCKED;
-struct Rx { unsigned epoch; uint16_t len; uint8_t data[244]; };
 struct State {
     Outbox out; Command command; char scratch[MAX_LINE]{};
-    Rx rx[4]{}; unsigned rxHead=0,rxCount=0; uint32_t rxDrops=0;
+    RxRing rx;   // guarded by rxMux
     unsigned seenEpoch=0;bool greeted=false,timeSynced=false;
     ChannelFilter channels;
     uint8_t band=0;uint32_t reply=1,cursor=0,generation=0,sent=0;
@@ -94,20 +93,23 @@ constexpr int BOND_LIMIT=(int)bridgeauth::MAX_BONDS;
 // over during key distribution vets a link on its own (bridgeauth::bondWrite / mayVet).
 struct Gate { uint16_t candConn=NO_CONN; uint32_t candAt=0; bool refused=false; };
 Gate gate;
-void gateReset(){portENTER_CRITICAL(&pairMux);gate=Gate{};portEXIT_CRITICAL(&pairMux);}
+// The served link's handle: set by the loop task after the settle, cleared by a refusal and every link
+// change. Written only under pairMux, so a refusal and the vetting store cannot interleave.
+std::atomic<uint16_t> vettedConn{NO_CONN};
+void gateReset(){portENTER_CRITICAL(&pairMux);gate=Gate{};vettedConn=NO_CONN;portEXIT_CRITICAL(&pairMux);}
 void gateCandidate(uint16_t conn){
     portENTER_CRITICAL(&pairMux);
     if(!gate.refused){gate.candConn=conn;gate.candAt=millis();}
     portEXIT_CRITICAL(&pairMux);
 }
-// The served link's handle (loop task sets it after the settle; refusal and every link change clear it).
-std::atomic<uint16_t> vettedConn{NO_CONN};
 // The host task asks the loop task to drop a link whose pairing it refused (never terminate from inside
 // the store callback: the host may hold its lock there).
 std::atomic<bool> dropPending{false};
 void refuseLink(){
-    portENTER_CRITICAL(&pairMux);gate.refused=true;gate.candConn=NO_CONN;portEXIT_CRITICAL(&pairMux);
-    vettedConn=NO_CONN;dropPending=true;
+    portENTER_CRITICAL(&pairMux);gate.refused=true;gate.candConn=NO_CONN;vettedConn=NO_CONN;portEXIT_CRITICAL(&pairMux);
+    // Commands queued while the link settled are never run (mayQueueWrite refuses any more on this link).
+    if(st){portENTER_CRITICAL(&rxMux);st->rx.clear();portEXIT_CRITICAL(&rxMux);}
+    dropPending=true;
 }
 bool peerBonded(const ble_addr_t& addr){
     ble_store_key_sec key{};key.peer_addr=addr;
@@ -156,6 +158,13 @@ bool linkSecure(uint16_t conn){
     if(conn==NO_CONN || ble_gap_conn_find(conn,&d)!=0)return false;
     return d.sec_state.encrypted && vettedConn.load()==conn;
 }
+// onWrite (host task): queue once encrypted and unrefused, even before vetting (bridgeauth::mayQueueWrite).
+bool mayQueue(uint16_t conn){
+    ble_gap_conn_desc d{};
+    if(conn==NO_CONN || ble_gap_conn_find(conn,&d)!=0)return false;
+    portENTER_CRITICAL(&pairMux);const bool refused=gate.refused;portEXIT_CRITICAL(&pairMux);
+    return bridgeauth::mayQueueWrite(true,vettedConn.load()==conn,d.sec_state.encrypted,refused);
+}
 } // namespace
 } // namespace blebridge
 // Called from the staged BLE library's REPEAT_PAIRING handler (tools/ble_callback_library.py, core envs only)
@@ -177,6 +186,8 @@ bool linkSecure(uint16_t conn){
     if(conn==NO_CONN || ble_gap_conn_find(conn,&d)!=0)return false;
     return bridgeauth::mayServe(UMBRAVOX_BRIDGE_AUTH!=0,d.sec_state.encrypted,d.sec_state.authenticated);
 }
+// onWrite: the handheld queues only on a secure link (bridgeauth::mayQueueWrite).
+bool mayQueue(uint16_t conn){return bridgeauth::mayQueueWrite(false,linkSecure(conn),false,false);}
 #endif
 #if defined(UMBRAVOX_CORE)
 // (security callbacks above)
@@ -231,13 +242,13 @@ void clearSession(uint32_t now){
     runesession::reset(st->rune);   // a new link or subscription: no backlog, no stream, info answered again
     streaming=false;
 }
-void resetRx(){if(st){portENTER_CRITICAL(&rxMux);st->rxHead=st->rxCount=0;portEXIT_CRITICAL(&rxMux);}}
+void resetRx(){if(st){portENTER_CRITICAL(&rxMux);st->rx.clear();portEXIT_CRITICAL(&rxMux);}}
 class ServerCallbacks:public BLEServerCallbacks {
     void onConnect(BLEServer* s,ble_gap_conn_desc* d) override {
         if(selected==OFF || connection!=NO_CONN){s->disconnect(d->conn_handle);return;}
         connection=d->conn_handle;mtu=23;subscribed=false;resetRx();++epoch;securityRequested=dropRequested=false;
 #if defined(UMBRAVOX_CORE)
-        gateReset();vettedConn=NO_CONN;dropPending=false;
+        gateReset();dropPending=false;
 #endif
         s->updateConnParams(d->conn_handle,24,48,0,600);
     }
@@ -245,14 +256,16 @@ class ServerCallbacks:public BLEServerCallbacks {
         if(connection!=d->conn_handle)return;
         connection=NO_CONN;subscribed=false;streaming=false;resetRx();++epoch;pinWin.clear();
 #if defined(UMBRAVOX_CORE)
-        gateReset();vettedConn=NO_CONN;
+        gateReset();
 #endif
     }
     void onMtuChanged(BLEServer*,ble_gap_conn_desc* d,uint16_t m) override {if(connection==d->conn_handle)mtu=m;}
 } serverCallbacks;
 class Callbacks:public BLECharacteristicCallbacks {
     void onWrite(BLECharacteristic* c,ble_gap_conn_desc* d) override {
-        if(!st || selected==OFF || connection!=d->conn_handle || !linkSecure(d->conn_handle))return;   // unpaired writes are ignored
+        // Unpaired writes are ignored. On the core a write on an encrypted link that is still settling is
+        // queued: tick() runs nothing until the link is vetted.
+        if(!st || selected==OFF || connection!=d->conn_handle || !mayQueue(d->conn_handle))return;
         const bool rune=c==runeCmd;
         if(rune!=(selected==RUNE))return;
         if(!rune){
@@ -262,11 +275,7 @@ class Callbacks:public BLECharacteristicCallbacks {
         }
         // Copy only: the Sigil session runs on the loop task (tick), never on this NimBLE host task.
         auto value=c->getValue();const size_t n=value.length();
-        portENTER_CRITICAL(&rxMux);
-        if(n && n<=sizeof(Rx::data) && st->rxCount<4){
-            Rx& r=st->rx[(st->rxHead+st->rxCount)%4];r.epoch=epoch.load();r.len=n;memcpy(r.data,value.c_str(),n);++st->rxCount;
-        }else ++st->rxDrops;
-        portEXIT_CRITICAL(&rxMux);
+        portENTER_CRITICAL(&rxMux);st->rx.put(epoch.load(),value.c_str(),n);portEXIT_CRITICAL(&rxMux);
     }
     void onSubscribe(BLECharacteristic* c,ble_gap_conn_desc* d,uint16_t sub) override {
         if(connection!=d->conn_handle)return;
@@ -438,16 +447,18 @@ void tick(uint32_t now){
     // Every pass: latch the pairing window's expiry (ble_bridge_auth.h), and drop a link whose pairing the
     // host task refused.
     portENTER_CRITICAL(&pairMux);pairWin.tick(now);portEXIT_CRITICAL(&pairMux);
-    if(dropPending.exchange(false) && server){
+    {   // The drop is consumed only with a link to drop; with none, the flag waits and onConnect clears it,
+        // so it never reaches the next link. Connection is read first, so a link that replaced the refused one
+        // after this read finds the flag already cleared by its onConnect.
         const uint16_t c=connection.load();
-        if(c!=NO_CONN){server->disconnect(c);return;}   // nothing more for a refused link
+        if(c!=NO_CONN && server && dropPending.exchange(false)){server->disconnect(c);return;}   // nothing more for a refused link
     }
-    {   // Vet the link once its candidate has settled with no refusal (bridgeauth::mayVet).
+    {   // Vet the link once its candidate has settled with no refusal (bridgeauth::mayVet). The store is under
+        // pairMux, like refuseLink's clear, so a refusal can never be overwritten by a vet that read before it.
         const uint16_t c=connection.load();
         portENTER_CRITICAL(&pairMux);
-        const bool ok=c!=NO_CONN && bridgeauth::mayVet(gate.candConn==c,gate.refused,gate.candAt,now);
+        if(c!=NO_CONN && bridgeauth::mayVet(gate.candConn==c,gate.refused,gate.candAt,now) && vettedConn.load()!=c)vettedConn=c;
         portEXIT_CRITICAL(&pairMux);
-        if(ok && vettedConn.load()!=c)vettedConn=c;
     }
 #endif
     if(!st || !server || selected==OFF)return;
@@ -504,7 +515,7 @@ void tick(uint32_t now){
     { // RX control remains responsive even while notifications are congested.
         Rx rx{};bool have=false;
         portENTER_CRITICAL(&rxMux);
-        if(st->rxCount){rx=st->rx[st->rxHead];st->rxHead=(st->rxHead+1)%4;--st->rxCount;have=true;}
+        have=st->rx.take(rx);
         portEXIT_CRITICAL(&rxMux);
         if(have && rx.epoch==st->seenEpoch)command(rx,now);
     }
@@ -526,7 +537,7 @@ void tick(uint32_t now){
     }
     transmit(now);
     if(uint32_t(now-st->diagAt)>=10000){
-        st->diagAt=now;Serial.printf("[bridge] t %lu mode %u stream %u queued %lu queue %u rx-drop %lu tx-retry %lu heap %u stale-visits %lu tx-lines %lu mtu %u\n",(unsigned long)millis(),unsigned(selected.load()),unsigned(streaming.load()),(unsigned long)st->sent,st->out.count,(unsigned long)st->rxDrops,(unsigned long)st->notifyFails,unsigned(ESP.getFreeHeap()),(unsigned long)st->staleVisits,(unsigned long)st->txLines,unsigned(mtu.load()));
+        st->diagAt=now;Serial.printf("[bridge] t %lu mode %u stream %u queued %lu queue %u rx-drop %lu tx-retry %lu heap %u stale-visits %lu tx-lines %lu mtu %u\n",(unsigned long)millis(),unsigned(selected.load()),unsigned(streaming.load()),(unsigned long)st->sent,st->out.count,(unsigned long)st->rx.drops,(unsigned long)st->notifyFails,unsigned(ESP.getFreeHeap()),(unsigned long)st->staleVisits,(unsigned long)st->txLines,unsigned(mtu.load()));
     }
 }
 const char* deviceName(){return !name[0]?"NOT STARTED":selected==RUNE?runeName:name;}
@@ -538,7 +549,7 @@ Stats stats(){
         if(bondsAt==0 || (int32_t)(now-bondsAt)>=1000){int n=0;bondsCached=ble_store_util_count(BLE_STORE_OBJ_TYPE_PEER_SEC,&n)==0?n:-1;bondsAt=now?now:1;}
         s.bonds=bondsCached;
     }
-    if(st){s.queued=st->out.count;s.txRetries=st->notifyFails;portENTER_CRITICAL(&rxMux);s.rxDrops=st->rxDrops;portEXIT_CRITICAL(&rxMux);}
+    if(st){s.queued=st->out.count;s.txRetries=st->notifyFails;portENTER_CRITICAL(&rxMux);s.rxDrops=st->rx.drops;portEXIT_CRITICAL(&rxMux);}
     return s;
 }
 uint8_t mode(){return selected.load();}
@@ -547,8 +558,7 @@ void forgetPhones(){
     const int rc=ble_store_clear();
     pinWin.clear();
 #if defined(UMBRAVOX_CORE)
-    portENTER_CRITICAL(&pairMux);pairWin.close();gate=Gate{};portEXIT_CRITICAL(&pairMux);
-    vettedConn=NO_CONN;
+    portENTER_CRITICAL(&pairMux);pairWin.close();gate=Gate{};vettedConn=NO_CONN;portEXIT_CRITICAL(&pairMux);
 #endif
     bondsAt=0;bondsCached=0;
     const uint16_t c=connection.load();

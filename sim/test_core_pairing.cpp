@@ -34,6 +34,20 @@ static void vetting_needs_the_bond_no_refusal_and_settle() {
     assert(mayVet(true, false, at, at + VET_SETTLE_MS));
     assert(mayVet(true, false, 0xFFFFFFFFu - 10, VET_SETTLE_MS));         // across the millis wrap
 }
+static void writes_queue_once_encrypted_on_the_core() {
+    // mayQueueWrite(headless, secure, encrypted, refused). Rune sends info, gps, batt, sd, cluster and
+    // stream on, one per connection interval, right after encryption: the core keeps them while the link
+    // settles (tick() runs them only once it is vetted), so `stream on` is not lost.
+    assert(mayQueueWrite(true, false, true, false));     // encrypted, not yet vetted: queue
+    assert(mayQueueWrite(true, true, true, false));      // vetted
+    assert(!mayQueueWrite(true, false, false, false));   // not encrypted: nothing
+    assert(!mayQueueWrite(true, false, true, true));     // a refused link: nothing
+    assert(!mayQueueWrite(true, true, true, true));
+    // The handheld is unchanged: only a link that is already secure (passkey) is queued.
+    assert(!mayQueueWrite(false, false, true, false));
+    assert(mayQueueWrite(false, true, true, false));
+    assert(!mayQueueWrite(false, false, false, false));
+}
 static void repeat_pairing_only_in_the_window() {
     assert(!mayRepeatPairing(false));   // a closed window never lets a re-pairing delete a bond
     assert(mayRepeatPairing(true));
@@ -44,6 +58,7 @@ int main() {
     window_open_stores_under_the_limit();
     a_refused_link_stays_refused();
     vetting_needs_the_bond_no_refusal_and_settle();
+    writes_queue_once_encrypted_on_the_core();
     repeat_pairing_only_in_the_window();
     std::puts("test_core_pairing: all ok");
     return 0;

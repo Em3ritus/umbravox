@@ -294,5 +294,20 @@ int main(){
      bridgeauth::PairWindow k;k.openFor(1000,bridgeauth::PAIR_WINDOW_MS);
      k.tick(until-1);assert(k.open);k.tick(until);assert(!k.open);           // tick() alone latches it
      assert(!k.isOpen(until+0x80000001u)&&!bridgeauth::mayPairNew(true,k,until+0x80000001u));}
+    // The command ring: Rune's opening burst (7 lines) fits with room to spare, FIFO, full drops count,
+    // and clear() (a refused or dropped link) empties it.
+    {bridgewire::RxRing r;bridgewire::Rx x{};
+     static_assert(bridgewire::RX_SLOTS>=8,"Rune sends 7 lines on connect");
+     const char* burst[]={"info","gps","batt","sd","cluster","stream on","ping","x"};
+     for(unsigned i=0;i<bridgewire::RX_SLOTS;++i)assert(r.put(3,burst[i%8],strlen(burst[i%8])));
+     assert(!r.put(3,"over",4)&&r.drops==1);                                // full: dropped and counted
+     assert(!r.put(3,"",0)&&r.drops==2);                                    // empty write
+     uint8_t big[sizeof(bridgewire::Rx::data)+1]{};assert(!r.put(3,big,sizeof big)&&r.drops==3);
+     assert(r.take(x)&&x.epoch==3&&x.len==4&&!memcmp(x.data,"info",4));
+     assert(r.take(x)&&x.len==3&&!memcmp(x.data,"gps",3));
+     assert(r.put(4,"next",4));                                             // wraps
+     unsigned n=0;while(r.take(x))++n;assert(n==bridgewire::RX_SLOTS-1&&x.epoch==4&&!memcmp(x.data,"next",4));
+     assert(r.put(5,"a",1)&&r.put(5,"b",1));r.clear();assert(!r.take(x)&&r.count==0);
+     assert(r.put(6,"c",1)&&r.take(x)&&x.data[0]=='c');}
     puts("bridge protocol, bounds, fragmentation, packet retry, queues and UI: PASS");
 }

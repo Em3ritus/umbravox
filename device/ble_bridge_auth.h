@@ -118,12 +118,21 @@ inline BondVerdict bondWrite(bool windowOpen, bool known, int bonds, int limit, 
     return BOND_STORE;
 }
 // A link becomes servable (vetted) only when it has a candidate (encrypted with a bond that is in the store,
-// or a bond we just stored), nothing on it was refused, and VET_SETTLE_MS have passed since the candidate:
-// NimBLE persists a pairing's keys in the same host-task step as its encryption event, in either order, so
-// a refusal always lands well inside the settle time.
+// or a bond we just stored), nothing on it was refused, and VET_SETTLE_MS have passed since the candidate.
+// The guarantee is the ordering plus the sticky refusal: NimBLE persists a new pairing's keys (the store write
+// we may refuse) before it raises the encryption event, and a refusal is sticky for the link, so a candidate
+// from that event is ignored. The settle time is only a margin on top of that.
 constexpr uint32_t VET_SETTLE_MS = 250;
 inline bool mayVet(bool candidate, bool refused, uint32_t candidateAt, uint32_t now) {
     return candidate && !refused && (int32_t)(now - candidateAt) >= (int32_t)VET_SETTLE_MS;
+}
+// May the GATT write callback queue a phone's command on this link? The handheld queues only on a secure
+// (passkey) link. The core queues once the link is encrypted and nothing on it was refused, even before it
+// is vetted: Rune sends its opening commands (ending with `stream on`) one per connection interval right
+// after encryption, inside the settle time. The loop task runs them only once the link is vetted, and the
+// queue is cleared when a link is refused or dropped.
+inline bool mayQueueWrite(bool headless, bool secure, bool encrypted, bool refused) {
+    return headless ? encrypted && !refused : secure;
 }
 // A peer we hold a bond for is pairing again. Arduino's handler deletes the bond before re-pairing, so
 // this is allowed only while the window is open; otherwise the stranger cannot unbond a host.

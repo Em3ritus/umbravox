@@ -201,6 +201,23 @@ struct Outbox {
 }
 
 namespace bridgewire {
+// Phone writes, copied on the BLE host task and run on the loop task. Not thread-safe by itself: the
+// bridge guards it with rxMux. Eight slots: Rune sends seven command lines right after it connects.
+struct Rx { unsigned epoch; uint16_t len; uint8_t data[244]; };
+constexpr unsigned RX_SLOTS=8;
+struct RxRing {
+    Rx slot[RX_SLOTS]{}; unsigned head=0,count=0; uint32_t drops=0;
+    // false (and counted as a drop) when the write is empty, too long, or the ring is full.
+    bool put(unsigned epoch,const void* data,size_t n){
+        if(!n || n>sizeof(Rx::data) || count>=RX_SLOTS){++drops;return false;}
+        Rx& r=slot[(head+count)%RX_SLOTS];r.epoch=epoch;r.len=(uint16_t)n;memcpy(r.data,data,n);++count;return true;
+    }
+    bool take(Rx& out){
+        if(!count)return false;
+        out=slot[head];head=(head+1)%RX_SLOTS;--count;return true;
+    }
+    void clear(){head=count=0;}
+};
 // Notifications obey negotiated ATT MTU, including the GhostLink header.
 inline size_t packet(const Line& l,Mode mode,unsigned mtu,uint8_t* out,size_t cap,size_t& consumed){
     consumed=0;const size_t att=mtu>3?std::min<size_t>(mtu-3,cap):0;
