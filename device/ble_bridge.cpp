@@ -86,57 +86,90 @@ constexpr int BOND_LIMIT=CONFIG_BT_NIMBLE_MAX_BONDS<(int)bridgeauth::MAX_BONDS?C
 #else
 constexpr int BOND_LIMIT=(int)bridgeauth::MAX_BONDS;
 #endif
-// A link is served only after the host task has seen its bond in the store: a bonded host re-encrypting,
-// or a new host whose bond was allowed in while the window was open. Cleared on every connect/disconnect.
-std::atomic<bool> vetted{false};
+// Per-link gate state, guarded by pairMux (written by the host task, read by the loop task):
+//   candConn/candAt: this link is encrypted with a bond that is in the store (a bonded host restoring its
+//     keys), or we just stored its bond in an open window; servable once VET_SETTLE_MS pass unrefused.
+//   refused: a key write on this link was refused (sticky until connect/disconnect): never vetted.
+// Just Works authenticates no address, so neither a matching peer address nor an identity address handed
+// over during key distribution vets a link on its own (bridgeauth::bondWrite / mayVet).
+struct Gate { uint16_t candConn=NO_CONN; uint32_t candAt=0; bool refused=false; };
+Gate gate;
+void gateReset(){portENTER_CRITICAL(&pairMux);gate=Gate{};portEXIT_CRITICAL(&pairMux);}
+void gateCandidate(uint16_t conn){
+    portENTER_CRITICAL(&pairMux);
+    if(!gate.refused){gate.candConn=conn;gate.candAt=millis();}
+    portEXIT_CRITICAL(&pairMux);
+}
+// The served link's handle (loop task sets it after the settle; refusal and every link change clear it).
+std::atomic<uint16_t> vettedConn{NO_CONN};
 // The host task asks the loop task to drop a link whose pairing it refused (never terminate from inside
 // the store callback: the host may hold its lock there).
 std::atomic<bool> dropPending{false};
+void refuseLink(){
+    portENTER_CRITICAL(&pairMux);gate.refused=true;gate.candConn=NO_CONN;portEXIT_CRITICAL(&pairMux);
+    vettedConn=NO_CONN;dropPending=true;
+}
 bool peerBonded(const ble_addr_t& addr){
     ble_store_key_sec key{};key.peer_addr=addr;
     ble_store_value_sec value{};
     return ble_store_read_peer_sec(&key,&value)==0;
 }
 ble_store_write_fn* storeWrite=nullptr;   // NimBLE's own store (ble_store_config), wrapped below
-// Host task. A pairing that produced keys is persisted through here (a bonded host re-encrypting writes
-// nothing), so this is where a new bond is accepted or refused.
+// Host task. A bonded host restoring its keys writes nothing, so every key write is a pairing on this link
+// and goes through the window; a bond already held under that address only waives the bond limit.
 int coreStoreWrite(int type,const union ble_store_value* value){
     if(type!=BLE_STORE_OBJ_TYPE_PEER_SEC && type!=BLE_STORE_OBJ_TYPE_OUR_SEC)return storeWrite(type,value);
-    const bool known=peerBonded(value->sec.peer_addr);   // an update to a bond we already hold
-    if(!known){
-        int bonds=0;
-        if(ble_store_util_count(BLE_STORE_OBJ_TYPE_PEER_SEC,&bonds)!=0)bonds=BOND_LIMIT;   // unknown: fail closed
-        const char* why=!windowOpen(millis())?"the pairing window is closed (press BOOT on the core)"
-                       :bonds>=BOND_LIMIT?"bond limit reached (hold BOOT 5 s to forget every host)":nullptr;
-        if(why){
-            vetted=false;dropPending=true;
-            if(type==BLE_STORE_OBJ_TYPE_PEER_SEC)blog("new pairing refused: %s",why);
-            return BLE_HS_EREJECT;
-        }
+    const bool known=peerBonded(value->sec.peer_addr);
+    int bonds=0;
+    if(ble_store_util_count(BLE_STORE_OBJ_TYPE_PEER_SEC,&bonds)!=0)bonds=BOND_LIMIT;   // unknown: fail closed
+    const bool open=windowOpen(millis());
+    portENTER_CRITICAL(&pairMux);const bool refused=gate.refused;portEXIT_CRITICAL(&pairMux);
+    if(bridgeauth::bondWrite(open,known,bonds,BOND_LIMIT,refused)==bridgeauth::BOND_REFUSE){
+        const bool first=!refused;
+        refuseLink();
+        if(first)blog("new pairing refused: %s",!open?"the pairing window is closed (press BOOT on the core)"
+                                                   :"bond limit reached (hold BOOT 5 s to forget every host)");
+        return BLE_HS_EREJECT;
     }
     const int rc=storeWrite(type,value);
-    if(rc==0 && type==BLE_STORE_OBJ_TYPE_PEER_SEC && connection.load()!=NO_CONN){
-        vetted=true;
-        if(!known)blog("new host bonded");
+    const uint16_t c=connection.load();
+    if(rc==0 && type==BLE_STORE_OBJ_TYPE_PEER_SEC && c!=NO_CONN){
+        gateCandidate(c);
+        blog("host bonded%s",known?" (replacing its old keys)":"");
     }
     return rc;
 }
-// Host task: the link is encrypted (a new pairing, or a bonded host restoring its keys).
+// Host task: the link is encrypted (a new pairing, or a bonded host restoring its keys). Only a candidate:
+// a refusal of this pairing's keys may come just after this event, and tick() waits VET_SETTLE_MS for it.
 class SecurityCallbacks:public BLESecurityCallbacks {
     void onAuthenticationComplete(ble_gap_conn_desc* d) override {
         if(!d)return;
         const bool known=d->sec_state.encrypted && peerBonded(d->peer_id_addr);
-        if(known && d->conn_handle==connection.load())vetted=true;
+        if(known && d->conn_handle==connection.load())gateCandidate(d->conn_handle);
         blog("link security encrypted=%d bonded=%d known=%d",(int)d->sec_state.encrypted,(int)d->sec_state.bonded,(int)known);
     }
 } securityCallbacks;
 constexpr uint32_t WRITE_SEC=BLECharacteristic::PROPERTY_WRITE_ENC, READ_SEC=BLECharacteristic::PROPERTY_READ_ENC;
-// Encrypted, and with a bond the core accepted.
+// Encrypted, and this very link was vetted.
 bool linkSecure(uint16_t conn){
     ble_gap_conn_desc d{};
     if(conn==NO_CONN || ble_gap_conn_find(conn,&d)!=0)return false;
-    return d.sec_state.encrypted && vetted.load();
+    return d.sec_state.encrypted && vettedConn.load()==conn;
 }
+} // namespace
+} // namespace blebridge
+// Called from the staged BLE library's REPEAT_PAIRING handler (tools/ble_callback_library.py, core envs only)
+// on the host task, before it would delete the peer's bond and re-pair. Refused with the window closed, so a
+// stranger claiming a bonded host's address cannot unbond it.
+extern "C" bool umbravox_core_allow_repeat_pairing(void){
+    using namespace blebridge;
+    if(bridgeauth::mayRepeatPairing(windowOpen(millis())))return true;
+    refuseLink();
+    blog("repeat pairing refused: the pairing window is closed (press BOOT on the core)");
+    return false;
+}
+namespace blebridge {
+namespace {
 #else
 // Encryption / authentication state of a live link, from the host stack.
 bool linkSecure(uint16_t conn){
@@ -204,7 +237,7 @@ class ServerCallbacks:public BLEServerCallbacks {
         if(selected==OFF || connection!=NO_CONN){s->disconnect(d->conn_handle);return;}
         connection=d->conn_handle;mtu=23;subscribed=false;resetRx();++epoch;securityRequested=dropRequested=false;
 #if defined(UMBRAVOX_CORE)
-        vetted=false;dropPending=false;
+        gateReset();vettedConn=NO_CONN;dropPending=false;
 #endif
         s->updateConnParams(d->conn_handle,24,48,0,600);
     }
@@ -212,7 +245,7 @@ class ServerCallbacks:public BLEServerCallbacks {
         if(connection!=d->conn_handle)return;
         connection=NO_CONN;subscribed=false;streaming=false;resetRx();++epoch;pinWin.clear();
 #if defined(UMBRAVOX_CORE)
-        vetted=false;
+        gateReset();vettedConn=NO_CONN;
 #endif
     }
     void onMtuChanged(BLEServer*,ble_gap_conn_desc* d,uint16_t m) override {if(connection==d->conn_handle)mtu=m;}
@@ -407,7 +440,14 @@ void tick(uint32_t now){
     portENTER_CRITICAL(&pairMux);pairWin.tick(now);portEXIT_CRITICAL(&pairMux);
     if(dropPending.exchange(false) && server){
         const uint16_t c=connection.load();
-        if(c!=NO_CONN)server->disconnect(c);
+        if(c!=NO_CONN){server->disconnect(c);return;}   // nothing more for a refused link
+    }
+    {   // Vet the link once its candidate has settled with no refusal (bridgeauth::mayVet).
+        const uint16_t c=connection.load();
+        portENTER_CRITICAL(&pairMux);
+        const bool ok=c!=NO_CONN && bridgeauth::mayVet(gate.candConn==c,gate.refused,gate.candAt,now);
+        portEXIT_CRITICAL(&pairMux);
+        if(ok && vettedConn.load()!=c)vettedConn=c;
     }
 #endif
     if(!st || !server || selected==OFF)return;
@@ -507,8 +547,8 @@ void forgetPhones(){
     const int rc=ble_store_clear();
     pinWin.clear();
 #if defined(UMBRAVOX_CORE)
-    portENTER_CRITICAL(&pairMux);pairWin.close();portEXIT_CRITICAL(&pairMux);
-    vetted=false;
+    portENTER_CRITICAL(&pairMux);pairWin.close();gate=Gate{};portEXIT_CRITICAL(&pairMux);
+    vettedConn=NO_CONN;
 #endif
     bondsAt=0;bondsCached=0;
     const uint16_t c=connection.load();

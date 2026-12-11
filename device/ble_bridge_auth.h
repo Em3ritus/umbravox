@@ -104,4 +104,28 @@ struct PairWindow {
 inline bool mayPairNew(bool headless, PairWindow& w, uint32_t now) {
     return !headless || w.isOpen(now);
 }
+// Screenless core pairing gate (device/ble_bridge.cpp, UMBRAVOX_CORE). Just Works authenticates nothing
+// about the peer, so a peer address (or an identity address it hands over during key distribution) that
+// matches a bond proves nothing: only the BOOT-opened window lets new keys in.
+enum BondVerdict : uint8_t { BOND_REFUSE, BOND_STORE };
+// A key write (our or peer LTK) about to be stored. A bonded host restoring its keys writes nothing, so a
+// key write always means a pairing on this link. `known`: the store already holds a bond under that address
+// (it only waives the bond limit: it is a replacement, not an extra bond). `refusedThisLink`: an earlier key
+// write on this link was refused, so the rest of it is too.
+inline BondVerdict bondWrite(bool windowOpen, bool known, int bonds, int limit, bool refusedThisLink) {
+    if (refusedThisLink || !windowOpen) return BOND_REFUSE;
+    if (!known && bonds >= limit) return BOND_REFUSE;
+    return BOND_STORE;
+}
+// A link becomes servable (vetted) only when it has a candidate (encrypted with a bond that is in the store,
+// or a bond we just stored), nothing on it was refused, and VET_SETTLE_MS have passed since the candidate:
+// NimBLE persists a pairing's keys in the same host-task step as its encryption event, in either order, so
+// a refusal always lands well inside the settle time.
+constexpr uint32_t VET_SETTLE_MS = 250;
+inline bool mayVet(bool candidate, bool refused, uint32_t candidateAt, uint32_t now) {
+    return candidate && !refused && (int32_t)(now - candidateAt) >= (int32_t)VET_SETTLE_MS;
+}
+// A peer we hold a bond for is pairing again. Arduino's handler deletes the bond before re-pairing, so
+// this is allowed only while the window is open; otherwise the stranger cannot unbond a host.
+inline bool mayRepeatPairing(bool windowOpen) { return windowOpen; }
 }

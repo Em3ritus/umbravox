@@ -45,12 +45,40 @@ def patched_source(source):
     return source[:pos] + guard + source[pos:]
 
 
-def stage_library(original, destination):
+REPEAT_ANCHOR = "    case BLE_GAP_EVENT_REPEAT_PAIRING:\n    {\n"
+REPEAT_HOOK = """    case BLE_GAP_EVENT_REPEAT_PAIRING:
+    {
+      // UMBRAVOX screenless core: never delete a bond for a re-pairing while its pairing window is closed
+      // (device/ble_bridge.cpp). Just Works authenticates no address, so the peer may not be who it claims.
+      if (!umbravox_core_allow_repeat_pairing()) {
+        return BLE_GAP_REPEAT_PAIRING_IGNORE;
+      }
+"""
+REPEAT_DECL = 'extern "C" bool umbravox_core_allow_repeat_pairing(void);  // UMBRAVOX core (ble_bridge.cpp)\n'
+
+
+def patched_server(source):
+    # Screenless core only: the REPEAT_PAIRING handler deletes the old bond and retries; gate it first.
+    start = source.find("int BLEServer::handleGATTServerEvent(")
+    if start < 0 or source.count(REPEAT_ANCHOR) != 1 or source.find(REPEAT_ANCHOR) < start:
+        raise RuntimeError("BLEServer REPEAT_PAIRING handler changed: review the core pairing gate")
+    block = source[source.find(REPEAT_ANCHOR):]
+    block = block[:block.find("}  // BLE_GAP_EVENT_REPEAT_PAIRING")]
+    if "ble_store_util_delete_peer(&desc.peer_id_addr);" not in block or "return BLE_GAP_REPEAT_PAIRING_RETRY;" not in block:
+        raise RuntimeError("BLEServer REPEAT_PAIRING semantics changed: review the core pairing gate")
+    source = source.replace(REPEAT_ANCHOR, REPEAT_HOOK)
+    return source.replace("int BLEServer::handleGATTServerEvent(", REPEAT_DECL + "int BLEServer::handleGATTServerEvent(", 1)
+
+
+def stage_library(original, destination, core=False):
     original, destination = Path(original), Path(destination)
     header = original / "src/BLEScan.h"
     source = original / "src/BLEScan.cpp"
+    server = original / "src/BLEServer.cpp"
     patched = patched_header(header.read_text(), source.read_text())
     patched_cpp = patched_source(source.read_text())
+    # Handheld envs keep BLEServer.cpp byte-for-byte; only the screenless core gates repeat pairing.
+    patched_srv = patched_server(server.read_text()) if core else None
     # Remove obsolete sources only from this owned build-local staging directory.
     if destination.exists():
         for old in destination.rglob("*"):
@@ -62,19 +90,24 @@ def stage_library(original, destination):
             continue
         target = destination / src.relative_to(original)
         target.parent.mkdir(parents=True, exist_ok=True)
-        data = patched.encode() if src == header else patched_cpp.encode() if src == source else src.read_bytes()
+        data = patched.encode() if src == header else patched_cpp.encode() if src == source \
+            else patched_srv.encode() if (src == server and patched_srv is not None) else src.read_bytes()
         if not target.exists() or target.read_bytes() != data:
             target.write_bytes(data)
     return destination / "src"
 
 
+CORE_ENVS = ("c5-devkit-core", "xiao-c5-core")
+
+
 def configure(env):
-    if env.subst("$PIOENV") not in ("nm-cyd-c5", "nm-cyd-c5-engine", "ws-c5-35", "ws-c5-35-engine", "ws-c5-35-engine-coexble", "ws-c5-35-engine-coexbal", "ws-c5-35-v2", "ws-c5-28-engine", "c5-devkit-core", "xiao-c5-core"):
+    pioenv = env.subst("$PIOENV")
+    if pioenv not in ("nm-cyd-c5", "nm-cyd-c5-engine", "ws-c5-35", "ws-c5-35-engine", "ws-c5-35-engine-coexble", "ws-c5-35-engine-coexbal", "ws-c5-35-v2", "ws-c5-28-engine", "c5-devkit-core", "xiao-c5-core"):
         return
     framework = Path(env.PioPlatform().get_package_dir("framework-arduinoespressif32"))
     build = Path(env.subst("$BUILD_DIR"))
     libraries = build / "ble-libraries"
-    stage_library(framework / "libraries/BLE", libraries / "BLE")
+    stage_library(framework / "libraries/BLE", libraries / "BLE", core=pioenv in CORE_ENVS)
     # Let normal dependency resolution/linking handle BLE and its IDF components.
     # This location wins over the framework's library search path.
     env.Prepend(LIBSOURCE_DIRS=[str(libraries)])
