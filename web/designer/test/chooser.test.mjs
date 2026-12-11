@@ -44,3 +44,8 @@ test('app.js picks the first view with wantsChooser and wires the classic button
   assert.match(app, /show\(wantsChooser\(location\.search\) \? 'choose' : 'start'\)/);
   assert.match(app, /\$\('choose-classic'\)\.addEventListener\('click', \(\) => show\('start'\)\)/);
 });
+
+test('the chooser makes no promise of a way back the classic wizard does not have', () => {
+  assert.doesNotMatch(chooser, /come back/i);
+  assert.match(chooser, /Not sure\?/);
+});
