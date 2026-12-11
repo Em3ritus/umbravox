@@ -1,6 +1,7 @@
 # UMBRAVOX 2.0 theme format (format 2)
 
-Status: **stage 5** (lists: Codex, Echoes, Omens and Files from blocks; screen modes; para blocks; Mesh and Domain from blocks, the map block). This page grows with each stage of the 2.0 plan
+Status: **stage 8** (every screen from blocks or an engine screen, the editor, the speed meter, sharing through the
+community gallery). This page grew with each stage of the 2.0 plan
 (`docs/superpowers/specs/2026-11-19-v2-theme-engine-design.md`). Only the `ws-c5-35-v2` Waveshare build reads
 format 2. v1 firmware refuses a format-2 `theme.json` ("pack format is newer than this firmware") and keeps going.
 A worked example: `docs/v2/examples/blocks-demo/` (preview a screen with `make -C sim v2_png && sim/v2_png <dir> <screen> out.png`).
@@ -503,6 +504,43 @@ Pictures and fonts are imported with the v1 encoders (a PNG or GIF at the pictur
 chosen pixel size), named by the rule above and listed in `theme.json` in the same step; removing one that a block still
 names is refused. Every change is one Undo step. The theme is saved in the browser (IndexedDB) a second after the last
 change and when the tab is hidden or closed, and offered back on the next visit; "Start over" forgets it.
+
+## Sharing a theme
+
+The community gallery (<https://em3ritus.github.io/umbravox-community-themes/>) takes 2.0 themes beside v1 packs. A
+2.0 theme there is checked by the same loader and speed meter as the editor, so a gallery theme always downloads and
+loads.
+
+**Share** sits beside "Download zip" and opens under the same rule (the loader accepts the theme and no screen is too
+slow). It saves the same zip and opens the gallery's submission form in a new tab with the name, author, "based on" and
+palette filled in. The page cannot attach the zip: drag it into the form, tick the two boxes and submit. A theme opened
+from the gallery must be renamed before it is shared; Share says so and does nothing else.
+
+A theme has no palette key. The palette chosen in the editor is sent beside it, and the gallery checks the speed and
+draws its pictures under that palette (UMBRAVOX when the field is empty).
+
+The checks reply on the submission within a few minutes. They refuse, with one line, a zip with anything but the
+theme's files (see "A theme is a folder" and Limits), a theme the device's loader would refuse, a screen the meter
+calls too slow, and a name that is already taken. The names of the built-in and example themes are taken
+(UMBRAVOX, BAPH0MAU5, CVLT OF BAPH0MAU5, COSMIC MUFFIN, CVLT, SLICK). The gallery's folder comes from the theme's name,
+not from the zip. A theme that passes gets a pull request with a picture of every screen; it is in the gallery once a
+maintainer merges it.
+
+**Open in editor** on a gallery card opens `designer/v2/?theme=<folder>`. The editor fetches the files the gallery
+lists for that folder, loads them as it loads a zip, sets the palette the theme was shared with and remembers the
+folder as "based on". If a draft was restored from the last visit, it asks first; the draft stays under Previous save.
+If the folder is not a 2.0 gallery theme, or a file cannot be fetched or is refused, a line says why and the editor
+keeps what it had. Nothing else is read from the address.
+
+To check a folder by hand as the gallery does (build the preview first with `tools/build-designer-wasm.sh`):
+
+```sh
+node tools/v2-preview.mjs <theme-folder> --palette N --out <dir>
+```
+
+Palettes: 0 UMBRAVOX, 1 BAPH0MAU5, 2 COSMIC MUFFIN, 3 SLICK. Exit 0 writes `<dir>/<screen id>.png` for every screen
+and `<dir>/check.json` (the meter status of every screen under all four palettes); exit 1 prints the refusal line and
+writes nothing; exit 2 is a usage error; exit 3 means it could not run (the preview is not built, or an internal error).
 
 ## The speed meter
 
