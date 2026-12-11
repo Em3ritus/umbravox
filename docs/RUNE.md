@@ -13,7 +13,9 @@ Rune finds the device by its BLE name, `UMBRAVOX-XXXX` (the last two bytes of th
 3. Pairing is the same passkey as the other bridge apps. The code is shown on the screen (ATTUNE > BRIDGE > LINK STATUS).
    Type it into the phone when it asks.
 
-Over USB, Rune can talk to the handheld with no pairing (`info` on its USB gets an `@SIGIL info` reply). Plug it in and open the serial port from Rune. The existing
+Over USB, Rune can talk to the handheld with no pairing (`info` on its USB gets an `@SIGIL info` reply). Plug it in: Rune's desktop app opens Espressif USB ports
+(the Waveshare and the XIAO) by itself and asks them for `info`; there is nothing to open by hand. It does not open
+USB-serial bridges such as the CYD's CH340 port by itself, because opening one resets the board. The existing
 uppercase console commands still work and are unchanged. On the Waveshare 3.5" build (`ws-c5-35-v2`) the console commands, boot and frame timing were checked on hardware and did not regress.
 
 ## Screenless core (XIAO ESP32-C5, or the C5 dev kit)
@@ -54,4 +56,5 @@ If Rune shows a stale run state after a command was refused, the next `stat` lin
 - No OTA. UMBRAVOX reports `ota:false`, so Rune offers no update. Flash with the usual tools.
 - Channel lists from Rune are refused. UMBRAVOX plans its own channels.
 - `band` only filters what is exported to Rune. It does not change what UMBRAVOX scans.
-- Other Sigil commands (`upload`, `set`, `logs`, `lora`, and so on) get an "unsupported" reply.
+- No LoRa: `lora` answers `{"t":"lora","present":false}`.
+- Other Sigil commands (`upload`, `set`, `logs`, and so on) get an "unsupported" reply.
