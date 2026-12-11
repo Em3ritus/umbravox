@@ -2,6 +2,19 @@
 
 Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier history is in git and the release notes.
 
+## v2.0.1 (2026-12-11)
+
+Web pages only; the firmware is unchanged from v2.0.0 apart from its version string.
+
+### Added
+- **Choose a builder first.** The theme designer (`designer/`) now opens on a chooser: the 2.0 editor (Waveshare 3.5"
+  only) or the classic designer (CYD, Waveshare 2.8" and Waveshare 3.5"; v1 packs still load on 2.0). Gallery links
+  (`designer/?theme=<folder>`) still open the classic designer directly. The header's 2.0 link is now a button.
+- **A how-to page for 2.0 themes** (`designer/v2/help.html`): the five steps from opening the editor to sharing a
+  theme, the 3-second escape to the built-in menu, and v1 vs 2.0. The 2.0 editor links it as Help.
+- **Make it yours** on the installer page: links to the 2.0 editor, the help page, the classic designer and the
+  community gallery.
+
 ## v2.0.0 (2026-12-11)
 
 UMBRAVOX 2.0: on the Waveshare 3.5" board a theme now rebuilds the whole interface as data. The installer's
