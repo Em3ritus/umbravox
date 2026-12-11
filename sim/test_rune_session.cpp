@@ -1,0 +1,307 @@
+// The transport-free Rune session (device/rune_session.h): which @SIGIL lines go out, when, and in
+// what order, pulled from a fake Source and pushed into a recording Put.
+#include "../device/rune_session.h"
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+using namespace runesession;
+using sigilwire::Pos; using sigilwire::BleSight; using sigilwire::NodeInfo; using sigilwire::Info;
+
+struct FakeSource : Source {
+    std::vector<bridgewire::Ap> aps; std::vector<BleSight> bles; std::vector<NodeInfo> nodeList;
+    Pos pos; int enrolls=0; bool alwaysSkip=false; int calls=0;
+    int nextAp(uint32_t& cur,uint32_t&,bridgewire::Ap& out,uint32_t) override{
+        ++calls;
+        if(alwaysSkip)return 0;
+        if(cur>=aps.size()){cur=0;return -1;}
+        out=aps[cur++];return 1;
+    }
+    int nextBle(uint32_t& cur,uint32_t&,BleSight& out,uint32_t) override{
+        ++calls;
+        if(alwaysSkip)return 0;
+        if(cur>=bles.size()){cur=0;return -1;}
+        out=bles[cur++];return 1;
+    }
+    Pos fix() override{return pos;}
+    int nodes(NodeInfo* out,int max) override{
+        for(int i=0;i<max&&i<int(nodeList.size());++i)out[i]=nodeList[i];
+        return int(nodeList.size());
+    }
+    void counts(unsigned& w,unsigned& b,int& ch) override{w=unsigned(aps.size());b=unsigned(bles.size());ch=6;}
+    void plan(uint8_t* c,int& n) override{const uint8_t p[]={1,6,11,36};int k=n<4?n:4;memcpy(c,p,size_t(k));n=k;}
+    Info info() override{Info in{}; in.board="umbravox-ws35"; memcpy(in.id,"1A2B",5); in.fw="umbravox/test"; in.gps=true; in.pairOpen=false; in.band=2; return in;}
+    bool openEnroll() override{++enrolls;return true;}
+};
+
+struct Rec { std::vector<std::string> lines; int cap=-1; };   // cap<0: unlimited; 0: refuses
+static bool put(void* ctx,const char* line){
+    Rec* r=static_cast<Rec*>(ctx);
+    if(r->cap==0)return false;
+    if(r->cap>0)--r->cap;
+    r->lines.push_back(line);
+    return true;
+}
+static bool has(const std::string& s,const char* sub){return s.find(sub)!=std::string::npos;}
+static int count(const Rec& r,const char* sub){int n=0;for(auto& l:r.lines)if(has(l,sub))++n;return n;}
+static bool wellFormed(const Rec& r){
+    for(auto& l:r.lines)if(l.compare(0,8,"@SIGIL {")||l.size()<10||l.substr(l.size()-2)!="}\n")return false;
+    return true;
+}
+
+static bridgewire::Ap ap(uint8_t last,uint8_t ch,uint32_t at){
+    bridgewire::Ap a; const uint8_t m[6]={0xde,0xad,0xbe,0xef,0x01,last};
+    memcpy(a.mac,m,6); snprintf(a.ssid,sizeof a.ssid,"net%u",unsigned(last)); a.rssi=-61; a.channel=ch; a.at=at;
+    return a;
+}
+static BleSight ble(uint8_t last,uint32_t at){
+    BleSight b; const uint8_t m[6]={0xaa,0xbb,0xcc,0xdd,0xee,last};
+    memcpy(b.mac,m,6); snprintf(b.name,sizeof b.name,"tag%u",unsigned(last)); b.rssi=-70; b.at=at;
+    return b;
+}
+static NodeInfo node(const char* id){NodeInfo n; snprintf(n.id,sizeof n.id,"%.4s",id); n.rx=3; n.ageS=1; return n;}
+static FakeSource withData(uint32_t now){
+    FakeSource s;
+    s.aps={ap(1,6,now),ap(2,36,now),ap(3,11,now)};
+    s.bles={ble(1,now),ble(2,now)};
+    return s;
+}
+// Active, streaming session with the stat/gps tick already used up at `now`.
+static Session streaming(FakeSource& src,Rec& r,uint32_t now){
+    Session s;
+    assert(command(s,src,"info",now,put,&r));
+    assert(command(s,src,"stream on",now,put,&r));
+    pump(s,src,now,1,put,&r);          // the first stat
+    r.lines.clear();
+    return s;
+}
+
+static void usb_session_silent_until_sigil_command(){
+    uint32_t now=10000; FakeSource src=withData(now); src.pos.valid=true; src.pos.lat7=515000000;
+    Session s; Rec r;
+    for(int i=0;i<100;++i)pump(s,src,now+uint32_t(i)*100,8,put,&r);
+    assert(r.lines.empty());
+    assert(!command(s,src,"SDCAT 3",now,put,&r));
+    for(int i=0;i<10;++i)pump(s,src,now+20000,8,put,&r);
+    assert(r.lines.empty() && !s.active);
+    assert(command(s,src,"info",now,put,&r));
+    assert(s.active && r.lines.size()==1 && has(r.lines[0],"\"t\":\"info\""));
+    pump(s,src,now,8,put,&r);
+    assert(count(r,"\"t\":\"stat\"")==1);
+    assert(count(r,"\"t\":\"wifi\"")==0 && count(r,"\"t\":\"ble\"")==0);   // stream not on
+    assert(wellFormed(r));
+}
+
+static void command_return_owns_line(){
+    uint32_t now=5000; FakeSource src=withData(now); Session s; Rec r;
+    assert(!command(s,src,"help",now,put,&r));          // UNSUPPORTED while not active: the console's
+    assert(r.lines.empty() && !s.active);
+    assert(!command(s,src,"SDCAT 3",now,put,&r));       // NONE
+    assert(r.lines.empty() && !s.active);
+    assert(command(s,src,"info",now,put,&r));
+    r.lines.clear();
+    assert(command(s,src,"ota",now,put,&r));
+    assert(r.lines.size()==1 && has(r.lines[0],"\"t\":\"err\""));
+    r.lines.clear();
+    assert(!command(s,src,"SDCAT 3",now,put,&r));       // NONE stays the console's when active too
+    assert(r.lines.empty());
+}
+
+static void stream_gates_sightings(){
+    uint32_t now=10000; FakeSource src=withData(now); Rec r; Session s;
+    assert(command(s,src,"info",now,put,&r));
+    pump(s,src,now,1,put,&r); r.lines.clear();
+    for(int i=0;i<5;++i)pump(s,src,now,16,put,&r);
+    assert(count(r,"\"t\":\"wifi\"")==0 && count(r,"\"t\":\"ble\"")==0);
+    assert(command(s,src,"stream on",now,put,&r));
+    assert(r.lines.empty());                             // flag only
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"\"t\":\"wifi\"")>=1 && count(r,"\"t\":\"ble\"")>=1);
+    r.lines.clear();
+    assert(command(s,src,"stop",now,put,&r));
+    assert(r.lines.size()==1 && has(r.lines[0],"\"t\":\"drive\",\"run\":false") && !s.run);
+    r.lines.clear();
+    for(int i=0;i<5;++i)pump(s,src,now,16,put,&r);
+    assert(count(r,"\"t\":\"wifi\"")==0 && count(r,"\"t\":\"ble\"")==0);
+    assert(command(s,src,"scan",now,put,&r));
+    assert(r.lines.size()==1 && has(r.lines[0],"\"t\":\"drive\",\"run\":true") && s.run);
+    r.lines.clear();
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"\"t\":\"wifi\"")>=1 && count(r,"\"t\":\"ble\"")>=1);
+    // alternating: the first two sightings are one of each
+    assert(has(r.lines[0],"\"t\":\"wifi\"")!=has(r.lines[1],"\"t\":\"wifi\""));
+    assert(wellFormed(r));
+}
+
+static void stale_never_sent(){
+    uint32_t now=200000; FakeSource src; src.aps={ap(9,6,now-61000),ap(1,6,now)}; src.bles={ble(9,now-61000)};
+    Rec r; Session s=streaming(src,r,now);
+    for(int i=0;i<10;++i)pump(s,src,now,16,put,&r);
+    assert(count(r,"DE:AD:BE:EF:01:09")==0 && count(r,"AA:BB:CC:DD:EE:09")==0);
+    assert(count(r,"DE:AD:BE:EF:01:01")>=1);
+}
+
+static void positions_follow_fix(){
+    uint32_t now=10000; FakeSource src=withData(now);
+    src.pos.valid=true; src.pos.lat7=515000000; src.pos.lon7=-1000000; src.pos.fix=3;
+    Rec r; Session s=streaming(src,r,now);
+    pump(s,src,now,16,put,&r);
+    int n=0;
+    for(auto& l:r.lines)if(has(l,"\"t\":\"wifi\"")||has(l,"\"t\":\"ble\"")){++n;assert(has(l,"\"lat\""));}
+    assert(n>0);
+    r.lines.clear(); src.pos.valid=false;
+    pump(s,src,now,16,put,&r);
+    n=0;
+    for(auto& l:r.lines)if(has(l,"\"t\":\"wifi\"")||has(l,"\"t\":\"ble\"")){++n;assert(!has(l,"\"lat\""));}
+    assert(n>0);
+}
+
+static void band_filters_export_only(){
+    uint32_t now=10000; FakeSource src=withData(now); Rec r; Session s=streaming(src,r,now);
+    assert(command(s,src,"{\"cmd\":\"band\",\"v\":\"5g\"}",now,put,&r));
+    assert(r.lines.size()==1 && has(r.lines[0],"\"t\":\"info\"") && has(r.lines[0],"\"band\":\"5g\""));
+    r.lines.clear();
+    for(int i=0;i<5;++i)pump(s,src,now,16,put,&r);
+    int w=0;
+    for(auto& l:r.lines)if(has(l,"\"t\":\"wifi\"")){++w;assert(has(l,"\"ch\":36,"));}
+    assert(w>=1);
+    assert(count(r,"\"t\":\"ble\"")>=1);                 // BLE has no band
+    r.lines.clear();
+    assert(command(s,src,"band 2g4",now,put,&r));
+    r.lines.clear();
+    for(int i=0;i<5;++i)pump(s,src,now,16,put,&r);
+    assert(count(r,"\"ch\":36,")==0 && count(r,"\"ch\":6,")>=1 && count(r,"\"ch\":11,")>=1);
+}
+
+static void node_events_once_per_change(){
+    uint32_t now=10000; FakeSource src; Rec r; Session s=streaming(src,r,now);
+    src.nodeList={node("AAAA"),node("BBBB")};
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"\"ev\":\"node_join\"")==2 && count(r,"\"node\":\"AAAA\"")==1 && count(r,"\"node\":\"BBBB\"")==1);
+    r.lines.clear();
+    pump(s,src,now,16,put,&r);
+    assert(r.lines.empty());
+    src.nodeList={node("AAAA")};
+    pump(s,src,now,16,put,&r);
+    assert(r.lines.size()==1 && has(r.lines[0],"\"ev\":\"node_lost\"") && has(r.lines[0],"\"node\":\"BBBB\""));
+    r.lines.clear();
+    // 30 nodes: 24 fit in `known`, the rest are skipped, but cluster still counts all 30
+    src.nodeList.clear();
+    char id[8];
+    for(int i=0;i<30;++i){snprintf(id,sizeof id,"N%03d",i);src.nodeList.push_back(node(id));}
+    for(int i=0;i<10;++i)pump(s,src,now,8,put,&r);    // budget forces several calls
+    assert(count(r,"\"ev\":\"node_lost\"")==1);          // AAAA
+    assert(count(r,"\"ev\":\"node_join\"")==24);
+    assert(s.nKnown==24);
+    for(int i=0;i<24;++i){snprintf(id,sizeof id,"\"N%03d\"",i);assert(count(r,id)==1);}
+    r.lines.clear();
+    pump(s,src,now,16,put,&r);
+    assert(r.lines.empty());
+    assert(command(s,src,"cluster",now,put,&r));
+    assert(r.lines.size()==1 && has(r.lines[0],"\"nodes\":30,"));
+    r.lines.clear();
+    // churn: first 10 leave, so 10 lost; the 6 skipped earlier now fit
+    src.nodeList.erase(src.nodeList.begin(),src.nodeList.begin()+10);
+    for(int i=0;i<10;++i)pump(s,src,now,8,put,&r);
+    assert(count(r,"\"ev\":\"node_lost\"")==10 && count(r,"\"ev\":\"node_join\"")==6);
+    assert(s.nKnown==20);
+    for(int i=0;i<10;++i){snprintf(id,sizeof id,"\"N%03d\"",i);assert(count(r,id)==1);}
+    for(int i=24;i<30;++i){snprintf(id,sizeof id,"\"N%03d\"",i);assert(count(r,id)==1);}
+    assert(wellFormed(r));
+}
+
+static void cluster_accept_opens_enrollment(){
+    uint32_t now=10000; FakeSource src; src.nodeList={node("AAAA")}; Rec r; Session s;
+    assert(command(s,src,"cluster accept",now,put,&r));
+    assert(src.enrolls==1);
+    assert(r.lines.size()==1 && has(r.lines[0],"\"t\":\"cluster\"") && has(r.lines[0],"\"nodes\":1,"));
+}
+
+static void reset_drops_backlog_and_stream(){
+    uint32_t now=10000; FakeSource src=withData(now); Rec r; Session s=streaming(src,r,now);
+    r.cap=0;
+    pump(s,src,now,16,put,&r);
+    assert(s.pending[0]!=0);
+    r.cap=-1;
+    reset(s);
+    assert(s.pending[0]==0 && !s.stream && !s.active && s.run && s.band==2 && s.nKnown==0);
+    assert(command(s,src,"info",now,put,&r));
+    assert(r.lines.size()==1 && has(r.lines[0],"\"t\":\"info\""));
+}
+
+static void pending_resent_first(){
+    uint32_t now=10000; FakeSource src=withData(now); Rec r; Session s=streaming(src,r,now);
+    r.cap=0;
+    pump(s,src,now,16,put,&r);
+    std::string held=s.pending;
+    assert(!held.empty());
+    r.cap=-1;
+    pump(s,src,now,4,put,&r);
+    assert(!r.lines.empty() && r.lines[0]==held && s.pending[0]==0);
+}
+
+static void budget_respected(){
+    uint32_t now=10000; FakeSource src=withData(now); src.pos.valid=true;
+    for(uint8_t i=10;i<60;++i)src.aps.push_back(ap(i,6,now));
+    src.nodeList={node("AAAA"),node("BBBB"),node("CCCC"),node("DDDD")};
+    Session s; Rec r;
+    assert(command(s,src,"info",now,put,&r));
+    assert(command(s,src,"stream on",now,put,&r));
+    r.lines.clear();
+    for(int i=0;i<20;++i){size_t b=r.lines.size();pump(s,src,now+uint32_t(i)*6000,3,put,&r);assert(r.lines.size()-b<=3);}
+    pump(s,src,now,0,put,&r);
+    // a source that only ever skips does not hang the pump
+    FakeSource skip; skip.alwaysSkip=true; Session s2; Rec r2;
+    assert(command(s2,skip,"stream on",now,put,&r2));
+    pump(s2,skip,now,1000,put,&r2);
+    assert(skip.calls<=256);
+}
+
+static void unsupported_answers_cleanly(){
+    uint32_t now=10000; FakeSource src=withData(now); Rec r; Session s=streaming(src,r,now);
+    Session before=s;
+    assert(command(s,src,"ota",now,put,&r));
+    assert(r.lines.size()==1 && r.lines[0]=="@SIGIL {\"t\":\"err\",\"cmd\":\"ota\",\"why\":\"unsupported\"}\n");
+    assert(s.stream==before.stream && s.run==before.run && s.band==before.band && s.active);
+}
+
+static void other_records(){
+    uint32_t now=10000; FakeSource src; src.pos.valid=true; src.pos.fix=3; src.pos.sats=7; Rec r; Session s;
+    assert(command(s,src,"stat",now,put,&r));  assert(has(r.lines.back(),"\"t\":\"stat\""));
+    assert(command(s,src,"gps",now,put,&r));   assert(has(r.lines.back(),"\"t\":\"gps\",\"fix\":3,\"sats\":7"));
+    assert(command(s,src,"chans",now,put,&r)); assert(has(r.lines.back(),"\"chans\":[1,6,11,36]"));
+    assert(command(s,src,"chans 1,6",now,put,&r)); assert(has(r.lines.back(),"\"ok\":false"));
+    assert(command(s,src,"lora status",now,put,&r)); assert(has(r.lines.back(),"\"present\":false"));
+    assert(command(s,src,"stream off",now,put,&r)); assert(r.lines.size()==5 && !s.stream);
+    r.lines.clear();
+    // stat and gps every 5 s
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"\"t\":\"stat\"")==1 && count(r,"\"t\":\"gps\"")==1);
+    pump(s,src,now+4999,16,put,&r);
+    assert(count(r,"\"t\":\"stat\"")==1 && count(r,"\"t\":\"gps\"")==1);
+    pump(s,src,now+5000,16,put,&r);
+    assert(count(r,"\"t\":\"stat\"")==2 && count(r,"\"t\":\"gps\"")==2);
+    src.pos.valid=false;
+    pump(s,src,now+10000,16,put,&r);
+    assert(count(r,"\"t\":\"stat\"")==3 && count(r,"\"t\":\"gps\"")==2);
+    assert(wellFormed(r));
+}
+
+int main(){
+    usb_session_silent_until_sigil_command();
+    command_return_owns_line();
+    stream_gates_sightings();
+    stale_never_sent();
+    positions_follow_fix();
+    band_filters_export_only();
+    node_events_once_per_change();
+    cluster_accept_opens_enrollment();
+    reset_drops_backlog_and_stream();
+    pending_resent_first();
+    budget_respected();
+    unsupported_answers_cleanly();
+    other_records();
+    puts("test_rune_session: all ok");
+    return 0;
+}
