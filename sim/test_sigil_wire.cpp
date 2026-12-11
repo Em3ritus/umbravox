@@ -304,6 +304,90 @@ static void non_finite_numbers(){
     puts("non_finite_numbers ok");
 }
 
+// ---- commands in (parseCmd) ----
+// Vocabulary: sigil-sense 439d4b8 main/sigil_sense.c:916-950 (handle_line: exact words) and
+// main/sigil_proto.c:129-164 (sigil_parse_cmd: bare word or {"cmd":"..."}, scan flags, band v).
+// What Rune f23df4d sends: app/src/boards/link.web.ts:141 ('stream on'), :81/:143 ('lora'),
+// :87 ('gps'), :98/:390 ('cluster'), :422 ('scan'), :425 ('stop'), and views.tsx (JSON scan/band, chans).
+// `stat` and `cluster accept` are UMBRAVOX's own (spec: docs/superpowers/specs/2026-12-10-rune-sigil-link-design.md).
+static Cmd pc(const char* s){return parseCmd(s).cmd;}
+
+static void parse_each_command(){
+    assert(pc("stream on")==STREAM_ON); assert(pc("stream off")==STREAM_OFF);
+    assert(pc("stream on\r\n")==STREAM_ON); assert(pc("  stream   off  \n")==STREAM_OFF);
+    assert(pc("info")==INFO); assert(pc("id")==INFO); assert(pc("{\"cmd\":\"id\"}")==INFO);
+    assert(pc("stat")==STAT); assert(pc("gps")==GPS);
+    assert(pc("cluster")==CLUSTER); assert(pc("role")==CLUSTER); assert(pc("role core")==CLUSTER);
+    assert(pc("cluster accept")==CLUSTER_ACCEPT);
+    assert(pc("stop")==STOP); assert(pc("{\"cmd\":\"stop\"}")==STOP);
+    assert(pc("lora")==LORA); assert(pc("lora nodes")==LORA);      // link.web.ts sends lora + args too
+    assert(pc("chans")==CHANS_QUERY);
+    assert(pc("chans auto")==CHANS_SET); assert(pc("chans 1,6,11")==CHANS_SET);
+
+    Parsed p=parseCmd("scan"); assert(p.cmd==SCAN && p.wifi && p.ble);
+    p=parseCmd("{\"cmd\":\"scan\",\"wifi\":true,\"ble\":false}"); assert(p.cmd==SCAN && p.wifi && !p.ble);
+    p=parseCmd("{\"cmd\":\"scan\",\"wifi\":false,\"ble\":true}"); assert(p.cmd==SCAN && !p.wifi && p.ble);
+    p=parseCmd("{ \"cmd\" : \"scan\", \"wifi\" : false }\r\n"); assert(p.cmd==SCAN && !p.wifi && p.ble);
+
+    p=parseCmd("band"); assert(p.cmd==BAND && p.band==2);
+    p=parseCmd("{\"cmd\":\"band\",\"v\":\"2g4\"}"); assert(p.cmd==BAND && p.band==0);
+    p=parseCmd("{\"cmd\":\"band\",\"v\":\"5g\"}"); assert(p.cmd==BAND && p.band==1);
+    p=parseCmd("{\"cmd\":\"band\",\"v\":\"dual\"}"); assert(p.cmd==BAND && p.band==2);
+    p=parseCmd("band 5g"); assert(p.cmd==BAND && p.band==1);
+
+    const char* unsup[][2]={{"upload","upload"},{"upload x.csv","upload"},{"set ssid x","set"},{"logs","logs"},
+        {"log 3","log"},{"bonds","bonds"},{"unpair","unpair"},{"mode link","mode"},{"hop","hop"},
+        {"role node","role"},{"{\"cmd\":\"hop\",\"ms\":500}","hop"},{"node stop","node"},{"subghz logs","subghz"},
+        {"gps scan","gps"},{"stream","stream"},{"cluster x","cluster"},{"sd","sd"}};
+    for(auto& u:unsup){p=parseCmd(u[0]); assert(p.cmd==UNSUPPORTED); assert(!strcmp(p.word,u[1]));}
+    puts("parse_each_command ok");
+}
+
+// Nothing ever offers this board a firmware image: ota in any form is answered unsupported.
+static void ota_is_only_unsupported(){
+    Parsed p=parseCmd("ota"); assert(p.cmd==UNSUPPORTED && !strcmp(p.word,"ota"));
+    p=parseCmd("ota begin 123"); assert(p.cmd==UNSUPPORTED && !strcmp(p.word,"ota"));
+    p=parseCmd("{\"cmd\":\"ota\"}"); assert(p.cmd==UNSUPPORTED && !strcmp(p.word,"ota"));
+    puts("ota_is_only_unsupported ok");
+}
+
+// Our own console words are upper case and must reach the console untouched.
+static void uppercase_is_ours(){
+    assert(pc("SDCAT")==NONE); assert(pc("BRIDGE")==NONE); assert(pc("GPS")==NONE);
+    assert(pc("SDCAT /logs/a.csv\r\n")==NONE); assert(pc("  GPS")==NONE);
+    assert(pc("CMD:getnodesnapshot:")==NONE);
+    assert(pc("")==NONE); assert(pc("\r\n")==NONE); assert(pc("   ")==NONE); assert(pc(nullptr)==NONE);
+    puts("uppercase_is_ours ok");
+}
+
+static void junk_is_safe(){
+    char big[201]; memset(big,'a',200); big[200]=0;
+    Parsed p=parseCmd(big); assert(p.cmd==UNSUPPORTED && strlen(p.word)==15);
+    char bigj[260]; snprintf(bigj,sizeof bigj,"{\"cmd\":\"%s\"}",big);
+    p=parseCmd(bigj); assert(p.cmd==UNSUPPORTED && strlen(p.word)==15);
+    // No NUL within MAX_LINE bytes: reads stop at MAX_LINE (ASan flags any byte past the heap block).
+    char* raw=new char[MAX_LINE]; memset(raw,'z',MAX_LINE); {const char* h="{\"cmd\":\"scan\",\"wifi\":"; memcpy(raw,h,strlen(h));}
+    assert(pc(raw)==NONE||pc(raw)==UNSUPPORTED||pc(raw)==SCAN); memset(raw,'b',MAX_LINE);
+    p=parseCmd(raw); assert(p.cmd==UNSUPPORTED && strlen(p.word)==15); delete[] raw;
+    const char nul[]="stop\0garbage"; assert(pc(nul)==STOP);
+    const char nul2[]="{\"cmd\":\"sc\0an\"}"; Cmd c=pc(nul2); assert(c==NONE||c==UNSUPPORTED);
+    const char* bad[]={"{\"cmd\":","{\"cmd\":\"","{\"cmd\":\"scan","{\"cmd\"","{","{}","{\"cmd\":5}",
+        "{\"cmd\":\"\"}","\"cmd\":\"scan\"","\xff\xfe","\x01\x02"};
+    for(const char* b:bad){c=pc(b); assert(c==NONE||c==UNSUPPORTED);}
+    // A whole "cmd" with its value cut off: the command, with defaults (nothing read past the end).
+    p=parseCmd("{\"cmd\":\"band\",\"v\":"); assert(p.cmd==BAND && p.band==2);
+    p=parseCmd("{\"cmd\":\"band\",\"v\":\"5"); assert(p.cmd==BAND && p.band==2);
+    p=parseCmd("{\"cmd\":\"scan\",\"wifi\":"); assert(p.cmd==SCAN && p.wifi && p.ble);
+    p=parseCmd("{\"cmd\":\"scan\",\"wifi\":fals"); assert(p.cmd==SCAN && p.wifi);
+    // Every result's word is NUL-terminated within its 16 bytes, and replying with it is a valid line.
+    const char* all[]={big,bigj,"ota","\xff\xfe\xfd","a\"b\\c"};
+    for(const char* a:all){
+        p=parseCmd(a); assert(memchr(p.word,0,sizeof p.word));
+        if(p.cmd==UNSUPPORTED){char out[MAX_LINE]; size_t n=fmtUnsupported(out,sizeof out,p.word); assert(n && validLine(out,n));}
+    }
+    puts("junk_is_safe ok");
+}
+
 int main(){
     validator_rejects();
     constants();
@@ -316,6 +400,10 @@ int main(){
     cluster_list_truncates_but_counts_all();
     overflow_returns_zero();
     non_finite_numbers();
+    parse_each_command();
+    ota_is_only_unsupported();
+    uppercase_is_ours();
+    junk_is_safe();
     puts("test_sigil_wire: all ok");
     return 0;
 }

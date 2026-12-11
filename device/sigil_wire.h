@@ -249,4 +249,107 @@ inline size_t fmtUnsupported(char* out,size_t cap,const char* cmd){
     return l.end();
 }
 
+// ---- commands in ----
+// What Rune (or anything on the USB port) sends a Sigil core. Same vocabulary as sigil-sense 439d4b8
+// handle_line + sigil_parse_cmd: a bare lowercase line ("stream on", "chans 1,6,11") or a JSON object
+// {"cmd":"scan","wifi":true,"ble":false}. A line that is empty or starts with an upper-case letter is
+// NONE: it belongs to our own console (SDCAT, BRIDGE, GPS ...), which matches words case-sensitively.
+// The input is hostile: reads stop at the NUL or MAX_LINE bytes, no heap, `word` always NUL-terminated.
+enum Cmd:uint8_t { NONE, STREAM_ON, STREAM_OFF, INFO, STAT, GPS, CLUSTER, CLUSTER_ACCEPT, SCAN, STOP, BAND,
+                   CHANS_QUERY, CHANS_SET, LORA, UNSUPPORTED };
+// band: 0 2g4, 1 5g, 2 dual (left at 2 when the command names none or an unknown one).
+// word: the command's first word (truncated to 15 bytes), for the "unsupported" reply. For CHANS_SET the
+// channel list is not kept here: the handler reads it from the line after "chans ".
+struct Parsed { Cmd cmd=NONE; uint8_t band=2; bool wifi=true, ble=true; char word[16]{}; };
+
+namespace detail {
+struct Span { const char* p=nullptr; size_t n=0; };
+inline bool sp(char c){return c==' '||c=='\t'||c=='\r'||c=='\n';}
+inline bool eq(Span s,const char* w){size_t k=strlen(w);return s.n==k&&memcmp(s.p,w,k)==0;}
+// The first occurrence of `pat` in s[0..n), bounded.
+inline const char* find(const char* s,size_t n,const char* pat){
+    const size_t k=strlen(pat);
+    for(size_t i=0;i+k<=n;++i)if(memcmp(s+i,pat,k)==0)return s+i;
+    return nullptr;
+}
+// The value after "key": in s[0..n) (spaces skipped around the colon), or an empty span.
+inline Span keyVal(const char* s,size_t n,const char* qkey){
+    const char* e=s+n; const char* p=find(s,n,qkey);
+    if(!p)return {};
+    p+=strlen(qkey);
+    while(p<e&&sp(*p))++p;
+    if(p>=e||*p!=':')return {};
+    ++p;
+    while(p<e&&sp(*p))++p;
+    return {p,size_t(e-p)};
+}
+// A JSON string value "..." at v (no escapes needed for our words); empty span if unterminated.
+inline Span strVal(Span v){
+    if(!v.n||v.p[0]!='"')return {};
+    for(size_t i=1;i<v.n;++i)if(v.p[i]=='"')return {v.p+1,i-1};
+    return {};
+}
+inline bool startsWith(Span v,const char* w){size_t k=strlen(w);return v.n>=k&&memcmp(v.p,w,k)==0;}
+inline uint8_t bandOf(Span v,uint8_t dflt){
+    if(eq(v,"2g4"))return 0;
+    if(eq(v,"5g"))return 1;
+    if(eq(v,"dual"))return 2;
+    return dflt;
+}
+} // namespace detail
+
+inline Parsed parseCmd(const char* line){
+    using namespace detail;
+    Parsed r;
+    if(!line)return r;
+    size_t n=0; while(n<MAX_LINE&&line[n])++n;
+    const char* b=line; const char* e=line+n;
+    while(b<e&&sp(*b))++b;
+    while(e>b&&sp(e[-1]))--e;
+    if(b==e)return r;
+    const bool json=*b=='{';
+    Span text;                                        // the command words
+    if(json){
+        text=strVal(keyVal(b,size_t(e-b),"\"cmd\""));
+        if(!text.n)return r;                          // no usable "cmd": not a command
+    }else{
+        if(*b<'a'||*b>'z')return r;                   // upper case, digits, punctuation: the console's
+        text={b,size_t(e-b)};
+    }
+    // First word and the rest.
+    const char* te=text.p+text.n; const char* w=text.p;
+    while(w<te&&!sp(*w))++w;
+    Span w1{text.p,size_t(w-text.p)};
+    while(w<te&&sp(*w))++w;
+    Span rest{w,size_t(te-w)};
+    while(rest.n&&sp(rest.p[rest.n-1]))--rest.n;
+    const size_t wl=w1.n<sizeof r.word-1?w1.n:sizeof r.word-1;
+    memcpy(r.word,w1.p,wl); r.word[wl]=0;
+    const bool bare=rest.n==0;
+
+    if(eq(w1,"stream")){ if(eq(rest,"on"))r.cmd=STREAM_ON; else if(eq(rest,"off"))r.cmd=STREAM_OFF; }
+    else if((eq(w1,"info")&&bare)||eq(w1,"id"))r.cmd=INFO;
+    else if(eq(w1,"stat")&&bare)r.cmd=STAT;
+    else if(eq(w1,"gps")&&bare)r.cmd=GPS;
+    else if(eq(w1,"cluster")){ if(bare)r.cmd=CLUSTER; else if(eq(rest,"accept"))r.cmd=CLUSTER_ACCEPT; }
+    else if(eq(w1,"role")){ if(bare||eq(rest,"core"))r.cmd=CLUSTER; }   // a hub is always the core
+    else if(eq(w1,"stop"))r.cmd=STOP;
+    else if(eq(w1,"lora"))r.cmd=LORA;                 // any lora subcommand: answered "no LoRa here"
+    else if(eq(w1,"chans"))r.cmd=bare?CHANS_QUERY:CHANS_SET;
+    else if(eq(w1,"scan")){
+        r.cmd=SCAN;
+        if(json){
+            const size_t jn=size_t(e-b);
+            r.wifi=!startsWith(keyVal(b,jn,"\"wifi\""),"false");
+            r.ble=!startsWith(keyVal(b,jn,"\"ble\""),"false");
+        }
+    }
+    else if(eq(w1,"band")){
+        r.cmd=BAND;
+        r.band=json?bandOf(strVal(keyVal(b,size_t(e-b),"\"v\"")),2):bandOf(rest,2);
+    }
+    if(r.cmd==NONE)r.cmd=UNSUPPORTED;
+    return r;
+}
+
 } // namespace sigilwire
