@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Package one PlatformIO build as a release ZIP that tools/assemble-native-installer.py accepts.
 
-    package-firmware.py ENV BUILD_DIR OUT_DIR [--commit SHA] [--boot-app0 PATH]
+    package-firmware.py ENV BUILD_DIR OUT_DIR [--commit SHA] [--boot-app0 PATH] [--build-env NAME]
 
-ENV is one of the four installable boards. BUILD_DIR is `.pio/build/ENV` (bootloader.bin, partitions.bin,
-firmware.bin). The ZIP holds the four images the installer writes, manifest.json (board, commit, offsets,
+ENV is one of the four installable boards (the installer's board key). BUILD_DIR is `.pio/build/<env>`
+(bootloader.bin, partitions.bin, firmware.bin). --build-env names the PlatformIO env that built it when that is
+not ENV (UMBRAVOX 2.0 ships ws-c5-35-v2 under the key ws-c5-35-engine); the manifest records it as
+build_environment, and a manifest without that field was built by ENV itself.
+
+The ZIP holds the four images the installer writes, manifest.json (board, commit, offsets,
 hashes), SHA256SUMS.txt for every other file, and a source snapshot of the commit (git archive), so a
 release can always be traced to the code that built it. The file is named umbravox-ENV.zip: a stable
 name, so the copy the installer site hosts (.../umbravox/umbravox-xiao-c5-node.zip) never moves.
@@ -31,12 +35,14 @@ IMAGES = [('bootloader.bin', 0x2000, 0x6000), ('partitions.bin', 0x8000, 0x1000)
 DEFAULT_BOOT_APP0 = Path.home() / '.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin'
 
 
-def package(env, build_dir, boot_app0, out_dir, commit, source=None):
+def package(env, build_dir, boot_app0, out_dir, commit, source=None, build_env=None):
     """Write OUT_DIR/umbravox-ENV.zip and return its path. `source` is the source snapshot's bytes (None: none)."""
     if env not in BOARDS:
         raise ValueError('not a releasable board: %s (one of %s)' % (env, ', '.join(BOARDS)))
     if not re.fullmatch(r'[0-9a-f]{40}', commit or ''):
         raise ValueError('the commit must be a full 40-character hex SHA, not %r' % commit)
+    if build_env is not None and not re.fullmatch(r'[a-z0-9][a-z0-9-]*', build_env):
+        raise ValueError('not a PlatformIO env name: %r' % build_env)
     node, capacity, app_slot = BOARDS[env]
     build_dir = Path(build_dir)
     blobs = {}
@@ -52,6 +58,8 @@ def package(env, build_dir, boot_app0, out_dir, commit, source=None):
     files = [dict(path=name, offset=offset if node else hex(offset), sha256=hashlib.sha256(blobs[name]).hexdigest())
              for name, offset, _ in IMAGES]
     manifest = dict(environment=env, commit=commit, files=files)
+    if build_env and build_env != env:
+        manifest['build_environment'] = build_env
     if node:
         manifest.update(chip='ESP32-C5', flash_size=capacity)
     else:
@@ -75,11 +83,12 @@ def main(argv):
     ap.add_argument('env'); ap.add_argument('build_dir'); ap.add_argument('out_dir')
     ap.add_argument('--commit', help='full SHA of the source commit (default: git rev-parse HEAD)')
     ap.add_argument('--boot-app0', default=str(DEFAULT_BOOT_APP0))
+    ap.add_argument('--build-env', help='the PlatformIO env that built BUILD_DIR, when it is not ENV')
     a = ap.parse_args(argv)
     commit = a.commit or subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     source = subprocess.check_output(['git', 'archive', '--format=tar.gz', '--prefix=umbravox-%s/' % commit[:7], commit])
     Path(a.out_dir).mkdir(parents=True, exist_ok=True)
-    out = package(a.env, a.build_dir, a.boot_app0, a.out_dir, commit, source)
+    out = package(a.env, a.build_dir, a.boot_app0, a.out_dir, commit, source, a.build_env)
     print('%s  %d bytes  commit %s' % (out, out.stat().st_size, commit[:7]))
     return 0
 

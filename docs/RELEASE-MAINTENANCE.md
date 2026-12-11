@@ -16,9 +16,14 @@ nothing, so do one first, then run it again with the box unticked. It runs the h
 from those ZIPs with `tools/assemble-native-installer.py` (which re-verifies every checksum and size limit), creates the
 GitHub release holding the four ZIPs (named `umbravox-<board>.zip`), then deploys the site, which hosts the same ZIPs
 under those names. Link to the site copy, not to `releases/latest/download/...`: GitHub's "latest" skips pre-releases. A successful run is not hardware acceptance. By hand, the same steps work locally:
-`pio run -e <board>`, `package-firmware.py`, then `assemble-native-installer.py OUTPUT NM_ZIP WS35_ZIP WS28_ZIP XIAO_ZIP`
+`pio run -e <env>`, `package-firmware.py <board> .pio/build/<env> OUT --build-env <env>`, then `assemble-native-installer.py OUTPUT NM_ZIP WS35_ZIP WS28_ZIP XIAO_ZIP`
 into a fresh empty directory, then `tools/build-designer-wasm.sh && tools/assemble-designer.sh OUTPUT`, and check
 `SITE-SHA256SUMS.txt` (the workflow regenerates it after the designer is added, with `find`/`sha256sum`).
+
+From 2.0 the Waveshare 3.5" key `ws-c5-35-engine` ships the 2.0 build, PlatformIO env
+`ws-c5-35-v2`: the key, the ZIP name and the site URL stay the same, and the ZIP's `manifest.json` records
+`"build_environment": "ws-c5-35-v2"` (a manifest without that field was built by the env its key names). The matrix in
+`release.yml` pairs each key with its env; `tools/test_package_firmware.py` pins it.
 
 ## Flashing tool versions
 
