@@ -241,6 +241,36 @@ static void pending_resent_first(){
     assert(!r.lines.empty() && r.lines[0]==held && s.pending[0]==0);
 }
 
+static void reply_survives_congestion(){
+    uint32_t now=10000; FakeSource src=withData(now); Rec r; Session s=streaming(src,r,now);
+    r.cap=0;
+    pump(s,src,now,16,put,&r);                           // a sighting is now held
+    assert(s.pending[0]!=0);
+    assert(command(s,src,"stop",now,put,&r));            // refused too
+    assert(r.lines.empty());
+    r.cap=-1;
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"\"t\":\"drive\",\"run\":false")==1);
+    assert(has(r.lines[0],"\"t\":\"drive\""));       // replies go first
+    assert(s.pending[0]==0 && s.reply[0]==0);
+}
+
+static void reply_does_not_evict_node_event(){
+    uint32_t now=10000; FakeSource src; Rec r; Session s=streaming(src,r,now);
+    src.nodeList={node("AAAA")};
+    r.cap=0;
+    pump(s,src,now,16,put,&r);
+    assert(strstr(s.pending,"node_join"));
+    assert(command(s,src,"info",now,put,&r));
+    assert(r.lines.empty());
+    r.cap=-1;
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"\"t\":\"info\"")==1 && count(r,"\"ev\":\"node_join\"")==1);
+    r.lines.clear();
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"node_join")==0);                     // not sent twice
+}
+
 static void budget_respected(){
     uint32_t now=10000; FakeSource src=withData(now); src.pos.valid=true;
     for(uint8_t i=10;i<60;++i)src.aps.push_back(ap(i,6,now));
@@ -299,6 +329,8 @@ int main(){
     cluster_accept_opens_enrollment();
     reset_drops_backlog_and_stream();
     pending_resent_first();
+    reply_survives_congestion();
+    reply_does_not_evict_node_event();
     budget_respected();
     unsupported_answers_cleanly();
     other_records();

@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include <initializer_list>
 #include "sigil_wire.h"
 #include "ble_bridge_protocol.h"
 
@@ -38,22 +39,33 @@ struct Session {
     bool active=false, stream=false, run=true; uint8_t band=2;
     uint32_t apCur=0, apGen=0, bleCur=0, bleGen=0, statAt=0, gpsAt=0;
     char known[MAX_KNOWN][5]{}; int nKnown=0;
-    char pending[sigilwire::MAX_LINE]{};   // one line the transport refused; sent first next pump
+    char pending[sigilwire::MAX_LINE]{};   // one pump line the transport refused; resent next pump
+    char reply[sigilwire::MAX_LINE]{};     // one command reply the transport refused; sent before anything else
     bool bleTurn=false;                     // sightings alternate Wi-Fi / BLE
 };
 
 namespace detail {
-// Sends `line`; if the transport refuses, keeps it in `pending` (when that slot is free).
-// Returns true if it went out.
+// Tries a held line; true if the slot is now empty.
+inline bool flush(char* slot,Put put,void* ctx){
+    if(!slot[0])return true;
+    if(!put(ctx,slot))return false;
+    slot[0]=0;
+    return true;
+}
+// A pump line: only called with both slots empty (pump flushes them first). If refused, held in `pending`.
 inline bool emit(Session& s,const char* line,size_t n,Put put,void* ctx){
     if(!n)return false;
-    if(s.pending[0]){
-        if(!put(ctx,s.pending))return false;   // still full: this line is dropped, the older one kept
-        s.pending[0]=0;
-    }
     if(put(ctx,line))return true;
     memcpy(s.pending,line,n+1);
     return false;
+}
+// A command reply. Replies do not recur (drive after stop, info after band), so they have their own slot,
+// sent before `pending`, and never evict a held node event. If an older reply is still held, the newer one
+// replaces it: replies describe the current state, so the latest is the one Rune needs.
+inline void emitReply(Session& s,const char* line,size_t n,Put put,void* ctx){
+    if(!n)return;
+    if(flush(s.reply,put,ctx)&&put(ctx,line))return;
+    memcpy(s.reply,line,n+1);
 }
 // Ids are up to 4 chars; a source that fills all 5 bytes is still compared on the 4 we keep.
 inline bool idEq(const char* a,const char* b){return strncmp(a,b,4)==0;}
@@ -91,7 +103,7 @@ inline size_t stat(char* out,const Session& s,Source& src,uint32_t now){
 inline void reset(Session& s){s=Session{};}
 
 // One line from the link. True: the session handled it (a known Sigil command, or an unknown one once
-// active). False: not ours; the caller's console keeps it. Replies that do not fit are held in `pending`.
+// active). False: not ours; the caller's console keeps it. A reply that does not fit is held in `reply`.
 inline bool command(Session& s,Source& src,const char* line,uint32_t now,Put put,void* ctx){
     using namespace sigilwire;
     const Parsed p=parseCmd(line);
@@ -120,18 +132,18 @@ inline bool command(Session& s,Source& src,const char* line,uint32_t now,Put put
     case LORA: n=fmtLoraAbsent(out,sizeof out); break;
     default: n=fmtUnsupported(out,sizeof out,p.word); break;
     }
-    detail::emit(s,out,n,put,ctx);
+    detail::emitReply(s,out,n,put,ctx);
     return true;
 }
 
-// At most `budget` lines. Order: the held line, node join/lost events, stat (5 s), gps (5 s, with a
+// At most `budget` lines. Order: a held reply, the held pump line, node join/lost events, stat (5 s), gps (5 s, with a
 // fix), then, while streaming and running, alternating fresh Wi-Fi (band-filtered) and BLE sightings.
 inline void pump(Session& s,Source& src,uint32_t now,unsigned budget,Put put,void* ctx){
     using namespace sigilwire;
     if(!s.active||!budget)return;
-    if(s.pending[0]){
-        if(!put(ctx,s.pending))return;
-        s.pending[0]=0;
+    for(char* slot:{s.reply,s.pending}){
+        if(!slot[0])continue;
+        if(!detail::flush(slot,put,ctx))return;
         if(!--budget)return;
     }
     char out[MAX_LINE];
