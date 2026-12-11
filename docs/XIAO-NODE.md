@@ -47,6 +47,33 @@ node is present and its reports/diagnostics refresh. Set scanning mode and dwell
 from the handheld's Nodes settings. GPS is unnecessary for this connection test;
 location-tagged local recordings require a GPS fix at the handheld.
 
+## Joining a Sigil core instead
+
+The node can also be a member of a Sigil cluster: a board running sigil-sense set up as its
+cluster's core. Open the node's USB serial port at 115200 and type:
+
+- `mesh` shows which mesh the node joins (`umbravox` unless you changed it);
+- `mesh sigil` makes it look for a Sigil core;
+- `mesh umbravox` puts it back on the UMBRAVOX mesh.
+
+Changing the mode saves it and reboots the node; it keeps the choice from then on. Anything else
+typed prints `usage: mesh [sigil|umbravox]` and changes nothing.
+
+Before it can join, set the Sigil board's role to CORE on that board (its menu or its `role`
+command); a Sigil board's role is OFF until you do. The node then finds the core on channel 6, 1
+or 11, takes the channels the core gives it, and every two seconds visits the core's channel to
+hand over what it heard. Its console prints `sigil: paired with core XXXX` and a status line every
+five seconds. The Sigil core lists the node by the last four hex digits of its MAC.
+
+What to expect in this mode:
+
+- Wi-Fi only: the node captures beacons and probe responses. Positions come from the core's GPS.
+- It pairs with the first Sigil core that answers and then ignores other cores. A Sigil cluster is
+  open: any Sigil core in range can take the node, and nothing on the link is encrypted.
+- It stays passive. The only frames it sends are the cluster's own ESP-NOW messages; it sends no
+  probe requests in this mode.
+- If the core goes quiet for twelve seconds, the node goes back to looking for one.
+
 ## Source and integrity
 
 Built with PlatformIO environment xiao-c5-node at the commit recorded in manifest.json, using the platform
