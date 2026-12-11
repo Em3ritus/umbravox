@@ -107,7 +107,7 @@ inline void pageText(const MeshScene& sc, PageText& t) {
             snprintf(lines[0],96,"LOCAL %s %uMS",d.active?"ACTIVE":"PASSIVE",d.dwellMs);
             snprintf(lines[1],96,"SCANS %lu DONE %lu",(unsigned long)d.started,(unsigned long)d.completed);
             snprintf(lines[2],96,"SCANFAIL %lu OMIT %lu",(unsigned long)d.failed,(unsigned long)d.omitted);
-            snprintf(lines[3],96,"BRIDGE %s %s Q%u",d.bridgeMode==1?"WDGO":d.bridgeMode==2?"BISCUIT":"OFF",d.streaming?"STREAM":d.connected?"LINK":"",d.bridgeQueued);
+            snprintf(lines[3],96,"BRIDGE %s %s Q%u",d.bridgeMode==1?"WDGO":d.bridgeMode==2?"BISCUIT":d.bridgeMode==3?"RUNE":"OFF",d.streaming?"STREAM":d.connected?"LINK":"",d.bridgeQueued);
             snprintf(lines[4],96,"RXDROP %lu TXRETRY %lu",(unsigned long)d.rxDrops,(unsigned long)d.txRetries);
         }else snprintf(lines[0],96,"LOCAL DIAGNOSTICS UNAVAILABLE");
     }else{

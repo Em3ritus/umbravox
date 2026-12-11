@@ -83,7 +83,7 @@ inline void value(const Data& d,int id,char* b,int n){const auto& s=d.settings;
  case 4:snprintf(b,n,"%s",s.autoLog?"ON":"OFF");break;case 5:snprintf(b,n,"%s",d.pcap);break;
  case 6:snprintf(b,n,"%s",(s.alertMin==0?"LOW":s.alertMin==1?"MEDIUM":s.alertMin==2?"HIGH":"OFF"));break;case 7:snprintf(b,n,"%s",s.sound==0?"OFF":s.sound==1?"QUIET":s.sound==2?"NORMAL":"LOUD");break;
  case 8:snprintf(b,n,"%s",s.bleBridge?"ON":"OFF");break;
- case 9:snprintf(b,n,"%s",s.bridgeApp==2?"BISCUIT":"WARDRIVEGO");break;
+ case 9:snprintf(b,n,"%s",s.bridgeApp==3?"RUNE":s.bridgeApp==2?"BISCUIT":"WARDRIVEGO");break;
  case 10:if(s.bleBridge&&d.pin>=0)snprintf(b,n,"PIN %06ld",(long)(d.pin>999999?999999:d.pin));else snprintf(b,n,"%s",!s.bleBridge?"OFF":d.streaming?"STREAMING":d.connected?"CONNECTED":"NO PHONE");break;
  case 11:if(d.forgetArmed)snprintf(b,n,"TAP AGAIN");else if(d.phones<0)snprintf(b,n,"UNKNOWN");else if(d.phones==0)snprintf(b,n,"NONE");else if(d.phones==1)snprintf(b,n,"1 PHONE");else snprintf(b,n,"%d PHONES",d.phones>99?99:d.phones);break;
  case 12:snprintf(b,n,"%s",s.meshProfile?"DISCOVERY":"TRACKING");break;

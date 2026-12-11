@@ -187,6 +187,11 @@ int main(){
         }
         assert(received==line);
     }
+    {bool wd=true,bs=true;int calls=0;
+     assert(selectServices(RUNE,[&](bool biscuit,bool visible){++calls;(biscuit?bs:wd)=visible;return true;}));
+     assert(!wd&&!bs&&calls==2);
+     assert(!identity(RUNE).wdVisible&&!identity(RUNE).biscuitVisible&&!strcmp(identity(RUNE).model,"UMBRAVOX"));
+     assert(RUNE==3);}
     Outbox q;for(unsigned i=0;i<q.CAP;++i)assert(q.put("line\n"));
     assert(!q.put("overflow") && q.dropped==1);q.front()->offset=2;
     discardUnsent(q);assert(q.count==1 && q.front()->offset==2);
@@ -198,6 +203,9 @@ int main(){
     ui::applyKnobStep(settings,8,1);assert(settings.bleBridge==OFF);
     ui::applyKnobStep(settings,9,1);assert(settings.bridgeApp==BISCUIT && !settings.bleBridge);
     ui::applyKnobStep(settings,8,1);assert(settings.bleBridge==BISCUIT);
+    ui::applyKnobStep(settings,9,1);assert(settings.bridgeApp==RUNE && settings.bleBridge==RUNE);
+    ui::applyKnobStep(settings,9,1);assert(settings.bridgeApp==WARDRIVEGO && settings.bleBridge==WARDRIVEGO);
+    ui::applyKnobStep(settings,9,1);ui::applyKnobStep(settings,8,1);assert(settings.bridgeApp==BISCUIT && !settings.bleBridge);
     settings.bleBridge=255;ui::clampSettings(settings);assert(!settings.bleBridge);
     for(int h:{240,320}){
         const int w=h==240?320:480;

@@ -35,7 +35,7 @@ constexpr const char* BIS_SERVICE="4fafc201-1fb5-459e-8fcc-c5c9c331914b";
 constexpr const char* BIS_CMD="beb5483e-36e1-4688-b7f5-ea07361b26a8";
 constexpr const char* BIS_RSP="beb5483e-36e1-4688-b7f5-ea07361b26a9";
 constexpr const char* BIS_STA="beb5483e-36e1-4688-b7f5-ea07361b26aa";
-enum Mode:uint8_t { OFF, WARDRIVEGO, BISCUIT };
+enum Mode:uint8_t { OFF, WARDRIVEGO, BISCUIT, RUNE };
 // esp_read_mac supplies canonical byte order, unlike NimBLE's native address.
 inline void formatDeviceName(char* out,size_t cap,const uint8_t mac[6]){
     snprintf(out,cap,"Umbravox-%02X%02X%02X",mac[3],mac[4],mac[5]);
@@ -50,7 +50,7 @@ inline Identity identity(Mode mode){
     constexpr const char* boardName="Umbravox WS C5 35";
 #endif
     // Keep Biscuit's compatibility model only in Biscuit mode.
-    return {mode==WARDRIVEGO,mode==BISCUIT,mode==BISCUIT?"Biscuit DIY":boardName};
+    return {mode==WARDRIVEGO,mode==BISCUIT,mode==BISCUIT?"Biscuit DIY":mode==RUNE?"UMBRAVOX":boardName};
 }
 // Hide both services before exposing the selected protocol. Fail closed.
 template<class SetVisibility> bool selectServices(Mode mode,SetVisibility set){

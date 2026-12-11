@@ -110,6 +110,13 @@ int main() {
             Settings j; applyKnobStep(j, 15, -1); check("knob 15 steps down to 0", j.alertRepeat == 0);
             Settings a2, b2; b2.alertRepeat = 2; check("settingsEqual sees ALERT REPEAT", !settingsEqual(a2, b2)); }
 
+        { Settings c; c.bridgeApp = 3; clampSettings(c); check("bridgeApp 3 survives clamp", c.bridgeApp == 3);
+          c.bridgeApp = 4; clampSettings(c); check("bridgeApp 4 clamps to 1", c.bridgeApp == 1);
+          c.bleBridge = 3; clampSettings(c); check("bleBridge 3 survives clamp", c.bleBridge == 3);
+          Settings a3, b3; a3.bridgeApp = 2; b3.bridgeApp = 3; check("settingsEqual sees bridgeApp 2->3", !settingsEqual(a3, b3));
+          Settings k3; k3.bridgeApp = 2; applyKnobStep(k3, 9, 1); check("knob 9 steps 2->3", k3.bridgeApp == 3);
+          applyKnobStep(k3, 9, 1); check("knob 9 wraps 3->1", k3.bridgeApp == 1); }
+
         int missed = 0;
         for (int th = 0; th < pal::themeCount(); th++) {
             Settings base;
