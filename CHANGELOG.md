@@ -2,7 +2,11 @@
 
 Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier history is in git and the release notes.
 
-## Unreleased
+## v2.0.0 (2026-12-11)
+
+UMBRAVOX 2.0: on the Waveshare 3.5" board a theme now rebuilds the whole interface as data. The installer's
+Waveshare 3.5" image is the 2.0 build (`ws-c5-35-v2`). The CYD, the Waveshare 2.8" and the XIAO node are rebuilt from
+this release with no 2.0 features. The format is in `docs/v2/format.md`.
 
 ### Added
 - **RUNE bridge mode (handheld).** ATTUNE > BRIDGE now cycles WARDRIVEGO, BISCUIT, RUNE. Rune can scan, read counts and
@@ -10,14 +14,6 @@ Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier hist
   refused. See `docs/RUNE.md`.
 - **Screenless core firmware** (`xiao-c5-core`, `c5-devkit-core`), controlled by Rune. BOOT short press opens BLE pairing
   and node enrollment; a 5 s hold forgets all bonded hosts. Checked on a XIAO: boot, USB `info`/`cluster`/`lora`, pairing window, bonding and refusal outside the window. The BOOT button, LED, node enrollment, dev-kit build and Rune app are not yet verified.
-
-## v2.0.0 (unreleased)
-
-UMBRAVOX 2.0: on the Waveshare 3.5" board a theme now rebuilds the whole interface as data. The installer's
-Waveshare 3.5" image is the 2.0 build (`ws-c5-35-v2`). The CYD, the Waveshare 2.8" and the XIAO node are rebuilt from
-this release with no 2.0 features. The format is in `docs/v2/format.md`.
-
-### Added
 - **A node can join a Sigil core.** On a node's USB console, `mesh sigil` makes it a member of a sigil-sense core's
   cluster and `mesh umbravox` brings it back; the choice is saved. In Sigil mode the node speaks Sigil's cluster
   protocol, sends its Wi-Fi captures to the core and stays passive. See `docs/XIAO-NODE.md`.
