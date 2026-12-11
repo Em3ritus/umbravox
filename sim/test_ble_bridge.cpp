@@ -269,5 +269,13 @@ int main(){
      assert(!bridgeauth::mayPairNew(true,open,1000+bridgeauth::PAIR_WINDOW_MS));   // expired
      assert(bridgeauth::mayPairNew(false,closed,1000));
      assert(bridgeauth::mayPairNew(false,open,1000));}
+    // An expired window must stay closed: the signed compare would read open again
+    // 2^31 ms later, so expiry latches (on a query, or on the loop's tick()).
+    {bridgeauth::PairWindow w;w.openFor(1000,bridgeauth::PAIR_WINDOW_MS);const uint32_t until=1000+bridgeauth::PAIR_WINDOW_MS;
+     assert(!w.isOpen(until+1));                                             // queried once after expiry
+     assert(!w.isOpen(until+0x80000001u)&&!bridgeauth::mayPairNew(true,w,until+0x80000001u));
+     bridgeauth::PairWindow k;k.openFor(1000,bridgeauth::PAIR_WINDOW_MS);
+     k.tick(until-1);assert(k.open);k.tick(until);assert(!k.open);           // tick() alone latches it
+     assert(!k.isOpen(until+0x80000001u)&&!bridgeauth::mayPairNew(true,k,until+0x80000001u));}
     puts("bridge protocol, bounds, fragmentation, packet retry, queues and UI: PASS");
 }

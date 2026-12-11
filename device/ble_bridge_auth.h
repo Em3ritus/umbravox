@@ -84,18 +84,24 @@ private:
 constexpr uint32_t PAIR_WINDOW_MS = 120000;
 constexpr unsigned MAX_BONDS = 4;            // bonds kept on the screenless core
 constexpr uint32_t FORGET_HOLD_MS = 5000;    // BOOT held this long forgets every bond
+static_assert(PAIR_WINDOW_MS < 0x80000000u, "the signed compare needs the window under 2^31 ms");
+// Expiry latches: once `until` passes, `open` is cleared, so the window cannot read
+// open again when the signed difference aliases 2^31 ms (~24.8 days) later. The owner
+// must call tick() at least once per ~24 days (in practice every loop pass); any
+// isOpen() or mayPairNew() call latches it too.
 struct PairWindow {
     uint32_t until = 0;
     bool open = false;
     // `ms` must stay below 2^31 for the signed compare.
     void openFor(uint32_t now, uint32_t ms) { until = now + ms; open = true; }
-    // Signed difference: open from `now` up to, not including, `until`, across the wrap.
-    bool isOpen(uint32_t now) const { return open && (int32_t)(until - now) > 0; }
+    void tick(uint32_t now) { if (open && (int32_t)(until - now) <= 0) open = false; }
+    // Open from `now` up to, not including, `until`, across the 32-bit wrap.
+    bool isOpen(uint32_t now) { tick(now); return open; }
     void close() { open = false; }
 };
 // May a phone with no bond start pairing now? Always on the handheld (the passkey is
 // the gate); on the headless core only while the window is open.
-inline bool mayPairNew(bool headless, const PairWindow& w, uint32_t now) {
+inline bool mayPairNew(bool headless, PairWindow& w, uint32_t now) {
     return !headless || w.isOpen(now);
 }
 }

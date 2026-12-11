@@ -475,7 +475,7 @@ test_project: ../ui/oui_data.inc test_project.cpp ../ui/project.h $(ENGINE_HDR) 
 test_sight_order: test_sight_order.cpp ../device/sight_order.h
 	$(CXX) $(CXXFLAGS) -o $@ test_sight_order.cpp
 
-test_ble_bridge: test_ble_bridge.cpp ../device/ble_bridge_protocol.h ../device/ble_bridge_init.h $(HDR) $(SRC_NOMAIN)
+test_ble_bridge: test_ble_bridge.cpp ../device/ble_bridge_protocol.h ../device/ble_bridge_init.h ../device/ble_bridge_auth.h $(HDR) $(SRC_NOMAIN)
 	$(CXX) $(CXXFLAGS) -o $@ test_ble_bridge.cpp $(SRC_NOMAIN) -lm
 
 # The @SIGIL lines Rune reads (device/sigil_wire.h). Header-only; sanitizers on.
