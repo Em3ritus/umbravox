@@ -24,3 +24,17 @@ test('one installer stamp: the page text, the script tag and the module imports 
   assert.equal(tags.length, 3, 'app.mjs in the page, flash.mjs and c5-loader.mjs in app.mjs');
   for (const t of tags) assert.equal(t, shown[1]);
 });
+
+test('a "Make it yours" section points at both theme builders, the help page and the gallery', () => {
+  const sec = (/<section><h2>Make it yours<\/h2>[\s\S]*?<\/section>/.exec(html) || [''])[0];
+  assert.ok(sec, 'section with an h2 "Make it yours"');
+  const v2 = (/<a[^>]*href="designer\/v2\/"[^>]*>[\s\S]*?<\/a>/.exec(sec) || [''])[0];
+  assert.match(v2, /2\.0 editor/);
+  assert.match(v2, /Waveshare 3\.5″|Waveshare 3\.5"/);
+  assert.match(sec, /href="designer\/v2\/help\.html"/);
+  const classic = (/<a[^>]*href="designer\/"[^>]*>[\s\S]*?<\/a>/.exec(sec) || [''])[0];
+  assert.match(classic, /CYD/);
+  assert.ok(sec.includes('href="https://em3ritus.github.io/umbravox-community-themes/"'), 'gallery');
+  assert.ok(html.indexOf('<h2>Make it yours</h2>') < html.indexOf('<h2>Add a XIAO scanning node</h2>'), 'before the XIAO section');
+  assert.match(html, /<a href="designer\/">Theme builder<\/a>/);
+});
