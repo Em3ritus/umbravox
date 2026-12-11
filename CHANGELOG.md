@@ -9,7 +9,7 @@ Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier hist
   list sightings over BLE (advertised as `UMBRAVOX-XXXX`) or over USB with no pairing. No OTA; channel lists from Rune are
   refused. See `docs/RUNE.md`.
 - **Screenless core firmware** (`xiao-c5-core`, `c5-devkit-core`), controlled by Rune. BOOT short press opens BLE pairing
-  and node enrollment; a 5 s hold forgets all bonded hosts. Not yet tested on hardware.
+  and node enrollment; a 5 s hold forgets all bonded hosts. Checked on a XIAO: boot, USB `info`/`cluster`/`lora`, pairing window, bonding and refusal outside the window. The BOOT button, LED, node enrollment, dev-kit build and Rune app are not yet verified.
 
 ## v2.0.0 (unreleased)
 

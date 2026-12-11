@@ -13,25 +13,36 @@ Rune finds the device by its BLE name, `UMBRAVOX-XXXX` (the last two bytes of th
 3. Pairing is the same passkey as the other bridge apps. The code is shown on the screen (ATTUNE > BRIDGE > LINK STATUS).
    Type it into the phone when it asks.
 
-Over USB, Rune can talk to the handheld with no pairing. Plug it in and open the serial port from Rune. The existing
-uppercase console commands still work and are unchanged.
+Over USB, Rune can talk to the handheld with no pairing (`info` on its USB gets an `@SIGIL info` reply). Plug it in and open the serial port from Rune. The existing
+uppercase console commands still work and are unchanged. On the Waveshare 3.5" build (`ws-c5-35-v2`) the console commands, boot and frame timing were checked on hardware and did not regress.
 
 ## Screenless core (XIAO ESP32-C5, or the C5 dev kit)
 
-**Not yet tested on hardware.** The firmware builds and the pure logic has host tests. Nothing below has been run on a board.
+Checked on a XIAO ESP32-C5 (`xiao-c5-core`):
+- It boots with 8 MB PSRAM and advertises `UMBRAVOX-XXXX`.
+- Over USB, with no pairing, it answers `info`, `cluster` and `lora` (board `umbravox-core-xiao`, `screen:false`, `sd:false`).
+- The `PAIR` console command opens the 2 minute window, and a pairing inside it bonds.
+- A bonded host reconnects later, with the window closed, and gets the stream.
+- A new host outside the window is refused.
+- A bonded host that lost its keys is refused outside the window, and the core keeps the old bond. The host must forget
+  the core on its side, then pair again inside a window.
+
+Not yet verified: the physical BOOT button (GPIO28), the LED polarity, node enrollment on the core, the dev-kit build
+(`c5-devkit-core`), and the Rune app end to end.
 
 Firmware envs: `xiao-c5-core` and `c5-devkit-core`. There is no screen. Rune is the only interface.
 
 - **BOOT, short press:** opens the BLE pairing window (2 minutes) and node enrollment together.
 - **BOOT, hold 5 seconds:** forgets every bonded host.
 - A host that is not already bonded gets no service outside the pairing window. A bonded host can reconnect at any time.
-- It keeps up to 3 bonded hosts. A fourth is refused until you forget the others. (The code allows 4, the BLE
-  framework allows 3, so the limit is 3.)
+- It keeps up to 3 hosts (the code allows 4; the BLE stack's default bond table holds 3). A fourth is refused until you
+  forget the others.
+- Pairing is Just Works: there is no code to type. A Linux host needs a pairing agent, for example
+  `bluetoothctl --agent NoInputNoOutput`. Phones have one built in.
 - LED: slow blink when idle, fast blink while a window is open, solid while a host is connected.
 - Console commands over USB serial: `STATUS`, `PAIR` (same as a BOOT press), `ENROLL`, `FORGET`, `REBOOT`.
   If BOOT does nothing, use `PAIR`.
 
-The BOOT pin (GPIO28) and the LED polarity on the XIAO are not yet confirmed on hardware.
 
 ## What Rune shows
 
