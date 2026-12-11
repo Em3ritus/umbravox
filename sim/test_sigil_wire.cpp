@@ -305,10 +305,11 @@ static void non_finite_numbers(){
 }
 
 // ---- commands in (parseCmd) ----
-// Vocabulary: sigil-sense 439d4b8 main/sigil_sense.c:916-950 (handle_line: exact words) and
-// main/sigil_proto.c:129-164 (sigil_parse_cmd: bare word or {"cmd":"..."}, scan flags, band v).
-// What Rune f23df4d sends: app/src/boards/link.web.ts:141 ('stream on'), :81/:143 ('lora'),
-// :87 ('gps'), :98/:390 ('cluster'), :422 ('scan'), :425 ('stop'), and views.tsx (JSON scan/band, chans).
+// Vocabulary: sigil-sense 439d4b8 firmware/sigil-sense/main/sigil_sense.c:916-947 (handle_line: exact words)
+// and firmware/sigil-sense/main/sigil_proto.c:129-162 (sigil_parse_cmd: bare word or {"cmd":"..."}, scan flags,
+// band v). What Rune f23df4d sends: app/src/boards/link.web.ts:141 ('stream on'), :81/:143 ('lora'), :87 ('gps'),
+// :98/:390 ('cluster'), :422 ('scan'), :425 ('stop'); app/src/map/devices.tsx:58 (JSON scan), :71 (JSON band);
+// app/src/channels/views.tsx:41 ('chans'), :57/:65 ('chans 1,6,11' / 'chans auto').
 // `stat` and `cluster accept` are UMBRAVOX's own (spec: docs/superpowers/specs/2026-12-10-rune-sigil-link-design.md).
 static Cmd pc(const char* s){return parseCmd(s).cmd;}
 
@@ -367,7 +368,8 @@ static void junk_is_safe(){
     p=parseCmd(bigj); assert(p.cmd==UNSUPPORTED && strlen(p.word)==15);
     // No NUL within MAX_LINE bytes: reads stop at MAX_LINE (ASan flags any byte past the heap block).
     char* raw=new char[MAX_LINE]; memset(raw,'z',MAX_LINE); {const char* h="{\"cmd\":\"scan\",\"wifi\":"; memcpy(raw,h,strlen(h));}
-    assert(pc(raw)==NONE||pc(raw)==UNSUPPORTED||pc(raw)==SCAN); memset(raw,'b',MAX_LINE);
+    p=parseCmd(raw); assert(p.cmd==SCAN && p.wifi && p.ble);   // "wifi":zzz... is not false
+    memset(raw,'b',MAX_LINE);
     p=parseCmd(raw); assert(p.cmd==UNSUPPORTED && strlen(p.word)==15); delete[] raw;
     const char nul[]="stop\0garbage"; assert(pc(nul)==STOP);
     const char nul2[]="{\"cmd\":\"sc\0an\"}"; Cmd c=pc(nul2); assert(c==NONE||c==UNSUPPORTED);
