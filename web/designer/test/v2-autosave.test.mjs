@@ -109,3 +109,16 @@ test('onWrite is called after each write settles, with lastError already set or 
     assert.deepEqual(seen, ['quota', '']);
   } finally { mock.timers.reset(); }
 });
+
+test('keepCurrent writes a save still waiting on the timer before copying it to Previous', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const store = memoryStore(), prev = memoryStore();
+    const a = createAutosave(store, { delay: 1000, prev });
+    a.schedule(files(7));                       // waiting: the timer has not fired
+    await a.keepCurrent();
+    const p = await a.previous();
+    assert.ok(p, 'Previous save holds the waiting write');
+    assert.deepEqual([...p.files.get('theme.json').bytes], [1, 2, 7]);
+  } finally { mock.timers.reset(); }
+});

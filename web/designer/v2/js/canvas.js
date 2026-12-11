@@ -1,6 +1,7 @@
 // Designer 2.0 stage (b2a): the canvas overlay. The device's code paints the screen; one page element per block sits on top
 // (positioned in percent of the 480x320 picture, so it follows any size the canvas is shown at). Text from the theme is
 // never put in the page except through textContent.
+import { renameWarning } from '../../js/share.js';
 import { dragRect, clientToLogical, nudge } from './snap.js';
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -35,6 +36,11 @@ export function downloadGate(result, statuses) {
   if (!result.ok) return { ok: false, why: 'The device would refuse this theme. Fix the problems listed first.' };
   if (statuses.includes('red')) return { ok: false, why: 'A screen is too slow for the device (see the meter).' };
   return { ok: true, why: '' };
+}
+
+// Whether "Share" is on (the same gate as Download) and what to say about a name the gallery already has.
+export function v2ShareState(gate, name, galleryName) {
+  return { enabled: !!gate.ok, warn: renameWarning(name, galleryName) };
 }
 
 // The editor's block calls over one list's row template: its cells as blocks (item = the cell's place, so nextSelection works),

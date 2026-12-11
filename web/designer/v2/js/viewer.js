@@ -1,12 +1,13 @@
 // Designer 2.0: the editor page. The theme is untrusted: everything from it goes in with textContent.
 import { createV2, problemLine, ALERT_LINES } from './bridge.js';
-import { themeFiles, readZip, readSelected, fetchBuiltin, capFor } from './files.js';
+import { themeFiles, readZip, readSelected, fetchBuiltin, loadGalleryTheme, capFor } from './files.js';
 import { createEditor } from './editor.js';
-import { attach, downloadGate, rowAdapter } from './canvas.js';
+import { attach, downloadGate, rowAdapter, v2ShareState } from './canvas.js';
 import { fieldsFor, cellFields, itemOf, listed, renderPanel, flushPanel } from './panel.js';
 import { createAutosave, idbStore, memoryStore } from './autosave.js';
 import { screenRows } from './screens.js';
 import { PROPS } from './props.js';
+import { shareUrl, THEMES_SITE, createShareInfo } from '../../js/share.js';
 import { initTabs } from './tabs.js';
 import { layoutMap, drawMap } from './map.js';
 import { createTryIt, HOLD_MS } from './tryit.js';
@@ -493,6 +494,7 @@ function updateTools() {
   for (const id of ['forward', 'back', 'dup', 'del']) $(id).disabled = !can;
   const g = downloadGate(ed.result, statuses());
   $('download').disabled = !g.ok; $('dlnote').textContent = g.why;
+  $('share').disabled = !v2ShareState(g, theme.name, shareInfo.galleryName).enabled;
   updateInstall();
   buildBlocks(); buildPanel(); buildAssets(); updateRow(); buildAlertCard();
 }
@@ -734,7 +736,7 @@ function stopEditing() {
 
 function show(entries, extraIgnored) {
   leaveTry();
-  if (jsonDirty() && !confirm('The JSON box has text you have not applied. Drop it and open the other theme?')) { $('jstatus').textContent = 'Kept your text; the other theme was not opened.'; return; }
+  if (jsonDirty() && !confirm('The JSON box has text you have not applied. Drop it and open the other theme?')) { $('jstatus').textContent = 'Kept your text; the other theme was not opened.'; return false; }
   if (ed) $('jtext').value = jBase;                  // dropped with the user's say-so: the reload below is not a second question
   $('restored').hidden = true;                       // the banner is about the theme that was restored, not this one
   const { files, ignored } = themeFiles(entries);
@@ -746,17 +748,19 @@ function show(entries, extraIgnored) {
   showProblems(r);
   if (!r.drawable) {
     verdict(`Refused: ${r.why}`, 'bad');
-    theme = null; buildChecks(); $('stage').hidden = true; return;
+    theme = null; buildChecks(); $('stage').hidden = true; return false;
   }
   ed = e; theme = r; bgFor = null; sel = Math.max(0, r.start);     // refused but drawable: look at it and fix it; nothing is enabled by this
   $('stage').hidden = false;
   overlay = attach($('host'), $('view'), ed, hooks);
   report(r); buildList(); drawSelected(); updateTools(); showJson(true);
+  return true;                                       // the editor now holds this theme
 }
 
 let gen = 0;                                         // load counter: a slower earlier load never overwrites a newer one
 async function guard(fn) {
   const mine = ++gen;
+  shareInfo.reset();                                 // any load forgets the gallery theme; openFromLink sets it again after show()
   leaveTry();
   showIgnored([]); heading(''); showProblems(null);
   try { await fn(() => mine === gen); } catch (e) {
@@ -779,14 +783,32 @@ async function fromZip(file, current) {
   if (current()) show(entries, ignored);
 }
 
-function download() {
-  if (!ed || !downloadGate(ed.result, statuses()).ok) return;
+// Save the theme's zip through the browser; -> the folder name used ('' when the theme is not ready). Download and Share both use it.
+function saveZip() {
+  if (!ed || !downloadGate(ed.result, statuses()).ok) return '';
   const name = (theme.name || 'theme').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'theme';
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([ed.toZip()], { type: 'application/zip' }));
   a.download = `${name}.zip`;
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return name;
+}
+const download = () => { saveZip(); };
+
+// Share: save the same zip, then open the community repository's submission form filled in. The page cannot attach the zip;
+// the person drags it in. basedOn and galleryName are set when a gallery theme is opened (kept here, '' until then).
+const shareInfo = createShareInfo();
+function share() {
+  const m = $('sharemsg');
+  if (!ed || !v2ShareState(downloadGate(ed.result, statuses()), theme.name, shareInfo.galleryName).enabled) return;
+  const warn = v2ShareState({ ok: true }, theme.name, shareInfo.galleryName).warn;
+  if (warn) { m.className = 'msg tiny warn'; m.textContent = warn; return; }
+  let folder;
+  try { folder = saveZip(); } catch (e) { m.className = 'msg tiny err'; m.textContent = 'Could not make the zip: ' + e.message; return; }
+  window.open(shareUrl({ name: theme.name, author: theme.author }, shareInfo.basedOn, palette()), '_blank', 'noopener');
+  m.className = 'msg tiny';
+  m.textContent = 'Saved ' + folder + '.zip. The submission form should have opened in a new tab: drag the zip into it, tick the boxes and submit. If no tab opened, allow pop-ups for this page and press Share again.';
 }
 
 // Install over USB (v2install.js): the exact files the strict loader accepted, to /themes/<folder>/, then /themes/v2.txt.
@@ -940,6 +962,34 @@ function setupTry() {
   $('tryreplay').addEventListener('click', () => tryMode.replay());
 }
 
+// ?theme=<folder> (the only thing read from the URL): fetch that theme from the community site and open it. The fetch and the
+// checks come first and touch only the status line, so a failure leaves the editor (and a restored draft) as it was. A draft
+// restored at boot is kept as Previous save before the gallery theme replaces it, and only if the person agrees.
+// The link is dropped from the address afterwards, so a reload restores the work instead of fetching the theme again.
+async function openFromLink(restored) {
+  const params = new URLSearchParams(location.search);
+  const folder = params.get('theme');
+  if (folder === null) return;
+  params.delete('theme');
+  const q = params.toString();
+  try { history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash); } catch { /* the address stays; harmless */ }
+  const mine = gen;
+  const r = await loadGalleryTheme(THEMES_SITE, folder);
+  if (mine !== gen) return;                          // the person opened something else meanwhile
+  if (!r.ok) { verdict(`Could not open the gallery theme ${folder}: ${r.why}.`, 'bad'); return; }
+  if (restored) {
+    if (!confirm(`Open the gallery theme ${r.entry.name || folder}? Your restored draft stays in Previous save.`)) return;
+    await autosave.keepCurrent();
+    saveStatus();
+  }
+  await guard(async (current) => {
+    if (!current()) return;
+    $('palette').value = String(r.entry.palette);
+    shareInfo.fromGallery(folder, r.entry);          // before show(): it enables Share from these
+    if (!show(r.files, [])) shareInfo.reset();       // declined or refused: the editor still holds something else
+  });
+}
+
 async function boot() {
   showLeft = initTabs($('tabs-left').parentElement); showRight = initTabs($('tabs-right').parentElement);
   const opts = { onWrite: () => saveStatus() };
@@ -982,6 +1032,7 @@ async function boot() {
   $('redo').addEventListener('click', () => { const keep = theme && theme.screens[sel] ? theme.screens[sel].id : null; if (ed && ed.redo()) { overlay.select(null); theme = ed.result; const at = theme.screens.findIndex((x) => x.id === keep); sel = at >= 0 ? at : Math.max(0, theme.start); forceJson = true; refresh(); $('editstatus').textContent = ''; } });
   for (const [id, act] of [['forward', 'forward'], ['back', 'back'], ['dup', 'dup'], ['del', 'del']]) $(id).addEventListener('click', () => overlay && overlay.act(act));
   $('download').addEventListener('click', download);
+  $('share').addEventListener('click', share);
   $('rowdup').addEventListener('click', () => rowOverlay && rowOverlay.act('dup'));
   $('rowdel').addEventListener('click', () => rowOverlay && rowOverlay.act('del'));
   $('jfile').addEventListener('change', () => {
@@ -1026,6 +1077,7 @@ async function boot() {
     $('restored').hidden = false;
   } else verdict('Choose a theme above.');
   saveStatus();
+  await openFromLink(!!saved);
 }
 
 boot().catch((e) => verdict(`The preview engine did not start: ${e.message}`, 'bad'));
