@@ -82,14 +82,25 @@ int main(){
     assert(!strcmp(first,"Umbravox-112233") && !strcmp(second,"Umbravox-445566"));
     assert(strcmp(first,second));
 
-    for(auto mode:{OFF,WARDRIVEGO,BISCUIT}){
-        bool wd=true,bs=true;int calls=0;
-        assert(selectServices(mode,[&](bool biscuit,bool visible){++calls;(biscuit?bs:wd)=visible;return true;}));
-        assert(wd==(mode==WARDRIVEGO) && bs==(mode==BISCUIT) && !(wd&&bs));
-        assert(calls==(mode==OFF?2:3));
-        assert(!strcmp(identity(mode).model,mode==BISCUIT?"Biscuit DIY":expectedModel));
-        for(int fail=1;fail<=calls;++fail){int n=0;assert(!selectServices(mode,[&](bool,bool){return ++n!=fail;}));assert(n==fail);}
+    for(auto mode:{OFF,WARDRIVEGO,BISCUIT,RUNE}){
+        bool vis[3]={true,true,true};int calls=0;
+        assert(selectServices(mode,[&](Service svc,bool visible){++calls;vis[svc]=visible;return true;}));
+        assert(vis[SVC_WD]==(mode==WARDRIVEGO) && vis[SVC_BISCUIT]==(mode==BISCUIT) && vis[SVC_RUNE]==(mode==RUNE));
+        assert(int(vis[0])+int(vis[1])+int(vis[2])==(mode==OFF?0:1));
+        assert(calls==(mode==OFF?3:4));
+        assert(!strcmp(identity(mode).model,mode==BISCUIT?"Biscuit DIY":mode==RUNE?"UMBRAVOX":expectedModel));
+        // Fail closed: every failing call stops the selection there.
+        for(int fail=1;fail<=calls;++fail){int n=0;assert(!selectServices(mode,[&](Service,bool){return ++n!=fail;}));assert(n==fail);}
     }
+    // Everything is hidden before anything is shown.
+    {int order=0,lastHide=0,firstShow=99;
+     assert(selectServices(RUNE,[&](Service,bool visible){++order;if(visible)firstShow=std::min(firstShow,order);else lastHide=order;return true;}));
+     assert(lastHide<firstShow);}
+    // RUNE's advertised name: UMBRAVOX- in upper case (Rune's GhostLink matcher /^Umbravox-/ must not match it)
+    // and the same last two BT MAC bytes as info.id.
+    {char rn[24];formatRuneName(rn,sizeof rn,primary);assert(!strcmp(rn,"UMBRAVOX-2233"));
+     char id[5];formatRuneId(id,sizeof id,primary);assert(!strcmp(id,"2233"));
+     const uint8_t lower[6]={0,0,0,0,0xab,0xcd};formatRuneName(rn,sizeof rn,lower);assert(!strcmp(rn,"UMBRAVOX-ABCD"));}
 
     {
         FakeScanner s;bool called=false;
@@ -187,10 +198,8 @@ int main(){
         }
         assert(received==line);
     }
-    {bool wd=true,bs=true;int calls=0;
-     assert(selectServices(RUNE,[&](bool biscuit,bool visible){++calls;(biscuit?bs:wd)=visible;return true;}));
-     assert(!wd&&!bs&&calls==2);
-     assert(!identity(RUNE).wdVisible&&!identity(RUNE).biscuitVisible&&!strcmp(identity(RUNE).model,"UMBRAVOX"));
+    {assert(!identity(RUNE).wdVisible&&!identity(RUNE).biscuitVisible&&identity(RUNE).runeVisible&&!strcmp(identity(RUNE).model,"UMBRAVOX"));
+     assert(!identity(WARDRIVEGO).runeVisible&&!identity(BISCUIT).runeVisible&&!identity(OFF).runeVisible);
      assert(RUNE==3);}
     Outbox q;for(unsigned i=0;i<q.CAP;++i)assert(q.put("line\n"));
     assert(!q.put("overflow") && q.dropped==1);q.front()->offset=2;

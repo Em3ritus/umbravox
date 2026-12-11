@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <algorithm>
+#include <initializer_list>
 #include "../ui/wifi_auth.h"
 
 namespace bridgewire {
@@ -40,7 +41,15 @@ enum Mode:uint8_t { OFF, WARDRIVEGO, BISCUIT, RUNE };
 inline void formatDeviceName(char* out,size_t cap,const uint8_t mac[6]){
     snprintf(out,cap,"Umbravox-%02X%02X%02X",mac[3],mac[4],mac[5]);
 }
-struct Identity {bool wdVisible,biscuitVisible;const char* model;};
+// RUNE mode's advertised name and Sigil short id: the last two MAC bytes, upper-case hex. Upper-case
+// UMBRAVOX- so Rune's GhostLink matcher (/^Umbravox-/) does not take it for a WarDriveGo board.
+inline void formatRuneName(char* out,size_t cap,const uint8_t mac[6]){
+    snprintf(out,cap,"UMBRAVOX-%02X%02X",mac[4],mac[5]);
+}
+inline void formatRuneId(char* out,size_t cap,const uint8_t mac[6]){
+    snprintf(out,cap,"%02X%02X",mac[4],mac[5]);
+}
+struct Identity {bool wdVisible,biscuitVisible,runeVisible;const char* model;};
 inline Identity identity(Mode mode){
 #if defined(WS_C5_28)
     constexpr const char* boardName="Umbravox WS C5 28";
@@ -50,14 +59,14 @@ inline Identity identity(Mode mode){
     constexpr const char* boardName="Umbravox WS C5 35";
 #endif
     // Keep Biscuit's compatibility model only in Biscuit mode.
-    return {mode==WARDRIVEGO,mode==BISCUIT,mode==BISCUIT?"Biscuit DIY":mode==RUNE?"UMBRAVOX":boardName};
+    return {mode==WARDRIVEGO,mode==BISCUIT,mode==RUNE,mode==BISCUIT?"Biscuit DIY":mode==RUNE?"UMBRAVOX":boardName};
 }
-// Hide both services before exposing the selected protocol. Fail closed.
+enum Service:uint8_t { SVC_WD, SVC_BISCUIT, SVC_RUNE };
+// Hide every app service before exposing the selected protocol. Fail closed.
 template<class SetVisibility> bool selectServices(Mode mode,SetVisibility set){
-    if(!set(false,false))return false;
-    if(!set(true,false))return false;
+    for(Service s:{SVC_WD,SVC_BISCUIT,SVC_RUNE})if(!set(s,false))return false;
     const auto i=identity(mode);
-    return (!i.wdVisible || set(false,true)) && (!i.biscuitVisible || set(true,true));
+    return (!i.wdVisible || set(SVC_WD,true)) && (!i.biscuitVisible || set(SVC_BISCUIT,true)) && (!i.runeVisible || set(SVC_RUNE,true));
 }
 struct Ap { uint8_t mac[6]{}; char ssid[33]{}; int8_t rssi=0; uint8_t channel=0; uint16_t auth=0; uint32_t at=0; };
 inline uint32_t u32(const uint8_t* p) { return uint32_t(p[0])|uint32_t(p[1])<<8|uint32_t(p[2])<<16|uint32_t(p[3])<<24; }
