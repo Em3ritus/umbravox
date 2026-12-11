@@ -51,12 +51,18 @@ jobs:
       - run: python3 tools/test_package_firmware.py
 
   package:
-    name: Package ${{ matrix.environment }}
+    name: Package ${{ matrix.board }}
     needs: verify
     strategy:
       fail-fast: true
       matrix:
-        environment: [nm-cyd-c5, ws-c5-35-engine, ws-c5-28-engine, xiao-c5-node]
+        # board: the installer's key, ZIP name and site URL (never changes). env: the PlatformIO build shipped under it.
+        # UMBRAVOX 2.0 ships the 2.0 build (ws-c5-35-v2) as the Waveshare 3.5" image (owner, 2026-12-10).
+        include:
+          - { board: nm-cyd-c5, env: nm-cyd-c5 }
+          - { board: ws-c5-35-engine, env: ws-c5-35-v2 }
+          - { board: ws-c5-28-engine, env: ws-c5-28-engine }
+          - { board: xiao-c5-node, env: xiao-c5-node }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,12 +80,12 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio
       - name: Build firmware
-        run: pio run -e ${{ matrix.environment }}
+        run: pio run -e ${{ matrix.env }}
       - name: Package
-        run: python3 tools/package-firmware.py ${{ matrix.environment }} .pio/build/${{ matrix.environment }} dist --commit "$GITHUB_SHA"
+        run: python3 tools/package-firmware.py ${{ matrix.board }} .pio/build/${{ matrix.env }} dist --commit "$GITHUB_SHA" --build-env ${{ matrix.env }}
       - uses: actions/upload-artifact@v4
         with:
-          name: package-${{ matrix.environment }}
+          name: package-${{ matrix.board }}
           path: dist/*.zip
           if-no-files-found: error
 
@@ -168,6 +174,7 @@ jobs:
           cat > notes.md <<NOTES
           Firmware packages for the four installable boards, built from commit ${GITHUB_SHA} by the Release workflow.
           Each ZIP holds the four images the installer writes, manifest.json, SHA256SUMS.txt and a source snapshot of this commit.
+          The Waveshare 3.5-inch package (umbravox-ws-c5-35-engine.zip) is the UMBRAVOX 2.0 build (PlatformIO env ws-c5-35-v2).
           Install in your browser: https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/
 
           A successful build is not hardware acceptance; see docs/RELEASE-MAINTENANCE.md for what has been tested on boards.

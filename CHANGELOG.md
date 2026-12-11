@@ -2,6 +2,48 @@
 
 Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier history is in git and the release notes.
 
+## v2.0.0 (unreleased)
+
+UMBRAVOX 2.0: on the Waveshare 3.5" board a theme now rebuilds the whole interface as data. The installer's
+Waveshare 3.5" image is the 2.0 build (`ws-c5-35-v2`). The CYD, the Waveshare 2.8" and the XIAO node are rebuilt from
+this release with no 2.0 features. The format is in `docs/v2/format.md`.
+
+### Added
+- **Screens as data (format 2).** A 2.0 theme is a folder of JSON screens, sets, pictures and fonts. Screens are built
+  from blocks (text, value, picture, button, group, ring, para, list, chart, map, touchpad, alert) plus Scan's count,
+  badge, channel, radar and spectrum blocks. Every screen is either blocks or one of the engine screens (Scan, Codex,
+  Echoes, Omens, Files, Mesh, Domain, Menu, Detail, Attune, Aspect), with modes, data sources, tap and hold actions,
+  and navigation between screens. The loader is strict: it checks that every screen can be reached, that taps are big
+  enough and that the screen fits within its limits (1024 blocks, 96 per screen). A theme that breaks a rule is refused
+  and the device keeps going. The built-in theme is itself format 2, compiled into the firmware and pixel-identical to
+  v1.4.
+- **Choosing a theme on the device.** MENU > THEMES lists the built-in theme and up to 15 2.0 themes on the SD card.
+  USE selects one and restarts. `tools/sdput.py PORT put|select` installs and selects one over the USB cable, and so
+  does the designer's USB install. Holding a still finger anywhere for 3 seconds always switches to the built-in
+  menu for the rest of that boot. No theme can remove this.
+- **2.0 alerts.** A theme owns Scan's alerts: alert blocks, video alerts (up to 4 videos, 384 KiB in all) brought in and
+  out by a cut or one of ten transitions (bleed, gibson, rune rain, hex decode, cascade, tube, sigil, possession, burn,
+  invocation), and placed alert words.
+- **The 2.0 editor** (theme designer > Waveshare 2.0 themes). It is a live canvas over the real drawing code. You can
+  drag and resize blocks and use a property panel and a JSON view. It also has screens, sets and list row templates,
+  a mode switcher, a navigation map, Try it mode, a checks table that lists every problem the device would refuse,
+  undo, and autosave in the browser. It can start from New blank, the example, the built-in theme, or the gallery
+  themes SLICK, CVLT and COSMIC MUFFIN.
+- **Speed meter for 2.0.** The editor estimates each screen's average frame time, including alert videos and
+  transitions, from weights fitted on the Waveshare (`tools/meterprobe_v2.py`, `tools/meterfit.py`, `FRAMELOG` /
+  `V2REDRAW` / `V2SWEEP` bench commands).
+- **Sharing 2.0 themes.** The editor's Share button submits a theme to the community gallery, and `?theme=<name>`
+  opens a gallery theme in the editor. `tools/v2-preview.mjs` runs the gallery's checks and draws a theme's screens.
+  The gallery accepts 2.0 themes from this release on.
+
+### Changed
+- Alerts draw much faster on the Waveshare: the panel is fed by DMA while the CPU composes the next block (about
+  6.6 to 9.4 fps). The heptagram, the radar sweep and the radar blips use fixed-point tables instead of emulated trig
+  (built-in alerts 161 to 59 ms, Scan compose 7.8 to 5.8 ms).
+- The Release workflow ships the `ws-c5-35-v2` build under the unchanged Waveshare 3.5" key, ZIP name and URL. Its
+  `manifest.json` names the build (`build_environment`). CI builds `ws-c5-35-v2` on every change.
+- v1 theme packs still load on the 2.0 build. Firmware older than 2.0 refuses a 2.0 theme and keeps going.
+
 ## v1.4.0 (2026-11-18)
 
 ### Added

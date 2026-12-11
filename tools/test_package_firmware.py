@@ -77,5 +77,41 @@ class Packaging(unittest.TestCase):
             with self.assertRaises(ValueError):                                   # a build output is missing
                 packager.package('ws-c5-35-engine', missing, boot, out, COMMIT)
 
+    def manifest(self, zip_path):
+        z = zipfile.ZipFile(zip_path)
+        return json.loads(z.read(next(n for n in z.namelist() if n.endswith('manifest.json'))))
+
+    def test_a_board_key_can_ship_another_build_and_says_which(self):
+        # UMBRAVOX 2.0: the Waveshare 3.5" key keeps its name (installer entry, ZIP and site URL) but ships ws-c5-35-v2.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); out = root / 'o'; out.mkdir(); boot = self.boot_app0(root)
+            z = packager.package('ws-c5-35-engine', self.build_dir(root, 'v2'), boot, out, COMMIT, build_env='ws-c5-35-v2')
+            self.assertEqual(z.name, 'umbravox-ws-c5-35-engine.zip')
+            m = self.manifest(z)
+            self.assertEqual(m['environment'], 'ws-c5-35-engine')
+            self.assertEqual(m['build_environment'], 'ws-c5-35-v2')
+            plain = self.manifest(packager.package('ws-c5-28-engine', self.build_dir(root, 'p'), boot, out, COMMIT))
+            self.assertNotIn('build_environment', plain)                           # same env as the key: manifest unchanged
+            same = self.manifest(packager.package('xiao-c5-node', self.build_dir(root, 's'), boot, out, COMMIT, build_env='xiao-c5-node'))
+            self.assertNotIn('build_environment', same)
+            with self.assertRaises(ValueError):                                   # not a PlatformIO env name
+                packager.package('ws-c5-35-engine', self.build_dir(root, 'bad'), boot, out, COMMIT, build_env='../x y')
+
+    def test_main_takes_the_build_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); out = root / 'o'; boot = self.boot_app0(root)
+            packager.main(['ws-c5-35-engine', str(self.build_dir(root, 'm')), str(out),            # commit: this checkout's HEAD
+                           '--boot-app0', str(boot), '--build-env', 'ws-c5-35-v2'])
+            self.assertEqual(self.manifest(out / 'umbravox-ws-c5-35-engine.zip')['build_environment'], 'ws-c5-35-v2')
+
+class ReleaseWorkflow(unittest.TestCase):
+    """The Release workflow must build the 2.0 firmware for the Waveshare 3.5" entry (owner, 2026-12-10)."""
+    def test_the_35_inch_package_is_built_from_the_v2_env(self):
+        wf = (Path(__file__).parent.parent / '.github/workflows/release.yml').read_text()
+        self.assertRegex(wf, r'board:\s*ws-c5-35-engine,\s*env:\s*ws-c5-35-v2')
+        for k in ['nm-cyd-c5', 'ws-c5-28-engine', 'xiao-c5-node']:
+            self.assertRegex(wf, r'board:\s*%s,\s*env:\s*%s\b' % (k, k))
+        self.assertIn('--build-env', wf)
+
 if __name__ == '__main__':
     unittest.main()
