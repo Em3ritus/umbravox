@@ -9,6 +9,9 @@ Waveshare 3.5" image is the 2.0 build (`ws-c5-35-v2`). The CYD, the Waveshare 2.
 this release with no 2.0 features. The format is in `docs/v2/format.md`.
 
 ### Added
+- **A node can join a Sigil core.** On a node's USB console, `mesh sigil` makes it a member of a sigil-sense core's
+  cluster and `mesh umbravox` brings it back; the choice is saved. In Sigil mode the node speaks Sigil's cluster
+  protocol, sends its Wi-Fi captures to the core and stays passive. See `docs/XIAO-NODE.md`.
 - **Screens as data (format 2).** A 2.0 theme is a folder of JSON screens, sets, pictures and fonts. Screens are built
   from blocks (text, value, picture, button, group, ring, para, list, chart, map, touchpad, alert) plus Scan's count,
   badge, channel, radar and spectrum blocks. Every screen is either blocks or one of the engine screens (Scan, Codex,
