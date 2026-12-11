@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 #include <string>
 using namespace sigilwire;
 
@@ -275,7 +276,36 @@ static void constants(){
     puts("constants ok");
 }
 
+// The validator must reject what Rune's JSON.parse rejects, or the other tests prove nothing.
+static void validator_rejects(){
+    const char* ok="@SIGIL {\"t\":\"x\",\"a\":1.5}\n";
+    assert(validLine(ok,strlen(ok)));
+    const char* bad[]={
+        "@SIGIL {\"t\":\"a\x01\"}\n",          // raw control byte in a string
+        "@SIGIL {\"t\":\"a\xff\"}\n",          // raw invalid UTF-8
+        "@SIGIL {\"t\":\"a\"b\"}\n",           // unescaped quote
+        "@SIGIL {\"t\":\"gps\",\"alt\":nan}\n",  // printf's nan
+        "@SIGIL {\"t\":\"gps\",\"alt\":-inf}\n",
+        "@SIGIL {\"t\":\"x\"}",                  // no trailing newline
+    };
+    for(const char* b:bad)assert(!validLine(b,strlen(b)));
+    puts("validator_rejects ok");
+}
+
+// A receiver that reports NaN or infinity must not put "nan"/"inf" on the wire: 0 instead.
+static void non_finite_numbers(){
+    char out[MAX_LINE]; size_t n;
+    Pos g{true,371000000,-1222000000,NAN,3,7,INFINITY};
+    n=fmtGps(out,sizeof out,g); assert(n && validLine(out,n) && has(out,"\"alt\":0.0,\"spd\":0.00}"));
+    g.alt=-INFINITY; g.speed=NAN;
+    n=fmtGps(out,sizeof out,g); assert(n && validLine(out,n) && has(out,"\"alt\":0.0,\"spd\":0.00}"));
+    n=fmtWifi(out,sizeof out,ap("x"),Pos{true,1,1,NAN,3}); assert(n && validLine(out,n) && has(out,"\"alt\":0.0,"));
+    BleSight b; n=fmtBle(out,sizeof out,b,Pos{true,1,1,INFINITY,3}); assert(n && validLine(out,n) && has(out,"\"alt\":0.0,"));
+    puts("non_finite_numbers ok");
+}
+
 int main(){
+    validator_rejects();
     constants();
     info_identity();
     wifi_with_and_without_fix();
@@ -285,6 +315,7 @@ int main(){
     enc_vocabulary();
     cluster_list_truncates_but_counts_all();
     overflow_returns_zero();
+    non_finite_numbers();
     puts("test_sigil_wire: all ok");
     return 0;
 }

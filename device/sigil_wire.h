@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
+#include <math.h>
 #include "ble_bridge_protocol.h"
 #include "../ui/wifi_auth.h"
 
@@ -37,6 +38,8 @@ struct Info {
 
 namespace detail {
 inline bool cont(unsigned char c){return (c&0xC0)==0x80;}
+// printf writes NaN/inf as nan/inf, which is not JSON: a receiver glitch is sent as 0.
+inline double fin(float v){return isfinite(v)?double(v):0.0;}
 // Length of the valid UTF-8 sequence at s[0..n), or 0 if it is not one (overlong, surrogate,
 // past U+10FFFF, truncated).
 inline size_t utf8Len(const unsigned char* s,size_t n){
@@ -70,7 +73,7 @@ struct Line {
     void pos(const Pos& p){
         if(!p.valid)return;
         put(",\"lat\":");deg(p.lat7);put(",\"lon\":");deg(p.lon7);
-        put(",\"alt\":%.1f,\"gps\":%u",double(p.alt),unsigned(p.fix));
+        put(",\"alt\":%.1f,\"gps\":%u",fin(p.alt),unsigned(p.fix));
     }
     size_t end(){
         put("}\n");
@@ -174,7 +177,7 @@ inline size_t fmtGps(char* out,size_t cap,const Pos& p){
     detail::Line l(out,cap);
     l.put("%s{\"t\":\"gps\",\"fix\":%u,\"sats\":%u,\"lat\":",PREFIX,unsigned(p.fix),unsigned(p.sats));
     l.deg(p.lat7); l.put(",\"lon\":"); l.deg(p.lon7);
-    l.put(",\"alt\":%.1f,\"spd\":%.2f",double(p.alt),double(p.speed));
+    l.put(",\"alt\":%.1f,\"spd\":%.2f",detail::fin(p.alt),detail::fin(p.speed));
     return l.end();
 }
 
