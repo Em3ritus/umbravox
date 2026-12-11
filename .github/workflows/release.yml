@@ -45,6 +45,11 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.]+)?$ ]] || { echo "tag must look like v1.2.3 (got '$TAG')"; exit 1; }
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then echo "tag $TAG already exists"; exit 1; fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install numpy and scipy (the meter fit end-to-end tests need them)
+        run: python3 -m pip install numpy scipy
       - run: make -C sim test
       - run: node --test web/native/test/*.test.mjs
       - run: python3 tools/test_assemble_native_installer.py
