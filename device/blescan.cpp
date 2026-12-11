@@ -17,6 +17,7 @@
 #include "elog.h"
 #include <string.h>
 #include "gpstrack.h"
+#include "sigil_wire.h"
 #include "gnss.h"
 #include <math.h>
 
@@ -107,6 +108,7 @@ Blip recent_[RECENT];
 
 ui::AlertRec alert_;
 volatile uint32_t nAdverts = 0, nUnique = 0;
+uint32_t bridgeGen = 0;               // bumped when the table is emptied; restarts bridgeNext cursors
 portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 
 // Keyed per boot, like capture's (dedup.h). Drawn in begin().
@@ -566,6 +568,7 @@ void reset() {
     alert_ = ui::AlertRec{};
     for (int i = 0; i < TABLE; i++) extra[i] = Extra{};
     nFollowing = 0;
+    bridgeGen++;
     portEXIT_CRITICAL(&mux);
 }
 
@@ -586,7 +589,33 @@ void rollover() {
     nUsed = 0; nOrder = 0; nUnique = 0;
     maxProbe_ = 0;
     nFollowing = 0;
+    bridgeGen++;
     portEXIT_CRITICAL(&mux);
+}
+
+int bridgeNext(uint32_t& cursor, uint32_t& generation, sigilwire::BleSight& out, uint32_t now) {
+    if (!order_) return -1;                       // begin() never allocated the table
+    portENTER_CRITICAL(&mux);
+    if (generation != bridgeGen) { generation = bridgeGen; cursor = 0; }
+    portEXIT_CRITICAL(&mux);
+    for (int examined = 0; examined < 32; ++examined) {
+        portENTER_CRITICAL(&mux);
+        if (cursor >= nOrder) { portEXIT_CRITICAL(&mux); return -1; }
+        const uint16_t slot = order_[cursor++];
+        const Extra& e = extra[slot];
+        if (bridgewire::stale(now, e.lastMs)) { portEXIT_CRITICAL(&mux); continue; }
+        // NimBLE keeps addresses least-significant byte first; Sigil prints them most-significant first.
+        for (int k = 0; k < 6; ++k) out.mac[k] = addrs[slot][5 - k];
+        static_assert(sizeof out.name >= ui::SSID_MAX, "the stored name fits the Sigil record");
+        memcpy(out.name, e.name, ui::SSID_MAX);
+        out.name[ui::SSID_MAX - 1] = 0;
+        out.rssi = rssis[slot];
+        out.randomAddr = !e.publicAddress;
+        out.at = e.lastMs;
+        portEXIT_CRITICAL(&mux);
+        return 1;
+    }
+    return 0;
 }
 
 namespace {

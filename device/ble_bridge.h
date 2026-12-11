@@ -7,7 +7,7 @@ struct Stats {uint8_t mode=0;bool connected=false,streaming=false;uint16_t queue
 // Loop-task snapshot; no BLE lifecycle changes.
 Stats stats();
 const char* deviceName();
-// 0 OFF, 1 WarDriveGo, 2 Biscuit. No BLE init/deinit ownership here.
+// 0 OFF, 1 WarDriveGo, 2 Biscuit, 3 Rune (bridgewire::Mode). No BLE init/deinit ownership here.
 void setMode(uint8_t mode);
 uint8_t mode();
 void tick(uint32_t now);

@@ -36,6 +36,7 @@ static unsigned consoleDwell=220;
 #include "themeload.h"
 #include "sdcmd.h"
 #include "enroll.h"
+#include "rune_source.h"
 #include "dedup.h"
 #include "meshlive.h"
 #include "perflog.h"
@@ -977,6 +978,37 @@ static capturepaths::ActiveFiles activeCaptureFiles(){
  return a;
 }
 
+#if defined(UMBRAVOX_SCAN_ENGINE)
+// Rune over USB: the console port doubles as a Sigil link. The session stays silent until a known Sigil
+// command (lower case, sigilwire::parseCmd) arrives, so a plain console user never sees @SIGIL lines and
+// our upper-case commands are untouched. Loop task only (pollConsole and loop).
+namespace usbrune {
+// ~0.9 KB, in PSRAM (internal RAM is scarce), made on the first Sigil command: a console that never sees
+// Rune never pays for it.
+runesession::Session* session=nullptr;
+// A whole line or nothing, never blocking the loop: the USB TX buffer is 256 bytes, so a long line is
+// written once at least half of it is free (the rest drains in a few ms). false: the session holds it.
+bool put(void*,const char* line){
+    const size_t n=strlen(line);
+    const int need=int(n<128?n:128);
+    if(Serial.availableForWrite()<need)return false;
+    Serial.write((const uint8_t*)line,n);
+    return true;
+}
+// True when the session took the line; false leaves it to the console.
+bool command(const char* line){
+    if(sigilwire::parseCmd(line).cmd==sigilwire::NONE)return false;   // empty or upper case: the console's
+    if(!session){
+        void* p=heap_caps_malloc(sizeof(runesession::Session),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+        if(!p)return false;                                            // no session: the console answers
+        session=new(p)runesession::Session{};
+    }
+    return runesession::command(*session,runesource::source(),line,millis(),put,nullptr);
+}
+void pump(){if(session)runesession::pump(*session,runesource::source(),millis(),2,put,nullptr);}
+}
+#endif
+
 // THEME <n>: a development aid (like TEST and PERF): ask for theme n as if it had been picked in Settings. The draw path
 // applies it (it owns the settings); not saved. Lets a pack's load-on-select be exercised from the host.
 static volatile int consoleTheme = -1;
@@ -1004,6 +1036,11 @@ bool pollConsole() {
             continue;
         }
         const char* line = lb.buf;
+#if defined(UMBRAVOX_SCAN_ENGINE)
+        // A Sigil command for Rune first; whatever the session does not take goes on to the console.
+        // Not during an SD upload: those lines are data.
+        if (!sdio::console.uploading() && usbrune::command(line)) continue;
+#endif
         {
             const auto protectedFiles=activeCaptureFiles();
             const sdcmd::Action a = sdio::console.line(line, millis(), logging::fileName(),
@@ -1867,6 +1904,9 @@ void loop() {
     // the confidence floor. The card fades rather than latching, so one on
     // the glass means the thing is still in range.
     if (pollConsole()) rebootNow(set);
+#if defined(UMBRAVOX_SCAN_ENGINE)
+    { const uint32_t _s = micros(); usbrune::pump(); bootStall("rune usb", _s); }
+#endif
 
     constexpr uint32_t ALERT_MS = 6000;
     ui::AlertRec historyAlert;bool haveHistoryAlert=false;

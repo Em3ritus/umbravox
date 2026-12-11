@@ -4,6 +4,8 @@
 #include "ble_bridge_init.h"
 #include "ble_bridge_auth.h"
 #include "capture.h"
+#include "rune_source.h"
+#include "fw_version.h"
 #include <Arduino.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -44,6 +46,7 @@ struct State {
     uint32_t connectedAt=0,lastTx=0,roundAt=0,timeAt=0,diagAt=0,advAt=0,notifyFails=0;
     uint32_t staleVisits=0,txLines=0;
     bool roundDone=false;
+    runesession::Session rune;   // RUNE mode: the Sigil session on this link (loop task only)
 };
 State* st=nullptr;
 // Every bridge line carries the uptime in ms, so security events can be ordered against each other
@@ -100,14 +103,23 @@ constexpr uint32_t WRITE_SEC=BLECharacteristic::PROPERTY_WRITE_AUTHEN, READ_SEC=
 #else
 constexpr uint32_t WRITE_SEC=0, READ_SEC=0;
 #endif
-BLEServer* server=nullptr; BLECharacteristic *wdTx=nullptr,*bisTx=nullptr,*bisStatus=nullptr;
-BLEService *wdService=nullptr,*biscuitService=nullptr;
-BLECharacteristic* modelInfo=nullptr;
+BLEServer* server=nullptr; BLECharacteristic *wdTx=nullptr,*bisTx=nullptr,*bisStatus=nullptr,*runeEvt=nullptr,*runeCmd=nullptr;
+BLEService *wdService=nullptr,*biscuitService=nullptr,*runeService=nullptr;
+BLECharacteristic *modelInfo=nullptr,*fwInfo=nullptr;
 int identityMode=-1;
-char name[24]{};
+char name[24]{}, runeName[24]{};
+// The firmware revision a mode shows: our release in RUNE mode, the WarDriveGo sentinel otherwise.
+const char* fwRevision(Mode mode){return mode==RUNE?UMBRAVOX_VERSION:FW_VERSION;}
+// RUNE lines into the outbox. false (full) makes the session hold the line and retry on a later pump.
+bool runePut(void*,const char* line){
+    if(!st || !st->out.free())return false;
+    if(strlen(line)>=MAX_LINE)return true;   // can never fit: drop it rather than hold it forever
+    return st->out.put(line);
+}
 void clearSession(uint32_t now){
     st->out.clear();st->command.reset();st->greeted=false;st->timeSynced=false;
     st->staleVisits=st->txLines=0;st->reply=1;st->cursor=0;st->sent=0;st->band=0;st->channels=ChannelFilter{};st->roundDone=false;st->connectedAt=now;
+    runesession::reset(st->rune);   // a new link or subscription: no backlog, no stream, info answered again
     streaming=false;
 }
 void resetRx(){if(st){portENTER_CRITICAL(&rxMux);st->rxHead=st->rxCount=0;portEXIT_CRITICAL(&rxMux);}}
@@ -126,9 +138,14 @@ class ServerCallbacks:public BLEServerCallbacks {
 class Callbacks:public BLECharacteristicCallbacks {
     void onWrite(BLECharacteristic* c,ble_gap_conn_desc* d) override {
         if(!st || selected==OFF || connection!=d->conn_handle || !linkSecure(d->conn_handle))return;   // unpaired writes are ignored
-        const auto uuid=c->getUUID().toString();
-        const bool biscuit=uuid==BIS_CMD;
-        if(biscuit!=(selected==BISCUIT))return;
+        const bool rune=c==runeCmd;
+        if(rune!=(selected==RUNE))return;
+        if(!rune){
+            const auto uuid=c->getUUID().toString();
+            const bool biscuit=uuid==BIS_CMD;
+            if(biscuit!=(selected==BISCUIT))return;
+        }
+        // Copy only: the Sigil session runs on the loop task (tick), never on this NimBLE host task.
         auto value=c->getValue();const size_t n=value.length();
         portENTER_CRITICAL(&rxMux);
         if(n && n<=sizeof(Rx::data) && st->rxCount<4){
@@ -138,7 +155,7 @@ class Callbacks:public BLECharacteristicCallbacks {
     }
     void onSubscribe(BLECharacteristic* c,ble_gap_conn_desc* d,uint16_t sub) override {
         if(connection!=d->conn_handle)return;
-        if((selected==WARDRIVEGO && c==wdTx)||(selected==BISCUIT && c==bisTx)){
+        if((selected==WARDRIVEGO && c==wdTx)||(selected==BISCUIT && c==bisTx)||(selected==RUNE && c==runeEvt)){
             subscribed=(sub&1)!=0;resetRx();++epoch;
         }
     }
@@ -166,6 +183,7 @@ bool init(){
     uint8_t mac[6]{};
     if(esp_read_mac(mac,ESP_MAC_BT)!=ESP_OK)return false;
     formatDeviceName(name,sizeof name,mac);
+    formatRuneName(runeName,sizeof runeName,mac);
     auto* scanner=BLEDevice::getScan();
     const auto result=bridgeinit::configure(*scanner,[&]() {
     server=BLEDevice::createServer();if(!server)return false;server->setCallbacks(&serverCallbacks);server->advertiseOnDisconnect(false);
@@ -178,11 +196,17 @@ bool init(){
     bs->createCharacteristic(BIS_CMD,BLECharacteristic::PROPERTY_WRITE|BLECharacteristic::PROPERTY_WRITE_NR|WRITE_SEC)->setCallbacks(&callbacks);
     bisStatus=bs->createCharacteristic(BIS_STA,BLECharacteristic::PROPERTY_READ|READ_SEC);bisStatus->setCallbacks(&callbacks);
     if(!bs->start())return false;
+    // Sigil's service (sigil-sense ble_ctl.c): CMD write, EVT notify. No OTA characteristic, ever.
+    auto* rs=server->createService(sigilwire::SVC);runeService=rs;
+    runeEvt=rs->createCharacteristic(sigilwire::EVT,BLECharacteristic::PROPERTY_NOTIFY);runeEvt->setCallbacks(&callbacks);
+    runeCmd=rs->createCharacteristic(sigilwire::CMD,BLECharacteristic::PROPERTY_WRITE|BLECharacteristic::PROPERTY_WRITE_NR|WRITE_SEC);runeCmd->setCallbacks(&callbacks);
+    if(!rs->start())return false;
     auto* info=server->createService(BLEUUID(uint16_t(0x180a)));
     modelInfo=info->createCharacteristic(BLEUUID(uint16_t(0x2a24)),BLECharacteristic::PROPERTY_READ);
     modelInfo->setValue(identity(Mode(selected.load())).model);
     info->createCharacteristic(BLEUUID(uint16_t(0x2a29)),BLECharacteristic::PROPERTY_READ)->setValue("Umbravox");
-    info->createCharacteristic(BLEUUID(uint16_t(0x2a26)),BLECharacteristic::PROPERTY_READ)->setValue(FW_VERSION);
+    fwInfo=info->createCharacteristic(BLEUUID(uint16_t(0x2a26)),BLECharacteristic::PROPERTY_READ);
+    fwInfo->setValue(fwRevision(Mode(selected.load())));
     if(!info->start())return false;
     server->start();
     return server->isStarted();
@@ -193,10 +217,12 @@ bool init(){
 }
 void advertise(){
     auto* adv=BLEDevice::getAdvertising();adv->stop();
-    const char* gap=selected==BISCUIT?"Biscuit":name;
+    const Mode mode=Mode(selected.load());
+    const char* gap=mode==BISCUIT?"Biscuit":mode==RUNE?runeName:name;
     ble_svc_gap_device_name_set(gap);
+    // The 128-bit service in the advertisement, the name in the scan response (both do not fit in one).
     BLEAdvertisementData data,response;data.setFlags(6);
-    data.setCompleteServices(BLEUUID(selected==BISCUIT?BIS_SERVICE:WD_SERVICE));response.setName(gap);
+    data.setCompleteServices(BLEUUID(mode==BISCUIT?BIS_SERVICE:mode==RUNE?sigilwire::SVC:WD_SERVICE));response.setName(gap);
     adv->setAdvertisementData(data);adv->setScanResponseData(response);adv->setScanResponse(true);
     adv->setMinPreferred(24);adv->setMaxPreferred(48);
     if(!adv->start())blog("advertising start failed; will retry");
@@ -209,12 +235,31 @@ void greet(){
         st->out.put("WD:MODE mode=wifi\n",st->reply);
         st->out.put("WD:BEGIN type=wifi interval=0 channel=auto\n",st->reply);
         snprintf(st->scratch,sizeof st->scratch,"WD:PLAN chans=%s\n",channels);st->out.put(st->scratch,st->reply);
+    }else if(selected==RUNE){
+        // Rune subscribed: answer as if it had asked for info (the session was reset with the link).
+        runesession::command(st->rune,runesource::source(),"info",millis(),runePut,nullptr);
     }else{
         st->out.put("TIME:REQUEST:\n");st->out.put("STATUS:1:Ready\n");
     }
     st->greeted=true;st->timeAt=millis();
 }
+// RUNE: each write carries whole Sigil lines (normally one). At most RUNE_LINES per write are run.
+constexpr int RUNE_LINES=4;
+void runeCommand(const Rx& rx,uint32_t now){
+    char text[sizeof(Rx::data)+1];
+    const size_t n=rx.len<sizeof(Rx::data)?rx.len:sizeof(Rx::data);
+    memcpy(text,rx.data,n);text[n]=0;
+    char* p=text;
+    for(int lines=0;p && *p && lines<RUNE_LINES;++lines){
+        char* nl=strchr(p,'\n');
+        if(nl)*nl=0;
+        // false: not a Sigil command (empty, upper case): nothing to answer on this link.
+        runesession::command(st->rune,runesource::source(),p,now,runePut,nullptr);
+        p=nl?nl+1:nullptr;
+    }
+}
 void command(const Rx& rx,uint32_t now){
+    if(selected==RUNE){runeCommand(rx,now);return;}
     const int result=st->command.accept(rx.data,rx.len,now);
     if(result==0)return;
     if(result<0){st->out.put(selected==BISCUIT?"RSP:command:ERROR:malformed\n":"Malformed command",st->reply,5,1);return;}
@@ -240,26 +285,27 @@ void transmit(uint32_t now){
     if(!subscribed || connection==NO_CONN || st->seenEpoch!=epoch.load())return;
     if(uint32_t(now-st->lastTx)<15)return;
     auto* line=st->out.front();if(!line)return;
-    const bool wd=selected==WARDRIVEGO;
+    const Mode mode=Mode(selected.load());
+    BLECharacteristic* tx=mode==WARDRIVEGO?wdTx:mode==RUNE?runeEvt:bisTx;
     uint8_t packetBytes[244];size_t n=0;
-    const size_t len=packet(*line,Mode(selected.load()),mtu.load(),packetBytes,sizeof packetBytes,n);
+    const size_t len=packet(*line,mode,mtu.load(),packetBytes,sizeof packetBytes,n);   // RUNE: unframed, like Biscuit
     if(!len)return;
     auto* buffer=ble_hs_mbuf_from_flat(packetBytes,len);
-    int rc=buffer?ble_gatts_notify_custom(connection.load(),(wd?wdTx:bisTx)->getHandle(),buffer):BLE_HS_ENOMEM;
+    int rc=buffer?ble_gatts_notify_custom(connection.load(),tx->getHandle(),buffer):BLE_HS_ENOMEM;
     st->lastTx=now;
     if(rc){++st->notifyFails;return;} // same bytes retained; never advance on failure
     line->offset+=n;if(line->offset==line->len){st->out.pop();++st->txLines;}
 }
 }
 void setMode(uint8_t mode){
-    if(mode>2)mode=0;
+    if(mode>RUNE)mode=OFF;
     if(mode==selected)return;
     selected=mode;
     if(server){BLEDevice::getAdvertising()->stop();if(connection!=NO_CONN)server->disconnect(connection.load());}
     subscribed=false;streaming=false;resetRx();++epoch;
     if(mode && !init()){selected=OFF;blog("initialization unavailable");return;}
     if(st){clearSession(millis());st->seenEpoch=epoch.load();}
-    blog("%s",mode==1?"WarDriveGo enabled":mode==2?"Biscuit enabled":"off");
+    blog("%s",mode==WARDRIVEGO?"WarDriveGo enabled":mode==BISCUIT?"Biscuit enabled":mode==RUNE?"Rune enabled":"off");
 }
 void tick(uint32_t now){
     if(!st || !server || selected==OFF)return;
@@ -273,18 +319,20 @@ void tick(uint32_t now){
         // setMode requests disconnect first; never change discovery while connected.
         if(connection!=NO_CONN)return;
         const Mode mode=Mode(selected.load());
-        uint16_t handles[2]{};
-        const BLEUUID wdUuid(WD_SERVICE),bisUuid(BIS_SERVICE);
-        const int wdRc=ble_gatts_find_svc(&wdUuid.getNative()->u,&handles[0]);
-        const int bisRc=ble_gatts_find_svc(&bisUuid.getNative()->u,&handles[1]);
-        const bool ok=wdRc==0 && bisRc==0 && selectServices(mode,[&](bool biscuit,bool visible){
-            const int rc=ble_gatts_svc_set_visibility(handles[biscuit?1:0],visible?1:0);
-            if(rc)blog("visibility handle=%u visible=%u rc=%d",handles[biscuit?1:0],unsigned(visible),rc);
+        uint16_t handles[3]{};
+        const BLEUUID wdUuid(WD_SERVICE),bisUuid(BIS_SERVICE),runeUuid(sigilwire::SVC);
+        const int wdRc=ble_gatts_find_svc(&wdUuid.getNative()->u,&handles[SVC_WD]);
+        const int bisRc=ble_gatts_find_svc(&bisUuid.getNative()->u,&handles[SVC_BISCUIT]);
+        const int runeRc=ble_gatts_find_svc(&runeUuid.getNative()->u,&handles[SVC_RUNE]);
+        const bool ok=wdRc==0 && bisRc==0 && runeRc==0 && selectServices(mode,[&](Service svc,bool visible){
+            const int rc=ble_gatts_svc_set_visibility(handles[svc],visible?1:0);
+            if(rc)blog("visibility handle=%u visible=%u rc=%d",handles[svc],unsigned(visible),rc);
             return rc==0;
         });
-        if(wdRc || bisRc)blog("lookup wd=%d biscuit=%d",wdRc,bisRc);
+        if(wdRc || bisRc || runeRc)blog("lookup wd=%d biscuit=%d rune=%d",wdRc,bisRc,runeRc);
         if(!ok){selected=OFF;blog("service visibility failed; advertising remains off");return;}
         modelInfo->setValue(identity(mode).model);
+        fwInfo->setValue(fwRevision(mode));
         ble_svc_gatt_changed(1,0xFFFF); // let bonded peers invalidate cached discovery
         identityMode=mode;
     }
@@ -318,10 +366,14 @@ void tick(uint32_t now){
         portEXIT_CRITICAL(&rxMux);
         if(have && rx.epoch==st->seenEpoch)command(rx,now);
     }
+    if(selected==RUNE){
+        runesession::pump(st->rune,runesource::source(),now,2,runePut,nullptr);
+        streaming=st->rune.stream && st->rune.run;
+    }
     if(selected==BISCUIT && !st->timeSynced && uint32_t(now-st->timeAt)>=5000 && st->out.free()){
         st->out.put("TIME:REQUEST:\n");st->timeAt=now;
     }
-    if(streaming && apReady(now,st->connectedAt,st->out.free())){
+    if(selected!=RUNE && streaming && apReady(now,st->connectedAt,st->out.free())){
         if(restartRound(st->roundDone,now,st->roundAt)){st->roundDone=false;st->cursor=0;st->roundAt=now;}
         {
             Ap ap;const int result=cap::bridgeNext(st->cursor,st->generation,ap,now,st->staleVisits);
@@ -335,7 +387,7 @@ void tick(uint32_t now){
         st->diagAt=now;Serial.printf("[bridge] t %lu mode %u stream %u queued %lu queue %u rx-drop %lu tx-retry %lu heap %u stale-visits %lu tx-lines %lu mtu %u\n",(unsigned long)millis(),unsigned(selected.load()),unsigned(streaming.load()),(unsigned long)st->sent,st->out.count,(unsigned long)st->rxDrops,(unsigned long)st->notifyFails,unsigned(ESP.getFreeHeap()),(unsigned long)st->staleVisits,(unsigned long)st->txLines,unsigned(mtu.load()));
     }
 }
-const char* deviceName(){return name[0]?name:"NOT STARTED";}
+const char* deviceName(){return !name[0]?"NOT STARTED":selected==RUNE?runeName:name;}
 Stats stats(){
     Stats s;s.mode=selected.load();s.connected=connection!=NO_CONN;s.streaming=streaming.load();
     {uint32_t p=0;if(pinWin.get(millis(),p))s.pin=(int32_t)p;}
