@@ -230,6 +230,45 @@ static void reset_drops_backlog_and_stream(){
     assert(r.lines.size()==1 && has(r.lines[0],"\"t\":\"info\""));
 }
 
+// A new link (reset) that asks for the stream again gets fresh sightings (rune_usb and the BLE bridge both
+// reset the session when a link drops, then Rune sends info and stream on).
+static void stream_resumes_after_reset(){
+    uint32_t now=10000; FakeSource src=withData(now); Rec r; Session s=streaming(src,r,now);
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"\"t\":\"wifi\"")>0);
+    reset(s); r.lines.clear();
+    const uint32_t later=now+120000;                     // the old sightings are stale now
+    src.aps.push_back(ap(9,1,later)); src.bles.push_back(ble(9,later));
+    pump(s,src,later,16,put,&r);
+    assert(r.lines.empty());                             // not active, not streaming: silent
+    assert(command(s,src,"info",later,put,&r));
+    assert(command(s,src,"stream on",later,put,&r));
+    pump(s,src,later,16,put,&r);
+    assert(wellFormed(r));
+    assert(count(r,"\"t\":\"wifi\"")==1 && count(r,"DE:AD:BE:EF:01:09")==1);   // only the fresh AP
+    assert(count(r,"\"t\":\"ble\"")==1 && count(r,"AA:BB:CC:DD:EE:09")==1);
+}
+
+// USB: Rune can close the port and a later Rune open it with no reset in between. Its `info` must not be
+// followed by a sighting (or a reply) held minutes ago for the old link: no line older than AP_FRESH_MS.
+static void info_on_active_session_drops_held_lines(){
+    uint32_t now=10000; FakeSource src=withData(now); Rec r; Session s=streaming(src,r,now);
+    r.cap=0;
+    pump(s,src,now,16,put,&r);                           // a sighting is held
+    assert(command(s,src,"stop",now,put,&r));            // and a reply
+    assert(s.pending[0]!=0 && s.reply[0]!=0);
+    const std::string held=s.pending;
+    r.cap=-1;
+    const uint32_t later=now+180000;                     // the port sat unread for three minutes
+    assert(command(s,src,"info",later,put,&r));
+    pump(s,src,later,16,put,&r);
+    assert(!r.lines.empty() && has(r.lines[0],"\"t\":\"info\""));
+    for(auto& l:r.lines)assert(l!=held && !has(l,"\"t\":\"drive\""));
+    assert(s.pending[0]==0 && s.reply[0]==0);
+    // The first info of a session is answered like before.
+    Session f; Rec q; assert(command(f,src,"info",later,put,&q) && q.lines.size()==1);
+}
+
 static void pending_resent_first(){
     uint32_t now=10000; FakeSource src=withData(now); Rec r; Session s=streaming(src,r,now);
     r.cap=0;
@@ -328,6 +367,8 @@ int main(){
     node_events_once_per_change();
     cluster_accept_opens_enrollment();
     reset_drops_backlog_and_stream();
+    stream_resumes_after_reset();
+    info_on_active_session_drops_held_lines();
     pending_resent_first();
     reply_survives_congestion();
     reply_does_not_evict_node_event();

@@ -67,6 +67,12 @@ inline void emitReply(Session& s,const char* line,size_t n,Put put,void* ctx){
     if(flush(s.reply,put,ctx)&&put(ctx,line))return;
     memcpy(s.reply,line,n+1);
 }
+// A held Wi-Fi or BLE sighting line (these age; node events and replies do not carry a sighting time).
+inline bool isSighting(const char* line){
+    const size_t p=strlen(sigilwire::PREFIX);
+    return !strncmp(line,sigilwire::PREFIX,p)&&
+           (!strncmp(line+p,"{\"t\":\"wifi\"",11)||!strncmp(line+p,"{\"t\":\"ble\"",10));
+}
 // Ids are up to 4 chars; a source that fills all 5 bytes is still compared on the 4 we keep.
 inline bool idEq(const char* a,const char* b){return strncmp(a,b,4)==0;}
 inline int findKnown(const Session& s,const char* id){
@@ -109,6 +115,15 @@ inline bool command(Session& s,Source& src,const char* line,uint32_t now,Put put
     const Parsed p=parseCmd(line);
     if(p.cmd==NONE)return false;
     if(p.cmd==UNSUPPORTED&&!s.active)return false;
+    // Rune always opens with `info`. On a session that is already active this may be a new Rune on the same
+    // link (USB: a port closed and opened again with no reset in between), so a sighting held for the old one,
+    // which may be minutes old, is dropped (the 60 s freshness rule), and so is a reply to the old one's command.
+    // A held node event is kept: it is still true, and the node is already in `known`, so it would not be sent
+    // again. The stream state is kept.
+    if(p.cmd==INFO&&s.active){
+        if(detail::isSighting(s.pending))s.pending[0]=0;
+        s.reply[0]=0;
+    }
     detail::activate(s,now);
     char out[MAX_LINE]; size_t n=0;
     switch(p.cmd){
