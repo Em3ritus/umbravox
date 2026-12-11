@@ -395,7 +395,7 @@ void applyKnobStep(Settings& st, int knob, int dir) {
     switch (knob) {
         case 6: st.autoLog = st.autoLog ? 0 : 1; break;   // AUTOLOG: a toggle
         case 8: st.bleBridge = st.bleBridge ? 0 : st.bridgeApp; break;
-        case 9: st.bridgeApp = st.bridgeApp==1 ? 2 : 1;
+        case 9: st.bridgeApp = st.bridgeApp>=3 ? 1 : st.bridgeApp+1;
                 if(st.bleBridge)st.bleBridge=st.bridgeApp; break;
         case 13: st.pcapEnabled=st.pcapEnabled?0:1;break;
         case 12: st.activeDiscovery = st.activeDiscovery ? 0 : 1; break;
@@ -420,8 +420,8 @@ void clampSettings(Settings& s) {
     if(s.activeDiscovery>1)s.activeDiscovery=0;
     if(s.meshProfile>1)s.meshProfile=0;
     if(s.nodeDwellMs<100 || s.nodeDwellMs>600)s.nodeDwellMs=220;
-    if (s.bridgeApp<1 || s.bridgeApp>2)s.bridgeApp=1;
-    if (s.bleBridge > 2) s.bleBridge = 0;
+    if (s.bridgeApp<1 || s.bridgeApp>3)s.bridgeApp=1;
+    if (s.bleBridge > 3) s.bleBridge = 0;
     if (s.sound > 3) s.sound = 2;
     if (s.alertRepeat > 3) s.alertRepeat = 1;
     if (s.bleDuty > 100) s.bleDuty = 100;

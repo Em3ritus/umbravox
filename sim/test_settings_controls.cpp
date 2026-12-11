@@ -96,6 +96,7 @@ int main(int argc,char**argv){
  State v;ui::Settings s;for(int p:{20,21,25,100,-1}){apply(v,s,p);assert(v.editor==-1);}
  v.editor=13;s.dwellMs=150;s.nodeDwellMs=220;apply(v,s,31);assert(s.dwellMs==150&&s.nodeDwellMs==230);
  v.editor=9;s.bleBridge=1;s.bridgeApp=1;apply(v,s,31);assert(s.bleBridge==2&&s.bridgeApp==2);apply(v,s,32);assert(s.bleBridge==1&&s.bridgeApp==1);
+ v.editor=9;s.bleBridge=2;s.bridgeApp=2;apply(v,s,31);assert(s.bleBridge==3&&s.bridgeApp==3);{Data x;x.settings.bridgeApp=3;char t[32];value(x,9,t,sizeof t);assert(!strcmp(t,"RUNE"));}apply(v,s,31);assert(s.bleBridge==1&&s.bridgeApp==1);
  Data a,b;assert(same(a,b));b.connected=true;assert(!same(a,b));b=a;strcpy(b.name,"Umbravox-1234");assert(!same(a,b));b=a;strcpy(b.pcap,"SD ERROR");assert(!same(a,b));
  { // settings_text_matches_draw: text() gives v1's wording and valueInk v1's ink, as literals (pixels: the goldens).
   Data d;auto& st=d.settings;st.activeDiscovery=1;st.dwellMs=150;st.bleDuty=40;st.bands=3;st.autoLog=1;st.alertMin=1;st.sound=2;

@@ -47,6 +47,8 @@ the browser installer has not yet been run on the current build), and the NM-CYD
 See [node validation](docs/XIAO-NODE-VALIDATION.md) and
 [GPS recovery](docs/FLASHING-TOOLS.md#external-gps-after-flashing) for boundaries.
 
+The Rune app can drive the handheld (RUNE bridge mode) or a screenless core board over BLE or USB; see [Rune](docs/RUNE.md) for what was and was not checked on hardware.
+
 ## Installation
 
 Use desktop Chrome or Edge, a USB data cable, and the [browser installer](https://em3ritus.github.io/umbravox/).

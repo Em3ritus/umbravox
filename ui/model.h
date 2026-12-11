@@ -114,8 +114,8 @@ struct Settings {
     uint16_t activeDiscovery = 0; // opt-in Wi-Fi probe / BLE scan requests
     uint16_t nodeDwellMs = 220; // separate from the handheld dwell
     uint16_t meshProfile = 0;   // 0 Tracking (existing policy), 1 Discovery
-    uint16_t bridgeApp = 1;   // remembered app: 1 WarDriveGo, 2 Biscuit
-    uint16_t bleBridge = 0;   // 0 OFF, 1 WarDriveGo, 2 Biscuit; fills aligned extension
+    uint16_t bridgeApp = 1;   // remembered app: 1 WarDriveGo, 2 Biscuit, 3 Rune
+    uint16_t bleBridge = 0;   // 0 OFF, 1 WarDriveGo, 2 Biscuit, 3 Rune; fills aligned extension
     // Alert beep volume on a board with a speaker (Waveshare 3.5"): 0 OFF, 1 QUIET, 2 NORMAL, 3 LOUD. ATTUNE > recording > ALERT SOUND.
     uint16_t sound = 2;
     // How long the same device stays quiet after it alerted (ui/alert_repeat.h): 0 1 MIN, 1 10 MIN, 2 1 HOUR,

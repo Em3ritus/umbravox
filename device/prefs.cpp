@@ -55,8 +55,13 @@ void write(const ui::Settings& s) {
 
 } // namespace
 
+bool begin() {
+    if (!ready) ready = nvs.begin(NS, /*readOnly=*/false);
+    return ready;
+}
+
 bool load(ui::Settings& s) {
-    ready = nvs.begin(NS, /*readOnly=*/false);
+    begin();
     if (!ready) {
         Serial.println("prefs: NVS unavailable, using defaults");
         return false;
@@ -82,6 +87,7 @@ bool load(ui::Settings& s) {
     in.nodeDwellMs=nvs.getUShort("nodedwell",s.nodeDwellMs);
     in.meshProfile=nvs.getUChar("meshprofile",s.meshProfile);
     in.bridgeApp = nvs.getUChar("bridgeapp", in.bleBridge ? in.bleBridge : 1);
+    if (in.bridgeApp < 1 || in.bridgeApp > 3) in.bridgeApp = 1;
     in.bands   = nvs.getUChar("bands",   s.bands);
     in.alertMin = nvs.getUChar("alertmin", s.alertMin);
     in.sound    = nvs.getUChar("sound",    (uint8_t)s.sound);   // absent on older stores -> NORMAL

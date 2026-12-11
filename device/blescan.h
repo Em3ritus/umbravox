@@ -14,7 +14,15 @@
 class Print;
 namespace applog { struct Source; }
 
+namespace sigilwire { struct BleSight; }
+
 namespace blescan {
+
+// Bounded bridge iterator, like cap::bridgeNext: at most 32 addresses examined per call, each copied
+// under the table's lock, stale ones (bridgewire::AP_FRESH_MS) skipped. `out.mac` is in canonical
+// (printed) byte order. Returns 1 record, 0 more work, -1 end. The cursor restarts when `generation`
+// no longer matches the table's (a reset or rollover emptied it).
+int bridgeNext(uint32_t& cursor, uint32_t& generation, sigilwire::BleSight& out, uint32_t now);
 
 void begin();
 

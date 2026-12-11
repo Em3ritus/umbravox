@@ -1,0 +1,228 @@
+// The Rune session: UMBRAVOX acting as a Sigil core, with no transport. It answers Sigil commands
+// (sigilwire::parseCmd) and, from `pump`, streams records pulled from an abstract Source. The BLE
+// (GATT notify) and USB (Serial) links wrap it; each owns one Session and calls reset() when the link
+// drops. Pure: no Arduino, no heap, every loop bounded. Host-tested in sim/test_rune_session.cpp.
+//
+// Console safety: the USB port is shared with our own console, so the session stays silent until it
+// sees a known Sigil command. Before that an unknown lowercase word ("help") is left to the console.
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+#include <initializer_list>
+#include "sigil_wire.h"
+#include "ble_bridge_protocol.h"
+
+namespace runesession {
+
+struct Source {                       // implemented on the device by rune_source.cpp, by a fake in tests
+    // 1 got one, 0 skip (nothing usable at this cursor, try the next), -1 end of pass.
+    virtual int  nextAp(uint32_t& cursor, uint32_t& gen, bridgewire::Ap& out, uint32_t now) = 0;
+    virtual int  nextBle(uint32_t& cursor, uint32_t& gen, sigilwire::BleSight& out, uint32_t now) = 0;
+    virtual sigilwire::Pos fix() = 0;
+    virtual int  nodes(sigilwire::NodeInfo* out, int max) = 0;   // live nodes; returns the total even if > max
+    virtual void counts(unsigned& wifi, unsigned& ble, int& ch) = 0;
+    virtual void plan(uint8_t* chans, int& n) = 0;               // n: capacity in, count out
+    virtual sigilwire::Info info() = 0;
+    virtual bool openEnroll() = 0;        // false if it cannot open now
+    virtual ~Source() = default;
+};
+using Put = bool(*)(void* ctx, const char* line);   // false = no room, try again later
+
+constexpr int      MAX_KNOWN=24;          // node ids we track for join/lost events
+constexpr int      NODE_SCAN=32;          // node list read per pump; above this, lost events wait
+constexpr uint32_t STAT_MS=5000, GPS_MS=5000;
+constexpr unsigned MAX_SKIPS=64;          // Source skips (and filtered sightings) tolerated per pump call
+constexpr int      MAX_CHANS=64;
+
+struct Session {
+    bool active=false, stream=false, run=true; uint8_t band=2;
+    uint32_t apCur=0, apGen=0, bleCur=0, bleGen=0, statAt=0, gpsAt=0;
+    char known[MAX_KNOWN][5]{}; int nKnown=0;
+    char pending[sigilwire::MAX_LINE]{};   // one pump line the transport refused; resent next pump
+    char reply[sigilwire::MAX_LINE]{};     // one command reply the transport refused; sent before anything else
+    bool bleTurn=false;                     // sightings alternate Wi-Fi / BLE
+};
+
+namespace detail {
+// Tries a held line; true if the slot is now empty.
+inline bool flush(char* slot,Put put,void* ctx){
+    if(!slot[0])return true;
+    if(!put(ctx,slot))return false;
+    slot[0]=0;
+    return true;
+}
+// A pump line: only called with both slots empty (pump flushes them first). If refused, held in `pending`.
+inline bool emit(Session& s,const char* line,size_t n,Put put,void* ctx){
+    if(!n)return false;
+    if(put(ctx,line))return true;
+    memcpy(s.pending,line,n+1);
+    return false;
+}
+// A command reply. Replies do not recur (drive after stop, info after band), so they have their own slot,
+// sent before `pending`, and never evict a held node event. If an older reply is still held, the newer one
+// replaces it: replies describe the current state, so the latest is the one Rune needs.
+inline void emitReply(Session& s,const char* line,size_t n,Put put,void* ctx){
+    if(!n)return;
+    if(flush(s.reply,put,ctx)&&put(ctx,line))return;
+    memcpy(s.reply,line,n+1);
+}
+// A held Wi-Fi or BLE sighting line (these age; node events and replies do not carry a sighting time).
+inline bool isSighting(const char* line){
+    const size_t p=strlen(sigilwire::PREFIX);
+    return !strncmp(line,sigilwire::PREFIX,p)&&
+           (!strncmp(line+p,"{\"t\":\"wifi\"",11)||!strncmp(line+p,"{\"t\":\"ble\"",10));
+}
+// Ids are up to 4 chars; a source that fills all 5 bytes is still compared on the 4 we keep.
+inline bool idEq(const char* a,const char* b){return strncmp(a,b,4)==0;}
+inline int findKnown(const Session& s,const char* id){
+    for(int i=0;i<s.nKnown;++i)if(idEq(s.known[i],id))return i;
+    return -1;
+}
+inline bool bandOk(uint8_t band,uint8_t ch){
+    if(band==0)return ch<36;
+    if(band==1)return ch>=36;
+    return true;
+}
+inline void activate(Session& s,uint32_t now){
+    if(s.active)return;
+    s.active=true;
+    s.statAt=now-STAT_MS; s.gpsAt=now-GPS_MS;   // both due on the first pump
+}
+inline bool due(uint32_t now,uint32_t at,uint32_t every){return int32_t(now-at)>=int32_t(every);}
+inline size_t cluster(char* out,Source& src){
+    sigilwire::NodeInfo list[NODE_SCAN];
+    int total=src.nodes(list,NODE_SCAN);
+    if(total<0)total=0;
+    const int n=total<NODE_SCAN?total:NODE_SCAN;
+    uint32_t rx=0; for(int i=0;i<n;++i)rx+=list[i].rx;
+    const sigilwire::Info in=src.info();
+    return sigilwire::fmtCluster(out,sigilwire::MAX_LINE,in.id,unsigned(total),list,n,rx);
+}
+inline size_t stat(char* out,const Session& s,Source& src,uint32_t now){
+    unsigned w=0,b=0; int ch=0; src.counts(w,b,ch);
+    return sigilwire::fmtStat(out,sigilwire::MAX_LINE,w,b,now/1000,ch,s.run);
+}
+} // namespace detail
+
+// Link dropped: back to defaults, nothing pending.
+inline void reset(Session& s){s=Session{};}
+
+// One line from the link. True: the session handled it (a known Sigil command, or an unknown one once
+// active). False: not ours; the caller's console keeps it. A reply that does not fit is held in `reply`.
+inline bool command(Session& s,Source& src,const char* line,uint32_t now,Put put,void* ctx){
+    using namespace sigilwire;
+    const Parsed p=parseCmd(line);
+    if(p.cmd==NONE)return false;
+    if(p.cmd==UNSUPPORTED&&!s.active)return false;
+    // Rune always opens with `info`. On a session that is already active this may be a new Rune on the same
+    // link (USB: a port closed and opened again with no reset in between), so a sighting held for the old one,
+    // which may be minutes old, is dropped (the 60 s freshness rule), and so is a reply to the old one's command.
+    // A held node event is kept: it is still true, and the node is already in `known`, so it would not be sent
+    // again. The stream state is kept.
+    if(p.cmd==INFO&&s.active){
+        if(detail::isSighting(s.pending))s.pending[0]=0;
+        s.reply[0]=0;
+    }
+    detail::activate(s,now);
+    char out[MAX_LINE]; size_t n=0;
+    switch(p.cmd){
+    case STREAM_ON: s.stream=true; return true;
+    case STREAM_OFF: s.stream=false; return true;
+    case INFO: { Info in=src.info(); in.band=s.band; n=fmtInfo(out,sizeof out,in); break; }
+    case STAT: n=detail::stat(out,s,src,now); break;
+    case GPS: n=fmtGps(out,sizeof out,src.fix()); break;
+    case CLUSTER: n=detail::cluster(out,src); break;
+    case CLUSTER_ACCEPT: src.openEnroll(); n=detail::cluster(out,src); break;
+    case SCAN: s.run=true; n=fmtDrive(out,sizeof out,true); break;
+    case STOP: s.run=false; n=fmtDrive(out,sizeof out,false); break;
+    case BAND: { s.band=p.band; Info in=src.info(); in.band=s.band; n=fmtInfo(out,sizeof out,in); break; }
+    case CHANS_QUERY: {
+        uint8_t ch[MAX_CHANS]; int k=MAX_CHANS; src.plan(ch,k);
+        if(k<0)k=0;
+        if(k>MAX_CHANS)k=MAX_CHANS;
+        n=fmtChans(out,sizeof out,ch,k); break;
+    }
+    case CHANS_SET: n=fmtChansRefused(out,sizeof out); break;   // our planner owns the channels
+    case LORA: n=fmtLoraAbsent(out,sizeof out); break;
+    default: n=fmtUnsupported(out,sizeof out,p.word); break;
+    }
+    detail::emitReply(s,out,n,put,ctx);
+    return true;
+}
+
+// At most `budget` lines. Order: a held reply, the held pump line, node join/lost events, stat (5 s), gps (5 s, with a
+// fix), then, while streaming and running, alternating fresh Wi-Fi (band-filtered) and BLE sightings.
+inline void pump(Session& s,Source& src,uint32_t now,unsigned budget,Put put,void* ctx){
+    using namespace sigilwire;
+    if(!s.active||!budget)return;
+    for(char* slot:{s.reply,s.pending}){
+        if(!slot[0])continue;
+        if(!detail::flush(slot,put,ctx))return;
+        if(!--budget)return;
+    }
+    char out[MAX_LINE];
+    // Sends one line and spends budget. False: stop this call (refused, now held, or budget gone).
+    auto send=[&](size_t n)->bool{
+        if(!n)return true;              // could not format: skip it
+        if(!detail::emit(s,out,n,put,ctx))return false;
+        return --budget>0;
+    };
+
+    // Node events.
+    {
+        NodeInfo list[NODE_SCAN];
+        int total=src.nodes(list,NODE_SCAN);
+        if(total<0)total=0;
+        const int n=total<NODE_SCAN?total:NODE_SCAN;
+        if(total<=NODE_SCAN){           // only a full list proves a node is gone
+            for(int i=0;i<s.nKnown;){
+                bool live=false;
+                for(int j=0;j<n&&!live;++j)live=detail::idEq(list[j].id,s.known[i]);
+                if(live){++i;continue;}
+                char id[5]; memcpy(id,s.known[i],5);
+                memmove(s.known[i],s.known[i+1],size_t(s.nKnown-1-i)*sizeof s.known[0]);
+                --s.nKnown;
+                memset(s.known[s.nKnown],0,sizeof s.known[0]);
+                if(!send(fmtClusterEvent(out,sizeof out,"node_lost",id)))return;
+            }
+        }
+        for(int j=0;j<n;++j){
+            if(!list[j].id[0]||s.nKnown>=MAX_KNOWN)continue;   // full: skipped, cluster still counts it
+            if(detail::findKnown(s,list[j].id)>=0)continue;
+            memcpy(s.known[s.nKnown],list[j].id,4); s.known[s.nKnown][4]=0; ++s.nKnown;
+            if(!send(fmtClusterEvent(out,sizeof out,"node_join",s.known[s.nKnown-1])))return;
+        }
+    }
+
+    if(detail::due(now,s.statAt,STAT_MS)){
+        s.statAt=now;
+        if(!send(detail::stat(out,s,src,now)))return;
+    }
+    const Pos fix=src.fix();
+    if(fix.valid&&detail::due(now,s.gpsAt,GPS_MS)){
+        s.gpsAt=now;
+        if(!send(fmtGps(out,sizeof out,fix)))return;
+    }
+
+    if(!(s.stream&&s.run))return;
+    bool apDone=false, bleDone=false; unsigned skips=0;
+    while(!(apDone&&bleDone)&&skips<MAX_SKIPS){
+        const bool tryBle=apDone||(!bleDone&&s.bleTurn);
+        if(tryBle){
+            BleSight b; const int r=src.nextBle(s.bleCur,s.bleGen,b,now);
+            if(r<0){bleDone=true;continue;}
+            if(r==0||bridgewire::stale(now,b.at)){++skips;continue;}
+            s.bleTurn=false;
+            if(!send(fmtBle(out,sizeof out,b,fix)))return;
+        }else{
+            bridgewire::Ap a; const int r=src.nextAp(s.apCur,s.apGen,a,now);
+            if(r<0){apDone=true;continue;}
+            if(r==0||bridgewire::stale(now,a.at)||!detail::bandOk(s.band,a.channel)){++skips;continue;}
+            s.bleTurn=true;
+            if(!send(fmtWifi(out,sizeof out,a,fix)))return;
+        }
+    }
+}
+
+} // namespace runesession

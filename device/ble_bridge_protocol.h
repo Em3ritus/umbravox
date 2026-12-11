@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <algorithm>
+#include <initializer_list>
 #include "../ui/wifi_auth.h"
 
 namespace bridgewire {
@@ -35,12 +36,20 @@ constexpr const char* BIS_SERVICE="4fafc201-1fb5-459e-8fcc-c5c9c331914b";
 constexpr const char* BIS_CMD="beb5483e-36e1-4688-b7f5-ea07361b26a8";
 constexpr const char* BIS_RSP="beb5483e-36e1-4688-b7f5-ea07361b26a9";
 constexpr const char* BIS_STA="beb5483e-36e1-4688-b7f5-ea07361b26aa";
-enum Mode:uint8_t { OFF, WARDRIVEGO, BISCUIT };
+enum Mode:uint8_t { OFF, WARDRIVEGO, BISCUIT, RUNE };
 // esp_read_mac supplies canonical byte order, unlike NimBLE's native address.
 inline void formatDeviceName(char* out,size_t cap,const uint8_t mac[6]){
     snprintf(out,cap,"Umbravox-%02X%02X%02X",mac[3],mac[4],mac[5]);
 }
-struct Identity {bool wdVisible,biscuitVisible;const char* model;};
+// RUNE mode's advertised name and Sigil short id: the last two MAC bytes, upper-case hex. Upper-case
+// UMBRAVOX- so Rune's GhostLink matcher (/^Umbravox-/) does not take it for a WarDriveGo board.
+inline void formatRuneName(char* out,size_t cap,const uint8_t mac[6]){
+    snprintf(out,cap,"UMBRAVOX-%02X%02X",mac[4],mac[5]);
+}
+inline void formatRuneId(char* out,size_t cap,const uint8_t mac[6]){
+    snprintf(out,cap,"%02X%02X",mac[4],mac[5]);
+}
+struct Identity {bool wdVisible,biscuitVisible,runeVisible;const char* model;};
 inline Identity identity(Mode mode){
 #if defined(WS_C5_28)
     constexpr const char* boardName="Umbravox WS C5 28";
@@ -50,14 +59,14 @@ inline Identity identity(Mode mode){
     constexpr const char* boardName="Umbravox WS C5 35";
 #endif
     // Keep Biscuit's compatibility model only in Biscuit mode.
-    return {mode==WARDRIVEGO,mode==BISCUIT,mode==BISCUIT?"Biscuit DIY":boardName};
+    return {mode==WARDRIVEGO,mode==BISCUIT,mode==RUNE,mode==BISCUIT?"Biscuit DIY":mode==RUNE?"UMBRAVOX":boardName};
 }
-// Hide both services before exposing the selected protocol. Fail closed.
+enum Service:uint8_t { SVC_WD, SVC_BISCUIT, SVC_RUNE };
+// Hide every app service before exposing the selected protocol. Fail closed.
 template<class SetVisibility> bool selectServices(Mode mode,SetVisibility set){
-    if(!set(false,false))return false;
-    if(!set(true,false))return false;
+    for(Service s:{SVC_WD,SVC_BISCUIT,SVC_RUNE})if(!set(s,false))return false;
     const auto i=identity(mode);
-    return (!i.wdVisible || set(false,true)) && (!i.biscuitVisible || set(true,true));
+    return (!i.wdVisible || set(SVC_WD,true)) && (!i.biscuitVisible || set(SVC_BISCUIT,true)) && (!i.runeVisible || set(SVC_RUNE,true));
 }
 struct Ap { uint8_t mac[6]{}; char ssid[33]{}; int8_t rssi=0; uint8_t channel=0; uint16_t auth=0; uint32_t at=0; };
 inline uint32_t u32(const uint8_t* p) { return uint32_t(p[0])|uint32_t(p[1])<<8|uint32_t(p[2])<<16|uint32_t(p[3])<<24; }
@@ -192,6 +201,23 @@ struct Outbox {
 }
 
 namespace bridgewire {
+// Phone writes, copied on the BLE host task and run on the loop task. Not thread-safe by itself: the
+// bridge guards it with rxMux. Eight slots: Rune sends seven command lines right after it connects.
+struct Rx { unsigned epoch; uint16_t len; uint8_t data[244]; };
+constexpr unsigned RX_SLOTS=8;
+struct RxRing {
+    Rx slot[RX_SLOTS]{}; unsigned head=0,count=0; uint32_t drops=0;
+    // false (and counted as a drop) when the write is empty, too long, or the ring is full.
+    bool put(unsigned epoch,const void* data,size_t n){
+        if(!n || n>sizeof(Rx::data) || count>=RX_SLOTS){++drops;return false;}
+        Rx& r=slot[(head+count)%RX_SLOTS];r.epoch=epoch;r.len=(uint16_t)n;memcpy(r.data,data,n);++count;return true;
+    }
+    bool take(Rx& out){
+        if(!count)return false;
+        out=slot[head];head=(head+1)%RX_SLOTS;--count;return true;
+    }
+    void clear(){head=count=0;}
+};
 // Notifications obey negotiated ATT MTU, including the GhostLink header.
 inline size_t packet(const Line& l,Mode mode,unsigned mtu,uint8_t* out,size_t cap,size_t& consumed){
     consumed=0;const size_t att=mtu>3?std::min<size_t>(mtu-3,cap):0;

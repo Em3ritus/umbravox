@@ -28,6 +28,10 @@ void flush(const ui::Settings& s);
 void setLogging(bool on);
 bool loggingWas();
 
+// Open the store without loading settings (load() does this itself). For a build with no settings, such
+// as the screenless core, which only keeps the mesh network id. True when NVS is usable.
+bool begin();
+
 // The mesh network id (see device/mesh.h). Kept outside Settings and written
 // immediately, like the logging flag: an enrolment must survive the very next
 // reboot. netId() returns the stored id, or `deflt` (the build default) if none

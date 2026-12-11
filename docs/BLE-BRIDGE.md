@@ -51,6 +51,12 @@ Phone start/stop controls export only. WiFi capture, BLE detection, mesh, local
 GPS, and SD recording retain their existing controls. RECORD/STOP in the footer
 continues to mean SD recording, independent of phone streaming.
 
+### RUNE mode
+
+BRIDGE APP (or ATTUNE > BRIDGE) cycles WARDRIVEGO, BISCUIT, RUNE. RUNE exposes the Sigil GATT service (`@SIGIL` JSON)
+under the name `UMBRAVOX-XXXX`, with no OTA characteristic. Pairing uses the same on-screen passkey. Each Rune session
+gets its own pass over the sighting tables. The USB session was checked on the handheld; Rune over BLE on the handheld is not yet validated. See [Rune](RUNE.md).
+
 ## Data and resource bounds
 
 The source is the existing deduplicated WiFi observation table, not a new active

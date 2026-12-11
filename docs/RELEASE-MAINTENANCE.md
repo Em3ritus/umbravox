@@ -25,6 +25,9 @@ From 2.0 the Waveshare 3.5" key `ws-c5-35-engine` ships the 2.0 build, PlatformI
 `"build_environment": "ws-c5-35-v2"` (a manifest without that field was built by the env its key names). The matrix in
 `release.yml` pairs each key with its env; `tools/test_package_firmware.py` pins it.
 
+Before tagging, bump `UMBRAVOX_VERSION` in `device/fw_version.h` to the release number: Rune shows it (`info.fw` =
+`umbravox/<version>`, and the BLE firmware revision in RUNE mode). Never change `bridgewire::FW_VERSION` (`99.99.99`).
+
 ## Flashing tool versions
 
 The standalone C5 CLI is pinned in `tools/requirements-flash.txt`. See

@@ -82,14 +82,25 @@ int main(){
     assert(!strcmp(first,"Umbravox-112233") && !strcmp(second,"Umbravox-445566"));
     assert(strcmp(first,second));
 
-    for(auto mode:{OFF,WARDRIVEGO,BISCUIT}){
-        bool wd=true,bs=true;int calls=0;
-        assert(selectServices(mode,[&](bool biscuit,bool visible){++calls;(biscuit?bs:wd)=visible;return true;}));
-        assert(wd==(mode==WARDRIVEGO) && bs==(mode==BISCUIT) && !(wd&&bs));
-        assert(calls==(mode==OFF?2:3));
-        assert(!strcmp(identity(mode).model,mode==BISCUIT?"Biscuit DIY":expectedModel));
-        for(int fail=1;fail<=calls;++fail){int n=0;assert(!selectServices(mode,[&](bool,bool){return ++n!=fail;}));assert(n==fail);}
+    for(auto mode:{OFF,WARDRIVEGO,BISCUIT,RUNE}){
+        bool vis[3]={true,true,true};int calls=0;
+        assert(selectServices(mode,[&](Service svc,bool visible){++calls;vis[svc]=visible;return true;}));
+        assert(vis[SVC_WD]==(mode==WARDRIVEGO) && vis[SVC_BISCUIT]==(mode==BISCUIT) && vis[SVC_RUNE]==(mode==RUNE));
+        assert(int(vis[0])+int(vis[1])+int(vis[2])==(mode==OFF?0:1));
+        assert(calls==(mode==OFF?3:4));
+        assert(!strcmp(identity(mode).model,mode==BISCUIT?"Biscuit DIY":mode==RUNE?"UMBRAVOX":expectedModel));
+        // Fail closed: every failing call stops the selection there.
+        for(int fail=1;fail<=calls;++fail){int n=0;assert(!selectServices(mode,[&](Service,bool){return ++n!=fail;}));assert(n==fail);}
     }
+    // Everything is hidden before anything is shown.
+    {int order=0,lastHide=0,firstShow=99;
+     assert(selectServices(RUNE,[&](Service,bool visible){++order;if(visible)firstShow=std::min(firstShow,order);else lastHide=order;return true;}));
+     assert(lastHide<firstShow);}
+    // RUNE's advertised name: UMBRAVOX- in upper case (Rune's GhostLink matcher /^Umbravox-/ must not match it)
+    // and the same last two BT MAC bytes as info.id.
+    {char rn[24];formatRuneName(rn,sizeof rn,primary);assert(!strcmp(rn,"UMBRAVOX-2233"));
+     char id[5];formatRuneId(id,sizeof id,primary);assert(!strcmp(id,"2233"));
+     const uint8_t lower[6]={0,0,0,0,0xab,0xcd};formatRuneName(rn,sizeof rn,lower);assert(!strcmp(rn,"UMBRAVOX-ABCD"));}
 
     {
         FakeScanner s;bool called=false;
@@ -187,6 +198,9 @@ int main(){
         }
         assert(received==line);
     }
+    {assert(!identity(RUNE).wdVisible&&!identity(RUNE).biscuitVisible&&identity(RUNE).runeVisible&&!strcmp(identity(RUNE).model,"UMBRAVOX"));
+     assert(!identity(WARDRIVEGO).runeVisible&&!identity(BISCUIT).runeVisible&&!identity(OFF).runeVisible);
+     assert(RUNE==3);}
     Outbox q;for(unsigned i=0;i<q.CAP;++i)assert(q.put("line\n"));
     assert(!q.put("overflow") && q.dropped==1);q.front()->offset=2;
     discardUnsent(q);assert(q.count==1 && q.front()->offset==2);
@@ -198,6 +212,9 @@ int main(){
     ui::applyKnobStep(settings,8,1);assert(settings.bleBridge==OFF);
     ui::applyKnobStep(settings,9,1);assert(settings.bridgeApp==BISCUIT && !settings.bleBridge);
     ui::applyKnobStep(settings,8,1);assert(settings.bleBridge==BISCUIT);
+    ui::applyKnobStep(settings,9,1);assert(settings.bridgeApp==RUNE && settings.bleBridge==RUNE);
+    ui::applyKnobStep(settings,9,1);assert(settings.bridgeApp==WARDRIVEGO && settings.bleBridge==WARDRIVEGO);
+    ui::applyKnobStep(settings,9,1);ui::applyKnobStep(settings,8,1);assert(settings.bridgeApp==BISCUIT && !settings.bleBridge);
     settings.bleBridge=255;ui::clampSettings(settings);assert(!settings.bleBridge);
     for(int h:{240,320}){
         const int w=h==240?320:480;
@@ -247,5 +264,50 @@ int main(){
     // Congestion must stop the producer, while startup and millis wrap remain bounded.
     assert(!apReady(4000,0,5));assert(apReady(4000,0,6));
     assert(!apReady(2999,0,12));assert(apReady(2000,UINT32_MAX-2000,12));
+    // window_opens_and_expires: the screenless core's BOOT-button pairing window is
+    // open for PAIR_WINDOW_MS from the press, then closes; wrap-safe like every timer.
+    {using bridgeauth::PairWindow;using bridgeauth::PAIR_WINDOW_MS;
+     static_assert(PAIR_WINDOW_MS==120000,"window length");
+     static_assert(bridgeauth::MAX_BONDS==4 && bridgeauth::FORGET_HOLD_MS==5000,"bond limits");
+     PairWindow w;assert(!w.isOpen(0)&&!w.isOpen(5000));                  // starts closed
+     const uint32_t t=5000;w.openFor(t,PAIR_WINDOW_MS);
+     assert(w.isOpen(t)&&w.isOpen(t+119999)&&!w.isOpen(t+120000));
+     w.openFor(t,PAIR_WINDOW_MS);w.close();assert(!w.isOpen(t+1));          // closed early (bonded, or BOOT again)
+     for(uint32_t s:{0xFFFFFFFFu,0xFFFFFF00u,0xFFFE0000u}){                // around the 32-bit wrap
+         PairWindow v;v.openFor(s,PAIR_WINDOW_MS);
+         assert(v.isOpen(s)&&v.isOpen(s+119999)&&!v.isOpen(s+120000)&&!v.isOpen(s+200000));
+     }
+     PairWindow e;e.openFor(0xFFFFFF00u,PAIR_WINDOW_MS);assert(e.isOpen(0x00000040u));}
+    // unbonded_outside_window_refused: the headless core accepts a new (Just Works)
+    // pairing only while its window is open; the handheld's passkey is its gate.
+    {bridgeauth::PairWindow closed,open;open.openFor(1000,bridgeauth::PAIR_WINDOW_MS);
+     assert(!bridgeauth::mayPairNew(true,closed,1000));
+     assert(bridgeauth::mayPairNew(true,open,1000));
+     assert(!bridgeauth::mayPairNew(true,open,1000+bridgeauth::PAIR_WINDOW_MS));   // expired
+     assert(bridgeauth::mayPairNew(false,closed,1000));
+     assert(bridgeauth::mayPairNew(false,open,1000));}
+    // An expired window must stay closed: the signed compare would read open again
+    // 2^31 ms later, so expiry latches (on a query, or on the loop's tick()).
+    {bridgeauth::PairWindow w;w.openFor(1000,bridgeauth::PAIR_WINDOW_MS);const uint32_t until=1000+bridgeauth::PAIR_WINDOW_MS;
+     assert(!w.isOpen(until+1));                                             // queried once after expiry
+     assert(!w.isOpen(until+0x80000001u)&&!bridgeauth::mayPairNew(true,w,until+0x80000001u));
+     bridgeauth::PairWindow k;k.openFor(1000,bridgeauth::PAIR_WINDOW_MS);
+     k.tick(until-1);assert(k.open);k.tick(until);assert(!k.open);           // tick() alone latches it
+     assert(!k.isOpen(until+0x80000001u)&&!bridgeauth::mayPairNew(true,k,until+0x80000001u));}
+    // The command ring: Rune's opening burst (7 lines) fits with room to spare, FIFO, full drops count,
+    // and clear() (a refused or dropped link) empties it.
+    {bridgewire::RxRing r;bridgewire::Rx x{};
+     static_assert(bridgewire::RX_SLOTS>=8,"Rune sends 7 lines on connect");
+     const char* burst[]={"info","gps","batt","sd","cluster","stream on","ping","x"};
+     for(unsigned i=0;i<bridgewire::RX_SLOTS;++i)assert(r.put(3,burst[i%8],strlen(burst[i%8])));
+     assert(!r.put(3,"over",4)&&r.drops==1);                                // full: dropped and counted
+     assert(!r.put(3,"",0)&&r.drops==2);                                    // empty write
+     uint8_t big[sizeof(bridgewire::Rx::data)+1]{};assert(!r.put(3,big,sizeof big)&&r.drops==3);
+     assert(r.take(x)&&x.epoch==3&&x.len==4&&!memcmp(x.data,"info",4));
+     assert(r.take(x)&&x.len==3&&!memcmp(x.data,"gps",3));
+     assert(r.put(4,"next",4));                                             // wraps
+     unsigned n=0;while(r.take(x))++n;assert(n==bridgewire::RX_SLOTS-1&&x.epoch==4&&!memcmp(x.data,"next",4));
+     assert(r.put(5,"a",1)&&r.put(5,"b",1));r.clear();assert(!r.take(x)&&r.count==0);
+     assert(r.put(6,"c",1)&&r.take(x)&&x.data[0]=='c');}
     puts("bridge protocol, bounds, fragmentation, packet retry, queues and UI: PASS");
 }
