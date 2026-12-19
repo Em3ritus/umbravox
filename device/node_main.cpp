@@ -18,6 +18,7 @@
 #include "rehome.h"
 #include "wifi_auth.h"
 #include "node_console.h"
+#include "node_led.h"
 #include "sigil_run.h"
 
 namespace {
@@ -127,15 +128,50 @@ void onPacket(void* buf, wifi_promiscuous_pkt_type_t type) {
 constexpr uint8_t LOSS_STREAK = 8;
 volatile uint8_t failStreak = 0;
 
+// The last time the Core ACKed one of our unicast sends: what the status LED calls "getting
+// through". Written in onSent (the Wi-Fi task) as plain stores; read only by the LED tick.
+volatile uint32_t lastAckAt = 0;
+volatile bool everAcked = false;
+static_assert(nodeled::STALE_MS == 2 * mesh::REPORT_MS, "LED staleness is two report periods");
+
 void onSent(const wifi_tx_info_t* info, esp_now_send_status_t st) {
     if (st == ESP_NOW_SEND_SUCCESS) txOk++; else txFail++;
     if (!haveCore || !info || !info->des_addr) return;
     if (memcmp(info->des_addr, coreMac, 6) != 0) return;     // not to the Core
-    if (st == ESP_NOW_SEND_SUCCESS) failStreak = 0;
+    if (st == ESP_NOW_SEND_SUCCESS) { failStreak = 0; lastAckAt = millis(); everAcked = true; }
     else if (failStreak < 255) failStreak = failStreak + 1;
 }
 
 Preferences nv;
+
+// --- status LED (XIAO only: NODE_LED_PIN comes from env:xiao-c5-node) -----------------------
+// Ticked from loop(), so a hung loop shows as a frozen LED. LEDC (PWM) for the slow pulse.
+bool ledEnabled = true;                  // `led on|off`, NVS key "led", default on
+#if defined(NODE_LED_PIN)
+#ifndef NODE_LED_ON
+#define NODE_LED_ON HIGH
+#endif
+int ledLast = -1;                        // last brightness written; -1 = none yet
+void ledWrite(uint8_t lv) {
+    if (lv == ledLast) return;
+    ledLast = lv;
+    ledcWrite(NODE_LED_PIN, NODE_LED_ON == LOW ? 255 - lv : lv);
+}
+void ledBegin() {
+    ledcAttach(NODE_LED_PIN, 5000, 8);
+    ledWrite(0);
+}
+nodeled::Ticker ledTicker;
+void ledTick(uint32_t now, bool show) {
+    if (!show) { ledWrite(0); return; }
+    ledWrite(ledTicker.step(nodeled::classify(assigned, haveCore, failStreak, everAcked, lastAckAt, now), now));
+}
+constexpr bool HAS_LED = true;
+#else
+inline void ledBegin() {}
+inline void ledTick(uint32_t, bool) {}
+constexpr bool HAS_LED = false;
+#endif
 
 // Which mesh this node joins (`mesh sigil` / `mesh umbravox` on the console, kept in NVS).
 nodecon::Mode meshMode = nodecon::Mode::Umbravox;
@@ -147,7 +183,16 @@ void pollConsole() {
     while (Serial.available() > 0) {
         const nodecon::Cmd c = nodecon::feed(conLine, (char)Serial.read());
         if (c == nodecon::Cmd::None) continue;
-        if (c == nodecon::Cmd::Usage) { Serial.println("usage: mesh [sigil|umbravox]"); continue; }
+        if (c == nodecon::Cmd::Usage) { Serial.println("usage: mesh [sigil|umbravox] | led [on|off]"); continue; }
+        if (c == nodecon::Cmd::LedShow || c == nodecon::Cmd::LedOn || c == nodecon::Cmd::LedOff) {
+            if (!HAS_LED) { Serial.println("led: none on this board"); continue; }
+            if (c != nodecon::Cmd::LedShow) {
+                ledEnabled = c == nodecon::Cmd::LedOn;
+                nv.putUChar("led", ledEnabled ? 1 : 0);
+            }
+            Serial.printf("led: %s\n", ledEnabled ? "on" : "off");
+            continue;
+        }
         if (c == nodecon::Cmd::Show) { Serial.printf("mesh: mode %s\n", nodecon::modeName(meshMode)); continue; }
         const nodecon::Mode want = c == nodecon::Cmd::SetSigil ? nodecon::Mode::Sigil : nodecon::Mode::Umbravox;
         if (want == meshMode) { Serial.printf("mesh: already %s\n", nodecon::modeName(want)); continue; }
@@ -353,6 +398,7 @@ void report() {
 } // namespace
 
 void setup() {
+    ledBegin();                          // first: the XIAO LED is active-low, hold it dark
     Serial.begin(115200);
     delay(300);
     Serial.println("\nUMBRAVOX node");
@@ -368,6 +414,7 @@ void setup() {
     nv.begin("umbravox", false);
     mesh::netId = nv.getUChar("netid", mesh::netId);     // NVS overrides the build default
     meshMode = nodecon::modeFrom(nv.getUChar("mode", 0));
+    ledEnabled = nv.getUChar("led", 1) != 0;
     Serial.printf("mesh: mode %s\n", nodecon::modeName(meshMode));
     if (meshMode == nodecon::Mode::Sigil) {   // a sigil-sense core's cluster, not ours
         sigilrun::setup(selfMac);
@@ -404,8 +451,9 @@ void setup() {
 
 void loop() {
     pollConsole();
-    if (meshMode == nodecon::Mode::Sigil) { sigilrun::loop(); return; }
     const uint32_t now = millis();
+    ledTick(now, ledEnabled && meshMode != nodecon::Mode::Sigil);   // before any early return
+    if (meshMode == nodecon::Mode::Sigil) { sigilrun::loop(); return; }
     if(discovery::service(now,activeRecord)){delay(2);return;}
     receivePending();
 
@@ -448,6 +496,7 @@ void loop() {
             haveCore = false;
             assigned = false;
             failStreak = 0;
+            everAcked = false;
             reportChan = mesh::REPORT_CHAN;
             park(mesh::REPORT_CHAN);
             lastHello = 0;

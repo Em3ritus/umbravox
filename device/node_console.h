@@ -1,6 +1,7 @@
-// The node's serial console: one command, `mesh`, that shows or picks which mesh the node
-// joins. `mesh sigil` makes it a member of a sigil-sense core's cluster; `mesh umbravox` (the
-// default) puts it back on our own mesh. The choice is kept in NVS and applied by a reboot.
+// The node's serial console. `mesh` shows or picks which mesh the node joins: `mesh sigil`
+// makes it a member of a sigil-sense core's cluster; `mesh umbravox` (the default) puts it back
+// on our own mesh; the choice is kept in NVS and applied by a reboot. `led` shows whether the
+// status LED is on; `led on` / `led off` switch it at once (kept in NVS, default on).
 //
 // Pure character-at-a-time parsing, host-tested by sim/test_node_console.cpp. A line ends at
 // CR or LF (so CRLF gives one command), surrounding spaces are ignored, and words are exact
@@ -12,7 +13,7 @@
 
 namespace nodecon {
 
-enum class Cmd : uint8_t { None, Show, SetSigil, SetUmbravox, Usage };
+enum class Cmd : uint8_t { None, Show, SetSigil, SetUmbravox, LedShow, LedOn, LedOff, Usage };
 enum class Mode : uint8_t { Umbravox = 0, Sigil = 1 };
 
 struct Line {
@@ -29,6 +30,9 @@ inline Cmd parse(const char* s) {
     if (!strcmp(s, "mesh")) return Cmd::Show;
     if (!strcmp(s, "mesh sigil")) return Cmd::SetSigil;
     if (!strcmp(s, "mesh umbravox")) return Cmd::SetUmbravox;
+    if (!strcmp(s, "led")) return Cmd::LedShow;
+    if (!strcmp(s, "led on")) return Cmd::LedOn;
+    if (!strcmp(s, "led off")) return Cmd::LedOff;
     return Cmd::Usage;
 }
 
