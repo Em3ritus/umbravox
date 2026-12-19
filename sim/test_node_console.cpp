@@ -54,6 +54,20 @@ int main() {
               feedAll(l, "mesh sigil xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n") == Cmd::Usage);
     }
 
+    printf("led words (Review Focus 5):\n");
+    { Line l{}; check("led -> LedShow", feedAll(l, "led\n") == Cmd::LedShow); }
+    { Line l{}; check("led on -> LedOn", feedAll(l, "led on\n") == Cmd::LedOn); }
+    { Line l{}; int n; check("led off CRLF -> one LedOff", feedAll(l, "led off\r\n", &n) == Cmd::LedOff && n == 1); }
+    { Line l{}; check("spaces around led off trimmed", feedAll(l, "  led off  \n") == Cmd::LedOff); }
+    { Line l{}; check("LED ON (case) -> Usage", feedAll(l, "LED ON\n") == Cmd::Usage); }
+    { Line l{}; check("led foo -> Usage", feedAll(l, "led foo\n") == Cmd::Usage); }
+    {
+        Line l{};
+        check("led off + 30 more chars -> Usage",
+              feedAll(l, "led off xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n") == Cmd::Usage);
+        check("next line led on parses", feedAll(l, "led on\n") == Cmd::LedOn);
+    }
+
     printf("mode values:\n");
     check("modeFrom(1) is Sigil", modeFrom(1) == Mode::Sigil);
     check("modeFrom(0) is Umbravox", modeFrom(0) == Mode::Umbravox);

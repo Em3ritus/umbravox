@@ -227,6 +227,7 @@ sim/snd_check
 /sim/test_sigil_cluster
 /sim/test_sigil_node
 /sim/test_node_console
+/sim/test_node_led
 /sim/test_packmedia
 /sim/test_radar_window
 /sim/test_scan_layout
