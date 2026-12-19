@@ -47,6 +47,24 @@ node is present and its reports/diagnostics refresh. Set scanning mode and dwell
 from the handheld's Nodes settings. GPS is unnecessary for this connection test;
 location-tagged local recordings require a GPS fix at the handheld.
 
+## Status light
+
+The small amber LED next to the USB-C port shows how the node is doing:
+
+| Light | Meaning |
+|---|---|
+| Slow pulse (fades up and down, about 3 s) | Scanning, and the handheld or coordinator is confirming its reports |
+| 3 quick flickers, then a pause | Scanning, but nothing is confirmed getting through |
+| Slow blink (1 s on, 1 s off) | Not connected: looking for a handheld or coordinator, not scanning yet |
+| Dark | No power, or the light is turned off |
+| Stuck on or stuck off | The node has stopped responding: reset it |
+
+The red LED is not part of this; the node firmware does not drive it.
+
+To keep the node dark in the field, send `led off` on its serial console (115200 baud); `led on` turns
+the light back on and `led` shows the setting. The choice is kept across resets. In Sigil mode the
+light stays off.
+
 ## Joining a Sigil core instead
 
 The node can also be a member of a Sigil cluster: a board running sigil-sense set up as its
