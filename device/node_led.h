@@ -44,4 +44,17 @@ inline uint8_t level(State s, uint32_t now) {
     }
 }
 
+// Runs each pattern from its own beginning: the clock restarts whenever the state changes, so
+// the first blink after boot (the node is ready ~0.7 s in) or after a change is never a cut-short
+// blip. Hardware 2026-12-18: on uptime alone, power-on showed a 0.3 s flash before the blink.
+struct Ticker {
+    bool started = false;
+    State state = State::Lost;
+    uint32_t since = 0;
+    uint8_t step(State s, uint32_t now) {
+        if (!started || s != state) { started = true; state = s; since = now; }
+        return level(s, now - since);
+    }
+};
+
 } // namespace nodeled

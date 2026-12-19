@@ -161,9 +161,10 @@ void ledBegin() {
     ledcAttach(NODE_LED_PIN, 5000, 8);
     ledWrite(0);
 }
+nodeled::Ticker ledTicker;
 void ledTick(uint32_t now, bool show) {
     if (!show) { ledWrite(0); return; }
-    ledWrite(nodeled::level(nodeled::classify(assigned, haveCore, failStreak, everAcked, lastAckAt, now), now));
+    ledWrite(ledTicker.step(nodeled::classify(assigned, haveCore, failStreak, everAcked, lastAckAt, now), now));
 }
 constexpr bool HAS_LED = true;
 #else

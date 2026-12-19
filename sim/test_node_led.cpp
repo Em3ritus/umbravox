@@ -47,6 +47,24 @@ int main() {
     check("1000 -> 0", level(State::Lost, 1000) == 0);
     check("2000 -> 255", level(State::Lost, 2000) == 255);
 
+    printf("Ticker (each pattern starts from its beginning, Review Focus 4):\n");
+    {
+        Ticker t;   // first tick 700 ms after boot, unassigned: a full 1 s on, not a 300 ms blip
+        check("boot at 700 in Lost -> on", t.step(State::Lost, 700) == 255);
+        check("1699 -> still on (full first second)", t.step(State::Lost, 1699) == 255);
+        check("1700 -> off", t.step(State::Lost, 1700) == 0);
+        // Joining mid-blink: the pulse starts from dark, not partway up
+        check("enter Ok at 2100 -> 0 (pulse from dark)", t.step(State::Ok, 2100) == 0);
+        check("Ok 1500 ms later -> 255", t.step(State::Ok, 3600) == 255);
+        check("enter Struggling at 3650 -> first flicker on", t.step(State::Struggling, 3650) == 255);
+        check("same state keeps its phase (3750 -> off)", t.step(State::Struggling, 3750) == 0);
+    }
+    {
+        Ticker t;   // the anchor survives the millis wrap
+        t.step(State::Lost, 0xFFFFFF00u);
+        check("Lost across the wrap: 0x100 is 512 ms in -> on", t.step(State::Lost, 0x00000100u) == 255);
+    }
+
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }
