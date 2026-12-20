@@ -16,14 +16,14 @@ inline bool session(char* out,size_t cap,const char* legacy){
 }
 inline bool companion(char* out,size_t cap,const char* session,const char* kind){
  if(!session||!kind||capturepaths::classify(session)!=capturepaths::Wifi)return false;
- if(strcmp(kind,"track.gpx")&&strcmp(kind,"clients.csv")&&strcmp(kind,"probes.csv"))return false;
+ if(strcmp(kind,"track.gpx")&&strcmp(kind,"clients.csv")&&strcmp(kind,"probes.csv")&&strcmp(kind,"nofix.csv"))return false;
  const size_t n=strlen(session);
  const char* leaf=strrchr(session,'/');
  int z=-1;
  if(leaf&&!strcmp(leaf,"/wifi.csv")&&!strncmp(session,"/umbravox/sessions/WD-",sizeof("/umbravox/sessions/WD-")-1))
   z=snprintf(out,cap,"%.*s/%s",int(leaf-session),session,kind);
  else if(n>=4&&!strcmp(session+n-4,".csv")){
-  const char* suffix=!strcmp(kind,"track.gpx")?".gpx":!strcmp(kind,"clients.csv")?"-clients.csv":"-probes.csv";
+  const char* suffix=!strcmp(kind,"track.gpx")?".gpx":!strcmp(kind,"clients.csv")?"-clients.csv":!strcmp(kind,"nofix.csv")?"-nofix.csv":"-probes.csv";
   z=snprintf(out,cap,"%.*s%s",int(n-4),session,suffix);
  }
  return z>=0&&size_t(z)<cap;

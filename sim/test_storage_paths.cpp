@@ -26,6 +26,9 @@ int main(int argc,char**argv){
  for(const char* p:{"/umbravox/sessions/../wifi.csv","/umbravox/sessions/WD-/wifi.csv","/umbravox/sessions/WD-1/../wifi.csv","/umbravox/sessions/WD-1/wifi.csv.tmp","/umbravox/sessions/WD-1/sub/wifi.csv","/other/capture0001.pcap","/umbravox/captures/WD-1.csv","//WD-1.csv","/diag.log","/poi.csv","/WD--.csv","/umbravox/sessions/WD-1"})assert(classify(p)==None);
  char p[64],b[64];assert(storagepaths::session(p,sizeof p,"/WD-20261031-123456.csv"));assert(!strcmp(p,valid[5]));
  assert(storagepaths::companion(b,sizeof b,p,"track.gpx")&&!strcmp(b,valid[8]));assert(storagepaths::companion(b,sizeof b,"/WD-0001.csv","clients.csv")&&!strcmp(b,valid[1]));
+ assert(storagepaths::companion(b,sizeof b,"/umbravox/sessions/WD-20261031-123456/wifi.csv","nofix.csv")&&!strcmp(b,"/umbravox/sessions/WD-20261031-123456/nofix.csv"));
+ assert(storagepaths::companion(b,sizeof b,"/WD-0001.csv","nofix.csv")&&!strcmp(b,"/WD-0001-nofix.csv"));
+ assert(!storagepaths::companion(b,8,"/umbravox/sessions/WD-20261031-123456/wifi.csv","nofix.csv"));
  assert(!storagepaths::session(b,8,"/WD-0001.csv"));assert(!storagepaths::companion(b,8,p,"track.gpx"));
  identity(valid[1],b,sizeof b);assert(!strcmp(b,"WD-0001"));identity(valid[5],b,sizeof b);assert(!strcmp(b,"WD-20261031-123456"));
  assert(filescan::newer(valid[5],"/WD-20261030-235959.csv"));
