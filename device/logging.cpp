@@ -452,6 +452,11 @@ State       state()                 { return st; }
 bool        wantsActive()           { return want; }
 bool        transitioning()         { return saving_ || rollWaiting || resetClear != nullptr; }
 const char* fileName()              { return name; }
+const char* nofixFileName()         {
+    static char buf[sizeof nofixName];
+    if (!name[0] || !storagepaths::companion(buf, sizeof buf, name, "nofix.csv")) buf[0] = 0;
+    return buf;
+}
 uint32_t    lastRows()              { return rows; }
 uint32_t    lastSkipped()           { return skipped; }
 uint32_t    rollovers()             { return nRolls; }

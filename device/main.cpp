@@ -978,6 +978,7 @@ static capturepaths::ActiveFiles activeCaptureFiles(){
  a.set(2,evidencecsv::activeFile(0));a.set(3,evidencecsv::activeFile(1));
  a.set(4,(pcap::active()||pcap::pending())?pcap::fileName():"");
 #endif
+ a.set(5,logging::nofixFileName());
  return a;
 }
 

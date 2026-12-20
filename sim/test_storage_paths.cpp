@@ -46,6 +46,18 @@ int main(int argc,char**argv){
   identity(parts[3],b,sizeof b);assert(!strcmp(b,"WD-20261031-123456"));
   ActiveFiles act;act.set(3,parts[1]);sdcmd::Path po;assert(sdcmd::delPolicy(parts[1],act,po));assert(!sdcmd::delPolicy(parts[0],act,po)); // the part being written is protected
  }
+ // nofix.csv (lessons #18): every path the writer produces classifies, lists, deletes and is protected while active.
+ {
+  assert(classify("/umbravox/sessions/WD-20261220-101500/nofix.csv")==Nofix);assert(classify("/umbravox/sessions/WD-20261220-101500/NOFIX.CSV")==Nofix);
+  assert(classify("/WD-0001-nofix.csv")==Nofix);assert(classify("/WD-0001-NOFIX.csv")==Nofix);
+  for(const char* bad:{"/umbravox/sessions/WD-1/nofix.csv.tmp","/umbravox/sessions/notwd/nofix.csv","/umbravox/sessions/WD-1/nofix-2.csv","/umbravox/captures/WD-0001-nofix.csv","/nofix.csv","/notwd-nofix.csv"})assert(classify(bad)==None);
+  const char* sessions[]={"/umbravox/sessions/WD-20261220-101500/wifi.csv","/WD-0001.csv"};char nb[64];
+  for(const char* s:sessions){assert(storagepaths::companion(nb,sizeof nb,s,"nofix.csv"));assert(classify(nb)==Nofix);sdcmd::Path po;assert(sdcmd::sessionFile(nb,po));assert(!sdcmd::delPolicy(nb,"",po));}
+  assert(!strcmp(label(Nofix),"NOFIX CSV"));
+  char i1[40],i2[40];identity("/umbravox/sessions/WD-20261220-101500/nofix.csv",i1,sizeof i1);identity("/umbravox/sessions/WD-20261220-101500/wifi.csv",i2,sizeof i2);assert(!strcmp(i1,i2));
+  identity("/WD-0001-nofix.csv",i1,sizeof i1);assert(!strcmp(i1,"WD-0001"));
+  const char* nf="/umbravox/sessions/WD-20261220-101500/nofix.csv";ActiveFiles act;sdcmd::Path po;assert(!sdcmd::delPolicy(nf,act,po));act.set(5,nf);assert(sdcmd::delPolicy(nf,act,po));assert(filescan::deleteCheck(nf,act));
+ }
  ActiveFiles active;for(int i=0;i<5;i++)active.set(i,valid[i]);
  filescan::RemoveIo rm{exists,noDir,removeFile};
  for(const char* path:valid){sdcmd::Path out;const bool blocked=active.contains(path);assert(bool(sdcmd::delPolicy(path,active,out))==blocked);assert(bool(filescan::deleteCheck(path,active))==blocked);assert((filescan::removeLog(path,active,rm)==filescan::RM_REFUSED)==blocked);}

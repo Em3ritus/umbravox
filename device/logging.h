@@ -111,6 +111,7 @@ bool        wantsActive();   // the flag to persist: true from start to stop
 bool        transitioning();
 uint32_t    sessionSecs(uint32_t nowMs);
 const char* fileName();      // current session file, "" when idle
+const char* nofixFileName(); // its nofix.csv path, "" when idle or the lane has no path
 uint32_t    lastRows();      // rows in the current file
 uint32_t    lastSkipped();   // rows waiting for a fix at the last flush
 uint32_t    rollovers();     // since boot

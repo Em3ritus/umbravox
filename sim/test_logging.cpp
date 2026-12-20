@@ -217,6 +217,7 @@ int main() {
     start(1000, T0);
     check("now active", state() == ACTIVE);
     const std::string f1 = fileName();
+    check("nofix name is the session folder's nofix.csv", f1.size() > 9 && nofixFileName() == f1.substr(0, f1.size() - 8) + "nofix.csv");
     check("file created", files.count(f1) == 1);
     check("file = header + the rows already in the table",
           files[f1] == header() + row("W", 0) + row("W", 1) + row("W", 2) + row("B", 0));
@@ -247,6 +248,7 @@ int main() {
     check("final row on the card", occurrences(files[f1], row("W", 6)) == 1);
     check("now idle", state() == IDLE);
     check("file name cleared", fileName()[0] == 0);
+    check("nofix name cleared when idle", nofixFileName()[0] == 0);
 
     printf("a backlog drains in capped batches, catching up quickly:\n");
     fresh();
