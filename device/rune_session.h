@@ -12,6 +12,7 @@
 #include <initializer_list>
 #include "sigil_wire.h"
 #include "ble_bridge_protocol.h"
+#include "vfiles.h"
 
 namespace runesession {
 
@@ -25,6 +26,13 @@ struct Source {                       // implemented on the device by rune_sourc
     virtual void plan(uint8_t* chans, int& n) = 0;               // n: capacity in, count out
     virtual sigilwire::Info info() = 0;
     virtual bool openEnroll() = 0;        // false if it cannot open now
+    // The handheld's logs (vfiles.h). A board with no card keeps these defaults: "files" says "no card".
+    // listFiles walks the card and returns how many indices fileAt answers (-1: no card); fileAt gives one
+    // wire name and its size (false: skip it, e.g. it vanished). readAt reads up to len bytes of a wire name
+    // at off: the count, 0 at the end, -1 if it does not exist or cannot be read.
+    virtual int     listFiles() { return -1; }
+    virtual bool    fileAt(int, char*, size_t, uint32_t&) { return false; }
+    virtual int32_t readAt(const char*, uint32_t, uint8_t*, uint32_t) { return -1; }
     virtual ~Source() = default;
 };
 using Put = bool(*)(void* ctx, const char* line);   // false = no room, try again later
@@ -42,6 +50,9 @@ struct Session {
     char pending[sigilwire::MAX_LINE]{};   // one pump line the transport refused; resent next pump
     char reply[sigilwire::MAX_LINE]{};     // one command reply the transport refused; sent before anything else
     bool bleTurn=false;                     // sightings alternate Wi-Fi / BLE
+    // "files": the listing being sent (listN < 0: none). "file get": the transfer being sent.
+    int listN=-1, listI=0; unsigned listSent=0;
+    bool sending=false, readAny=false; char fname[vfiles::NAME]{}; uint32_t foff=0;
 };
 
 namespace detail {
@@ -72,6 +83,10 @@ inline bool isSighting(const char* line){
     const size_t p=strlen(sigilwire::PREFIX);
     return !strncmp(line,sigilwire::PREFIX,p)&&
            (!strncmp(line+p,"{\"t\":\"wifi\"",11)||!strncmp(line+p,"{\"t\":\"ble\"",10));
+}
+inline bool isChunk(const char* line){
+    const size_t p=strlen(sigilwire::PREFIX);
+    return !strncmp(line,sigilwire::PREFIX,p)&&!strncmp(line+p,"{\"t\":\"vchunk\"",14);
 }
 // Ids are up to 4 chars; a source that fills all 5 bytes is still compared on the 4 we keep.
 inline bool idEq(const char* a,const char* b){return strncmp(a,b,4)==0;}
@@ -145,6 +160,23 @@ inline bool command(Session& s,Source& src,const char* line,uint32_t now,Put put
     }
     case CHANS_SET: n=fmtChansRefused(out,sizeof out); break;   // our planner owns the channels
     case LORA: n=fmtLoraAbsent(out,sizeof out); break;
+    case FILES: {
+        const int k=src.listFiles();
+        if(k<0){n=fmtVfiles(out,sizeof out,0,"no card");break;}
+        s.listN=k; s.listI=0; s.listSent=0;           // sent from pump, then counted
+        return true;
+    }
+    case FILE_GET:
+        if(detail::isChunk(s.pending))s.pending[0]=0;   // a chunk of the job this replaces
+        if(!p.arg[0]||!vfiles::okName(p.arg)){s.sending=false;n=fmtVdone(out,sizeof out,p.arg,0,"refused");break;}
+        memcpy(s.fname,p.arg,sizeof s.fname); s.foff=p.off; s.sending=true; s.readAny=false;
+        return true;
+    case FILE_STOP:
+        if(!s.sending)return true;
+        s.sending=false;
+        if(detail::isChunk(s.pending))s.pending[0]=0;
+        n=fmtVdone(out,sizeof out,s.fname,0,"stopped");
+        break;
     default: n=fmtUnsupported(out,sizeof out,p.word); break;
     }
     detail::emitReply(s,out,n,put,ctx);
@@ -203,6 +235,34 @@ inline void pump(Session& s,Source& src,uint32_t now,unsigned budget,Put put,voi
     if(fix.valid&&detail::due(now,s.gpsAt,GPS_MS)){
         s.gpsAt=now;
         if(!send(fmtGps(out,sizeof out,fix)))return;
+    }
+
+    // The file listing, then the transfer: each card read is one line, so the budget bounds the card time.
+    if(s.listN>=0){
+        unsigned skips=0;
+        while(s.listI<s.listN&&skips<MAX_SKIPS){
+            char nm[vfiles::NAME]{}; uint32_t sz=0;
+            const int i=s.listI++;
+            if(!src.fileAt(i,nm,sizeof nm,sz)||!vfiles::okName(nm)){++skips;continue;}
+            ++s.listSent;
+            if(!send(fmtVfile(out,sizeof out,nm,sz)))return;
+        }
+        if(s.listI>=s.listN){
+            s.listN=-1;
+            if(!send(fmtVfiles(out,sizeof out,s.listSent,nullptr)))return;
+        }
+    }
+    while(s.sending){
+        uint8_t buf[vfiles::CHUNK];
+        const int32_t k=src.readAt(s.fname,s.foff,buf,sizeof buf);
+        if(k<=0){
+            s.sending=false;
+            if(!send(k<0?fmtVdone(out,sizeof out,s.fname,0,s.readAny?"read failed":"no such file")
+                        :fmtVdone(out,sizeof out,s.fname,s.foff,nullptr)))return;
+            break;
+        }
+        const uint32_t o=s.foff; s.foff+=uint32_t(k); s.readAny=true;
+        if(!send(fmtVchunk(out,sizeof out,s.fname,o,buf,size_t(k))))return;
     }
 
     if(!(s.stream&&s.run))return;

@@ -15,6 +15,7 @@
 #include <math.h>
 #include "ble_bridge_protocol.h"
 #include "../ui/wifi_auth.h"
+#include "vfiles.h"
 
 namespace sigilwire {
 
@@ -249,6 +250,39 @@ inline size_t fmtUnsupported(char* out,size_t cap,const char* cmd){
     return l.end();
 }
 
+// ---- the handheld's logs (Rune's UMBRAVOX import; names and paths in vfiles.h) ----
+// files -> one vfile per file, then vfiles; file get -> vchunk lines (raw bytes o..e as base64), then vdone.
+inline size_t fmtVfile(char* out,size_t cap,const char* name,uint32_t size){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"vfile\",\"n\":",PREFIX); l.str(name,vfiles::NAME);
+    l.put(",\"b\":%lu",(unsigned long)size);
+    return l.end();
+}
+inline size_t fmtVfiles(char* out,size_t cap,unsigned count,const char* err){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"vfiles\",\"count\":%u",PREFIX,count);
+    if(err){l.put(",\"err\":"); l.str(err,48);}
+    return l.end();
+}
+inline size_t fmtVchunk(char* out,size_t cap,const char* name,uint32_t off,const uint8_t* data,size_t n){
+    if(n>vfiles::CHUNK){if(out&&cap)out[0]=0;return 0;}
+    char d[vfiles::CHUNK/3*4+8];
+    if(n&&!vfiles::base64(data,n,d,sizeof d)){if(out&&cap)out[0]=0;return 0;}
+    if(!n)d[0]=0;
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"vchunk\",\"n\":",PREFIX); l.str(name,vfiles::NAME);
+    l.put(",\"o\":%lu,\"e\":%lu,\"d\":\"%s\"",(unsigned long)off,(unsigned long)(off+n),d);
+    return l.end();
+}
+// err set: the transfer failed or was stopped, and no size is given.
+inline size_t fmtVdone(char* out,size_t cap,const char* name,uint32_t size,const char* err){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"vdone\",\"n\":",PREFIX); l.str(name,vfiles::NAME);
+    if(err){l.put(",\"err\":"); l.str(err,48);}
+    else l.put(",\"b\":%lu",(unsigned long)size);
+    return l.end();
+}
+
 // ---- commands in ----
 // What Rune (or anything on the USB port) sends a Sigil core. Same vocabulary as sigil-sense 439d4b8
 // handle_line + sigil_parse_cmd: a bare lowercase line ("stream on", "chans 1,6,11") or a JSON object
@@ -256,11 +290,13 @@ inline size_t fmtUnsupported(char* out,size_t cap,const char* cmd){
 // NONE: it belongs to our own console (SDCAT, BRIDGE, GPS ...), which matches words case-sensitively.
 // The input is hostile: reads stop at the NUL or MAX_LINE bytes, no heap, `word` always NUL-terminated.
 enum Cmd:uint8_t { NONE, STREAM_ON, STREAM_OFF, INFO, STAT, GPS, CLUSTER, CLUSTER_ACCEPT, SCAN, STOP, BAND,
-                   CHANS_QUERY, CHANS_SET, LORA, UNSUPPORTED };
+                   CHANS_QUERY, CHANS_SET, LORA, FILES, FILE_GET, FILE_STOP, UNSUPPORTED };
 // band: 0 2g4, 1 5g, 2 dual (left at 2 when the command names none or an unknown one).
 // word: the command's first word (truncated to 15 bytes), for the "unsupported" reply. For CHANS_SET the
 // channel list is not kept here: the handler reads it from the line after "chans ".
-struct Parsed { Cmd cmd=NONE; uint8_t band=2; bool wifi=true, ble=true; char word[16]{}; };
+// arg/off: FILE_GET's name and byte offset. arg is left empty when the name does not fit or the offset is
+// not a plain number below 2^32, so the session refuses the request rather than send the wrong bytes.
+struct Parsed { Cmd cmd=NONE; uint8_t band=2; bool wifi=true, ble=true; char word[16]{}; char arg[vfiles::NAME]{}; uint32_t off=0; };
 
 namespace detail {
 struct Span { const char* p=nullptr; size_t n=0; };
@@ -295,6 +331,28 @@ inline uint8_t bandOf(Span v,uint8_t dflt){
     if(eq(v,"5g"))return 1;
     if(eq(v,"dual"))return 2;
     return dflt;
+}
+} // namespace detail
+
+namespace detail {
+// "<name> [offset]" after "file get": fills r.arg and r.off, or leaves r.arg empty.
+inline void parseGet(Span a,Parsed& r){
+    const char* p=a.p; const char* e=a.p+a.n;
+    while(p<e&&sp(*p))++p;
+    const char* nb=p; while(p<e&&!sp(*p))++p;
+    const size_t nl=size_t(p-nb);
+    while(p<e&&sp(*p))++p;
+    const char* ob=p; while(p<e&&!sp(*p))++p;
+    const size_t ol=size_t(p-ob);
+    while(p<e&&sp(*p))++p;
+    if(!nl||nl>=sizeof r.arg||p!=e)return;          // no name, too long, or a third word
+    uint64_t off=0;
+    for(size_t i=0;i<ol;++i){
+        if(ob[i]<'0'||ob[i]>'9'||i>=10)return;
+        off=off*10+uint64_t(ob[i]-'0');
+    }
+    if(off>0xFFFFFFFFull)return;
+    memcpy(r.arg,nb,nl); r.arg[nl]=0; r.off=uint32_t(off);
 }
 } // namespace detail
 
@@ -336,6 +394,14 @@ inline Parsed parseCmd(const char* line){
     else if(eq(w1,"stop"))r.cmd=STOP;
     else if(eq(w1,"lora"))r.cmd=LORA;                 // any lora subcommand: answered "no LoRa here"
     else if(eq(w1,"chans"))r.cmd=bare?CHANS_QUERY:CHANS_SET;
+    else if(eq(w1,"files")){ if(bare)r.cmd=FILES; }
+    else if(eq(w1,"file")){
+        if(eq(rest,"stop"))r.cmd=FILE_STOP;
+        else if(startsWith(rest,"get")&&(rest.n==3||sp(rest.p[3]))){
+            r.cmd=FILE_GET;
+            parseGet(Span{rest.p+3,rest.n-3},r);
+        }
+    }
     else if(eq(w1,"scan")){
         r.cmd=SCAN;
         if(json){

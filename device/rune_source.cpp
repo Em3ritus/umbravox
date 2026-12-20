@@ -11,6 +11,11 @@
 #include <esp_mac.h>
 #include <esp_wifi.h>
 #include <stdlib.h>
+#if !defined(UMBRAVOX_CORE)
+#include "sdlog.h"
+#include "vfiles.h"
+#include <esp_heap_caps.h>
+#endif
 
 namespace runesource {
 namespace {
@@ -113,6 +118,89 @@ struct Device final : runesession::Source {
         return in;
     }
     bool openEnroll() override {enroll::open(millis());return true;}
+#if !defined(UMBRAVOX_CORE)
+    // The handheld's logs for Rune (vfiles.h). "files" walks the two folders once (bounded) and keeps the
+    // newest entries; sizes are read one per fileAt, so the pump's line budget spreads the card time.
+    // Shared by the BLE and USB sessions: a second "files" rebuilds the same list.
+    static constexpr int KEEP_SESSIONS=32, KEEP_CAPTURES=16;
+    vfiles::Entry* ses=nullptr; vfiles::Entry* caps=nullptr; int nSes=0, nCaps=0;
+    char lastName[vfiles::NAME]{}; char lastPath[vfiles::PATH]{};   // the card path readAt found for lastName
+    // Read-ahead: one card read of AHEAD bytes serves ~21 chunks. The card shares the SPI bus with the panel,
+    // and a 192-byte open+seek+read per chunk halved the frame rate (50 -> 22 fps on the Waveshare 3.5).
+    static constexpr uint32_t AHEAD=4096;
+    uint8_t* ahead=nullptr; uint32_t aheadOff=0, aheadLen=0;
+
+    static bool keepSession(const char* name,bool dir,void* ctx){
+        auto* d=static_cast<Device*>(ctx); vfiles::keepNewest(d->ses,d->nSes,KEEP_SESSIONS,name,dir); return true;
+    }
+    static bool keepCapture(const char* name,bool dir,void* ctx){
+        auto* d=static_cast<Device*>(ctx); vfiles::keepNewest(d->caps,d->nCaps,KEEP_CAPTURES,name,dir); return true;
+    }
+    int listFiles() override {
+        if(!sdlog::present())return -1;
+        if(!ses){
+            const size_t bytes=sizeof(vfiles::Entry)*(KEEP_SESSIONS+KEEP_CAPTURES);
+            void* m=heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+            if(!m)m=heap_caps_malloc(bytes,MALLOC_CAP_8BIT);
+            if(!m)return -1;
+            ses=static_cast<vfiles::Entry*>(m); caps=ses+KEEP_SESSIONS;
+        }
+        nSes=nCaps=0; lastName[0]=0; aheadLen=0;
+        sdlog::listNames("/umbravox/sessions",keepSession,this,sdlog::LIST_MAX);
+        sdlog::listNames("/umbravox/captures",keepCapture,this,sdlog::LIST_MAX);
+        int total=0;
+        for(int i=0;i<nSes;++i)total+=vfiles::filesIn(vfiles::SESSIONS,ses[i]);
+        for(int i=0;i<nCaps;++i)total+=vfiles::filesIn(vfiles::CAPTURES,caps[i]);
+        return total;
+    }
+    // The first card path for `name` that is a regular file (one stat each), with its size, or false.
+    static bool locate(const char* name,char* path,size_t cap,uint32_t* size=nullptr){
+        char cand[2][vfiles::PATH];
+        const int k=vfiles::cardPaths(name,cand);
+        uint32_t sz=0;
+        for(int i=0;i<k;++i)if(sdlog::statFile(cand[i],sz)){
+            if(size)*size=sz;
+            const size_t n=strnlen(cand[i],vfiles::PATH-1);
+            if(n>=cap)return false;
+            memcpy(path,cand[i],n); path[n]=0; return true;
+        }
+        return false;
+    }
+    bool fileAt(int i,char* name,size_t cap,uint32_t& size) override {
+        if(!ses||i<0)return false;
+        const vfiles::Entry* e=nullptr; vfiles::Folder f=vfiles::SESSIONS; int k=i;
+        for(int j=0;j<nSes&&!e;++j){const int c=vfiles::filesIn(vfiles::SESSIONS,ses[j]); if(k<c)e=&ses[j]; else k-=c;}
+        if(!e){f=vfiles::CAPTURES; for(int j=0;j<nCaps&&!e;++j){const int c=vfiles::filesIn(vfiles::CAPTURES,caps[j]); if(k<c)e=&caps[j]; else k-=c;}}
+        if(!e||!vfiles::wireName(f,*e,k,name,cap))return false;
+        char path[vfiles::PATH];
+        return locate(name,path,sizeof path,&size);              // false e.g. for a session that never wrote a track
+    }
+    int32_t readAt(const char* name,uint32_t off,uint8_t* buf,uint32_t len) override {
+        if(!sdlog::present()||!vfiles::okName(name))return -1;
+        if(strcmp(name,lastName)){
+            aheadLen=0;
+            if(!locate(name,lastPath,sizeof lastPath)){lastName[0]=0;return -1;}
+            snprintf(lastName,sizeof lastName,"%s",name);
+        }
+        if(!ahead){
+            ahead=static_cast<uint8_t*>(heap_caps_malloc(AHEAD,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+            if(!ahead){                                            // no PSRAM to spare: read each chunk directly
+                const uint32_t got=sdlog::readAt(lastPath,off,buf,len);
+                if(got)return int32_t(got);
+                uint32_t sz=0;
+                return sdlog::statFile(lastPath,sz)&&off>=sz?0:-1;
+            }
+        }
+        if(off<aheadOff||off>=aheadOff+aheadLen){                  // outside what is held: one card read
+            aheadOff=off; aheadLen=sdlog::readAt(lastPath,off,ahead,AHEAD);
+            uint32_t sz=0;
+            if(!aheadLen)return sdlog::statFile(lastPath,sz)&&off>=sz?0:-1;   // nothing read: the end, or a failure
+        }
+        const uint32_t k=aheadOff+aheadLen-off<len?aheadOff+aheadLen-off:len;
+        memcpy(buf,ahead+(off-aheadOff),k);
+        return int32_t(k);
+    }
+#endif
 };
 Device device;
 } // namespace

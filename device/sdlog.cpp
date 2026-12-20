@@ -6,6 +6,8 @@
 #include "board.h"
 #endif
 #include <unistd.h>
+#include <dirent.h>
+#include <sys/stat.h>
 #include "applog.h"
 #include "elog.h"
 #include <errno.h>
@@ -212,6 +214,39 @@ bool listDirSized(const char* path, bool (*cb)(const char* name, bool isDir, uin
     }
     dir.close();
     noteStall(t0);
+    return true;
+}
+
+// SD.begin's default VFS mount point: the POSIX path of a card path is "/sd" + path.
+static bool vfsPath(char* out, size_t cap, const char* path) {
+    const int n = snprintf(out, cap, "/sd%s", path);
+    return n > 0 && size_t(n) < cap;
+}
+
+bool listNames(const char* path, bool (*cb)(const char* name, bool isDir, void* ctx), void* ctx, uint32_t maxEntries) {
+    if (!mounted || !path || path[0] != '/' || !cb) return false;
+    char full[96];
+    if (!vfsPath(full, sizeof full, path)) return false;
+    const uint32_t t0 = millis();
+    DIR* d = opendir(full);
+    if (!d) { noteStall(t0); return false; }
+    for (uint32_t seen = 0; seen < maxEntries; seen++) {
+        struct dirent* e = readdir(d);
+        if (!e) break;
+        if (!cb(e->d_name, e->d_type == DT_DIR, ctx)) break;
+    }
+    closedir(d);
+    noteStall(t0);
+    return true;
+}
+
+bool statFile(const char* path, uint32_t& size) {
+    if (!mounted || !path || path[0] != '/') return false;
+    char full[96];
+    if (!vfsPath(full, sizeof full, path)) return false;
+    struct stat st;
+    if (stat(full, &st) != 0 || !S_ISREG(st.st_mode)) return false;
+    size = uint32_t(st.st_size);
     return true;
 }
 
