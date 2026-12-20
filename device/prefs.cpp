@@ -156,10 +156,12 @@ void setLogging(bool on) {
 }
 
 bool loggingWas() {
+    begin();                             // setup() asks before load() has opened the store
     return ready && nvs.getUChar("logging", 0) != 0;
 }
 
 uint32_t nextBootId() {
+    begin();                             // setup() asks before load() has opened the store
     if (!ready) return 0;
     const uint32_t n = nvs.getUInt("boot", 0) + 1;
     nvs.putUInt("boot", n);              // immediate, like setLogging
