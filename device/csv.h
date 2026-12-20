@@ -35,7 +35,10 @@ inline void quote(const char* in, char* out, int n) {
     int o = 0;
     if (o + 1 < n) out[o++] = '"';
     for (int i = 0; in && in[i] && o + 2 < n; i++) {
-        if (in[i] == '"' && o + 3 < n) out[o++] = '"';
+        if (in[i] == '"') {
+            if (o + 3 >= n) break;   // no room to double it: stop, never a lone quote
+            out[o++] = '"';
+        }
         out[o++] = in[i];
     }
     if (o + 1 < n) out[o++] = '"';
