@@ -5,6 +5,7 @@
 #include "../device/logging.h"
 #include "../device/sdlog.h"
 #include "../device/wigle.h"
+#include "../device/nofixrow.h"
 #include <stdio.h>
 #include <ctype.h>
 #include <string.h>
@@ -124,6 +125,50 @@ uint32_t clockMs() { return fakeClock; }
 int stopReports = 0; uint32_t stopLost = 0; bool stopReset = false;
 void onStop(uint32_t lost, bool reset) { stopReports++; stopLost = lost; stopReset = reset; }
 
+// --- two lanes over one table (the nofix split) ------------------------------
+// One row array, one done-bits array: the Wi-Fi lane takes placed rows (located
+// with a date), the nofix lane the rest, both after the hold (splitVerdict).
+struct LRow { bool located; uint32_t epoch, firstMs, lastMs; };
+std::vector<LRow> lrows;
+std::vector<uint8_t> lbits(32768 / 8);
+struct Lane : applog::Source {
+    bool nofix; const char* tag;
+    Lane(bool n, const char* t) : nofix(n), tag(t) {}
+    uint32_t count() override { return (uint32_t)lrows.size(); }
+    uint32_t capacity() override { return 32768; }
+    uint8_t* doneBits() override { return lbits.data(); }
+    applog::Verdict verdict(uint32_t i, uint32_t now, bool final) override {
+        const LRow& r = lrows[i];
+        return applog::splitVerdict(nofix, r.located, r.epoch, r.firstMs, r.lastMs, now, final);
+    }
+    int format(uint32_t i, char* buf, int n) override {
+        return snprintf(buf, (size_t)n, "%s%05u\n", tag, (unsigned)i);
+    }
+};
+Lane lw(false, "W"), ln(true, "N");
+constexpr uint32_t BOOT = 0xB007u;
+uint32_t laneU() { return (uint32_t)lrows.size(); }
+void clearLanes() { clears++; lrows.clear(); }
+static logging::Hooks laneHooks() {
+    logging::Hooks h;
+    h.wifi = &lw; h.nofix = &ln; h.bootId = BOOT;
+    h.wifiUniques = laneU; h.clearTables = clearLanes; h.onRollover = onRoll;
+    h.clockMs = clockMs; h.onStopLoss = onStop;
+    return h;
+}
+static void addUnplaced(uint32_t lastMs) { lrows.push_back({false, 0, lastMs, lastMs}); }
+static void addPlaced(uint32_t lastMs, uint32_t epoch) { lrows.push_back({true, epoch, lastMs, lastMs}); }
+static std::string nofixPath(const std::string& wifiCsv) {
+    const size_t k = wifiCsv.rfind("/wifi.csv");
+    return k == std::string::npos ? std::string() : wifiCsv.substr(0, k) + "/nofix.csv";
+}
+static std::string nofixHeader() {
+    char b[256]; nofixrow::header(b, sizeof b, BOOT); return b;
+}
+static std::string anchorLine(uint32_t ms, uint32_t utc, nofixrow::From f) {
+    char b[96]; nofixrow::anchor(b, sizeof b, BOOT, ms, utc, f); return b;
+}
+
 static logging::Hooks hooks() {
     logging::Hooks h;
     h.wifi = &wifi; h.ble = &ble;
@@ -137,6 +182,7 @@ static void fresh() {
     cardPresent = true; failWrites = false; maxOnCard = 0; forcedMax = -1; dropTail = 0; verifyClose = true;
     cardMs = 10; stopReports = 0; stopLost = 0; stopReset = false;
     clears = rolls = 0; opens = 0; totalLost = 0;
+    lrows.clear(); std::fill(lbits.begin(), lbits.end(), 0);
 }
 static std::string header() {
     struct S : ui_wigle::Sink { std::string s; void put(const char* p) override { s += p; } } s;
@@ -812,6 +858,178 @@ int main() {
     check("WiGLE path remains protected during stop drain",saving()&&protectedName==fileName());
     for(uint32_t t=260;saving()&&t<1000;t+=50)tick(t,T0);
     check("WiGLE releases path after drain",!saving()&&!fileName()[0]);
+
+    printf("nofix lane: unplaced rows go to nofix.csv, placed rows to wifi.csv:\n");
+    {
+        fresh();
+        begin(false, laneHooks(), 0, 0);        // no date this power-on yet
+        start(0, 0);
+        const std::string w = fileName(), n = nofixPath(w);
+        check("bootId() is the hook's", bootId() == BOOT);
+        addUnplaced(1000);                      // row 0: no position, no date
+        addPlaced(1000, T0);                    // row 1: placed
+        tick(FLUSH_MS, 0);
+        tick(2 * FLUSH_MS, 0);                  // 19 s after last heard: still held
+        check("held: no nofix.csv yet", files.count(n) == 0);
+        tick(3 * FLUSH_MS, 0);                  // past HOLD_QUIET_MS
+        check("the unplaced row is in nofix.csv, after its header",
+              files.count(n) && files[n] == nofixHeader() + "N00000\n");
+        check("the placed row is in wifi.csv only",
+              occurrences(files[w], "W00001\n") == 1 && occurrences(files[n], "00001") == 0);
+        check("the unplaced row never reaches wifi.csv", occurrences(files[w], "W00000") == 0);
+
+        printf("located after nofix release stays out of wifi.csv:\n");
+        lrows[0].located = true; lrows[0].epoch = T0;
+        tick(4 * FLUSH_MS, 0);
+        tick(5 * FLUSH_MS, 0);
+        stop(5 * FLUSH_MS + 1);
+        check("located after nofix release stays out of wifi.csv",
+              occurrences(files[w], "W00000") == 0 && occurrences(files[n], "N00000") == 1);
+    }
+
+    printf("a session with only placed rows has no nofix.csv:\n");
+    {
+        fresh();
+        begin(false, laneHooks(), 0, T0);
+        start(0, T0);
+        const std::string w = fileName();
+        addPlaced(0, T0); addPlaced(0, T0);
+        tick(3 * FLUSH_MS, T0);
+        noteAnchor(5000, 1766000000u, nofixrow::RUNE);   // owed only to a started file
+        stop(3 * FLUSH_MS + 1);
+        check("both rows in wifi.csv", occurrences(files[w], "\nW") == 2);
+        check("no nofix.csv on the card", files.count(nofixPath(w)) == 0);
+    }
+
+    printf("STOP (final) releases a held unplaced row into nofix.csv:\n");
+    {
+        fresh();
+        begin(false, laneHooks(), 0, 0);
+        start(0, 0);
+        const std::string w = fileName(), n = nofixPath(w);
+        addUnplaced(FLUSH_MS);                   // heard just now
+        tick(FLUSH_MS, 0);
+        check("held through the routine flush", files.count(n) == 0);
+        stop(FLUSH_MS + 1);
+        check("STOP wrote it to nofix.csv", files.count(n) && occurrences(files[n], "N00000\n") == 1);
+        check("nothing lost", stopReports == 0);
+    }
+
+    printf("anchors: in the header when the file starts, appended once after:\n");
+    {
+        fresh();
+        begin(false, laneHooks(), 0, 0);
+        start(0, 0);
+        const std::string w = fileName(), n = nofixPath(w);
+        noteAnchor(5000, 1766000000u, nofixrow::RUNE);
+        addUnplaced(0);
+        tick(3 * FLUSH_MS, 0);
+        const std::string rune1 = anchorLine(5000, 1766000000u, nofixrow::RUNE);
+        check("the header carries #anchor,<boot>,5000,1766000000,rune",
+              files[n] == nofixHeader() + rune1 + "N00000\n");
+        check("the anchor line is exactly that", rune1 == "#anchor,45063,5000,1766000000,rune\n");
+        noteAnchor(31000, 1766000026u, nofixrow::RUNE);
+        const std::string rune2 = anchorLine(31000, 1766000026u, nofixrow::RUNE);
+        check("not written before the next flush", occurrences(files[n], rune2) == 0);
+        tick(4 * FLUSH_MS, 0);
+        check("appended at the next flush", occurrences(files[n], rune2) == 1 &&
+              files[n].size() >= rune2.size() &&
+              files[n].compare(files[n].size() - rune2.size(), rune2.size(), rune2) == 0);
+        tick(5 * FLUSH_MS, 0);
+        stop(5 * FLUSH_MS + 1);
+        check("once", occurrences(files[n], rune2) == 1 && occurrences(files[n], rune1) == 1);
+
+        printf("an anchor noted in session 1 is in session 2's nofix header:\n");
+        lrows.clear();
+        start(6 * FLUSH_MS, 0);
+        const std::string w2 = fileName(), n2 = nofixPath(w2);
+        check("a new session folder", w2 != w);
+        addUnplaced(6 * FLUSH_MS);
+        tick(9 * FLUSH_MS, 0);
+        check("session 2's header carries the latest rune anchor",
+              files.count(n2) && files[n2] == nofixHeader() + rune2 + "N00000\n");
+        stop(9 * FLUSH_MS + 1);
+    }
+
+    printf("the first real date through tick is a gnss anchor:\n");
+    {
+        fresh();
+        begin(false, laneHooks(), 0, 0);
+        start(0, 0);
+        const std::string n = nofixPath(fileName());
+        addUnplaced(0);
+        tick(3 * FLUSH_MS, 0);
+        check("nofix.csv started, no anchor yet", files[n] == nofixHeader() + "N00000\n");
+        tick(4 * FLUSH_MS, T0);                  // the GNSS date arrives
+        const std::string g = anchorLine(4 * FLUSH_MS, T0, nofixrow::GNSS);
+        check("a gnss anchor line at (ms, utc) of the first date",
+              occurrences(files[n], g) == 1 && g == "#anchor,45063,40000,1792972800,gnss\n");
+        tick(5 * FLUSH_MS, T0 + 10);
+        stop(5 * FLUSH_MS + 1);
+        check("only the first date is an anchor", occurrences(files[n], "#anchor") == 1);
+
+        printf("a nofix file started with a known date has a gnss header line:\n");
+        lrows.clear();
+        start(6 * FLUSH_MS, T0 + 20);
+        const std::string n2 = nofixPath(fileName());
+        addUnplaced(6 * FLUSH_MS);
+        tick(9 * FLUSH_MS, T0 + 50);
+        check("header + gnss anchor + the row",
+              files.count(n2) && files[n2] == nofixHeader() +
+              anchorLine(9 * FLUSH_MS, T0 + 50, nofixrow::GNSS) + "N00000\n");
+        stop(9 * FLUSH_MS + 1);
+    }
+
+    printf("restart moves nofix to the new folder:\n");
+    {
+        fresh();
+        begin(false, laneHooks(), 0, T0);
+        start(0, T0);
+        const std::string w = fileName(), n = nofixPath(w);
+        addUnplaced(0); addPlaced(0, T0);
+        tick(3 * FLUSH_MS, T0);
+        check("first folder has both files", files.count(n) && occurrences(files[w], "W00001") == 1);
+        files[w].resize(files[w].size() - 4);    // the card lost committed bytes
+        addUnplaced(3 * FLUSH_MS);
+        addPlaced(0, T0);                        // a Wi-Fi append finds the loss
+        tick(4 * FLUSH_MS, T0);
+        check("the restart is reported", takeFileRestart());
+        const std::string w2 = fileName(), n2 = nofixPath(w2);
+        check("a new folder", w2 != w && n2 != n);
+        tick(5 * FLUSH_MS, T0);
+        tick(6 * FLUSH_MS, T0);
+        check("new nofix.csv starts with its header and has the unplaced rows",
+              files.count(n2) && files[n2].rfind(nofixHeader(), 0) == 0 &&
+              occurrences(files[n2], "N00000\n") == 1 && occurrences(files[n2], "N00002\n") == 1);
+        check("old nofix.csv untouched by the new rows", occurrences(files[n], "N00002") == 0);
+        stop(6 * FLUSH_MS + 1);
+    }
+
+    printf("lastStopLoss counts an unwritten nofix row:\n");
+    {
+        fresh();
+        begin(false, laneHooks(), 0, T0);
+        start(0, T0);
+        addUnplaced(0);
+        failWrites = true;                       // the drain is cut short
+        stop(1);
+        failWrites = false;
+        check("the nofix row is counted lost", lastStopLoss() == 1 && stopReports == 1 && stopLost == 1);
+    }
+
+    printf("nofix rows do not move without the hook (old callers):\n");
+    {
+        fresh();
+        logging::Hooks h = laneHooks(); h.nofix = nullptr;
+        begin(false, h, 0, T0);
+        start(0, T0);
+        const std::string w = fileName();
+        addUnplaced(0);
+        tick(3 * FLUSH_MS, T0);
+        check("no nofix.csv, nothing in wifi.csv", files.count(nofixPath(w)) == 0 &&
+              occurrences(files[w], "W00000") == 0);
+        stop(3 * FLUSH_MS + 1);
+    }
 
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
