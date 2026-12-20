@@ -33,6 +33,26 @@ struct FakeSource : Source {
     void plan(uint8_t* c,int& n) override{const uint8_t p[]={1,6,11,36};int k=n<4?n:4;memcpy(c,p,size_t(k));n=k;}
     Info info() override{Info in{}; in.board="umbravox-ws35"; memcpy(in.id,"1A2B",5); in.fw="umbravox/test"; in.gps=true; in.pairOpen=false; in.band=2; return in;}
     bool openEnroll() override{++enrolls;return true;}
+    // The card: wire name -> contents. noCard: listFiles says there is none. failAt: reads at or past it fail.
+    std::vector<std::pair<std::string,std::string>> card; bool noCard=false; long failAt=-1; int reads=0;
+    std::vector<int> unlisted;                          // indices fileAt skips (a file that vanished)
+    int listFiles() override{return noCard?-1:int(card.size());}
+    bool fileAt(int i,char* name,size_t cap,uint32_t& size) override{
+        if(i<0||i>=int(card.size()))return false;
+        for(int u:unlisted)if(u==i)return false;
+        snprintf(name,cap,"%s",card[size_t(i)].first.c_str()); size=uint32_t(card[size_t(i)].second.size());
+        return true;
+    }
+    int32_t readAt(const char* name,uint32_t off,uint8_t* buf,uint32_t len) override{
+        ++reads;
+        for(auto& f:card)if(f.first==name){
+            if(failAt>=0&&long(off)>=failAt)return -1;
+            if(off>=f.second.size())return 0;
+            const uint32_t k=uint32_t(f.second.size()-off)<len?uint32_t(f.second.size()-off):len;
+            memcpy(buf,f.second.data()+off,k); return int32_t(k);
+        }
+        return -1;
+    }
 };
 
 struct Rec { std::vector<std::string> lines; int cap=-1; };   // cap<0: unlimited; 0: refuses
@@ -357,6 +377,163 @@ static void other_records(){
     assert(wellFormed(r));
 }
 
+// ---- the handheld's logs ----
+static std::string unb64(const std::string& in){
+    auto v=[](char c)->int{if(c>='A'&&c<='Z')return c-'A';if(c>='a'&&c<='z')return c-'a'+26;if(c>='0'&&c<='9')return c-'0'+52;return c=='+'?62:c=='/'?63:-1;};
+    std::string out; int acc=0,bits=0;
+    for(char c:in){int x=v(c);if(x<0)continue;acc=((acc<<6)|x)&0xFFFFFF;bits+=6;if(bits>=8){bits-=8;out+=char((acc>>bits)&0xFF);}}
+    return out;
+}
+static std::string field(const std::string& l,const char* key){   // a string or number field's raw text
+    std::string k=std::string("\"")+key+"\":"; size_t p=l.find(k); if(p==std::string::npos)return "";
+    p+=k.size(); if(l[p]=='"'){size_t e=l.find('"',p+1);return l.substr(p+1,e-p-1);}
+    size_t e=l.find_first_of(",}",p); return l.substr(p,e-p);
+}
+// Pumps until nothing more comes out (or a limit), returning every line in order.
+static void drain(Session& s,FakeSource& src,Rec& r,uint32_t now,unsigned budget=8,int rounds=200){
+    for(int i=0;i<rounds;++i){size_t before=r.lines.size();pump(s,src,now,budget,put,&r);if(r.lines.size()==before&&!s.pending[0]&&!s.reply[0])break;}
+}
+static std::string joined(const Rec& r,const char* name){   // the bytes of every vchunk of `name`, in order, checked contiguous
+    std::string out; uint32_t at=0;
+    for(auto& l:r.lines)if(has(l,"\"t\":\"vchunk\"")&&field(l,"n")==name){
+        assert(uint32_t(std::stoul(field(l,"o")))==at);
+        std::string d=unb64(field(l,"d")); at+=uint32_t(d.size());
+        assert(uint32_t(std::stoul(field(l,"e")))==at);
+        out+=d;
+    }
+    return out;
+}
+static std::string bytes(size_t n){std::string b;for(size_t i=0;i<n;++i)b+=char((i*31+7)&0xFF);return b;}
+
+static Rec only(const Rec& r,const char* t){   // the lines of one record type ("vfile", "vchunk" ...)
+    Rec o; std::string k=std::string("\"t\":\"")+t+"\""; for(auto& l:r.lines)if(has(l,k.c_str()))o.lines.push_back(l); return o;
+}
+static void files_listed_then_counted(){
+    FakeSource src; src.card={{"sessions/WD-2.csv","abc"},{"sessions/WD-2.gpx","<gpx/>"},{"captures/capture0001.pcap",bytes(10)}};
+    Session s; Rec r;
+    assert(command(s,src,"files",0,put,&r));
+    drain(s,src,r,0);
+    assert(count(r,"\"t\":\"vfile\"")==3);
+    const Rec v=only(r,"vfile");
+    assert(has(v.lines[0],"\"n\":\"sessions/WD-2.csv\",\"b\":3"));
+    assert(has(v.lines[2],"\"n\":\"captures/capture0001.pcap\",\"b\":10"));
+    int lastFile=-1,done=-1; for(int i=0;i<int(r.lines.size());++i){if(has(r.lines[size_t(i)],"\"vfile\""))lastFile=i;if(has(r.lines[size_t(i)],"\"vfiles\""))done=i;}
+    assert(done>lastFile && has(r.lines[size_t(done)],"\"count\":3}"));
+    assert(wellFormed(r));
+    puts("files_listed_then_counted ok");
+}
+static void files_skip_vanished_and_no_card(){
+    FakeSource src; src.card={{"sessions/a.csv","1"},{"sessions/b.csv","22"},{"sessions/c.csv","333"}}; src.unlisted={1};
+    Session s; Rec r;
+    command(s,src,"files",0,put,&r); drain(s,src,r,0);
+    assert(count(r,"\"vfile\"")==2 && count(r,"b.csv")==0 && count(r,"\"count\":2}")==1);
+    FakeSource none; none.noCard=true; Session s2; Rec r2;
+    command(s2,none,"files",0,put,&r2);
+    assert(r2.lines.size()==1 && has(r2.lines[0],"\"t\":\"vfiles\",\"count\":0,\"err\":\"no card\""));
+    drain(s2,none,r2,0); assert(count(r2,"vfile")==1);
+    FakeSource empty; Session s3; Rec r3;
+    command(s3,empty,"files",0,put,&r3); drain(s3,empty,r3,0);
+    assert(count(r3,"\"vfiles\",\"count\":0}")==1);
+    puts("files_skip_vanished_and_no_card ok");
+}
+static void file_get_streams_every_byte(){
+    const std::string data=bytes(450);
+    FakeSource src; src.card={{"captures/capture0001.pcap",data}};
+    Session s; Rec r;
+    command(s,src,"file get captures/capture0001.pcap",0,put,&r);
+    drain(s,src,r,0);
+    assert(joined(r,"captures/capture0001.pcap")==data);
+    assert(count(r,"\"vchunk\"")==3);
+    assert(has(only(r,"vdone").lines.at(0),"\"t\":\"vdone\",\"n\":\"captures/capture0001.pcap\",\"b\":450}"));
+    assert(wellFormed(r));
+    // From an offset, as Rune resumes after a gap.
+    Session s2; Rec r2;
+    command(s2,src,"file get captures/capture0001.pcap 400",0,put,&r2); drain(s2,src,r2,0);
+    const Rec c2=only(r2,"vchunk");
+    assert(c2.lines.size()==1 && has(c2.lines[0],"\"o\":400,\"e\":450"));
+    assert(unb64(field(c2.lines[0],"d"))==data.substr(400));
+    assert(count(r2,"\"b\":450}")==1);
+    // An offset at the end: done at once, with the size.
+    Session s3; Rec r3;
+    command(s3,src,"file get captures/capture0001.pcap 450",0,put,&r3); drain(s3,src,r3,0);
+    assert(only(r3,"vdone").lines.size()==1 && count(r3,"vchunk")==0 && count(r3,"\"b\":450}")==1);
+    // Empty file.
+    FakeSource e; e.card={{"sessions/z.csv",""}}; Session s4; Rec r4;
+    command(s4,e,"file get sessions/z.csv",0,put,&r4); drain(s4,e,r4,0);
+    assert(only(r4,"vdone").lines.size()==1 && has(only(r4,"vdone").lines[0],"\"b\":0}"));
+    puts("file_get_streams_every_byte ok");
+}
+static void file_get_refusals_and_errors(){
+    FakeSource src; src.card={{"sessions/a.csv",bytes(500)}};
+    const char* refused[]={"file get ../prefs.bin","file get sessions/../x","file get themes/a.json","file get","file get sessions/a.csv x"};
+    for(const char* c:refused){
+        Session s; Rec r; src.reads=0;
+        assert(command(s,src,c,0,put,&r));
+        drain(s,src,r,0);
+        assert(only(r,"vdone").lines.size()==1 && count(r,"\"err\":\"refused\"")==1 && count(r,"vchunk")==0);
+        assert(src.reads==0);                           // never touched the card
+    }
+    Session s; Rec r;
+    command(s,src,"file get sessions/missing.csv",0,put,&r); drain(s,src,r,0);
+    assert(count(r,"\"n\":\"sessions/missing.csv\",\"err\":\"no such file\"")==1 && count(r,"vchunk")==0);
+    src.failAt=192; Session s2; Rec r2;
+    command(s2,src,"file get sessions/a.csv",0,put,&r2); drain(s2,src,r2,0);
+    assert(count(r2,"\"vchunk\"")==1 && count(r2,"\"err\":\"read failed\"")==1);
+    puts("file_get_refusals_and_errors ok");
+}
+static void file_stop_ends_transfer(){
+    FakeSource src; src.card={{"sessions/a.csv",bytes(5000)}};
+    Session s; Rec r;
+    command(s,src,"file get sessions/a.csv",0,put,&r);
+    pump(s,src,0,2,put,&r);
+    const int chunks=count(r,"\"vchunk\"");
+    assert(chunks>=1);
+    command(s,src,"file stop",0,put,&r);
+    assert(has(r.lines.back(),"\"t\":\"vdone\",\"n\":\"sessions/a.csv\",\"err\":\"stopped\""));
+    drain(s,src,r,0);
+    assert(count(r,"\"vchunk\"")==chunks);
+    Session idle; Rec ri;                             // nothing running: stop says nothing
+    assert(command(idle,src,"file stop",0,put,&ri) && ri.lines.empty());
+    drain(idle,src,ri,0); assert(count(ri,"vdone")==0);
+    puts("file_stop_ends_transfer ok");
+}
+static void chunks_survive_congestion(){
+    const std::string data=bytes(1000);
+    FakeSource src; src.card={{"sessions/a.csv",data}};
+    Session s; Rec r;
+    command(s,src,"file get sessions/a.csv",0,put,&r);
+    for(int i=0;i<400&&!count(r,"vdone");++i){
+        r.cap=(i%3==0)?0:1;                            // the outbox is full two pumps in three... then takes one line
+        pump(s,src,0,2,put,&r);
+    }
+    r.cap=-1; drain(s,src,r,0);
+    assert(joined(r,"sessions/a.csv")==data);
+    assert(count(r,"\"vdone\"")==1 && count(r,"\"b\":1000}")==1);
+    puts("chunks_survive_congestion ok");
+}
+static void file_jobs_respect_budget_and_reset(){
+    FakeSource src; src.card={{"sessions/a.csv",bytes(3000)},{"sessions/b.csv","x"}};
+    Session s; Rec r;
+    command(s,src,"files",0,put,&r);
+    command(s,src,"file get sessions/a.csv",0,put,&r);
+    const size_t before=r.lines.size();
+    pump(s,src,0,2,put,&r);
+    assert(r.lines.size()-before<=2);
+    reset(s);
+    Rec r2; drain(s,src,r2,0);
+    assert(count(r2,"vfile")==0 && count(r2,"vchunk")==0 && count(r2,"vdone")==0);                        // a dropped link ends both jobs; Rune asks again
+    puts("file_jobs_respect_budget_and_reset ok");
+}
+static void sightings_resume_after_transfer(){
+    FakeSource src; src.card={{"sessions/a.csv",bytes(400)}}; src.aps={ap(1,6,0)};
+    Session s; Rec r;
+    command(s,src,"stream on",0,put,&r);
+    command(s,src,"file get sessions/a.csv",0,put,&r);
+    drain(s,src,r,0);
+    assert(count(r,"\"vdone\"")==1 && count(r,"\"t\":\"wifi\"")>=1);
+    puts("sightings_resume_after_transfer ok");
+}
+
 int main(){
     usb_session_silent_until_sigil_command();
     command_return_owns_line();
@@ -375,6 +552,14 @@ int main(){
     budget_respected();
     unsupported_answers_cleanly();
     other_records();
+    files_listed_then_counted();
+    files_skip_vanished_and_no_card();
+    file_get_streams_every_byte();
+    file_get_refusals_and_errors();
+    file_stop_ends_transfer();
+    chunks_survive_congestion();
+    file_jobs_respect_budget_and_reset();
+    sightings_resume_after_transfer();
     puts("test_rune_session: all ok");
     return 0;
 }

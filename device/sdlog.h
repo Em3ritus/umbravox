@@ -82,6 +82,11 @@ uint32_t readAt(const char* path, uint32_t off, uint8_t* buf, uint32_t len);
 // `maxEntries`. Recorded as a stall. false with no card or no `path`.
 bool listDirSized(const char* path, bool (*cb)(const char* name, bool isDir, uint32_t size, void* ctx),
                   void* ctx, uint32_t maxEntries);
+// Rune's file listing (rune_source.cpp): names and types straight from readdir, with no open per entry
+// (listDir/listDirSized open each one: ~13 ms per entry, a 69-folder walk held the loop for 1 s). At most
+// maxEntries; false if `path` is missing. statFile: one stat; true only for a regular file, with its size.
+bool listNames(const char* path, bool (*cb)(const char* name, bool isDir, void* ctx), void* ctx, uint32_t maxEntries);
+bool statFile(const char* path, uint32_t& size);
 // The card's capacity in MB, from its CSD register as read at mount (no FAT
 // scan); 0 with no card. There is deliberately no free-space query: FatFs's
 // free count can scan the whole FAT (8.4 s on a 28.9 GB card).

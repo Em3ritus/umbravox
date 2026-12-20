@@ -390,6 +390,53 @@ static void junk_is_safe(){
     puts("junk_is_safe ok");
 }
 
+// ---- the handheld's logs (files / file get / file stop) ----
+static void parse_file_commands(){
+    assert(pc("files")==FILES); assert(pc("{\"cmd\":\"files\"}")==FILES);
+    assert(pc("files x")==UNSUPPORTED);
+    assert(pc("file stop")==FILE_STOP);
+    Parsed p=parseCmd("file get sessions/WD-0012.csv");
+    assert(p.cmd==FILE_GET && !strcmp(p.arg,"sessions/WD-0012.csv") && p.off==0);
+    p=parseCmd("file get captures/capture0007.pcap 4096\r\n");
+    assert(p.cmd==FILE_GET && !strcmp(p.arg,"captures/capture0007.pcap") && p.off==4096);
+    p=parseCmd("{\"cmd\":\"file get sessions/a.csv 10\"}");
+    assert(p.cmd==FILE_GET && !strcmp(p.arg,"sessions/a.csv") && p.off==10);
+    p=parseCmd("file get   sessions/a.csv   7  ");
+    assert(p.cmd==FILE_GET && !strcmp(p.arg,"sessions/a.csv") && p.off==7);
+    // A bad offset or a name too long to keep leaves arg empty: the session refuses it, never guesses.
+    p=parseCmd("file get sessions/a.csv x1"); assert(p.cmd==FILE_GET && !p.arg[0]);
+    p=parseCmd("file get sessions/a.csv 99999999999"); assert(p.cmd==FILE_GET && !p.arg[0]);
+    p=parseCmd("file get sessions/a.csv 1 2"); assert(p.cmd==FILE_GET && !p.arg[0]);
+    std::string longName="file get sessions/"+std::string(sizeof p.arg,'a');
+    p=parseCmd(longName.c_str()); assert(p.cmd==FILE_GET && !p.arg[0]);
+    p=parseCmd("file get"); assert(p.cmd==FILE_GET && !p.arg[0]);
+    assert(pc("file")==UNSUPPORTED); assert(pc("file put x")==UNSUPPORTED); assert(pc("file stop now")==UNSUPPORTED);
+    puts("parse_file_commands ok");
+}
+
+static void file_lines(){
+    char out[MAX_LINE];
+    size_t n=fmtVfile(out,sizeof out,"sessions/WD-0012.csv",48211);
+    assert(n && !strcmp(out,"@SIGIL {\"t\":\"vfile\",\"n\":\"sessions/WD-0012.csv\",\"b\":48211}\n"));
+    n=fmtVfiles(out,sizeof out,2,nullptr);
+    assert(n && !strcmp(out,"@SIGIL {\"t\":\"vfiles\",\"count\":2}\n"));
+    n=fmtVfiles(out,sizeof out,0,"no card");
+    assert(n && !strcmp(out,"@SIGIL {\"t\":\"vfiles\",\"count\":0,\"err\":\"no card\"}\n"));
+    n=fmtVchunk(out,sizeof out,"sessions/a.csv",5,(const uint8_t*)"world",5);
+    assert(n && !strcmp(out,"@SIGIL {\"t\":\"vchunk\",\"n\":\"sessions/a.csv\",\"o\":5,\"e\":10,\"d\":\"d29ybGQ=\"}\n"));
+    n=fmtVdone(out,sizeof out,"sessions/a.csv",10,nullptr);
+    assert(n && !strcmp(out,"@SIGIL {\"t\":\"vdone\",\"n\":\"sessions/a.csv\",\"b\":10}\n"));
+    n=fmtVdone(out,sizeof out,"x",0,"no such file");
+    assert(n && !strcmp(out,"@SIGIL {\"t\":\"vdone\",\"n\":\"x\",\"err\":\"no such file\"}\n"));
+    // The longest name with a full chunk still fits one line.
+    std::string name="sessions/"+std::string(vfiles::NAME-1-9,'a');
+    uint8_t full[vfiles::CHUNK]; memset(full,0xAB,sizeof full);
+    n=fmtVchunk(out,sizeof out,name.c_str(),4000000000u,full,sizeof full);
+    assert(n && n<MAX_LINE-1);
+    assert(fmtVchunk(out,sizeof out,"x",0,full,vfiles::CHUNK+1)==0 && !out[0]);   // never more than a chunk
+    puts("file_lines ok");
+}
+
 int main(){
     validator_rejects();
     constants();
@@ -406,6 +453,8 @@ int main(){
     ota_is_only_unsupported();
     uppercase_is_ours();
     junk_is_safe();
+    parse_file_commands();
+    file_lines();
     puts("test_sigil_wire: all ok");
     return 0;
 }
