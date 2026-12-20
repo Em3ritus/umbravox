@@ -2,7 +2,8 @@
 // Rune names a file "<folder>/<leaf>" with folder sessions or captures and a plain leaf; anything else is
 // refused. A session on the card is a folder (/umbravox/sessions/WD-<stamp>/wifi.csv, track.gpx, ...);
 // Rune keeps flat files, so a session folder goes on the wire as sessions/WD-<stamp>.csv (its wifi.csv)
-// and sessions/WD-<stamp>.gpx (its track.gpx). Its clients.csv and probes.csv are not offered: Rune lists
+// and sessions/WD-<stamp>.gpx (its track.gpx); its nofix.csv (Wi-Fi rows without GPS) goes as the third
+// name nofix/WD-<stamp>.csv, skipped by the caller when the session has none. Its clients.csv and probes.csv are not offered: Rune lists
 // every sessions/*.csv as a WiGLE upload. Pure: no Arduino, no heap. Host-tested in sim/test_vfiles.cpp.
 // Rune side: rune app/src/umbravox/pullcore.ts (okName) and desktop/vfiles.js (target).
 #pragma once
@@ -47,25 +48,35 @@ inline bool okLeaf(const char* s,size_t n){
     return true;
 }
 
-// "sessions/<leaf>" or "captures/<leaf>", short enough for NAME.
+// "sessions/<leaf>", "captures/<leaf>" or "nofix/<leaf>", short enough for NAME.
 inline bool okName(const char* n){
     if(!n)return false;
     const size_t len=strnlen(n,NAME);
     if(len>=NAME)return false;
     const char* leaf=nullptr;
-    if(detail::hasPrefix(n,"sessions/"))leaf=n+9;
+    if(detail::hasPrefix(n,"nofix/"))leaf=n+6;
+    else if(detail::hasPrefix(n,"sessions/"))leaf=n+9;
     else if(detail::hasPrefix(n,"captures/"))leaf=n+9;
     else return false;
     return okLeaf(leaf,len-size_t(leaf-n));
 }
 
 // Where a wire name may be on the card, in the order to try: for sessions/X.csv the session folder's
-// wifi.csv, then an old flat file; X.gpx likewise with track.gpx. Returns how many (0: refused).
+// wifi.csv, then an old flat file; X.gpx likewise with track.gpx; nofix/X.csv the folder's nofix.csv only. Returns how many (0: refused).
 inline int cardPaths(const char* name,char out[2][PATH]){
     if(!okName(name))return 0;
-    const char* leaf=name+9;
-    const size_t n=strlen(leaf);
     int k=0;
+    if(detail::hasPrefix(name,"nofix/")){
+        const char* nl=name+6;
+        const size_t nn=strlen(nl);
+        if(nn>4&&detail::endsWith(nl,nn,".csv")){
+            const int z=snprintf(out[0],PATH,"/umbravox/sessions/%.*s/nofix.csv",int(nn-4),nl);
+            if(z>0&&size_t(z)<PATH)k=1;
+        }
+        return k;
+    }
+    const char* leaf=name+9;
+    const size_t n=strnlen(leaf,NAME);
     if(detail::hasPrefix(name,"sessions/")){
         const char* inner=detail::endsWith(leaf,n,".csv")?"wifi.csv":detail::endsWith(leaf,n,".gpx")?"track.gpx":nullptr;
         if(inner&&n>4){
@@ -81,19 +92,19 @@ inline int cardPaths(const char* name,char out[2][PATH]){
     return k;
 }
 
-// How many wire names an entry of `f` gives: a session folder 2, a plain file 1, a folder in captures or
+// How many wire names an entry of `f` gives: a session folder 3, a plain file 1, a folder in captures or
 // any name Rune would refuse 0.
 inline int filesIn(Folder f,const Entry& e){
     if(!okLeaf(e.leaf,strnlen(e.leaf,sizeof e.leaf)))return 0;
-    if(e.dir)return f==SESSIONS?2:0;
+    if(e.dir)return f==SESSIONS?3:0;
     return 1;
 }
 
 // The k-th wire name of an entry (k < filesIn). False if there is none or it does not fit.
 inline bool wireName(Folder f,const Entry& e,int k,char* out,size_t cap){
     if(!out||!cap||k<0||k>=filesIn(f,e))return false;
-    const char* folder=f==SESSIONS?"sessions":"captures";
-    const char* ext=!e.dir?"":k==0?".csv":".gpx";
+    const char* folder=f==SESSIONS?(k==2?"nofix":"sessions"):"captures";
+    const char* ext=!e.dir?"":k==1?".gpx":".csv";
     const int z=snprintf(out,cap,"%s/%s%s",folder,e.leaf,ext);
     if(z<0||size_t(z)>=cap||!okName(out)){out[0]=0;return false;}
     return true;
