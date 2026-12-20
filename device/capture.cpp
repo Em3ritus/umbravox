@@ -1181,7 +1181,10 @@ struct NofixSrc : applog::Source {
         if (!have || (nd.located && nd.firstEpoch)) return 0;
         char auth[64];
         ui::authString(nd.auth, auth, sizeof auth);
-        return nofixrow::row(buf, cap, nd.mac, nd.ssid, auth, nd.chan, nd.bestRssi,
+        // Loudest of the row's recent sightings (the history ring), not the
+        // loudest ever. bestRssi is not used: it only moves when there is a fix.
+        return nofixrow::row(buf, cap, nd.mac, nd.ssid, auth, nd.chan,
+                             nofixrow::loudest(nd.hist, nd.histN, ui::HIST_N, nd.rssi),
                              nd.firstMs, nd.lastMs, boot);
     }
 } nofixSrc;

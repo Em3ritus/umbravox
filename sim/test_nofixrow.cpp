@@ -46,6 +46,18 @@ int main() {
         check("anchor rune", strcmp(buf, "#anchor,3,5000,4294967295,rune\n") == 0);
         check("anchor one short -> 0", nofixrow::anchor(buf, n, 3, 5000, 1767225600u, nofixrow::GNSS) == 0);
     }
+    printf("loudest:\n");
+    {
+        int8_t h[28];
+        for (int i = 0; i < 28; i++) h[i] = 100;
+        check("histN 0 -> last", nofixrow::loudest(h, 0, 28, -77) == -77);
+        h[0] = -80; h[1] = -60; h[2] = -90;
+        check("partial ring ignores unwritten slots", nofixrow::loudest(h, 3, 28, -95) == -60);
+        for (int i = 0; i < 28; i++) h[i] = -70;
+        h[27] = -41;
+        check("full ring, histN 255", nofixrow::loudest(h, 255, 28, -99) == -41);
+        check("last louder than ring", nofixrow::loudest(h, 255, 28, -30) == -30);
+    }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

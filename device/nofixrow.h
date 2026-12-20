@@ -25,6 +25,16 @@ inline int row(char* buf, int cap, const uint8_t* mac6, const char* ssidRaw,
     return (n > 0 && n < cap) ? n : 0;
 }
 
+// Loudest of the last reading and the history ring. The ring is written at
+// hist[histN % histCap] and histN saturates at 255, so the first
+// min(histN, histCap) slots are the valid ones.
+inline int loudest(const int8_t* hist, uint8_t histN, int histCap, int8_t last) {
+    int best = last;
+    const int n = histN < histCap ? histN : histCap;
+    for (int i = 0; i < n; i++) if (hist[i] > best) best = hist[i];
+    return best;
+}
+
 inline int header(char* buf, int cap, uint32_t boot) {
     const int n = snprintf(buf, (size_t)cap,
                            "#umbravox-nofix,v1,boot=%lu\n"
