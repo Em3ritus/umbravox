@@ -469,6 +469,116 @@ int main() {
         check("held rows pin the cursor only while held", curs[0].low == 3);
     }
 
+    printf("holdReleased is the timer part of holdVerdict:\n");
+    {
+        const uint32_t Q = HOLD_QUIET_MS, M = HOLD_MAX_MS;
+        struct C { uint32_t f, l, n; bool fin; };
+        const C cs[] = {
+            {1000, 5000, 5000 + Q - 1, false}, {1000, 5000, 5000 + Q, false},
+            {1000, 1000 + M, 1000 + M, false}, {1000, 1000 + M - 1, 1000 + M - 1, false},
+            {1000, 5000, 5001, true}, {0xFFFFF000u, 0xFFFFF000u, 0xFFFFF000u + Q, false},
+            {1000, 50005, 50000, false}, {50003, 50003, 50000, false},
+            {0xFFFFFFF0u, 3u, 0xFFFFFFFEu, false}, {0xFFFFFFF0u, 0xFFFFFFF0u, 0xFFFFFFF0u + Q + 5, false},
+            {50003, 50005, 50000, true},
+        };
+        bool same = true;
+        for (const C& c : cs)
+            if (holdReleased(c.f, c.l, c.n, c.fin) !=
+                (holdVerdict(true, 7, c.f, c.l, c.n, c.fin) == WRITE)) same = false;
+        check("every timer case matches holdVerdict", same);
+        check("quiet releases", holdReleased(1000, 5000, 5000 + Q, false));
+        check("heard just now holds", !holdReleased(1000, 5000, 5000 + Q - 1, false));
+        check("final releases", holdReleased(1000, 5000, 5001, true));
+    }
+
+    printf("splitVerdict routes a row to the lane that owns it:\n");
+    {
+        const uint32_t Q = HOLD_QUIET_MS, M = HOLD_MAX_MS;
+        check("placed, wifi lane, quiet: WRITE", splitVerdict(false, true, 7, 1000, 5000, 5000 + Q, false) == WRITE);
+        check("placed, nofix lane: WAIT", splitVerdict(true, true, 7, 1000, 5000, 5000 + Q, false) == WAIT);
+        check("placed, wifi lane, still heard: WAIT", splitVerdict(false, true, 7, 1000, 5000, 5000 + Q - 1, false) == WAIT);
+        check("unlocated with epoch, wifi lane, quiet: WAIT", splitVerdict(false, false, 7, 1000, 5000, 5000 + Q, false) == WAIT);
+        check("unlocated, nofix lane, quiet: WRITE", splitVerdict(true, false, 7, 1000, 5000, 5000 + Q, false) == WRITE);
+        check("unlocated, nofix lane, still heard: WAIT", splitVerdict(true, false, 7, 1000, 5000, 5000 + Q - 1, false) == WAIT);
+        check("unlocated, nofix lane, final: WRITE", splitVerdict(true, false, 7, 1000, 5000, 5001, true) == WRITE);
+        check("no epoch, located, nofix lane at HOLD_MAX_MS: WRITE",
+              splitVerdict(true, true, 0, 1000, 1000 + M, 1000 + M, false) == WRITE);
+        check("no epoch, located, wifi lane: WAIT", splitVerdict(false, true, 0, 1000, 5000, 5000 + Q, false) == WAIT);
+        bool never = false;
+        for (int lane = 0; lane < 2; lane++) for (int loc = 0; loc < 2; loc++)
+            for (uint32_t ep = 0; ep < 2; ep++) for (int fin = 0; fin < 2; fin++)
+                if (splitVerdict(lane, loc, ep, 0, 0, 999999, fin) == NEVER) never = true;
+        check("never NEVER", !never);
+    }
+
+    printf("two lanes share one done-bit array:\n");
+    {
+        struct Lane : applog::Source {
+            bool nofix; uint8_t* bits; bool placed = false;
+            Lane(bool n, uint8_t* b) : nofix(n), bits(b) {}
+            uint32_t count() override { return 1; }
+            uint32_t capacity() override { return 64; }
+            uint8_t* doneBits() override { return bits; }
+            applog::Verdict verdict(uint32_t, uint32_t now, bool fin) override {
+                return applog::splitVerdict(nofix, placed, 7, 0, 0, now, fin);
+            }
+            int format(uint32_t i, char* b, int n) override {
+                return snprintf(b, (size_t)n, "%s%u\n", nofix ? "N" : "W", (unsigned)i);
+            }
+        };
+        uint8_t shared[8] = {0};
+        Lane wl(false, shared), nl(true, shared);
+        FakeCard wc, nc;
+        applog::Source* ws[1] = {&wl}; applog::Source* ns[1] = {&nl};
+        applog::Cursor wcur[1], ncur[1];
+        applog::FileState wfs, nfs;
+        applog::Pending pend[4];
+        Result x = applog::appendBatch("/W.CSV", wfs, wc, HDR, ws, wcur, 1, 4, pend, 30000, false, false);
+        check("wifi lane: unplaced row waits", x.ok && x.rows == 0);
+        x = applog::appendBatch("/N.CSV", nfs, nc, HDR, ns, ncur, 1, 4, pend, 30000, false, false);
+        check("nofix lane writes it", x.ok && x.rows == 1 && nc.files["/N.CSV"] == std::string(HDR) + "N0\n");
+        wl.placed = true; nl.placed = true;
+        x = applog::appendBatch("/W.CSV", wfs, wc, HDR, ws, wcur, 1, 4, pend, 30000, false, false);
+        check("wifi lane skips it once placed", x.ok && x.rows == 0 && wc.files.count("/W.CSV") == 0);
+    }
+
+    printf("createEmpty=false never creates an empty file:\n");
+    {
+        Rig r;
+        Result x = applog::appendBatch("/A.CSV", r.fs, r.card, HDR, r.srcs, r.curs, 2,
+                                       applog::BATCH_ROWS, r.pend, 0, false, false);
+        check("no rows, not started: ok", x.ok && x.rows == 0);
+        check("no I/O, no file", r.card.opens == 0 && r.card.files.count("/A.CSV") == 0);
+        check("not started", !r.fs.started);
+        r.wifi.add(WRITE);
+        x = applog::appendBatch("/A.CSV", r.fs, r.card, HDR, r.srcs, r.curs, 2,
+                                applog::BATCH_ROWS, r.pend, 0, false, false);
+        check("next call with a row writes header + row",
+              x.ok && x.rows == 1 && r.file() == std::string(HDR) + r.wifi.row(0));
+    }
+
+    printf("appendLine adds one line, with the same repair rules:\n");
+    {
+        FakeCard c; applog::FileState f;
+        Result x = applog::appendLine("/L.CSV", f, c, HDR, "one\n");
+        check("new file: header then line", x.ok && c.files["/L.CSV"] == std::string(HDR) + "one\n");
+        check("started, goodLen = size", f.started && f.goodLen == c.files["/L.CSV"].size());
+        x = applog::appendLine("/L.CSV", f, c, HDR, "two\n");
+        check("started file: only the line", x.ok && c.files["/L.CSV"] == std::string(HDR) + "one\ntwo\n");
+        c.files["/L.CSV"] += "JUNK";
+        x = applog::appendLine("/L.CSV", f, c, HDR, "three\n");
+        check("residue cut back first",
+              x.ok && c.files["/L.CSV"] == std::string(HDR) + "one\ntwo\nthree\n");
+        FakeCard c2; applog::FileState f2;
+        c2.files["/L.CSV"] = "old\n";
+        x = applog::appendLine("/L.CSV", f2, c2, HDR, "x\n");
+        check("file that exists before the first write: clash",
+              !x.ok && x.clash && c2.files["/L.CSV"] == "old\n");
+        c.files["/L.CSV"].resize(3);
+        x = applog::appendLine("/L.CSV", f, c, HDR, "four\n");
+        check("shorter than committed: shrunk", !x.ok && x.shrunk);
+    }
+
     printf("rollover decision:\n");
     check("one below ROLLOVER_APS: no", !rolloverDue(ROLLOVER_APS - 1, 0));
     check("at ROLLOVER_APS: yes", rolloverDue(ROLLOVER_APS, 0));
