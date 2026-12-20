@@ -22,6 +22,8 @@ struct Source {                       // implemented on the device by rune_sourc
     virtual int  nextBle(uint32_t& cursor, uint32_t& gen, sigilwire::BleSight& out, uint32_t now) = 0;
     virtual sigilwire::Pos fix() = 0;
     virtual int  nodes(sigilwire::NodeInfo* out, int max) = 0;   // live nodes; returns the total even if > max
+    // Live coordinators (the nodes behind them are in nodes(), with via). A board with none keeps this default.
+    virtual int  coords(sigilwire::CoordInfo*, int) { return 0; }
     virtual void counts(unsigned& wifi, unsigned& ble, int& ch) = 0;
     virtual void plan(uint8_t* chans, int& n) = 0;               // n: capacity in, count out
     virtual sigilwire::Info info() = 0;
@@ -41,6 +43,7 @@ using Put = bool(*)(void* ctx, const char* line);   // false = no room, try agai
 
 constexpr int      MAX_KNOWN=24;          // node ids we track for join/lost events
 constexpr int      NODE_SCAN=32;          // node list read per pump; above this, lost events wait
+constexpr int      MAX_COORDS=4;          // coordinators we track (the handheld runs at most two)
 constexpr uint32_t STAT_MS=5000, GPS_MS=5000;
 constexpr unsigned MAX_SKIPS=64;          // Source skips (and filtered sightings) tolerated per pump call
 constexpr int      MAX_CHANS=64;
@@ -49,6 +52,7 @@ struct Session {
     bool active=false, stream=false, run=true; uint8_t band=2;
     uint32_t apCur=0, apGen=0, bleCur=0, bleGen=0, statAt=0, gpsAt=0;
     char known[MAX_KNOWN][5]{}; int nKnown=0;
+    char knownC[MAX_COORDS][5]{}; int nKnownC=0;   // coordinators, for coord_join / coord_lost
     char pending[sigilwire::MAX_LINE]{};   // one pump line the transport refused; resent next pump
     char reply[sigilwire::MAX_LINE]{};     // one command reply the transport refused; sent before anything else
     bool bleTurn=false;                     // sightings alternate Wi-Fi / BLE
@@ -96,6 +100,10 @@ inline int findKnown(const Session& s,const char* id){
     for(int i=0;i<s.nKnown;++i)if(idEq(s.known[i],id))return i;
     return -1;
 }
+inline int findKnownC(const Session& s,const char* id){
+    for(int i=0;i<s.nKnownC;++i)if(idEq(s.knownC[i],id))return i;
+    return -1;
+}
 inline bool bandOk(uint8_t band,uint8_t ch){
     if(band==0)return ch<36;
     if(band==1)return ch>=36;
@@ -112,9 +120,14 @@ inline size_t cluster(char* out,Source& src){
     int total=src.nodes(list,NODE_SCAN);
     if(total<0)total=0;
     const int n=total<NODE_SCAN?total:NODE_SCAN;
+    sigilwire::CoordInfo co[MAX_COORDS];
+    int nc=src.coords(co,MAX_COORDS);
+    nc=nc<0?0:nc>MAX_COORDS?MAX_COORDS:nc;
+    // Records: the nodes' own counts plus what each coordinator delivered for the nodes behind it.
     uint32_t rx=0; for(int i=0;i<n;++i)rx+=list[i].rx;
+    for(int i=0;i<nc;++i)rx+=co[i].rx;
     const sigilwire::Info in=src.info();
-    return sigilwire::fmtCluster(out,sigilwire::MAX_LINE,in.id,unsigned(total),list,n,rx);
+    return sigilwire::fmtCluster(out,sigilwire::MAX_LINE,in.id,unsigned(total),list,n,rx,co,nc);
 }
 inline size_t stat(char* out,const Session& s,Source& src,uint32_t now){
     unsigned w=0,b=0; int ch=0; src.counts(w,b,ch);
@@ -209,7 +222,31 @@ inline void pump(Session& s,Source& src,uint32_t now,unsigned budget,Put put,voi
         return --budget>0;
     };
 
-    // Node events.
+    // Coordinator events, then node events.
+    {
+        CoordInfo co[MAX_COORDS];
+        int total=src.coords(co,MAX_COORDS);
+        if(total<0)total=0;
+        const int n=total<MAX_COORDS?total:MAX_COORDS;
+        if(total<=MAX_COORDS){           // only a full list proves a coordinator is gone
+            for(int i=0;i<s.nKnownC;){
+                bool live=false;
+                for(int j=0;j<n&&!live;++j)live=detail::idEq(co[j].id,s.knownC[i]);
+                if(live){++i;continue;}
+                char id[5]; memcpy(id,s.knownC[i],5);
+                memmove(s.knownC[i],s.knownC[i+1],size_t(s.nKnownC-1-i)*sizeof s.knownC[0]);
+                --s.nKnownC;
+                memset(s.knownC[s.nKnownC],0,sizeof s.knownC[0]);
+                if(!send(fmtClusterEvent(out,sizeof out,"coord_lost",id)))return;
+            }
+        }
+        for(int j=0;j<n;++j){
+            if(!co[j].id[0]||s.nKnownC>=MAX_COORDS)continue;
+            if(detail::findKnownC(s,co[j].id)>=0)continue;
+            memcpy(s.knownC[s.nKnownC],co[j].id,4); s.knownC[s.nKnownC][4]=0; ++s.nKnownC;
+            if(!send(fmtClusterEvent(out,sizeof out,"coord_join",s.knownC[s.nKnownC-1])))return;
+        }
+    }
     {
         NodeInfo list[NODE_SCAN];
         int total=src.nodes(list,NODE_SCAN);

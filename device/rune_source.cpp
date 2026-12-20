@@ -11,7 +11,9 @@
 #include <esp_mac.h>
 #include <esp_wifi.h>
 #include <stdlib.h>
+#include <string.h>
 #if !defined(UMBRAVOX_CORE)
+#include "collector.h"
 #include "sdlog.h"
 #include "vfiles.h"
 #include "logging.h"
@@ -70,11 +72,21 @@ struct Device final : runesession::Source {
     int nodes(sigilwire::NodeInfo* out,int max) override {
         const uint32_t now=millis();
         int total=0;
+#if !defined(UMBRAVOX_CORE)
+        collector::PinSnap pins[meshcore::MAX_NODES];
+        const int np=collector::pinSnap(pins,meshcore::MAX_NODES,now);
+#endif
         for(int i=0;i<meshcore::MAX_NODES;++i){
             const meshcore::NodeRec* n=meshcore::node(i);
             if(!n||!n->live)continue;
+#if !defined(UMBRAVOX_CORE)
+            bool moved=false;   // sent to a coordinator; meshcore has not expired it yet
+            for(int k=0;k<np&&!moved;++k)moved=!memcmp(pins[k].mac,n->mac,6);
+            if(moved)continue;
+#endif
             if(out&&total<max){
                 sigilwire::NodeInfo& o=out[total];
+                o=sigilwire::NodeInfo{};
                 bridgewire::formatRuneId(o.id,sizeof o.id,n->mac);   // node short id: last two MAC bytes
                 o.rx=n->recs;
                 const int32_t age=int32_t(now-n->lastMs);
@@ -82,8 +94,35 @@ struct Device final : runesession::Source {
             }
             ++total;
         }
+#if !defined(UMBRAVOX_CORE)
+        // Nodes behind a coordinator. This handheld knows which node it sent where, not each one's records or
+        // last report (those stay on the coordinator), so a listed node shows rx 0 and its coordinator's age.
+        // The total is the coordinators' own counts, which are true even when the list is not.
+        int listed=total<max?total:max;
+        for(int i=0;i<np&&out&&listed<max;++i){
+            sigilwire::NodeInfo& o=out[listed++];
+            o=sigilwire::NodeInfo{};
+            bridgewire::formatRuneId(o.id,sizeof o.id,pins[i].mac);
+            bridgewire::formatRuneId(o.via,sizeof o.via,pins[i].coordMac);
+            o.ageS=pins[i].coordAgeMs/1000;
+        }
+        total+=collector::carriedNodes();
+        if(total<listed)total=listed;   // never claim fewer than we list
+#endif
         return total;
     }
+#if !defined(UMBRAVOX_CORE)
+    int coords(sigilwire::CoordInfo* out,int max) override {
+        collector::CoordSnap cs[4];
+        const int n=collector::coordSnap(cs,max<4?max:4,millis());
+        for(int i=0;i<n;++i){
+            out[i]=sigilwire::CoordInfo{};
+            bridgewire::formatRuneId(out[i].id,sizeof out[i].id,cs[i].mac);
+            out[i].nodes=cs[i].nodes; out[i].rx=cs[i].recs; out[i].ageS=cs[i].ageMs/1000;
+        }
+        return n;
+    }
+#endif
     void counts(unsigned& wifi,unsigned& ble,int& ch) override {
         wifi=unsigned(cap::uniques()); ble=unsigned(blescan::uniques());
         uint8_t primary=0; wifi_second_chan_t second=WIFI_SECOND_CHAN_NONE;

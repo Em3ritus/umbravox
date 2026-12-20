@@ -52,6 +52,7 @@ static unsigned consoleDwell=220;
 #include "alertlog.h"
 #include "sound.h"
 #include "meshcore.h"
+#include "collector.h"
 #include "mesh.h"
 #include "chanplan.h"
 #include "balance.h"
@@ -366,6 +367,7 @@ struct Coord {
     uint16_t nodes;        // nodes balanced onto this coordinator
     uint8_t  lossPct;      // its cluster's report loss, from its last batch
     int16_t  carried;      // nodes the coordinator itself reports in its batches; -1 = it never said (older firmware)
+    uint32_t recs;         // records it has delivered (for Rune's cluster line)
 };
 // At most two slices exist (chanplan::partition never makes a third), so at
 // most two coordinators ever get one -- ruling: a slice-less coordinator is
@@ -461,6 +463,7 @@ void handleReg(const uint8_t* mac, uint8_t wants5, uint32_t now) {
     coords_[idx].clusterId = (uint8_t)idx;
     coords_[idx].nodes = 0;
     coords_[idx].carried = -1;
+    coords_[idx].recs = 0;
     coords_[idx].lossPct = 0;
     Serial.printf("collector: coordinator %02X:%02X:%02X -> cluster %d (%d live)\n",
                   mac[3], mac[4], mac[5], idx, nCoord_);
@@ -564,6 +567,35 @@ int carriedNodes() {
     return n;
 }
 
+int coordSnap(CoordSnap* out, int max, uint32_t now) {
+    int n = 0;
+    portENTER_CRITICAL(&mux);
+    for (int i = 0; i < nCoord_ && n < max; i++) {
+        if (!coords_[i].live) continue;
+        CoordSnap& o = out[n++];
+        memcpy(o.mac, coords_[i].mac, 6);
+        o.ageMs = now - coords_[i].lastMs;
+        o.nodes = (uint16_t)(coords_[i].carried >= 0 ? coords_[i].carried : coords_[i].nodes);
+        o.recs  = coords_[i].recs;
+    }
+    portEXIT_CRITICAL(&mux);
+    return n;
+}
+
+int pinSnap(PinSnap* out, int max, uint32_t now) {
+    int n = 0;
+    portENTER_CRITICAL(&mux);
+    for (int k = 0; k < meshcore::MAX_NODES && n < max; k++) {
+        if (!nmap_[k].used || nmap_[k].coord >= nCoord_ || !coords_[nmap_[k].coord].live) continue;
+        PinSnap& o = out[n++];
+        memcpy(o.mac, nmap_[k].mac, 6);
+        memcpy(o.coordMac, coords_[nmap_[k].coord].mac, 6);
+        o.coordAgeMs = now - coords_[nmap_[k].coord].lastMs;
+    }
+    portEXIT_CRITICAL(&mux);
+    return n;
+}
+
 int count() {
     portENTER_CRITICAL(&mux);
     const int n = nCoord_;
@@ -606,6 +638,7 @@ bool onFrame(const uint8_t* src, const uint8_t* data, int len) {
                 coords_[i].lastMs = millis();
                 coords_[i].lossPct = b->lossPct;
                 coords_[i].carried = (int16_t)mesh::batchNodes(b, len);
+                coords_[i].recs += b->count < mesh::MAX_BATCH ? b->count : mesh::MAX_BATCH;
                 known = true;
             }
         portEXIT_CRITICAL(&mux);

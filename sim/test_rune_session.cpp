@@ -7,10 +7,10 @@
 #include <string>
 #include <vector>
 using namespace runesession;
-using sigilwire::Pos; using sigilwire::BleSight; using sigilwire::NodeInfo; using sigilwire::Info;
+using sigilwire::Pos; using sigilwire::BleSight; using sigilwire::NodeInfo; using sigilwire::Info; using sigilwire::CoordInfo;
 
 struct FakeSource : Source {
-    std::vector<bridgewire::Ap> aps; std::vector<BleSight> bles; std::vector<NodeInfo> nodeList;
+    std::vector<bridgewire::Ap> aps; std::vector<BleSight> bles; std::vector<NodeInfo> nodeList; std::vector<CoordInfo> coordList;
     Pos pos; int enrolls=0; bool alwaysSkip=false; int calls=0;
     int nextAp(uint32_t& cur,uint32_t&,bridgewire::Ap& out,uint32_t) override{
         ++calls;
@@ -28,6 +28,10 @@ struct FakeSource : Source {
     int nodes(NodeInfo* out,int max) override{
         for(int i=0;i<max&&i<int(nodeList.size());++i)out[i]=nodeList[i];
         return int(nodeList.size());
+    }
+    int coords(CoordInfo* out,int max) override{
+        for(int i=0;i<max&&i<int(coordList.size());++i)out[i]=coordList[i];
+        return int(coordList.size());
     }
     void counts(unsigned& w,unsigned& b,int& ch) override{w=unsigned(aps.size());b=unsigned(bles.size());ch=6;}
     void plan(uint8_t* c,int& n) override{const uint8_t p[]={1,6,11,36};int k=n<4?n:4;memcpy(c,p,size_t(k));n=k;}
@@ -233,6 +237,56 @@ static void node_events_once_per_change(){
     for(int i=0;i<10;++i){snprintf(id,sizeof id,"\"N%03d\"",i);assert(count(r,id)==1);}
     for(int i=24;i<30;++i){snprintf(id,sizeof id,"\"N%03d\"",i);assert(count(r,id)==1);}
     assert(wellFormed(r));
+}
+
+static CoordInfo coord(const char* id,uint32_t nodes,uint32_t rx){CoordInfo c; snprintf(c.id,sizeof c.id,"%.4s",id); c.nodes=nodes; c.rx=rx; c.ageS=2; return c;}
+static NodeInfo behind(const char* id,const char* via){NodeInfo n=node(id); n.rx=0; snprintf(n.via,sizeof n.via,"%.4s",via); return n;}
+
+static void cluster_reports_the_tree(){
+    uint32_t now=10000; FakeSource src; Rec r; Session s;
+    src.nodeList={node("AAAA"),behind("BBBB","9F00"),behind("CCCC","9F00")};
+    src.coordList={coord("9F00",2,500)};
+    assert(command(s,src,"cluster",now,put,&r));
+    assert(r.lines.size()==1 && wellFormed(r));
+    const std::string& l=r.lines[0];
+    assert(has(l,"\"nodes\":3,") && has(l,"\"rx\":503,"));            // direct rx + what the coordinator delivered
+    assert(has(l,"\"coords\":[{\"id\":\"9F00\",\"nodes\":2,\"rx\":500,\"age\":2}]"));
+    assert(has(l,"{\"id\":\"AAAA\",\"rx\":3,\"age\":1}") && has(l,"{\"id\":\"BBBB\",\"rx\":0,\"age\":1,\"via\":\"9F00\"}"));
+}
+
+static void coord_events_once_per_change(){
+    uint32_t now=10000; FakeSource src; Rec r; Session s=streaming(src,r,now);
+    src.coordList={coord("9F00",0,0),coord("9F01",0,0)};
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"\"ev\":\"coord_join\"")==2 && count(r,"\"node\":\"9F00\"")==1 && count(r,"\"node\":\"9F01\"")==1);
+    r.lines.clear();
+    pump(s,src,now,16,put,&r);
+    assert(r.lines.empty());
+    src.coordList={coord("9F01",0,0)};
+    pump(s,src,now,16,put,&r);
+    assert(r.lines.size()==1 && has(r.lines[0],"\"ev\":\"coord_lost\"") && has(r.lines[0],"\"node\":\"9F00\""));
+    r.lines.clear();
+    // A coordinator never shows up as a node event, and nodes behind it do.
+    src.nodeList={behind("BBBB","9F01")};
+    pump(s,src,now,16,put,&r);
+    assert(r.lines.size()==1 && has(r.lines[0],"\"ev\":\"node_join\"") && has(r.lines[0],"\"node\":\"BBBB\""));
+    r.lines.clear();
+    // A refused coordinator event is held and resent, not lost or doubled.
+    src.coordList={};
+    Rec full; full.cap=0;
+    pump(s,src,now,16,put,&full);
+    assert(strstr(s.pending,"coord_lost"));
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"coord_lost")==1);
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"coord_lost")==1);
+    assert(wellFormed(r));
+    // reset forgets them: a new link hears coord_join again.
+    reset(s); src.coordList={}; r.lines.clear();
+    s=streaming(src,r,now);
+    src.coordList={coord("9F01",0,0)};
+    pump(s,src,now,16,put,&r);
+    assert(count(r,"coord_join")==1);
 }
 
 static void cluster_accept_opens_enrollment(){
@@ -564,6 +618,8 @@ int main(){
     positions_follow_fix();
     band_filters_export_only();
     node_events_once_per_change();
+    cluster_reports_the_tree();
+    coord_events_once_per_change();
     cluster_accept_opens_enrollment();
     reset_drops_backlog_and_stream();
     stream_resumes_after_reset();
