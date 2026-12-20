@@ -193,6 +193,30 @@ inline uint32_t pendingRows(Source* const* src, Cursor* cur, int nSrc,
     return n;
 }
 
+namespace detail {
+// Open `name` and make sure it is exactly what we last committed. On true the
+// file is open at goodLen. On false it is closed and `r` says why (clash /
+// shrunk) or nothing (an I/O failure: retry later).
+inline bool openAtGood(const char* name, FileState& f, Sink& sink, Result& r) {
+    uint32_t size = 0;
+    if (!sink.open(name, size)) return false;
+    if (size != f.goodLen) {
+        sink.close();
+        // Not ours to cut: a file we have not written yet that already has
+        // bytes is an earlier session's. One shorter than our committed length
+        // lost rows we marked done (a flush that failed without saying so) or
+        // was replaced: the caller moves to a new file and logs the table again.
+        if (!f.started) { r.clash = true; return false; }
+        if (size < f.goodLen) { r.shrunk = true; return false; }
+        // Longer: the residue of a failed append. Cut it, or write nothing.
+        if (!sink.truncate(name, f.goodLen)) return false;
+        if (!sink.open(name, size)) return false;
+        if (size != f.goodLen) { sink.close(); return false; }
+    }
+    return true;
+}
+} // namespace detail
+
 // Append up to maxRows new rows from the sources (in order: all of source 0's
 // pending rows, then source 1's) to `name`. `pend` holds maxRows entries.
 //
@@ -231,22 +255,21 @@ inline Result appendBatch(const char* name, FileState& f, Sink& sink, const char
     }
     if (np == 0 && (f.started || !createEmpty)) { r.ok = true; return r; }  // nothing new: no I/O
 
-    // 2. Open, and make sure the file is exactly what we last committed.
-    uint32_t size = 0;
-    if (!sink.open(name, size)) return r;
-    if (size != f.goodLen) {
-        sink.close();
-        // Not ours to cut: a file we have not written yet that already has
-        // bytes is an earlier session's. One shorter than our committed length
-        // lost rows we marked done (a flush that failed without saying so) or
-        // was replaced: the caller moves to a new file and logs the table again.
-        if (!f.started) { r.clash = true; return r; }
-        if (size < f.goodLen) { r.shrunk = true; return r; }
-        // Longer: the residue of a failed append. Cut it, or write nothing.
-        if (!sink.truncate(name, f.goodLen)) return r;
-        if (!sink.open(name, size)) return r;
-        if (size != f.goodLen) { sink.close(); return r; }
+    // A lazy file (createEmpty=false) that is not started yet is only created
+    // for a row that will really be written: if every picked row fails to
+    // format, leave no file (and no header) on the card.
+    if (!createEmpty && !f.started) {
+        char probe[ROW_MAX];
+        bool any = false;
+        for (uint32_t k = 0; k < np && !any; k++) {
+            const int len = src[pend[k].src]->format(pend[k].i, probe, ROW_MAX);
+            if (len > 0 && len < ROW_MAX) any = true;
+        }
+        if (!any) { r.waiting += np; r.ok = true; return r; }
     }
+
+    // 2. Open, and make sure the file is exactly what we last committed.
+    if (!detail::openAtGood(name, f, sink, r)) return r;
 
     // 3. Write the header (new file) and the rows.
     uint32_t bytes = 0;
@@ -290,16 +313,7 @@ inline Result appendBatch(const char* name, FileState& f, Sink& sink, const char
 inline Result appendLine(const char* name, FileState& f, Sink& sink,
                          const char* header, const char* line) {
     Result r;
-    uint32_t size = 0;
-    if (!sink.open(name, size)) return r;
-    if (size != f.goodLen) {
-        sink.close();
-        if (!f.started) { r.clash = true; return r; }
-        if (size < f.goodLen) { r.shrunk = true; return r; }
-        if (!sink.truncate(name, f.goodLen)) return r;
-        if (!sink.open(name, size)) return r;
-        if (size != f.goodLen) { sink.close(); return r; }
-    }
+    if (!detail::openAtGood(name, f, sink, r)) return r;
     uint32_t bytes = 0;
     bool wok = true;
     if (!f.started && header) {

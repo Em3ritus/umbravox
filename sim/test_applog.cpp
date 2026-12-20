@@ -557,6 +557,23 @@ int main() {
               x.ok && x.rows == 1 && r.file() == std::string(HDR) + r.wifi.row(0));
     }
 
+    printf("createEmpty=false: rows that all fail to format leave no file:\n");
+    {
+        Rig r;
+        r.wifi.add(WRITE); r.wifi.add(WRITE);
+        r.wifi.formatFails = true;
+        Result x = applog::appendBatch("/A.CSV", r.fs, r.card, HDR, r.srcs, r.curs, 2,
+                                       applog::BATCH_ROWS, r.pend, 0, false, false);
+        check("ok, no rows, rows still waiting", x.ok && x.rows == 0 && x.waiting == 2);
+        check("no file, no header, not started",
+              r.card.files.count("/A.CSV") == 0 && !r.fs.started && r.fs.goodLen == 0);
+        r.wifi.formatFails = false;
+        x = applog::appendBatch("/A.CSV", r.fs, r.card, HDR, r.srcs, r.curs, 2,
+                                applog::BATCH_ROWS, r.pend, 0, false, false);
+        check("rows retried later: header + both rows",
+              x.ok && x.rows == 2 && r.file() == std::string(HDR) + r.wifi.row(0) + r.wifi.row(1));
+    }
+
     printf("appendLine adds one line, with the same repair rules:\n");
     {
         FakeCard c; applog::FileState f;
