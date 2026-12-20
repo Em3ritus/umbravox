@@ -74,19 +74,36 @@ enum Verdict : uint8_t {
 constexpr uint32_t HOLD_QUIET_MS = 20000;
 constexpr uint32_t HOLD_MAX_MS   = 120000;
 
+// The timer part of the hold: has this row been heard long enough, or is it
+// quiet, or is `final` set. Signed differences, see below.
+inline bool holdReleased(uint32_t firstMs, uint32_t lastMs, uint32_t nowMs, bool final) {
+    if (final) return true;
+    // Signed: a sighting that lands while the flush is scanning has lastMs (or
+    // firstMs) after nowMs. Unsigned, that difference wraps to ~4e9 and reads
+    // as "quiet"; signed it is negative, i.e. still being heard.
+    return (int32_t)(nowMs - lastMs) >= (int32_t)HOLD_QUIET_MS ||
+           (int32_t)(nowMs - firstMs) >= (int32_t)HOLD_MAX_MS;
+}
+
 // The shared verdict rule. `firstEpoch` is set once, at first sight, so a row
 // without one can never be exported; a position can still arrive later.
 inline Verdict holdVerdict(bool located, uint32_t firstEpoch, uint32_t firstMs,
                            uint32_t lastMs, uint32_t nowMs, bool final) {
     if (!firstEpoch) return NEVER;
     if (!located) return WAIT;
-    if (final) return WRITE;
-    // Signed: a sighting that lands while the flush is scanning has lastMs (or
-    // firstMs) after nowMs. Unsigned, that difference wraps to ~4e9 and reads
-    // as "quiet"; signed it is negative, i.e. still being heard.
-    if ((int32_t)(nowMs - lastMs) >= (int32_t)HOLD_QUIET_MS ||
-        (int32_t)(nowMs - firstMs) >= (int32_t)HOLD_MAX_MS) return WRITE;
-    return WAIT;
+    return holdReleased(firstMs, lastMs, nowMs, final) ? WRITE : WAIT;
+}
+
+// Two lanes over one table: the Wi-Fi file takes placed rows (located, with a
+// UTC date), the nofix file takes the rest. Each lane waits for the other's
+// rows, and both share the done-bits, so a row goes to exactly one file. A row
+// still unplaced after the hold goes to the nofix lane; one that gets placed
+// during the hold stays with the Wi-Fi lane. Never NEVER.
+inline Verdict splitVerdict(bool nofixLane, bool located, uint32_t firstEpoch,
+                            uint32_t firstMs, uint32_t lastMs, uint32_t nowMs, bool final) {
+    const bool placed = located && firstEpoch;
+    if (placed == nofixLane) return WAIT;
+    return holdReleased(firstMs, lastMs, nowMs, final) ? WRITE : WAIT;
 }
 
 // One table of rows, in first-seen order.
@@ -176,18 +193,43 @@ inline uint32_t pendingRows(Source* const* src, Cursor* cur, int nSrc,
     return n;
 }
 
+namespace detail {
+// Open `name` and make sure it is exactly what we last committed. On true the
+// file is open at goodLen. On false it is closed and `r` says why (clash /
+// shrunk) or nothing (an I/O failure: retry later).
+inline bool openAtGood(const char* name, FileState& f, Sink& sink, Result& r) {
+    uint32_t size = 0;
+    if (!sink.open(name, size)) return false;
+    if (size != f.goodLen) {
+        sink.close();
+        // Not ours to cut: a file we have not written yet that already has
+        // bytes is an earlier session's. One shorter than our committed length
+        // lost rows we marked done (a flush that failed without saying so) or
+        // was replaced: the caller moves to a new file and logs the table again.
+        if (!f.started) { r.clash = true; return false; }
+        if (size < f.goodLen) { r.shrunk = true; return false; }
+        // Longer: the residue of a failed append. Cut it, or write nothing.
+        if (!sink.truncate(name, f.goodLen)) return false;
+        if (!sink.open(name, size)) return false;
+        if (size != f.goodLen) { sink.close(); return false; }
+    }
+    return true;
+}
+} // namespace detail
+
 // Append up to maxRows new rows from the sources (in order: all of source 0's
 // pending rows, then source 1's) to `name`. `pend` holds maxRows entries.
 //
 // Scan cost: every flush re-checks each not-done row from `low`, so rows that
 // wait (held, or never located) keep the scan start back. Held rows are at
-// most HOLD_MAX_MS old, but a row that is never located pins `low` for the
-// rest of the session: the scan is then O(rows since the oldest such row) per
-// flush, about 1 us each on the device (a locked read of a few fields).
+// most HOLD_MAX_MS old. A row that is never located leaves after the hold via
+// the nofix lane (splitVerdict), so it no longer pins `low` for the session; a
+// Wi-Fi-only caller that does not run the nofix lane still would, costing O(rows
+// since the oldest such row) per flush, about 1 us each on the device.
 inline Result appendBatch(const char* name, FileState& f, Sink& sink, const char* header,
                           Source* const* src, Cursor* cur, int nSrc,
                           uint32_t maxRows, Pending* pend,
-                          uint32_t nowMs, bool final) {
+                          uint32_t nowMs, bool final, bool createEmpty = true) {
     Result r;
 
     // 1. Pick the rows. No I/O yet, so a refusal below leaves no trace.
@@ -211,24 +253,23 @@ inline Result appendBatch(const char* name, FileState& f, Sink& sink, const char
         const uint32_t n = rowsIn(*src[s]);
         while (cur[s].low < n && isDone(*src[s], cur[s].low)) cur[s].low++;
     }
-    if (np == 0 && f.started) { r.ok = true; return r; }  // nothing new: no I/O
+    if (np == 0 && (f.started || !createEmpty)) { r.ok = true; return r; }  // nothing new: no I/O
+
+    // A lazy file (createEmpty=false) that is not started yet is only created
+    // for a row that will really be written: if every picked row fails to
+    // format, leave no file (and no header) on the card.
+    if (!createEmpty && !f.started) {
+        char probe[ROW_MAX];
+        bool any = false;
+        for (uint32_t k = 0; k < np && !any; k++) {
+            const int len = src[pend[k].src]->format(pend[k].i, probe, ROW_MAX);
+            if (len > 0 && len < ROW_MAX) any = true;
+        }
+        if (!any) { r.waiting += np; r.ok = true; return r; }
+    }
 
     // 2. Open, and make sure the file is exactly what we last committed.
-    uint32_t size = 0;
-    if (!sink.open(name, size)) return r;
-    if (size != f.goodLen) {
-        sink.close();
-        // Not ours to cut: a file we have not written yet that already has
-        // bytes is an earlier session's. One shorter than our committed length
-        // lost rows we marked done (a flush that failed without saying so) or
-        // was replaced: the caller moves to a new file and logs the table again.
-        if (!f.started) { r.clash = true; return r; }
-        if (size < f.goodLen) { r.shrunk = true; return r; }
-        // Longer: the residue of a failed append. Cut it, or write nothing.
-        if (!sink.truncate(name, f.goodLen)) return r;
-        if (!sink.open(name, size)) return r;
-        if (size != f.goodLen) { sink.close(); return r; }
-    }
+    if (!detail::openAtGood(name, f, sink, r)) return r;
 
     // 3. Write the header (new file) and the rows.
     uint32_t bytes = 0;
@@ -263,6 +304,37 @@ inline Result appendBatch(const char* name, FileState& f, Sink& sink, const char
     f.started = true;
     r.ok = true;
     r.rows = keep;
+    r.bytes = bytes;
+    return r;
+}
+
+// Append one line (header first on a new file) with appendBatch's open /
+// goodLen / clash / shrunk / truncate / commit rules. For the nofix file.
+inline Result appendLine(const char* name, FileState& f, Sink& sink,
+                         const char* header, const char* line) {
+    Result r;
+    if (!detail::openAtGood(name, f, sink, r)) return r;
+    uint32_t bytes = 0;
+    bool wok = true;
+    if (!f.started && header) {
+        const uint32_t len = (uint32_t)strlen(header);
+        wok = sink.write(header, len);
+        bytes += len;
+    }
+    if (wok) {
+        const uint32_t len = (uint32_t)strlen(line);
+        wok = sink.write(line, len);
+        bytes += len;
+    }
+    const bool closed = sink.close();
+    if (!wok || !closed) {
+        sink.truncate(name, f.goodLen);
+        return r;
+    }
+    f.goodLen += bytes;
+    f.started = true;
+    r.ok = true;
+    r.rows = 1;
     r.bytes = bytes;
     return r;
 }

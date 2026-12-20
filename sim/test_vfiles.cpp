@@ -62,6 +62,13 @@ static void card_paths(){
     // Refused names give no path at all.
     assert(cardPaths("sessions/../x.csv",p)==0);
     assert(cardPaths("logs/x.csv",p)==0);
+    // nofix/WD-X.csv is the session's nofix.csv, with no flat fallback.
+    assert(cardPaths("nofix/WD-X.csv",p)==1);
+    assert(!strcmp(p[0],"/umbravox/sessions/WD-X/nofix.csv"));
+    assert(cardPaths("nofix/WD-X.gpx",p)==0);
+    assert(cardPaths("nofix/.csv",p)==0);
+    assert(cardPaths("nofix/../x.csv",p)==0);
+    assert(cardPaths("nofix/a/b.csv",p)==0);
     puts("card_paths ok");
 }
 
@@ -69,10 +76,11 @@ static void listing_to_wire_names(){
     char n[NAME];
     // A session folder gives its CSV then its GPX.
     const Entry sf=ent("WD-0012",true);
-    assert(filesIn(SESSIONS,sf)==2);
+    assert(filesIn(SESSIONS,sf)==3);
     assert(wireName(SESSIONS,sf,0,n,sizeof n)&&!strcmp(n,"sessions/WD-0012.csv"));
     assert(wireName(SESSIONS,sf,1,n,sizeof n)&&!strcmp(n,"sessions/WD-0012.gpx"));
-    assert(!wireName(SESSIONS,sf,2,n,sizeof n));
+    assert(wireName(SESSIONS,sf,2,n,sizeof n)&&!strcmp(n,"nofix/WD-0012.csv"));
+    assert(!wireName(SESSIONS,sf,3,n,sizeof n));
     assert(!wireName(SESSIONS,sf,-1,n,sizeof n));
     // An old flat session file is itself.
     const Entry ff=ent("WD-0001.csv",false);

@@ -33,6 +33,10 @@ struct FakeSource : Source {
     void plan(uint8_t* c,int& n) override{const uint8_t p[]={1,6,11,36};int k=n<4?n:4;memcpy(c,p,size_t(k));n=k;}
     Info info() override{Info in{}; in.board="umbravox-ws35"; memcpy(in.id,"1A2B",5); in.fw="umbravox/test"; in.gps=true; in.pairOpen=false; in.band=2; return in;}
     bool openEnroll() override{++enrolls;return true;}
+    uint32_t anchorUtc=0, anchorMs=0; int anchors=0; bool anchorOk=false;
+    bool timeAnchor(uint32_t utc,uint32_t nowMs,uint32_t& boot) override{
+        ++anchors; anchorUtc=utc; anchorMs=nowMs; boot=42; return anchorOk;
+    }
     // The card: wire name -> contents. noCard: listFiles says there is none. failAt: reads at or past it fail.
     std::vector<std::pair<std::string,std::string>> card; bool noCard=false; long failAt=-1; int reads=0;
     std::vector<int> unlisted;                          // indices fileAt skips (a file that vanished)
@@ -534,7 +538,25 @@ static void sightings_resume_after_transfer(){
     puts("sightings_resume_after_transfer ok");
 }
 
+static void time_command(){
+    uint32_t now=10000; FakeSource src; src.anchorOk=true; Rec r; Session s;
+    assert(command(s,src,"time 1766000000",now,put,&r) && s.active);
+    assert(src.anchors==1 && src.anchorUtc==1766000000u && src.anchorMs==now);
+    assert(r.lines.size()==1 && r.lines[0]=="@SIGIL {\"t\":\"time\",\"boot\":42,\"ms\":10000}\n");
+    // a Source that cannot anchor (the default) answers unsupported
+    FakeSource plain; plain.anchorOk=false; Rec r2; Session s2;
+    assert(command(s2,plain,"time 1766000000",now,put,&r2));
+    assert(r2.lines.size()==1 && r2.lines[0]=="@SIGIL {\"t\":\"err\",\"cmd\":\"time\",\"why\":\"unsupported\"}\n");
+    // bad time on an inactive session belongs to the console
+    FakeSource f3; Rec r3; Session s3;
+    assert(!command(s3,f3,"time x",now,put,&r3) && !s3.active && f3.anchors==0 && r3.lines.empty());
+    // bad time on an active session is answered unsupported, no anchor
+    assert(command(s,src,"time x",now,put,&r) && src.anchors==1 && has(r.lines.back(),"\"cmd\":\"time\""));
+    puts("time_command ok");
+}
+
 int main(){
+    time_command();
     usb_session_silent_until_sigil_command();
     command_return_owns_line();
     stream_gates_sightings();

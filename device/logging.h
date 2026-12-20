@@ -8,6 +8,7 @@
 #pragma once
 #include <stdint.h>
 #include "applog.h"
+#include "nofixrow.h"
 
 namespace logging {
 
@@ -18,6 +19,12 @@ enum State : uint8_t { IDLE, ACTIVE, NO_CARD };
 struct Hooks {
     applog::Source* wifi = nullptr;            // rows, first-seen order
     applog::Source* ble  = nullptr;
+    // Optional: the Wi-Fi rows that are not placed (no position or no date),
+    // as the nofix lane over the SAME table and done-bits as `wifi`. They go to
+    // the session folder's nofix.csv, created only when the first such row is
+    // written. Null: logging is Wi-Fi + BLE only, as before.
+    applog::Source* nofix = nullptr;
+    uint32_t bootId = 0;                       // this power-on, for nofix.csv
     uint32_t (*wifiUniques)() = nullptr;       // drives the rollover rule
     uint32_t (*bleUniques)()  = nullptr;
     void (*clearTables)() = nullptr;           // rollover: clear both dedup tables
@@ -87,6 +94,14 @@ void tick(uint32_t nowMs, uint32_t nowEpoch);
 // rewritten. Idle: `clear` runs at once.
 void resetTables(void (*clear)(), uint32_t nowMs, uint32_t nowEpoch);
 
+// A time anchor (ms since boot <-> UTC) for nofix.csv. The latest one per
+// `from` is kept for the rest of the power-on: a nofix file that starts later
+// carries it in its header; one already started gets it appended once, at the
+// next flush. The first real date logging sees (tick/start/...) is noted as a
+// GNSS anchor by logging itself.
+void        noteAnchor(uint32_t ms, uint32_t utc, nofixrow::From from);
+uint32_t    bootId();
+
 State       state();
 bool        wantsActive();   // the flag to persist: true from start to stop
 // True while a rollover or a RESET COUNTERS is due but still draining rows to
@@ -96,6 +111,7 @@ bool        wantsActive();   // the flag to persist: true from start to stop
 bool        transitioning();
 uint32_t    sessionSecs(uint32_t nowMs);
 const char* fileName();      // current session file, "" when idle
+const char* nofixFileName(); // its nofix.csv path, "" when idle or the lane has no path
 uint32_t    lastRows();      // rows in the current file
 uint32_t    lastSkipped();   // rows waiting for a fix at the last flush
 uint32_t    rollovers();     // since boot

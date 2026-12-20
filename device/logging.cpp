@@ -43,6 +43,21 @@ applog::FileState fst;
 applog::Pending   pend[applog::BATCH_ROWS];
 char              header[320] = "";
 
+// The nofix lane (Hooks::nofix): its own file in the session folder, created
+// only when its first row is written, with its own state and cursor. The
+// source shares the Wi-Fi source's done-bits, so a row lands in one file.
+applog::Source*   nsrc = nullptr;
+applog::Cursor    ncur;
+applog::FileState nfst;
+char              nofixName[72] = "";
+char              nofixHead[320] = "";   // header + anchors known when it starts
+char              anchorBuf[96] = "";
+
+// The latest anchor per nofixrow::From, for the rest of the power-on. `owed`:
+// noted since the current nofix file started, so not in its header yet.
+struct Anchor { uint32_t ms = 0, utc = 0; bool known = false, owed = false; };
+Anchor anchors[2];
+
 // A rollover that is due but waiting for pending rows to reach the card.
 // rollDueAt is set once, when it first becomes due, and never refreshed.
 bool     rollWaiting = false;
@@ -55,9 +70,13 @@ constexpr uint32_t EPOCH_KNOWN = 1577836800u;   // 2020-01-01 00:00:00 UTC
 
 // The last real date any caller handed in, and when, so a path that has no
 // epoch of its own (STOP) can still name a file it has to start.
+// The first real date of the power-on is also nofix.csv's GNSS anchor.
 uint32_t knownEpoch = 0, knownEpochMs = 0;
 void noteEpoch(uint32_t nowMs, uint32_t nowEpoch) {
-    if (nowEpoch >= EPOCH_KNOWN) { knownEpoch = nowEpoch; knownEpochMs = nowMs; }
+    if (nowEpoch < EPOCH_KNOWN) return;
+    const bool first = knownEpoch == 0;
+    knownEpoch = nowEpoch; knownEpochMs = nowMs;
+    if (first) noteAnchor(knownEpochMs, knownEpoch, nofixrow::GNSS);
 }
 uint32_t epochAt(uint32_t nowMs) {
     return knownEpoch ? knownEpoch + (nowMs - knownEpochMs) / 1000 : 0;
@@ -102,8 +121,56 @@ void makeName(uint32_t nowEpoch) {
     writeErr=true; // no safe name: the append fails rather than reusing an old session
 }
 
+// The nofix source shares the Wi-Fi done-bits: clearing them twice is harmless.
 void resetCursors() {
     for (int s = 0; s < nSrc; s++) applog::resetCursor(curs[s], *srcs[s]);
+    if (nsrc) applog::resetCursor(ncur, *nsrc);
+}
+
+// Rows that could be written now (`final`: held ones too), both lanes.
+uint32_t pending(uint32_t nowMs) {
+    uint32_t n = applog::pendingRows(srcs, curs, nSrc, nowMs, true);
+    if (nsrc) n += applog::pendingRows(&nsrc, &ncur, 1, nowMs, true);
+    return n;
+}
+
+// nofix.csv's header: the format lines, then every anchor known now (so those
+// are not owed to this file).
+const char* buildNofixHeader() {
+    int n = nofixrow::header(nofixHead, sizeof nofixHead, hk.bootId);
+    if (knownEpoch)
+        n += nofixrow::anchor(nofixHead + n, (int)sizeof nofixHead - n, hk.bootId,
+                              knownEpochMs, knownEpoch, nofixrow::GNSS);
+    const Anchor& r = anchors[nofixrow::RUNE];
+    if (r.known)
+        n += nofixrow::anchor(nofixHead + n, (int)sizeof nofixHead - n, hk.bootId,
+                              r.ms, r.utc, nofixrow::RUNE);
+    return nofixHead;
+}
+
+// The nofix batch, then the anchors owed to a started file. Same `limit` and
+// `final` as the Wi-Fi batch. Its result counts only rows, not anchor lines.
+applog::Result flushNofix(uint32_t nowMs, bool final, uint32_t limit) {
+    applog::Result r{};
+    r.ok = true;
+    if (!storagepaths::companion(nofixName, sizeof nofixName, name, "nofix.csv")) return r;
+    const bool wasStarted = nfst.started;
+    r = applog::appendBatch(nofixName, nfst, sink, wasStarted ? nullptr : buildNofixHeader(),
+                            &nsrc, &ncur, 1, limit, pend, nowMs, final, false);
+    if (!r.ok) return r;
+    if (!wasStarted && nfst.started)        // its header carried every anchor
+        for (Anchor& a : anchors) a.owed = false;
+    if (!nfst.started) return r;
+    for (int k = 0; k < 2; k++) {
+        Anchor& a = anchors[k];
+        if (!a.owed) continue;
+        if (!nofixrow::anchor(anchorBuf, sizeof anchorBuf, hk.bootId, a.ms, a.utc,
+                              (nofixrow::From)k)) { a.owed = false; continue; }
+        const applog::Result l = applog::appendLine(nofixName, nfst, sink, nullptr, anchorBuf);
+        if (!l.ok) { r.ok = false; r.clash = l.clash; r.shrunk = l.shrunk; return r; }
+        a.owed = false;
+    }
+    return r;
 }
 
 // A fresh file: nothing of it is on the card yet, every row is owed to it.
@@ -111,6 +178,8 @@ void newFile(uint32_t nowEpoch) {
     makeName(nowEpoch);
     resetCursors();
     fst = applog::FileState{};
+    nfst = applog::FileState{};
+    for (Anchor& a : anchors) a.owed = false;  // a new nofix file gets them in its header
     rows = skipped = 0;
 }
 
@@ -123,6 +192,15 @@ applog::Result flushOnce(uint32_t nowMs, uint32_t nowEpoch, bool final = false, 
     if(!name[0]){applog::Result r{};r.ok=false;nextFlushMs=nowMs+FLUSH_MS;writeErr=sdlog::present();if(!sdlog::present())st=NO_CARD;return r;}
     applog::Result r = applog::appendBatch(name, fst, sink, header, srcs, curs, nSrc,
                                            limit, pend, nowMs, final || rollWaiting);
+    if (r.ok && nsrc) {
+        // The Wi-Fi lane counted the nofix lane's rows as waiting.
+        const applog::Result n = flushNofix(nowMs, final || rollWaiting, limit);
+        r.waiting = r.waiting > n.rows ? r.waiting - n.rows : 0;
+        r.rows += n.rows;
+        r.bytes += n.bytes;
+        r.more = r.more || n.more;
+        if (!n.ok) { rows += r.rows; r.ok = false; r.clash = n.clash; r.shrunk = n.shrunk; }
+    }
     if (r.ok) {
         rows += r.rows;
         skipped = r.waiting;
@@ -189,7 +267,7 @@ void doRoll(uint32_t nowMs, uint32_t nowEpoch, bool forced, uint32_t lost) {
 // Forced: up to FINAL_BATCHES more (~800 rows, ~0.4 s), then count the rest.
 void forceRoll(uint32_t nowMs, uint32_t nowEpoch) {
     drain(nowMs, nowEpoch);
-    const uint32_t lost = applog::pendingRows(srcs, curs, nSrc, nowMs, true);
+    const uint32_t lost = pending(nowMs);
     doRoll(nowMs, nowEpoch, lost > 0, lost);
 }
 
@@ -278,7 +356,7 @@ void stop(uint32_t nowMs) {
             if (!r.ok && !(r.clash || r.shrunk)) break;
             if (r.ok && !r.more) break;
         }
-        lost = applog::pendingRows(srcs, curs, nSrc, nowMs, true);
+        lost = pending(nowMs);
     }
     finishStop(wasActive, lost);
 }
@@ -294,6 +372,10 @@ void begin(bool wasActive, const Hooks& h, uint32_t nowMs, uint32_t nowEpoch) {
     nSrc = 0;
     if (hk.wifi) srcs[nSrc++] = hk.wifi;
     if (hk.ble)  srcs[nSrc++] = hk.ble;
+    nsrc = hk.nofix;
+    nfst = applog::FileState{};
+    nofixName[0] = 0;
+    for (Anchor& a : anchors) a = Anchor{};   // a new power-on: no anchors yet
     header[0] = 0;
     HeaderSink hs;
     ui_wigle::header(hs);
@@ -321,12 +403,12 @@ void tick(uint32_t nowMs, uint32_t nowEpoch) {
         const uint32_t age = nowMs - stopAt;
         if (age < 250) return;
         if (age >= STOP_DRAIN_MAX_MS) {
-            finishStop(true, applog::pendingRows(srcs, curs, nSrc, nowMs, true));
+            finishStop(true, pending(nowMs));
             return;
         }
         const auto r = flushOnce(nowMs, nowEpoch, true, STOP_BATCH_ROWS);
         if ((r.ok && !r.more) || (!r.ok && !r.clash && !r.shrunk) || st != ACTIVE)
-            finishStop(true, applog::pendingRows(srcs, curs, nSrc, nowMs, true));
+            finishStop(true, pending(nowMs));
         return; // no rollover/second batch in the same pass
     }
     // Notice a due roll before this tick's flush, so that flush is already
@@ -355,15 +437,26 @@ void resetTables(void (*clear)(), uint32_t nowMs, uint32_t nowEpoch) {
     resetClear = clear;
     armRoll(nowMs);
     drain(nowMs, nowEpoch);               // usually everything, in one batch
-    if (st == ACTIVE && applog::pendingRows(srcs, curs, nSrc, nowMs, true) == 0)
+    if (st == ACTIVE && pending(nowMs) == 0)
         doRoll(nowMs, nowEpoch, false, 0);
     // else: checkRoll finishes it on the next ticks, within the roll bounds.
 }
 
+void noteAnchor(uint32_t ms, uint32_t utc, nofixrow::From from) {
+    if (from > nofixrow::RUNE) return;
+    Anchor& a = anchors[from];
+    a.ms = ms; a.utc = utc; a.known = true; a.owed = true;
+}
+uint32_t    bootId()                { return hk.bootId; }
 State       state()                 { return st; }
 bool        wantsActive()           { return want; }
 bool        transitioning()         { return saving_ || rollWaiting || resetClear != nullptr; }
 const char* fileName()              { return name; }
+const char* nofixFileName()         {
+    static char buf[sizeof nofixName];
+    if (!name[0] || !storagepaths::companion(buf, sizeof buf, name, "nofix.csv")) buf[0] = 0;
+    return buf;
+}
 uint32_t    lastRows()              { return rows; }
 uint32_t    lastSkipped()           { return skipped; }
 uint32_t    rollovers()             { return nRolls; }

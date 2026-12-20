@@ -28,6 +28,41 @@ int main() {
     csv::quote("say \"hi\"", out, sizeof out);   check("inner quotes doubled", eq(out, "\"say \"\"hi\"\"\""));
     csv::quote("", out, sizeof out);             check("empty", eq(out, "\"\""));
 
+    // A name off the air can be all quotes. Whatever the buffer size, the field
+    // must stay balanced: quote + inner pairs + quote, never a lone quote.
+    auto balanced = [](const char* f) {
+        const size_t L = strlen(f);
+        if (L < 2 || f[0] != '"' || f[L - 1] != '"') return false;
+        for (size_t i = 1; i + 1 < L; i++) {
+            if (f[i] != '"') continue;
+            if (i + 2 >= L || f[i + 1] != '"') return false;   // lone quote
+            i++;
+        }
+        return true;
+    };
+    {
+        char big[48];
+        char q32[33];
+        memset(q32, '"', 32); q32[32] = 0;
+        csv::quote(q32, big, sizeof big);
+        check("32 quotes into 48 bytes stays balanced", balanced(big));
+        check("32 quotes into 48 bytes fits", strlen(big) < sizeof big);
+    }
+    {
+        bool allOk = true;
+        const char* mixed = "a\"\"b\"c\"\"\"d\"e\"\"f\"\"\"\"g";
+        for (int n = 3; n <= 70; n++) {
+            char buf[80];
+            memset(buf, 'X', sizeof buf);
+            csv::quote(mixed, buf, n);
+            if (!balanced(buf) || (int)strlen(buf) >= n) {
+                printf("    bad at n=%d: %s\n", n, buf);
+                allOk = false;
+            }
+        }
+        check("mixed quotes balanced at every cut n=3..70", allOk);
+    }
+
     printf("stampUtc: round-trips with the project's own toEpoch:\n");
     // No magic epoch literal: toEpoch builds it, stampUtc must read it back.
     // This also pins that the two converters agree, which the filename (Task 4)

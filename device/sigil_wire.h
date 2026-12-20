@@ -250,6 +250,13 @@ inline size_t fmtUnsupported(char* out,size_t cap,const char* cmd){
     return l.end();
 }
 
+// time <utc>: the anchor is recorded; the reply says which power-on (boot) and its millis clock at that moment.
+inline size_t fmtTime(char* out,size_t cap,uint32_t boot,uint32_t ms){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"time\",\"boot\":%lu,\"ms\":%lu",PREFIX,(unsigned long)boot,(unsigned long)ms);
+    return l.end();
+}
+
 // ---- the handheld's logs (Rune's UMBRAVOX import; names and paths in vfiles.h) ----
 // files -> one vfile per file, then vfiles; file get -> vchunk lines (raw bytes o..e as base64), then vdone.
 inline size_t fmtVfile(char* out,size_t cap,const char* name,uint32_t size){
@@ -290,13 +297,13 @@ inline size_t fmtVdone(char* out,size_t cap,const char* name,uint32_t size,const
 // NONE: it belongs to our own console (SDCAT, BRIDGE, GPS ...), which matches words case-sensitively.
 // The input is hostile: reads stop at the NUL or MAX_LINE bytes, no heap, `word` always NUL-terminated.
 enum Cmd:uint8_t { NONE, STREAM_ON, STREAM_OFF, INFO, STAT, GPS, CLUSTER, CLUSTER_ACCEPT, SCAN, STOP, BAND,
-                   CHANS_QUERY, CHANS_SET, LORA, FILES, FILE_GET, FILE_STOP, UNSUPPORTED };
+                   CHANS_QUERY, CHANS_SET, LORA, FILES, FILE_GET, FILE_STOP, TIME, UNSUPPORTED };
 // band: 0 2g4, 1 5g, 2 dual (left at 2 when the command names none or an unknown one).
 // word: the command's first word (truncated to 15 bytes), for the "unsupported" reply. For CHANS_SET the
 // channel list is not kept here: the handler reads it from the line after "chans ".
 // arg/off: FILE_GET's name and byte offset. arg is left empty when the name does not fit or the offset is
 // not a plain number below 2^32, so the session refuses the request rather than send the wrong bytes.
-struct Parsed { Cmd cmd=NONE; uint8_t band=2; bool wifi=true, ble=true; char word[16]{}; char arg[vfiles::NAME]{}; uint32_t off=0; };
+struct Parsed { Cmd cmd=NONE; uint8_t band=2; bool wifi=true, ble=true; char word[16]{}; char arg[vfiles::NAME]{}; uint32_t off=0; uint32_t utc=0; };
 
 namespace detail {
 struct Span { const char* p=nullptr; size_t n=0; };
@@ -354,6 +361,15 @@ inline void parseGet(Span a,Parsed& r){
     if(off>0xFFFFFFFFull)return;
     memcpy(r.arg,nb,nl); r.arg[nl]=0; r.off=uint32_t(off);
 }
+// "time <n>": 1 to 10 digits, 2020-01-01 .. 2100-01-01 UTC. Anything else leaves r.cmd NONE (-> UNSUPPORTED).
+constexpr uint32_t TIME_MIN=1577836800u, TIME_MAX=4102444800u;
+inline void parseTime(Span a,Parsed& r){
+    if(!a.n||a.n>10)return;
+    uint64_t v=0;
+    for(size_t i=0;i<a.n;++i){if(a.p[i]<'0'||a.p[i]>'9')return; v=v*10+uint64_t(a.p[i]-'0');}
+    if(v<TIME_MIN||v>TIME_MAX)return;
+    r.cmd=TIME; r.utc=uint32_t(v);
+}
 } // namespace detail
 
 inline Parsed parseCmd(const char* line){
@@ -402,6 +418,7 @@ inline Parsed parseCmd(const char* line){
             parseGet(Span{rest.p+3,rest.n-3},r);
         }
     }
+    else if(eq(w1,"time"))parseTime(rest,r);
     else if(eq(w1,"scan")){
         r.cmd=SCAN;
         if(json){

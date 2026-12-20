@@ -33,6 +33,8 @@ struct Source {                       // implemented on the device by rune_sourc
     virtual int     listFiles() { return -1; }
     virtual bool    fileAt(int, char*, size_t, uint32_t&) { return false; }
     virtual int32_t readAt(const char*, uint32_t, uint8_t*, uint32_t) { return -1; }
+    // time <utc>: tie this power-on's millis clock to UTC. Fills boot (this power-on's id); false: cannot.
+    virtual bool    timeAnchor(uint32_t, uint32_t, uint32_t&) { return false; }
     virtual ~Source() = default;
 };
 using Put = bool(*)(void* ctx, const char* line);   // false = no room, try again later
@@ -177,6 +179,12 @@ inline bool command(Session& s,Source& src,const char* line,uint32_t now,Put put
         if(detail::isChunk(s.pending))s.pending[0]=0;
         n=fmtVdone(out,sizeof out,s.fname,0,"stopped");
         break;
+    case TIME: {
+        uint32_t boot=0;
+        if(src.timeAnchor(p.utc,now,boot))n=fmtTime(out,sizeof out,boot,now);
+        else n=fmtUnsupported(out,sizeof out,"time");
+        break;
+    }
     default: n=fmtUnsupported(out,sizeof out,p.word); break;
     }
     detail::emitReply(s,out,n,put,ctx);

@@ -437,7 +437,24 @@ static void file_lines(){
     puts("file_lines ok");
 }
 
+// ---- time <utc> ----
+static void parse_and_format_time(){
+    Parsed p=parseCmd("time 1766000000");
+    assert(p.cmd==TIME && p.utc==1766000000u);
+    p=parseCmd("time 1577836800 \r\n"); assert(p.cmd==TIME && p.utc==1577836800u);
+    p=parseCmd("time 4102444800"); assert(p.cmd==TIME && p.utc==4102444800u);
+    const char* bad[]={"time","time ","time abc","time 12","time 99999999999","time 1577836799","time 4102444801",
+                       "time 17660000x0","time 1766000000 1","time -1766000000","time 01766000000"};
+    for(const char* b:bad){p=parseCmd(b); assert(p.cmd==UNSUPPORTED && !strcmp(p.word,"time"));}
+    char out[MAX_LINE]; size_t n=fmtTime(out,sizeof out,7,123456);
+    assert(n && validLine(out,n));
+    assert(!strcmp(out,"@SIGIL {\"t\":\"time\",\"boot\":7,\"ms\":123456}\n"));
+    char tiny[8]; assert(fmtTime(tiny,sizeof tiny,7,1)==0);
+    puts("time ok");
+}
+
 int main(){
+    parse_and_format_time();
     validator_rejects();
     constants();
     info_identity();

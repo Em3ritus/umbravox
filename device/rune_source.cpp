@@ -14,6 +14,8 @@
 #if !defined(UMBRAVOX_CORE)
 #include "sdlog.h"
 #include "vfiles.h"
+#include "logging.h"
+#include "nofixrow.h"
 #include <esp_heap_caps.h>
 #endif
 
@@ -199,6 +201,12 @@ struct Device final : runesession::Source {
         const uint32_t k=aheadOff+aheadLen-off<len?aheadOff+aheadLen-off:len;
         memcpy(buf,ahead+(off-aheadOff),k);
         return int32_t(k);
+    }
+    // Runs on the loop task (ble_bridge::tick, rune_usb), as noteAnchor requires. Works with no card.
+    bool timeAnchor(uint32_t utc,uint32_t nowMs,uint32_t& boot) override {
+        logging::noteAnchor(nowMs,utc,nofixrow::RUNE);
+        boot=logging::bootId();
+        return true;
     }
 #endif
 };

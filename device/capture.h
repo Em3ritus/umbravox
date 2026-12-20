@@ -80,6 +80,9 @@ uint32_t exportRows(Print& out, uint32_t& skipped);
 // The table's rows, first-seen order, for the append-only logger (applog.h).
 applog::Source& logSource();
 
+// Rows without a position or date, for nofix.csv. `boot` is stamped on each row.
+applog::Source& nofixSource(uint32_t boot);
+
 // Clear the dedup table and its counts for a log rollover, keeping the dial,
 // alerts and probes. Main loop only (between cap::tick and the draw).
 void rollover();
