@@ -321,10 +321,12 @@ void onStopLoss(uint32_t lost, bool reset) {
     elog::event(elog::WARN, "log", "%u rows not written at stop%s", (unsigned)lost,
                 reset ? " (reset pending)" : "");
 }
-logging::Hooks hooks() {
+logging::Hooks hooks(uint32_t boot) {
     logging::Hooks h;
     h.wifi = &cap::logSource();
     h.ble  = &blescan::logSource();
+    h.nofix  = &cap::nofixSource(boot);
+    h.bootId = boot;
     h.wifiUniques = wifiUniques;
     h.bleUniques  = bleUniques;
     h.clearTables = clearTables;
@@ -839,7 +841,7 @@ void setup() {
 #if defined(UMBRAVOX_V2)
     v2dev::boot();                           // after the v1 packs: the built-in format-2 theme, or the one /themes/v2.txt names
 #endif
-        logging::begin(prefs::loggingWas(), logwire::hooks(), millis(), ui::Gnss::utcEpoch(millis()));
+        logging::begin(prefs::loggingWas(), logwire::hooks(prefs::nextBootId()), millis(), ui::Gnss::utcEpoch(millis()));
 #if (defined(WS_C5_35) || defined(WS_C5_28))
     Serial.printf("panel up @ %d MHz SPI, GPS LC76G on I2C\n",
                   (int)(SPI_HZ / 1000000));

@@ -159,6 +159,13 @@ bool loggingWas() {
     return ready && nvs.getUChar("logging", 0) != 0;
 }
 
+uint32_t nextBootId() {
+    if (!ready) return 0;
+    const uint32_t n = nvs.getUInt("boot", 0) + 1;
+    nvs.putUInt("boot", n);              // immediate, like setLogging
+    return n;
+}
+
 void setNetId(uint8_t id) {
     if (!ready) return;
     nvs.putUChar("netid", id);          // immediate: an enrolment must survive a reboot

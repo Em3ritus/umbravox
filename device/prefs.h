@@ -27,6 +27,8 @@ void flush(const ui::Settings& s);
 // still resumes logging on boot.
 void setLogging(bool on);
 bool loggingWas();
+// Boot counter: stored +1 at once, returned. 0 if NVS is unusable.
+uint32_t nextBootId();
 
 // Open the store without loading settings (load() does this itself). For a build with no settings, such
 // as the screenless core, which only keeps the mesh network id. True when NVS is usable.

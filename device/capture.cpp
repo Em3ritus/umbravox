@@ -27,6 +27,7 @@
 #include "csv.h"
 #include "applog.h"
 #include "wiglerow.h"
+#include "nofixrow.h"
 #include "plotproj.h"
 #include "dedup.h"
 #include "twinbudget.h"
@@ -1110,7 +1111,7 @@ namespace {
 // faked. firstEpoch is set once, at first sight, so a row with none never
 // gains one; a position can still arrive with a later, louder sighting.
 applog::Verdict verdictOf(const Node& x, uint32_t nowMs, bool final) {
-    return applog::holdVerdict(x.located, x.firstEpoch, x.firstMs, x.lastMs, nowMs, final);
+    return applog::splitVerdict(false, x.located, x.firstEpoch, x.firstMs, x.lastMs, nowMs, final);
 }
 // Exportable at all (the console dump's rule: no hold).
 bool exportable(const Node& x) { return x.located && x.firstEpoch; }
@@ -1154,9 +1155,42 @@ struct LogSrc : applog::Source {
     }
 } logSrc;
 
+// The same table, the rows the Wi-Fi lane will never take: no position or no
+// date. Shares logBits_ (one done-bit per row), so a row lands in one file.
+struct NofixSrc : applog::Source {
+    uint32_t boot = 0;
+    uint32_t count() override { return logSrc.count(); }
+    uint32_t capacity() override { return TABLE; }
+    uint8_t* doneBits() override { return logBits_; }
+    applog::Verdict verdict(uint32_t i, uint32_t nowMs, bool final) override {
+        applog::Verdict v = applog::WAIT;
+        portENTER_CRITICAL(&mux);
+        if (i < nOrder) {
+            const Node& x = table_[order_[i]];
+            v = applog::splitVerdict(true, x.located, x.firstEpoch, x.firstMs, x.lastMs, nowMs, final);
+        }
+        portEXIT_CRITICAL(&mux);
+        return v;
+    }
+    int format(uint32_t i, char* buf, int cap) override {
+        Node nd;
+        bool have = false;
+        portENTER_CRITICAL(&mux);
+        if (i < nOrder) { nd = table_[order_[i]]; have = true; }
+        portEXIT_CRITICAL(&mux);
+        if (!have || (nd.located && nd.firstEpoch)) return 0;
+        char auth[64];
+        ui::authString(nd.auth, auth, sizeof auth);
+        return nofixrow::row(buf, cap, nd.mac, nd.ssid, auth, nd.chan, nd.bestRssi,
+                             nd.firstMs, nd.lastMs, boot);
+    }
+} nofixSrc;
+
 } // namespace
 
 applog::Source& logSource() { return logSrc; }
+
+applog::Source& nofixSource(uint32_t boot) { nofixSrc.boot = boot; return nofixSrc; }
 
 // The whole table at once, for the console WIGLE dump. Same rows, same bytes
 // as the SD file (formatRow is shared).
