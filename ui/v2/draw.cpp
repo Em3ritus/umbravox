@@ -2,6 +2,7 @@
 // (ui/scan_render.h) at 480x320, measured from each piece's own rect there.
 #include "draw.h"
 #include "scan_blocks.h"
+#include "seal_block.h"
 #include "list_blocks.h"
 #include "picker.h"
 #include "context.h"
@@ -762,6 +763,14 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
     }
     if (b.type == B_LIST) {
         v2listdraw::list(s0, t, b, d, b.frame.art < v2lim::MAX_ART_FILES ? a.art[b.frame.art] : nullptr);
+        return;
+    }
+    if (b.type == B_SEAL) {   // GRIMOIRE: the seal from the runner's state (none: seeking), its inks through today's palette
+        static const seal::State kSeeking = [] { seal::State z; z.seeking = true; return z; }();
+        const v2seal::Inks k = v2seal::defaultInks();
+        v2seal::draw(s0, b.r, st.seal ? *st.seal : kSeeking,
+                     v2seal::Inks{colour(b.seal.ground, k.ground), colour(b.seal.bone, k.bone), colour(b.seal.ember, k.ember),
+                                  colour(b.seal.blood, k.blood), colour(b.seal.ash, k.ash), colour(b.seal.violet, k.violet)});
         return;
     }
     S s = clipTo(s0, b.r);

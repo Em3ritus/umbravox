@@ -34,6 +34,7 @@
 #include "compose.h"
 #include "escape.h"
 #include "scan_blocks.h"
+#include "seal_block.h"   // GRIMOIRE: the seal block's feed and state
 #include "picker.h"
 #include "gesture.h"
 #include "context.h"
@@ -81,6 +82,8 @@ inline int alertDetailPage(int page, int dir, const char* text, int cols, int li
 }
 
 constexpr uint32_t RING_FROM_MS = 1000, RING_STEP_MS = 125;   // the ring shows from 1 s of a still hold, 16 steps to 3 s
+// GRIMOIRE: the seal's frame tick (the T-Display coordinator's cadence): a live seal's rect repaints at most once per tick.
+constexpr uint32_t SEAL_TICK_MS = 66;
 static_assert(RING_FROM_MS + v2draw::RING_STEPS * RING_STEP_MS == v2esc::HOLD_MS, "the ring fills exactly when the way out fires");
 
 class Runner {
@@ -234,7 +237,10 @@ public:
         fresh_ = false;
         if (v1Chrome != lastV1_) { lastV1_ = v1Chrome; invalidateAll(); }
         // A palette change repaints the screen: block signatures do not include the palette (stage 6b, plan decision 1).
-        if (c.theme != lastTheme_) { const bool first = lastTheme_ < 0; lastTheme_ = c.theme; if (!first) invalidateAll(); }   // (the idle gate above lets it through)
+        if (c.theme != lastTheme_) {   // (the idle gate above lets it through)
+            const bool first = lastTheme_ < 0; lastTheme_ = c.theme;
+            if (!first) { invalidateAll(); resetSeal(); }   // GRIMOIRE: no embers in the old palette's inks
+        }
         // A mode flip repaints what the flip changes, once: a block that turns on is signed from zero below (so it is marked),
         // a block that turns off is marked here; blocks shown in both modes (the chrome) are not touched (v1 repaints its
         // body band only; the speed gate, Task 8, holds the flip to that).
@@ -271,6 +277,7 @@ public:
                 st_[i] = n;
                 continue;
             }
+            if (b.type == v2theme::B_SEAL) { presentSeal(i, b, d, now); continue; }
             v2draw::BlockState n = st_[i];
             v2draw::stateOf(*theme_, screen_, bi, d, n);
             n.pressed = down && b.type == v2theme::B_BUTTON && x >= b.r.x && x < b.r.x + b.r.w && y >= b.r.y && y < b.r.y + b.r.h;
@@ -328,6 +335,8 @@ public:
         return sl;
     }
     const v2draw::BlockState& state(int i) const { return st_[i]; }
+    // GRIMOIRE: the seal's state (one per runner; fresh on every enter, theme load and palette change).
+    const seal::State& sealState() const { return seal_; }
 
     // In the fallback, after today's whole screen: only the ring; otherwise compose() (v2draw::over).
     void over(scanr::S& s, const v2data::Ctx& d, bool v1Chrome) const {
@@ -534,6 +543,25 @@ private:
         listOff_ = listRaw_ = listTotal_ = 0;   // stage 4b: no offset correction carried to another screen
         fresh_ = true;
         entryShown_ = false;
+        resetSeal();                                         // GRIMOIRE: no embers carried from another screen or theme
+    }
+    void resetSeal() { seal_ = seal::State{}; sealShown_ = seal::State{}; sealFeed_ = v2seal::Feed{}; }
+    // GRIMOIRE: the screen's seal block (one per screen, the loader's rule): the state steps once per present, at the Scan
+    // scene's clock; its look (sig) is whether it seeks; its motion, sampled once per SEAL_TICK_MS tick, is the rotation and
+    // the tick (live: the embers and flares move every tick), or the rotation alone while seeking (still: nothing repaints).
+    // The block draws sealShown_, the state as of its last repaint, so a region of another block composed over the seal
+    // between ticks draws the same pixels as the rest of it (incremental equals full).
+    void presentSeal(int i, const v2theme::Block& b, const v2data::Ctx& d, uint32_t now) {
+        const uint32_t clk = d.sc.scan ? d.sc.scan->now : now;
+        if (d.sc.scan) v2seal::feed(sealFeed_, seal_, *d.sc.scan, clk);
+        v2draw::BlockState n = st_[i];
+        n.seal = &sealShown_;
+        n.sig = seal_.seeking ? 2u : 1u;
+        const uint32_t tick = clk / SEAL_TICK_MS;
+        const uint32_t rot = (uint32_t)seal_.rotOuter ^ (uint32_t)seal_.rotInner << 10;
+        if (n.sig != st_[i].sig || tick != sealTick_) { n.motion = seal_.seeking ? rot : rot ^ tick << 20; sealTick_ = tick; }
+        if (n.sig != st_[i].sig || n.motion != st_[i].motion) { mark(b.r); n.at = clk; sealShown_ = seal_; }
+        st_[i] = n;
     }
     void mark(const v2theme::Rect16& r) { markRect(uieng::Rect{r.x, r.y, r.w, r.h}); }
     void markRect(const uieng::Rect& r) {
@@ -779,6 +807,10 @@ private:
     bool changed_ = false, lastV1_ = false;
     int lastTheme_ = -1;   // the chrome's palette id at the last present (stage 6b, plan decision 1)
     v2draw::BlockState st_[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
+    seal::State seal_{};          // GRIMOIRE: the screen's seal block's state (stepped every present; one seal per screen),
+    seal::State sealShown_{};     // the same as of its last repaint (what the block draws), its feed and its last tick
+    v2seal::Feed sealFeed_{};
+    uint32_t sealTick_ = 0;
     v2draw::Ring ring_ = {false, 0, 0, 0};
     scanpres::StripScheduler sched_;
     uieng::Rect reg_[MAX_REGIONS] = {};

@@ -12,6 +12,7 @@
 #include "v2_menu_detail_fixture.h"
 #include "v2_settings_fixture.h"
 #include "../ui/v2/project.h"
+#include "../ui/v2/seal_block.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -1215,6 +1216,50 @@ static void touchpad_moved() {
     expect(framed && dotted, "touchpad_moved: its frame and an inside dot are drawn at the moved rect");
 }
 
+// GRIMOIRE: a seal block draws exactly what v2seal::draw draws for its rect, from the runner's seal state (BlockState::seal)
+// and its inks resolved through today's palette (a hex ink as given), whole and in 16-line strips; nothing outside its rect.
+static void v2_draw_seal_matches_block() {
+    const Rect16 r = {136, 56, 208, 208};
+    scanr::ScanScene sc;
+    scanr::SealNode rows[12];
+    for (int i = 0; i < 12; ++i) rows[i] = scanr::SealNode{{0x10, 0x20, (uint8_t)(i + 1)}, i != 3, 2};
+    sc.sealNodes = rows; sc.nSealNodes = 12; sc.now = 9000;
+    seal::State st;
+    v2seal::Feed f;
+    for (uint32_t t = 7000; t <= 9000; t += 66) v2seal::feed(f, st, sc, t);   // live: rotation, embers, a lost sigil
+    bool alive = false;
+    for (const auto& e : st.embers) alive |= e.life != 0;
+    bool same = true, strips = true, inside = true;
+    for (int custom = 0; custom < 2; ++custom) {
+        reset();
+        const int bi = mk(B_SEAL, r);
+        Block& b = T.blocks[bi];
+        b.seal.ground = Color{1, themepack::R_VOID}; b.seal.bone = Color{1, themepack::R_BONE}; b.seal.ember = Color{1, themepack::R_LIVEHI};
+        b.seal.blood = Color{1, themepack::R_SWEEP}; b.seal.ash = Color{1, themepack::R_DIM}; b.seal.violet = Color{1, themepack::R_WITCH};
+        v2seal::Inks k = v2seal::defaultInks();
+        if (custom) { b.seal.ember = Color{2, 0xE205}; k.ember = 0xE205; }
+        v2draw::BlockState bs = st0();
+        bs.seal = &st;
+        v2data::Ctx d{}; d.sc.scan = &sc;
+        Frame want(0, 320), got(0, 320);
+        { scanr::S s = want.s(); v2seal::draw(s, r, st, k); }
+        { scanr::S s = got.s(); v2draw::drawBlock(s, T, bi, bs, d, noAssets()); }
+        same &= got.px == want.px;
+        for (int y = 0; y < 320; ++y) for (int x = 0; x < W; ++x) if (!inRect(x, y, r) && got.at(x, y) != 0x1234) inside = false;
+        Frame sl(0, 320);
+        for (int y = 0; y < 320; y += 16) {
+            Frame band(y, 16);
+            scanr::S s = band.s();
+            v2draw::drawBlock(s, T, bi, bs, d, noAssets());
+            memcpy(&sl.px[(size_t)y * W], band.px.data(), band.px.size() * 2);
+        }
+        strips &= sl.px == got.px;
+    }
+    expect(alive, "v2_draw_seal_matches_block: the state is live (embers alive)");
+    expect(same, "v2_draw_seal_matches_block: the block draws v2seal::draw's pixels (default inks, and a hex ember)");
+    expect(strips && inside, "v2_draw_seal_matches_block: in 16-line strips it equals the whole draw; nothing outside its rect");
+}
+
 // Alerts v2 task 1: the Scan alert modes follow the scene's alert (the dismissed gate is already folded into the scene).
 static void scan_alert_modes() {
     using namespace v2data;
@@ -1248,6 +1293,7 @@ int main() {
     detail_sources_per_state(); menu_modes(); detail_longest_strings(); attune_sources_per_state(); attune_modes_per_state(); attune_longest_strings(); aspect_sources_per_state(); aspect_modes_per_state(); aspect_longest_strings(); scan_alert_modes(); projection_matches_v1();
     chart_block_equals_v1(); chart_block_moved(); band_ink(); value_clip();
     touchpad_equals_v1(); touchpad_moved();
+    v2_draw_seal_matches_block();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
