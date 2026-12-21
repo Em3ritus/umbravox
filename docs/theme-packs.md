@@ -13,8 +13,9 @@ and everything a pack cannot do.
 
 ## Bundled palettes and header names
 
-Ten themes are available without an SD card. The general palettes are
-UMBRAVOX, EMBER, GLACIER, OBSIDIAN, CYBER, and ULTRAVIOLET.
+Eleven themes are available without an SD card. The general palettes are
+UMBRAVOX, EMBER, GLACIER, OBSIDIAN, CYBER, ULTRAVIOLET, and GRIMOIRE (the
+T-Display seal's palette: ash ground, bone text, ember and blood).
 The additions use the clean radar and require no bitmap artwork. General
 palettes keep **UMBRAVOX** as the header; Appearance still shows each palette's
 name. Crew themes retain their individual mastheads.

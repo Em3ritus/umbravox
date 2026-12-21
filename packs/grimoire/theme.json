@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "name": "GRIMOIRE",
+  "author": "Em3ritus",
+  "header": "UMBRAVOX",
+  "dial": "compact",
+  "centrepiece": "radar",
+  "sweeps": [
+    "radar"
+  ],
+  "sweep": "radar",
+  "alert": "lockon",
+  "colors": {
+    "void": "#030203",
+    "panel": "#0D0708",
+    "grid": "#1A1012",
+    "edge": "#3A2420",
+    "edgeLit": "#6E3A2A",
+    "dim": "#6A5E52",
+    "text": "#C9B897",
+    "bright": "#EFE3C8",
+    "witch": "#3C1A48",
+    "witchHi": "#7A3E90",
+    "bone": "#C9B897",
+    "sweep": "#B8182A",
+    "sweepHi": "#E0412A",
+    "live": "#E0412A",
+    "liveHi": "#FF7A3A",
+    "magenta": "#E05A7A",
+    "ice": "#8FB0C8",
+    "green": "#8DAA5A",
+    "amber": "#B5720B",
+    "red": "#FF3B3B"
+  }
+}
