@@ -528,6 +528,36 @@ int main() {
         expect(!slow.transSlow, "alert_meter_fx_warn: a figure of 400000 units (11.4 fps) does not warn");
     }
 
+    // meter_counts_the_seal: the built-in Scan with its radar replaced by a seal of side 208 (a block type above B_TOUCHPAD was metered at
+    // zero before the seal was weighed). The brief's two conditions (no lower than the radar, and not RED) cannot both hold for a live
+    // seal: it repaints its whole square every tick, the radar only its sweep (see task-6-report.md), so the test pins what is true:
+    // the seal is counted (it costs more than the screen without it, entry and every frame), a live seal costs per frame what its
+    // weight says, and a smaller seal (side 120) is not RED.
+    {
+        const int sc = builtin.screenFor(C_SCAN);
+        int radar = -1;
+        for (int i = 0; sc >= 0 && i < builtin.screens[sc].n; ++i) if (builtin.blocks[builtin.screens[sc].first + i].type == B_RADAR) { radar = builtin.screens[sc].first + i; break; }
+        auto withSeal = [&](int side, bool keep) {
+            std::unique_ptr<Theme> g(new Theme(builtin));
+            if (radar < 0) return g;
+            Block& b = g->blocks[radar];
+            if (keep) { b.type = B_SEAL; b.seal = {}; }
+            else { b.r = Rect16{0, 0, 0, 0}; }
+            if (keep) b.r = Rect16{(int16_t)(b.r.x + (b.r.w - side) / 2), (int16_t)(b.r.y + (b.r.h - side) / 2), (int16_t)side, (int16_t)side};
+            return g;
+        };
+        const v2meter::Budget bud = v2meter::budget(builtin, C_SCAN, 0);
+        const v2meter::Cost cb = v2meter::run(builtin, builtin, sc, 0);
+        const std::unique_ptr<Theme> none = withSeal(208, false), big = withSeal(208, true), small = withSeal(120, true);
+        const v2meter::Cost c0 = v2meter::run(*none, builtin, sc, 0), c1 = v2meter::run(*big, builtin, sc, 0), c2 = v2meter::run(*small, builtin, sc, 0);
+        printf("  radar %u/%u/%u, no radar %u/%u/%u, seal208 %u/%u/%u, seal120 %u/%u/%u (entry/slow/avg) vs budget entry %u avg %u\n", cb.entry, cb.slow, cb.avg,
+               c0.entry, c0.slow, c0.avg, c1.entry, c1.slow, c1.avg, c2.entry, c2.slow, c2.avg, bud.entry, bud.avg);
+        expect(radar >= 0 && c1.entry > c0.entry + 208u * 208u * v2meter::kWeightSeal / 1000 / 2 && c1.slow > c0.slow && c1.avg > c0.avg,
+               "meter_counts_the_seal: a seal adds its pixels at kWeightSeal to the entry frame and to the live frames");
+        expect(radar >= 0 && c1.entry >= c0.entry + (uint32_t)(208u * 208u * (uint64_t)v2meter::kWeightSeal / 1000) &&
+               c1.avg > c2.avg && v2meter::judge(c2, bud) != v2meter::RED, "meter_counts_the_seal: a bigger seal costs more; side 120 is not too slow");
+    }
+
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

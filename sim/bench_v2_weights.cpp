@@ -16,6 +16,7 @@
 #include <vector>
 using namespace v2theme;
 
+constexpr int SEAL_SIDE = 208;
 constexpr int W = 480, H = 320, COMPOSES = 200, REPEATS = 7;
 
 static double median(std::vector<double> v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; }
@@ -118,6 +119,29 @@ int main(int argc, char** argv) {
         ns[ty] = std::max(0.0, extra) / area;
         printf("type %2d: block %3d area %6.0f  +%9.0f ns  %8.3f ns/px\n", ty, bi, area, extra, ns[ty]);
     }
+    // The seal (GRIMOIRE) is not in the built-in theme: the built-in Scan's radar block made a seal of side SEAL_SIDE, alone on screen 0,
+    // measured as the types above (host ns per block pixel above the empty screen; kWeightSeal = that over text's x 1000).
+    double sealNs = 0;
+    {
+        int bi = -1, sc = -1;
+        for (int s = 0; s < b->nScreens && bi < 0; ++s)
+            for (int i = 0; i < b->screens[s].n; ++i) if (b->blocks[b->screens[s].first + i].type == B_RADAR) { bi = b->screens[s].first + i; sc = s; break; }
+        if (bi >= 0) {
+            *t = *b;
+            std::swap(t->screens[0], t->screens[sc]);
+            t->screens[0].first = (uint16_t)bi; t->screens[0].n = 1;
+            Block& sb = t->blocks[bi];
+            sb.type = B_SEAL; sb.group = -1; sb.seal = {};
+            sb.r = Rect16{(int16_t)((W - SEAL_SIDE) / 2), (int16_t)((H - SEAL_SIDE) / 2), SEAL_SIDE, SEAL_SIDE};
+            *e = *t; e->screens[0].n = 0;
+            const int sy0 = sb.r.y / 16 * 16, sy1 = (sb.r.y + SEAL_SIDE + 15) / 16 * 16;
+            const double area = (double)SEAL_SIDE * SEAL_SIDE;
+            Rig blk(*t, *b, t->wraps(0), *set), bg(*e, *b, t->wraps(0), *set);
+            const double extra = extraNs(blk, bg, sy0, sy1, 400);
+            sealNs = std::max(0.0, extra) / area;
+            printf("seal   : side %d area %6.0f  +%9.0f ns  %8.3f ns/px\n", SEAL_SIDE, area, extra, sealNs);
+        }
+    }
     const double text = ns[B_TEXT];
     if (text <= 0) { printf("no text weight measured\n"); return 1; }
     const unsigned wbg = (unsigned)std::max(1.0, bgPx / text * 1000.0 + 0.5);
@@ -127,6 +151,8 @@ int main(int argc, char** argv) {
     for (int ty = B_TEXT; ty < N; ++ty) if (!w[ty]) w[ty] = maxw;
     for (int ty = B_TEXT; ty < N; ++ty) w[ty] = std::max(w[ty], wbg);   // a block never costs less than the background it covers
     printf("bg %.3f ns/px (weight %u), text %.3f ns/px (weight 1000)\n", bgPx, wbg, text);
+    const unsigned wSeal = sealNs > 0 ? std::max(wbg, (unsigned)std::min(60000.0, sealNs / text * 1000.0 + 0.5)) : 0;
+    printf("kWeightSeal %u (seal %.3f ns/px over text %.3f); radar here %u\n", wSeal, sealNs, text, w[B_RADAR]);
     if (!out) return 0;
     FILE* f = fopen(out, "w");
     if (!f) { printf("cannot write %s\n", out); return 1; }
@@ -135,7 +161,8 @@ int main(int argc, char** argv) {
     fprintf(f, "constexpr uint16_t kWeight[B_TOUCHPAD + 1] = {");
     for (int ty = 0; ty < N; ++ty) fprintf(f, "%s%u", ty ? ", " : "", w[ty]);
     fprintf(f, "};\nconstexpr uint16_t kWeightBg = %u;\n"
-               "constexpr uint16_t kWeightFrame = 0;   // per frame that composed anything; 0 until validation shows partial frames need it\n", wbg);
+               "constexpr uint16_t kWeightFrame = 0;   // per frame that composed anything; 0 until validation shows partial frames need it\n"
+               "constexpr uint16_t kWeightSeal = %u;   // a seal block's pixel (host bench, side %d)\n", wbg, wSeal, SEAL_SIDE);
     fclose(f);
     printf("wrote %s\n", out);
     return 0;
