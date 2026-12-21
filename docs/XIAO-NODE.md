@@ -32,7 +32,7 @@ the bootloader, partition table and application. No full-chip erase is used.
 5. Run this command:
 
 ```sh
-python -m esptool --chip esp32c5 --port PORT --baud 460800 --no-stub write-flash --flash-mode dio --flash-freq 80m --flash-size 8MB 0x2000 bootloader.bin 0x8000 partitions.bin 0xe000 boot_app0.bin 0x10000 firmware.bin
+python -m esptool --chip esp32c5 --port PORT --baud 460800 write-flash --flash-mode dio --flash-freq 80m --flash-size 8MB 0x2000 bootloader.bin 0x8000 partitions.bin 0xe000 boot_app0.bin 0x10000 firmware.bin
 ```
 
 Wait for successful verification, then press RESET without holding BOOT.
