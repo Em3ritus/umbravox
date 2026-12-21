@@ -1,0 +1,36 @@
+{
+  "format": 2,
+  "board": "waveshare35",
+  "name": "GRIMOIRE",
+  "author": "Em3ritus",
+  "start": "scan",
+  "sets": [
+    "crown",
+    "altar"
+  ],
+  "art": [
+    "frame.art",
+    "rule.art",
+    "sigil.art",
+    "candle.art",
+    "embers.art"
+  ],
+  "fonts": [
+    "carved.fnt",
+    "runes.fnt"
+  ],
+  "screens": [
+    "scan",
+    "domain",
+    "codex",
+    "menu",
+    "mesh",
+    "omens",
+    "echoes",
+    "attune",
+    "aspect",
+    "detail",
+    "files",
+    "themes"
+  ]
+}

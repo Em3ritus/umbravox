@@ -1,0 +1,16 @@
+{"engine": "scan", "bg": "void", "blocks": [
+  {"type": "seal", "rect": [144, 57, 192, 192], "when": "!scan.alert"},
+  {"type": "group", "rect": [144, 57, 192, 192], "on_tap": "open:threat", "when": "!scan.alert"},
+  {"type": "alert", "rect": [144, 57, 192, 192], "rite": "summon", "when": "scan.alert.low"},
+  {"type": "alert", "rect": [144, 57, 192, 192], "rite": "summon", "when": "scan.alert.med"},
+  {"type": "group", "rect": [8, 40, 128, 72], "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "on_tap": "filter:wifi", "when": "!scan.alert.high", "blocks": [{"type": "text", "rect": [10, 9, 108, 12], "text": "2.4 GHZ", "font": "carved.fnt", "ink": "magenta", "align": "left"}, {"type": "value", "rect": [10, 28, 108, 30], "source": "wifi.count", "font": "carved.fnt", "fit": 3, "ink": "bone", "align": "left"}]},
+  {"type": "group", "rect": [8, 117, 128, 72], "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "on_tap": "filter:wifi5", "when": "!scan.alert.high", "blocks": [{"type": "text", "rect": [10, 9, 108, 12], "text": "5 GHZ", "font": "carved.fnt", "ink": "ice", "align": "left"}, {"type": "value", "rect": [10, 28, 108, 30], "source": "wifi5.count", "font": "carved.fnt", "fit": 3, "ink": "bone", "align": "left"}]},
+  {"type": "group", "rect": [8, 194, 128, 72], "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "on_tap": "filter:ble", "when": "!scan.alert.high", "blocks": [{"type": "text", "rect": [10, 9, 108, 12], "text": "BLE", "font": "carved.fnt", "ink": "green", "align": "left"}, {"type": "value", "rect": [10, 28, 108, 30], "source": "ble.count", "font": "carved.fnt", "fit": 3, "ink": "bone", "align": "left"}]},
+  {"type": "value", "rect": [344, 40, 128, 44], "source": "scan.channel", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "font": "carved.fnt", "scale": 2, "ink": "bone", "when": "!scan.alert.high"},
+  {"type": "spectrum", "rect": [344, 88, 128, 130], "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "when": "!scan.alert.high"},
+  {"type": "value", "rect": [344, 222, 128, 44], "source": "rec.state", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "font": "carved.fnt", "scale": 2, "ink": "bone", "on_tap": "record.toggle", "tones": {"off": "dim", "alert": "sweepHi", "warn": "amber"}, "when": "!scan.alert.high"},
+  {"include": "crown"},
+  {"type": "text", "rect": [193, 4, 94, 28], "text": "SCAN", "font": "carved.fnt", "scale": 2, "ink": "bone", "bg": "void"},
+  {"include": "altar"},
+  {"type": "alert", "rect": [0, 0, 480, 320], "rite": "summon", "when": "scan.alert.high"}
+]}

@@ -126,3 +126,21 @@ test('keepCurrent copies the saved draft to Previous save even when the identity
   assert.ok((await a.previous()).files.has('theme.json'));
   assert.ok(await a.restore());                         // the draft itself is still the current save
 });
+
+// The Gallery picker and the Blank / Example buttons open a folder through fetchBuiltin: a theme with pictures and fonts
+// (GRIMOIRE) needs them fetched too, or the loader refuses it ("art ... not listed" / a missing file).
+test('fetchBuiltin also fetches the art, fonts and videos theme.json lists', async () => {
+  const { fetchBuiltin } = await import('../v2/js/files.js');
+  const manifest = { format: 2, screens: ['scan'], sets: ['bars'], art: ['frame.art'], fonts: ['carved.fnt'], videos: ['v.vid'] };
+  const body = { 'theme.json': new TextEncoder().encode(JSON.stringify(manifest)) };
+  const seen = [];
+  const fetchFn = async (url) => {
+    const p = url.slice('http://x/'.length);
+    seen.push(p);
+    const bytes = body[p] || new Uint8Array(3);
+    return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer };
+  };
+  const m = await fetchBuiltin('http://x/', fetchFn);
+  assert.deepEqual([...m.keys()], ['theme.json', 'screens/scan.json', 'sets/bars.json', 'art/frame.art', 'fonts/carved.fnt', 'video/v.vid']);
+  assert.deepEqual(seen, [...m.keys()]);
+});

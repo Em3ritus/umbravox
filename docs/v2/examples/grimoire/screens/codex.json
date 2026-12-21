@@ -1,0 +1,12 @@
+{"engine": "codex", "bg": "void", "blocks": [
+  {"type": "group", "rect": [8, 40, 464, 228], "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}},
+  {"type": "picture", "rect": [16, 46, 16, 40], "art": "candle.art"},
+  {"type": "picture", "rect": [448, 46, 16, 40], "art": "candle.art"},
+  {"type": "value", "rect": [40, 46, 400, 26], "source": "codex.filter", "font": "carved.fnt", "scale": 2, "ink": "bone"},
+  {"type": "value", "rect": [40, 74, 196, 9], "source": "codex.range", "align": "right", "ink": "dim", "text_y": 0},
+  {"type": "value", "rect": [244, 74, 196, 9], "source": "codex.total", "align": "left", "ink": "dim", "text_y": 0},
+  {"type": "list", "rect": [14, 88, 452, 176], "source": "codex.filtered", "row_h": 44, "bg": "#100808", "ink": "dim", "on_tap": "open", "scrollbar": {"x": -4, "w": 2, "track": "edge", "thumb": "bone"}, "rows": [{"kind": "box", "rect": [6, 0, 436, 1], "ink": "edge", "skip_first": true}, {"kind": "text", "rect": [6, 10, 56, 7], "field": "band", "ink": "band"}, {"kind": "text", "rect": [6, 26, 56, 7], "field": "chan", "ink": "dim"}, {"kind": "text", "rect": [66, 7, 330, 30], "field": "name", "scale": 2, "wrap": 2, "ink": "bone"}, {"kind": "text", "rect": [66, 18, 330, 7], "field": "hidden", "ink": "dim"}, {"kind": "meter", "rect": [408, 20, 23, 16], "field": "rssi", "ink": "band", "off": "edge"}, {"kind": "frame", "rect": [2, 2, 440, 40], "ink": "red", "when": "threat"}]},
+  {"include": "crown"},
+  {"type": "text", "rect": [185, 4, 110, 28], "text": "CODEX", "font": "carved.fnt", "scale": 2, "ink": "bone", "bg": "void"},
+  {"include": "altar"}
+]}

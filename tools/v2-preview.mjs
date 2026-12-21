@@ -4,9 +4,9 @@
 //   node tools/v2-preview.mjs <theme-folder> --palette N --out <dir>
 //
 // Exit 0: writes <dir>/<screen id>.png per screen (manifest order) and <dir>/check.json
-//   {palette, screens:[ids], meters:{"0":[status per screen],..,"3":[..]}}.
+//   {palette, screens:[ids], meters:{"0":[status per screen],..,"3":[..]}}; a palette past 3 adds its own key ("10": [..]).
 // Exit 1: one refusal line on stdout, nothing written. Exit 2: usage. Exit 3: cannot run (preview not built, internal error).
-// Palettes: 0 UMBRAVOX, 1 BAPH0MAU5, 2 COSMIC MUFFIN, 3 SLICK (empty or unknown: 0). Only files matching the path rule are read.
+// Palettes: the bundled palettes by id (PALETTES below; 10 GRIMOIRE; empty or unknown: 0). Only files matching the path rule are read.
 // Needs the preview built first: tools/build-designer-wasm.sh. The community repository's checks call this.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,7 +17,9 @@ import { V2_PATH_RE } from '../web/designer/js/share.js';
 import { encodePng } from './png.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PALETTES = ['UMBRAVOX', 'BAPH0MAU5', 'COSMIC MUFFIN', 'SLICK'];
+// The device's bundled palettes in id order (ui/palette.h ThemeId); the gallery judges speed under the first four.
+const PALETTES = ['UMBRAVOX', 'BAPH0MAU5', 'COSMIC MUFFIN', 'SLICK', 'EMBER', 'SKULD', 'GLACIER', 'OBSIDIAN', 'CYBER', 'ULTRAVIOLET', 'GRIMOIRE'];
+const USAGE = 'usage: node tools/v2-preview.mjs <theme-folder> --palette N --out <dir>\n  palettes: ' + PALETTES.map((n, i) => i + ' ' + n).join(', ') + '\n';
 
 // files: Map<path, {bytes, size}>. -> {ok:true, screens:[id], meters:{0..3:[status]}} | {ok:false, line}
 export function checkTheme(v2, files, palette) {
@@ -30,7 +32,9 @@ export function checkTheme(v2, files, palette) {
     const at = statusesAt(palette).indexOf('red');
     return { ok: false, line: `The screen ${ids[at]} is too slow for the device under the ${PALETTES[palette]} palette.` };
   }
-  return { ok: true, screens: ids, meters: { 0: statusesAt(0), 1: statusesAt(1), 2: statusesAt(2), 3: statusesAt(3) } };
+  const meters = { 0: statusesAt(0), 1: statusesAt(1), 2: statusesAt(2), 3: statusesAt(3) };
+  if (palette > 3) meters[palette] = statusesAt(palette);
+  return { ok: true, screens: ids, meters };
 }
 
 // The device's per-file size caps (bytes); a bigger file is refused without being read.
@@ -57,11 +61,11 @@ async function main(args) {
   const skip = new Set([o, o + 1, q, q + 1].filter((i, k) => (k < 2 ? o : q) >= 0 && i >= 0));   // flag and value indexes, only for flags present
   const rest = args.filter((_, i) => !skip.has(i));
   if (rest.length !== 1 || q < 0 || q === args.length - 1 || (o >= 0 && o === args.length - 1)) {
-    process.stderr.write('usage: node tools/v2-preview.mjs <theme-folder> --palette N --out <dir>\n');
+    process.stderr.write(USAGE);
     return 2;
   }
   const folder = rest[0], out = args[q + 1];
-  const pn = o >= 0 ? Number(args[o + 1]) : 0, palette = Number.isInteger(pn) && pn >= 0 && pn <= 3 && args[o + 1] !== '' ? pn : 0;
+  const pn = o >= 0 ? Number(args[o + 1]) : 0, palette = Number.isInteger(pn) && pn >= 0 && pn < PALETTES.length && args[o + 1] !== '' ? pn : 0;
   try {
     const st = fs.statSync(folder, { throwIfNoEntry: false });
     if (!st || !st.isDirectory()) { process.stderr.write('v2-preview: not a folder: ' + folder + '\n'); return 2; }

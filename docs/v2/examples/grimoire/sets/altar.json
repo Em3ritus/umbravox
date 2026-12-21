@@ -1,0 +1,14 @@
+{"blocks": [
+  {"type": "picture", "rect": [0, 270, 240, 6], "art": "rule.art"},
+  {"type": "picture", "rect": [240, 270, 240, 6], "art": "rule.art"},
+  {"type": "button", "rect": [8, 276, 80, 44], "label": "scan", "on_tap": "go:scan", "font": "runes.fnt", "ink": "dim", "text_y": 35, "selected": {"ink": "sweepHi", "bg": "mix:void,sweep,1/5"}, "pressed": {"bg": "mix:void,sweep,1/3"}},
+  {"type": "button", "rect": [104, 276, 80, 44], "label": "codex", "on_tap": "go:codex", "font": "runes.fnt", "ink": "dim", "text_y": 32, "selected": {"ink": "sweepHi", "bg": "mix:void,sweep,1/5"}, "pressed": {"bg": "mix:void,sweep,1/3"}},
+  {"type": "button", "rect": [200, 276, 80, 44], "label": "mesh", "on_tap": "go:mesh", "font": "runes.fnt", "ink": "dim", "text_y": 30, "selected": {"ink": "sweepHi", "bg": "mix:void,sweep,1/5"}, "pressed": {"bg": "mix:void,sweep,1/3"}},
+  {"type": "button", "rect": [296, 276, 80, 44], "label": "omens", "on_tap": "go:omens", "font": "runes.fnt", "ink": "dim", "text_y": 32, "selected": {"ink": "sweepHi", "bg": "mix:void,sweep,1/5"}, "pressed": {"bg": "mix:void,sweep,1/3"}},
+  {"type": "button", "rect": [392, 276, 80, 44], "label": "menu", "on_tap": "menu", "font": "runes.fnt", "ink": "dim", "text_y": 35, "selected": {"ink": "sweepHi", "bg": "mix:void,sweep,1/5"}, "pressed": {"bg": "mix:void,sweep,1/3"}},
+  {"type": "picture", "rect": [34, 282, 28, 28], "art": "sigil.art"},
+  {"type": "picture", "rect": [130, 279, 28, 28], "art": "sigil.art"},
+  {"type": "picture", "rect": [226, 277, 28, 28], "art": "sigil.art"},
+  {"type": "picture", "rect": [322, 279, 28, 28], "art": "sigil.art"},
+  {"type": "picture", "rect": [418, 282, 28, 28], "art": "sigil.art"}
+]}

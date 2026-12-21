@@ -15,14 +15,15 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'v2prev-'));
 before(async () => { await loadModule(); });          // builds the wasm the CLI needs
 
 test('accepts the gallery themes', () => {
-  for (const [name, pal] of [['slick', 3], ['cvlt', 1], ['cosmic-muffin', 2]]) {
+  for (const [name, pal] of [['slick', 3], ['cvlt', 1], ['cosmic-muffin', 2], ['grimoire', 10]]) {
     const out = tmp();
     const r = run(path.join(ROOT, 'docs/v2/examples', name), '--palette', String(pal), '--out', out);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const chk = JSON.parse(fs.readFileSync(path.join(out, 'check.json'), 'utf8'));
     assert.equal(chk.palette, pal);
     assert.equal(chk.screens.length, 12);
-    assert.deepEqual(Object.keys(chk.meters), ['0', '1', '2', '3']);
+    assert.deepEqual(Object.keys(chk.meters), pal > 3 ? ['0', '1', '2', '3', String(pal)] : ['0', '1', '2', '3']);
+    assert.ok(!chk.meters[pal].includes('red'), name + ': a screen is too slow under its own palette');
     const pngs = fs.readdirSync(out).filter((f) => f.endsWith('.png')).sort();
     assert.deepEqual(pngs, chk.screens.map((s) => s + '.png').sort());
     for (const f of pngs) assert.equal(fs.readFileSync(path.join(out, f)).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
@@ -49,7 +50,18 @@ test('refuses a slow screen', () => {
 });
 
 test('usage', () => {
-  assert.equal(run().status, 2);
+  const r = run();
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /10 GRIMOIRE/);
+});
+
+test('a palette by its id past the first four (10 GRIMOIRE) is drawn under that palette', () => {
+  const a = tmp(), b = tmp();
+  const slick = path.join(ROOT, 'docs/v2/examples/slick');
+  assert.equal(run(slick, '--palette', '10', '--out', a).status, 0);
+  assert.equal(run(slick, '--palette', '0', '--out', b).status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(a, 'check.json'), 'utf8')).palette, 10);
+  assert.notDeepEqual(fs.readFileSync(path.join(a, 'scan.png')), fs.readFileSync(path.join(b, 'scan.png')));
 });
 
 test('an omitted palette means palette 0', () => {

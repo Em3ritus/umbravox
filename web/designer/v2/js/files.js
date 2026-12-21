@@ -142,10 +142,10 @@ export async function readZip(zip) {
   return { entries, ignored };
 }
 
-// The built-in theme served beside the page: theme.json, then the screens and sets it names.
-export async function fetchBuiltin(base) {
+// A theme served beside the page (built-in, blank, example, gallery): theme.json, then the screens, sets, art, fonts and videos it names.
+export async function fetchBuiltin(base, fetchFn = fetch) {
   const get = async (p) => {
-    const r = await fetch(base + p);
+    const r = await fetchFn(base + p);
     if (!r.ok) throw new Error(`${p}: HTTP ${r.status}`);
     const bytes = new Uint8Array(await r.arrayBuffer());
     return { bytes, size: bytes.length };
@@ -156,6 +156,8 @@ export async function fetchBuiltin(base) {
   const m = JSON.parse(new TextDecoder().decode(th.bytes));
   for (const id of m.screens || []) out.set(`screens/${id}.json`, await get(`screens/${id}.json`));
   for (const id of m.sets || []) out.set(`sets/${id}.json`, await get(`sets/${id}.json`));
+  for (const [key, dir] of [['art', 'art'], ['fonts', 'fonts'], ['videos', 'video']])   // a gallery theme's pictures, fonts, videos
+    for (const f of m[key] || []) out.set(`${dir}/${f}`, await get(`${dir}/${f}`));
   return out;
 }
 

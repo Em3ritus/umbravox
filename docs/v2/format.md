@@ -5,6 +5,8 @@ community gallery). This page grew with each stage of the 2.0 plan
 (`docs/superpowers/specs/2026-11-19-v2-theme-engine-design.md`). Only the `ws-c5-35-v2` Waveshare build reads
 format 2. v1 firmware refuses a format-2 `theme.json` ("pack format is newer than this firmware") and keeps going.
 A worked example: `docs/v2/examples/blocks-demo/` (preview a screen with `make -C sim v2_png && sim/v2_png <dir> <screen> out.png`).
+The gallery themes, offered by the designer's Gallery picker as starting points, are `docs/v2/examples/slick/`, `cvlt/`,
+`cosmic-muffin/` and `grimoire/` (GRIMOIRE: its own pictures and fonts, the seal in place of the radar; made for palette 10).
 
 ## A theme is a folder
 
@@ -563,8 +565,9 @@ To check a folder by hand as the gallery does (build the preview first with `too
 node tools/v2-preview.mjs <theme-folder> --palette N --out <dir>
 ```
 
-Palettes: 0 UMBRAVOX, 1 BAPH0MAU5, 2 COSMIC MUFFIN, 3 SLICK. Exit 0 writes `<dir>/<screen id>.png` for every screen
-and `<dir>/check.json` (the meter status of every screen under all four palettes); exit 1 prints the refusal line and
+Palettes, by id: 0 UMBRAVOX, 1 BAPH0MAU5, 2 COSMIC MUFFIN, 3 SLICK, 4 EMBER, 5 SKULD, 6 GLACIER, 7 OBSIDIAN, 8 CYBER, 9 ULTRAVIOLET,
+10 GRIMOIRE (`--palette 10`). Exit 0 writes `<dir>/<screen id>.png` for every screen
+and `<dir>/check.json` (the meter status of every screen under palettes 0 to 3, and under the chosen palette when it is past 3); exit 1 prints the refusal line and
 writes nothing; exit 2 is a usage error; exit 3 means it could not run (the preview is not built, or an internal error).
 
 ## The speed meter

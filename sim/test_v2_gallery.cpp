@@ -1,4 +1,4 @@
-// Host test: the gallery themes the designer offers as starting points (docs/v2/examples/slick, cvlt, cosmic-muffin).
+// Host test: the gallery themes the designer offers as starting points (docs/v2/examples/slick, cvlt, cosmic-muffin, grimoire).
 // Each loads through the device's strict loader and asset loader, reaches every screen, keeps every block inside the
 // panel, is never called too slow by the meter (under its own palette and UMBRAVOX's), and looks unlike the built-in:
 // its Scan and its header rows differ from the built-in's frame under the same palette.
@@ -29,7 +29,8 @@ int main(int, char** argv) {
     if (!loadDir(here + "/../ui/v2/builtin", builtin, nullptr)) { printf("built-in refused\n"); return 1; }
     struct G { const char* folder; const char* name; uint8_t palette; };
     const G gallery[] = {{"slick", "SLICK", pal::TH_SLICK}, {"cvlt", "CVLT OF BAPH0MAU5", pal::TH_BAPH0MAU5},
-                         {"cosmic-muffin", "COSMIC MUFFIN", pal::TH_COSMICMUFFIN}};
+                         {"cosmic-muffin", "COSMIC MUFFIN", pal::TH_COSMICMUFFIN}, {"grimoire", "GRIMOIRE", pal::TH_GRIMOIRE}};
+    const size_t nGallery = sizeof gallery / sizeof gallery[0];
     std::vector<std::vector<uint16_t>> scans;
     for (const G& g : gallery) {
         const std::string f = g.folder;
@@ -62,7 +63,7 @@ int main(int, char** argv) {
         scans.push_back(mine);
         v2assets::release(L, &free);
     }
-    // The three must also differ from each other, drawn under one palette.
+    // They must also differ from each other, drawn under one palette.
     pal::setTheme(pal::TH_UMBRAVOX);
     std::vector<std::vector<uint16_t>> same;
     for (const G& g : gallery) {
@@ -72,14 +73,14 @@ int main(int, char** argv) {
         same.push_back(v2frames::frame(&U, U.screenFor(C_SCAN), C_SCAN, pal::TH_UMBRAVOX, L.view));
         v2assets::release(L, &free);
     }
-    bool distinct = same.size() == 3;
+    bool distinct = same.size() == nGallery;
     for (size_t a = 0; distinct && a < same.size(); ++a)
         for (size_t b = a + 1; b < same.size(); ++b) {
             size_t d = 0;
             for (size_t i = 0; i < same[a].size(); ++i) d += same[a][i] != same[b][i];
             if (d <= 480u * 320u / 5) { distinct = false; printf("    %s and %s differ on %zu px\n", gallery[a].folder, gallery[b].folder, d); }
         }
-    expect(distinct, "the three Scans differ from each other on over a fifth of the panel, under one palette");
+    expect(distinct, "the gallery Scans differ from each other on over a fifth of the panel, under one palette");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
