@@ -72,6 +72,8 @@ inline void scan(scanpres::SceneStore& st, const ui::State& s, const Chrome& c, 
         const ui::Contact& k = s.contacts[i];
         st.addBlip(k.angle, k.dist, k.band, c.now - (uint32_t)k.age * 240u);
     }
+    for (int i = 0; i < s.nNodes && i < ui::MAX_NODE_ROWS; i++)         // the same source mesh() lists; the store caps it
+        st.addSealNode(s.nodes[i].id, s.nodes[i].live, s.nodes[i].ageS);
     if (showAlert && s.alertActive && s.alertThreat != ui::TH_NONE) {
         scanr::AlertScene a; a.active = true; a.threat = s.alertThreat; a.conf = s.alertConf; a.style = s.set.alertStyle; a.age = s.alertAge;
         snprintf(a.label, sizeof a.label, "%s", ui::threatName(s.alertThreat));

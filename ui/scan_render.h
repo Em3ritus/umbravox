@@ -97,6 +97,9 @@ struct Fx {
 struct RadarVideo { int w, h, frames, fps; const uint8_t* px; const uint8_t* pal = nullptr; };   // pal: 16 RGB565 LE, or null = grey levels in the theme's colours
 inline int videoFrame(const RadarVideo& v, uint32_t now) { return int((uint64_t(now) * uint64_t(v.fps) / 1000u) % uint64_t(v.frames)); }
 
+// One node as the Grimoire seal block lists it (the same fields the mesh page's rows carry).
+struct SealNode { uint8_t id[3]; bool live; uint32_t ageS; };
+
 struct ScanScene {
     bool bridgeOn = false;
     // status
@@ -112,6 +115,7 @@ struct ScanScene {
     // hero
     const char* ch = "CH --"; const char* chBand = "2.4 GHz";
     const FieldBlip* blips = nullptr; int nBlips = 0;           // caller-owned, pre-projected
+    const SealNode*  sealNodes = nullptr; int nSealNodes = 0;   // caller-owned; the seal block's node list
     const int*       channels = nullptr; int nChannels = 0;    // 0..100 each; kChannels entries
     uint32_t            now = 0;                                 // clock for contact age
     // theme
