@@ -226,7 +226,7 @@ static void cluster_list_truncates_but_counts_all(){
     assert(has(out,"\"nodes\":40"));
     int entries=0; for(const char* p=out;(p=strstr(p,"{\"id\":"));++p)++entries;
     assert(entries>0 && entries<40);
-    assert(n>=3 && !strcmp(out+n-3,"]}\n"));
+    assert(n>=15 && !strcmp(out+n-15,"],\"more\":true}\n"));   // cut short: more lines follow
     // Field set and order: sigil_sense.c:766-779 (cmd_cluster); Rune reads list[].id/rx/age, link.web.ts:384.
     n=fmtCluster(out,sizeof out,"1A2B",2,nodes,2,7);
     assert(n && validLine(out,n));
@@ -260,7 +260,7 @@ static void cluster_tree(){
     n=fmtCluster(out,sizeof out,"1A2B",40,many,40,1,two,2);
     assert(n && n<MAX_LINE && validLine(out,n) && has(out,"\"nodes\":40,"));
     assert(has(out,"{\"id\":\"9F00\",\"nodes\":20") && has(out,"{\"id\":\"9F01\",\"nodes\":20"));
-    assert(has(out,"\"via\":\"9F00\"") && !strcmp(out+n-3,"]}\n"));
+    assert(has(out,"\"via\":\"9F00\"") && !strcmp(out+n-15,"],\"more\":true}\n"));
     // No coordinators: the line is exactly the old one (no "coords" key).
     n=fmtCluster(out,sizeof out,"1A2B",1,nodes,1,7,nullptr,0); assert(n && !has(out,"coords"));
     n=fmtClusterEvent(out,sizeof out,"coord_join","9F00");
@@ -273,6 +273,10 @@ static void cluster_tree(){
     assert(n && k==2 && !strcmp(out,"@SIGIL {\"t\":\"cluster\",\"ev\":\"more\",\"list\":[{\"id\":\"A1B2\",\"rx\":120,\"age\":3},"
         "{\"id\":\"C3D4\",\"rx\":80,\"age\":4,\"via\":\"9F00\"}]}\n"));
     k=-1; n=fmtClusterMore(out,sizeof out,many,40,&k); assert(n && n<MAX_LINE && validLine(out,n) && k>0 && k<40);
+    // "more":true marks a line with more to follow, so Rune swaps the list in only when it is whole.
+    assert(!strcmp(out+n-15,"],\"more\":true}\n"));
+    listed=-1; n=fmtCluster(out,sizeof out,"1A2B",40,many,40,1,two,2,&listed); assert(has(out,"],\"more\":true}\n"));
+    n=fmtCluster(out,sizeof out,"1A2B",3,nodes,2,400,co,1); assert(n && !has(out,"more"));
     puts("cluster_tree ok");
 }
 

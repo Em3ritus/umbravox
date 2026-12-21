@@ -269,6 +269,9 @@ static void cluster_rest_follows_in_more_lines(){
     assert(r.lines.size()==1 && has(r.lines[0],"\"nodes\":12,"));
     for(int i=0;i<10;++i)pump(s,src,now,2,put,&r);
     assert(count(r,"\"ev\":\"more\"")>=1 && wellFormed(r));
+    // Every line but the last says more follows; the last does not.
+    for(size_t i=0;i+1<r.lines.size();++i)assert(has(r.lines[i],"\"more\":true"));
+    assert(!has(r.lines.back(),"\"more\":true"));
     for(int i=0;i<12;++i){snprintf(id,sizeof id,"\"N%03d\"",i); assert(count(r,id)==1);}
     r.lines.clear();
     pump(s,src,now,8,put,&r);

@@ -211,9 +211,11 @@ inline size_t fmtChansRefused(char* out,size_t cap){
 }
 
 namespace detail {
-// Node entries for a "list" array, while each still leaves room for "]}\n". Returns how many went in.
+// Node entries for a "list" array, while each still leaves room for the line's end and a "more" marker.
+// Returns how many went in.
+constexpr char MORE[]=",\"more\":true";
 inline int nodeEntries(Line& l,const NodeInfo* list,int n){
-    constexpr size_t TAIL=3;
+    constexpr size_t TAIL=3+sizeof MORE-1;   // "]" + MORE + "}\n"
     int i=0;
     for(;l.ok&&list&&i<n;++i){
         char e[96]; char q[16]; char v[32]="";
@@ -256,7 +258,7 @@ inline size_t fmtCluster(char* out,size_t cap,const char* selfId,unsigned nodesT
     }
     l.put("\"list\":[");
     const int k=detail::nodeEntries(l,list,n);
-    l.put("]");
+    l.put("]%s",k<n?detail::MORE:"");   // more lines follow: Rune keeps its list until the last one
     const size_t len=l.end();
     if(listed)*listed=len?k:0;
     return len;
@@ -268,7 +270,7 @@ inline size_t fmtClusterMore(char* out,size_t cap,const NodeInfo* list,int n,int
     detail::Line l(out,cap);
     l.put("%s{\"t\":\"cluster\",\"ev\":\"more\",\"list\":[",PREFIX);
     const int k=detail::nodeEntries(l,list,n);
-    l.put("]");
+    l.put("]%s",k<n?detail::MORE:"");   // more lines follow: Rune keeps its list until the last one
     const size_t len=l.end();
     if(listed)*listed=len?k:0;
     return len;
