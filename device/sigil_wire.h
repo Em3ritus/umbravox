@@ -210,12 +210,33 @@ inline size_t fmtChansRefused(char* out,size_t cap){
     return l.end();
 }
 
+namespace detail {
+// Node entries for a "list" array, while each still leaves room for "]}\n". Returns how many went in.
+inline int nodeEntries(Line& l,const NodeInfo* list,int n){
+    constexpr size_t TAIL=3;
+    int i=0;
+    for(;l.ok&&list&&i<n;++i){
+        char e[96]; char q[16]; char v[32]="";
+        if(!jsonQuote(q,sizeof q,list[i].id,sizeof list[i].id))break;
+        if(list[i].via[0]){
+            char vq[16];
+            if(!jsonQuote(vq,sizeof vq,list[i].via,sizeof list[i].via))break;
+            snprintf(v,sizeof v,",\"via\":%s",vq);
+        }
+        const int k=snprintf(e,sizeof e,"%s{\"id\":%s,\"rx\":%u,\"age\":%u%s}",i?",":"",q,unsigned(list[i].rx),unsigned(list[i].ageS),v);
+        if(k<0||size_t(k)>=sizeof e||!l.room(size_t(k)+TAIL))break;
+        l.put("%s",e);
+    }
+    return i;
+}
+} // namespace detail
+
 // A core's status with its coordinators and node list. `nodes` is always the true total. Coordinators go first
 // (at most a few, so they always fit); node entries are added only while the line stays within the cap (and under
 // MAX_LINE), so a big fleet is counted but not all listed. A node behind a coordinator carries "via". With no
 // coordinators there is no "coords" key: the line is the one older Rune already reads.
 inline size_t fmtCluster(char* out,size_t cap,const char* selfId,unsigned nodesTotal,const NodeInfo* list,int n,uint32_t rx,
-                         const CoordInfo* coords=nullptr,int nc=0){
+                         const CoordInfo* coords=nullptr,int nc=0,int* listed=nullptr){
     detail::Line l(out,cap);
     l.put("%s{\"t\":\"cluster\",\"id\":",PREFIX); l.str(selfId,4);
     l.put(",\"role\":\"core\",\"linked\":true,\"nodes\":%u,\"home\":0,\"rx\":%u,\"tx\":0,\"drop\":0,",
@@ -234,20 +255,23 @@ inline size_t fmtCluster(char* out,size_t cap,const char* selfId,unsigned nodesT
         l.put("],");
     }
     l.put("\"list\":[");
-    for(int i=0;l.ok&&list&&i<n;++i){
-        char e[96]; char q[16]; char v[32]="";
-        if(!jsonQuote(q,sizeof q,list[i].id,sizeof list[i].id))break;
-        if(list[i].via[0]){
-            char vq[16];
-            if(!jsonQuote(vq,sizeof vq,list[i].via,sizeof list[i].via))break;
-            snprintf(v,sizeof v,",\"via\":%s",vq);
-        }
-        const int k=snprintf(e,sizeof e,"%s{\"id\":%s,\"rx\":%u,\"age\":%u%s}",i?",":"",q,unsigned(list[i].rx),unsigned(list[i].ageS),v);
-        if(k<0||size_t(k)>=sizeof e||!l.room(size_t(k)+TAIL))break;
-        l.put("%s",e);
-    }
+    const int k=detail::nodeEntries(l,list,n);
     l.put("]");
-    return l.end();
+    const size_t len=l.end();
+    if(listed)*listed=len?k:0;
+    return len;
+}
+
+// The nodes a cluster line had no room for: {"t":"cluster","ev":"more","list":[...]}, as many as fit (listed).
+// Rune adds these to the list from the reply; an older Rune ignores an ev it does not know.
+inline size_t fmtClusterMore(char* out,size_t cap,const NodeInfo* list,int n,int* listed=nullptr){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"cluster\",\"ev\":\"more\",\"list\":[",PREFIX);
+    const int k=detail::nodeEntries(l,list,n);
+    l.put("]");
+    const size_t len=l.end();
+    if(listed)*listed=len?k:0;
+    return len;
 }
 
 // node_join / node_lost, and coord_join / coord_lost for coordinators: Rune asks for the list again on any.

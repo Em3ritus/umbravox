@@ -228,6 +228,8 @@ static void node_events_once_per_change(){
     assert(r.lines.empty());
     assert(command(s,src,"cluster",now,put,&r));
     assert(r.lines.size()==1 && has(r.lines[0],"\"nodes\":30,"));
+    for(int i=0;i<10;++i)pump(s,src,now,8,put,&r);        // the rest of the list, in "more" lines
+    assert(count(r,"\"ev\":\"more\"")>=1);
     r.lines.clear();
     // churn: first 10 leave, so 10 lost; the 6 skipped earlier now fit
     src.nodeList.erase(src.nodeList.begin(),src.nodeList.begin()+10);
@@ -252,6 +254,42 @@ static void cluster_reports_the_tree(){
     assert(has(l,"\"nodes\":3,") && has(l,"\"rx\":503,"));            // direct rx + what the coordinator delivered
     assert(has(l,"\"coords\":[{\"id\":\"9F00\",\"nodes\":2,\"rx\":500,\"age\":2}]"));
     assert(has(l,"{\"id\":\"AAAA\",\"rx\":3,\"age\":1}") && has(l,"{\"id\":\"BBBB\",\"rx\":0,\"age\":1,\"via\":\"9F00\"}"));
+}
+
+// 12 nodes behind a coordinator do not fit one line: the reply lists what fits and "more" lines follow from
+// pump, so Rune sees every node exactly once.
+static void cluster_rest_follows_in_more_lines(){
+    uint32_t now=10000; FakeSource src; Rec r; Session s=streaming(src,r,now);
+    char id[8];
+    for(int i=0;i<12;++i){snprintf(id,sizeof id,"N%03d",i); src.nodeList.push_back(behind(id,"9F00"));}
+    src.coordList={coord("9F00",12,500)};
+    for(int i=0;i<10;++i)pump(s,src,now,32,put,&r);   // the join events first
+    r.lines.clear();
+    assert(command(s,src,"cluster",now,put,&r));
+    assert(r.lines.size()==1 && has(r.lines[0],"\"nodes\":12,"));
+    for(int i=0;i<10;++i)pump(s,src,now,2,put,&r);
+    assert(count(r,"\"ev\":\"more\"")>=1 && wellFormed(r));
+    for(int i=0;i<12;++i){snprintf(id,sizeof id,"\"N%03d\"",i); assert(count(r,id)==1);}
+    r.lines.clear();
+    pump(s,src,now,8,put,&r);
+    assert(r.lines.empty());                              // done: nothing more
+    // A refused "more" line is held and resent, not skipped.
+    assert(command(s,src,"cluster",now,put,&r)); r.lines.clear();
+    Rec full; full.cap=0;
+    pump(s,src,now,8,put,&full);
+    assert(strstr(s.pending,"\"ev\":\"more\""));
+    for(int i=0;i<10;++i)pump(s,src,now,8,put,&r);
+    int listedMore=0; for(int i=0;i<12;++i){snprintf(id,sizeof id,"\"N%03d\"",i); listedMore+=count(r,id);}
+    assert(listedMore>0 && listedMore<12);               // the nodes the first line did not hold, once each
+    // Everything fits: no "more" line at all. A reset forgets a paging in progress.
+    src.nodeList.resize(2); r.lines.clear();
+    assert(command(s,src,"cluster",now,put,&r));
+    for(int i=0;i<5;++i)pump(s,src,now,8,put,&r);
+    assert(count(r,"\"ev\":\"more\"")==0);
+    src.nodeList.clear();
+    for(int i=0;i<12;++i){snprintf(id,sizeof id,"N%03d",i); src.nodeList.push_back(behind(id,"9F00"));}
+    assert(command(s,src,"cluster",now,put,&r));
+    reset(s); assert(s.clusterNext<0);
 }
 
 static void coord_events_once_per_change(){
@@ -620,6 +658,7 @@ int main(){
     node_events_once_per_change();
     cluster_reports_the_tree();
     coord_events_once_per_change();
+    cluster_rest_follows_in_more_lines();
     cluster_accept_opens_enrollment();
     reset_drops_backlog_and_stream();
     stream_resumes_after_reset();

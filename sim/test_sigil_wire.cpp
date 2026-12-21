@@ -265,6 +265,14 @@ static void cluster_tree(){
     n=fmtCluster(out,sizeof out,"1A2B",1,nodes,1,7,nullptr,0); assert(n && !has(out,"coords"));
     n=fmtClusterEvent(out,sizeof out,"coord_join","9F00");
     assert(n && !strcmp(out,"@SIGIL {\"t\":\"cluster\",\"ev\":\"coord_join\",\"node\":\"9F00\"}\n"));
+    // listed: how many entries made the line, so the rest can follow in "more" lines.
+    int listed=-1; n=fmtCluster(out,sizeof out,"1A2B",40,many,40,1,two,2,&listed);
+    assert(n && listed>0 && listed<40);
+    listed=-1; n=fmtCluster(out,sizeof out,"1A2B",3,nodes,2,400,co,1,&listed); assert(n && listed==2);
+    int k=-1; n=fmtClusterMore(out,sizeof out,nodes,2,&k);
+    assert(n && k==2 && !strcmp(out,"@SIGIL {\"t\":\"cluster\",\"ev\":\"more\",\"list\":[{\"id\":\"A1B2\",\"rx\":120,\"age\":3},"
+        "{\"id\":\"C3D4\",\"rx\":80,\"age\":4,\"via\":\"9F00\"}]}\n"));
+    k=-1; n=fmtClusterMore(out,sizeof out,many,40,&k); assert(n && n<MAX_LINE && validLine(out,n) && k>0 && k<40);
     puts("cluster_tree ok");
 }
 

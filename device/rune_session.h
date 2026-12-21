@@ -53,6 +53,7 @@ struct Session {
     uint32_t apCur=0, apGen=0, bleCur=0, bleGen=0, statAt=0, gpsAt=0;
     char known[MAX_KNOWN][5]{}; int nKnown=0;
     char knownC[MAX_COORDS][5]{}; int nKnownC=0;   // coordinators, for coord_join / coord_lost
+    int clusterNext=-1;                     // the next node a "more" line lists after a cluster reply (-1: none)
     char pending[sigilwire::MAX_LINE]{};   // one pump line the transport refused; resent next pump
     char reply[sigilwire::MAX_LINE]{};     // one command reply the transport refused; sent before anything else
     bool bleTurn=false;                     // sightings alternate Wi-Fi / BLE
@@ -115,7 +116,7 @@ inline void activate(Session& s,uint32_t now){
     s.statAt=now-STAT_MS; s.gpsAt=now-GPS_MS;   // both due on the first pump
 }
 inline bool due(uint32_t now,uint32_t at,uint32_t every){return int32_t(now-at)>=int32_t(every);}
-inline size_t cluster(char* out,Source& src){
+inline size_t cluster(char* out,Session& s,Source& src){
     sigilwire::NodeInfo list[NODE_SCAN];
     int total=src.nodes(list,NODE_SCAN);
     if(total<0)total=0;
@@ -127,7 +128,10 @@ inline size_t cluster(char* out,Source& src){
     uint32_t rx=0; for(int i=0;i<n;++i)rx+=list[i].rx;
     for(int i=0;i<nc;++i)rx+=co[i].rx;
     const sigilwire::Info in=src.info();
-    return sigilwire::fmtCluster(out,sigilwire::MAX_LINE,in.id,unsigned(total),list,n,rx,co,nc);
+    int listed=0;
+    const size_t len=sigilwire::fmtCluster(out,sigilwire::MAX_LINE,in.id,unsigned(total),list,n,rx,co,nc,&listed);
+    s.clusterNext=len&&listed<n?listed:-1;   // the rest follow from pump
+    return len;
 }
 inline size_t stat(char* out,const Session& s,Source& src,uint32_t now){
     unsigned w=0,b=0; int ch=0; src.counts(w,b,ch);
@@ -162,8 +166,8 @@ inline bool command(Session& s,Source& src,const char* line,uint32_t now,Put put
     case INFO: { Info in=src.info(); in.band=s.band; n=fmtInfo(out,sizeof out,in); break; }
     case STAT: n=detail::stat(out,s,src,now); break;
     case GPS: n=fmtGps(out,sizeof out,src.fix()); break;
-    case CLUSTER: n=detail::cluster(out,src); break;
-    case CLUSTER_ACCEPT: src.openEnroll(); n=detail::cluster(out,src); break;
+    case CLUSTER: n=detail::cluster(out,s,src); break;
+    case CLUSTER_ACCEPT: src.openEnroll(); n=detail::cluster(out,s,src); break;
     case SCAN: s.run=true; n=fmtDrive(out,sizeof out,true); break;
     case STOP: s.run=false; n=fmtDrive(out,sizeof out,false); break;
     case BAND: { s.band=p.band; Info in=src.info(); in.band=s.band; n=fmtInfo(out,sizeof out,in); break; }
@@ -270,6 +274,20 @@ inline void pump(Session& s,Source& src,uint32_t now,unsigned budget,Put put,voi
             memcpy(s.known[s.nKnown],list[j].id,4); s.known[s.nKnown][4]=0; ++s.nKnown;
             if(!send(fmtClusterEvent(out,sizeof out,"node_join",s.known[s.nKnown-1])))return;
         }
+    }
+
+    // The rest of the last cluster reply's node list. The list is read again: a node that left since is simply
+    // not sent, one that joined has its own node_join (Rune asks for cluster again).
+    if(s.clusterNext>=0){
+        NodeInfo list[NODE_SCAN];
+        int total=src.nodes(list,NODE_SCAN);
+        if(total<0)total=0;
+        const int n=total<NODE_SCAN?total:NODE_SCAN;
+        const int from=s.clusterNext;
+        int k=0; size_t m=0;
+        if(from<n)m=fmtClusterMore(out,sizeof out,list+from,n-from,&k);
+        s.clusterNext=(m&&k>0&&from+k<n)?from+k:-1;   // advanced before sending: a refused line is held, not redone
+        if(m&&k>0&&!send(m))return;
     }
 
     if(detail::due(now,s.statAt,STAT_MS)){
