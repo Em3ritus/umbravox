@@ -7,6 +7,7 @@
 #include "../ui/v2/data.h"
 #include "../ui/scan_render.h"   // scanr::Rite (an alert block's rite holds its value)
 #include "../ui/alert_fx.h"      // alertfx::Fx (an alert block's in and out hold its values)
+#include "../ui/v2/seal_block.h"  // v2seal::MIN_SIDE, MAX_SIDE (the seal block's bounds match the renderer's)
 #include "v2_min_fixture.h"
 #include <algorithm>
 #include <cstdio>
@@ -2324,6 +2325,60 @@ static void draft_alert_coverage_listed() {
            "draft_alert_coverage_listed: the covering text dropped, then the screen's coverage listed, the alert kept (got" + problems() + ")");
 }
 
+// ---- GRIMOIRE: the seal block (scan screen only, square, 120 to 300 px; inks ground, bone, ember, blood, ash, violet) ----
+static const Block* sealOf(const char* screen) {
+    const Screen& sc = T.screens[indexOf(screen)];
+    for (int i = 0; i < sc.n; ++i) if (T.blocks[sc.first + i].type == B_SEAL) return &T.blocks[sc.first + i];
+    return nullptr;
+}
+static bool colourIs(const Color& c, uint8_t kind, uint16_t v) { return c.kind == kind && c.v == v; }
+static void seal_keys() {
+    static_assert(B_SEAL == B_ALERT + 1, "seal follows alert: earlier block type numbers unchanged");
+    static_assert(v2lim::MIN_SEAL_BOX == v2seal::MIN_SIDE && v2lim::MAX_SEAL_BOX == v2seal::MAX_SIDE, "the loader's seal bounds are the renderer's");
+    if (loads(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208]}"), "seal_keys: a seal on the scan screen loads")) {
+        const Block* b = sealOf("scan");
+        expect(b && rectIs(b->r, 136, 56, 208, 208), "seal_keys: a seal block at its rect");
+        expect(b && colourIs(b->seal.ground, 1, themepack::R_VOID) && colourIs(b->seal.bone, 1, themepack::R_BONE) &&
+               colourIs(b->seal.ember, 1, themepack::R_LIVEHI) && colourIs(b->seal.blood, 1, themepack::R_SWEEP) &&
+               colourIs(b->seal.ash, 1, themepack::R_DIM) && colourIs(b->seal.violet, 1, themepack::R_WITCH),
+               "seal_keys: inks default as v2seal::defaultInks (void, bone, liveHi, sweep, dim, witch)");
+    }
+    if (loads(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208],\"when\":\"!scan.alert\",\"inks\":{\"ember\":\"#E0412A\","
+                         "\"blood\":\"red\",\"ash\":\"mix:void,bone,1/2\"}}"), "seal_keys: inks and when load")) {
+        const Block* b = sealOf("scan");
+        expect(b && b->seal.ember.kind == 2 && colourIs(b->seal.blood, 1, themepack::R_RED) && b->seal.ash.kind == 3 &&
+               colourIs(b->seal.ground, 1, themepack::R_VOID) && colourIs(b->seal.violet, 1, themepack::R_WITCH) && b->modeNot,
+               "seal_keys: inks stored (hex, role, mix), the rest default; the mode stored");
+    }
+    loads(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,60,120,120]}"), "seal_keys: side 120 loads");
+    loads(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,0,300,300]}"), "seal_keys: side 300 loads");
+    refuses(withMesh("{\"type\":\"seal\",\"rect\":[136,56,208,208]}"), "screen \"mesh\": block 0: seal needs the scan screen", "seal_keys: a seal on mesh");
+    refuses(withX("{\"type\":\"seal\",\"rect\":[136,56,208,208]}"), "screen \"x\": block 0: seal needs the scan screen", "seal_keys: a seal on a plain screen");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,0,200,208]}"), "screen \"scan\": block 6: seal must be square", "seal_keys: 200 x 208");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,60,100,100]}"), "screen \"scan\": block 6: seal must be 120 to 300 px", "seal_keys: side 100");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,0,119,119]}"), "screen \"scan\": block 6: seal must be 120 to 300 px", "seal_keys: side 119");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,0,310,310]}"), "screen \"scan\": block 6: seal must be 120 to 300 px", "seal_keys: side 310");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,0,301,301]}"), "screen \"scan\": block 6: seal must be 120 to 300 px", "seal_keys: side 301");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208]},{\"type\":\"seal\",\"rect\":[0,60,120,120]}"),
+            "screen \"scan\": more than one seal", "seal_keys: two seals");
+    for (const char* ink : {"glow", "panel", "edge", "cross"})
+        refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208],\"inks\":{\"" + ink + "\":\"red\"}}"),
+                "screen \"scan\": block 6: bad inks", std::string("seal_keys: ink ") + ink + " refused on a seal");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208],\"inks\":{\"bone\":\"bone\",\"bone\":\"text\"}}"),
+            "screen \"scan\": block 6: bad inks", "seal_keys: an ink twice");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208],\"inks\":{\"bone\":\"nope\"}}"),
+            "screen \"scan\": block 6: bad colour \"nope\"", "seal_keys: a bad colour");
+    for (const char* k : {"\"bg\":\"void\"", "\"on_tap\":\"back\"", "\"ink\":\"dim\"", "\"on_hold\":\"back\""})
+        refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208]," + k + "}"),
+                (std::string("screens/scan.json: unknown key \"") + std::string(k).substr(1, std::string(k).find('"', 1) - 1) + "\"").c_str(),
+                std::string("seal_keys: ") + k + " refused on a seal");
+    for (const char* ink : {"ground", "violet"})
+        refuses(withDomain(mapBlk(328, 52, 144, 168, std::string(",\"inks\":{\"") + ink + "\":\"edge\"}")), "screen \"domain\": block 0: bad inks",
+                std::string("seal_keys: seal ink ") + ink + " refused on a map");
+    refuses(withDetail(blk("chart", 8, 224, 464, 44, ",\"inks\":{\"ash\":\"edge\"}")), "screen \"detail\": block 0: bad inks", "seal_keys: seal ink refused on a chart");
+    refuses(withAspect(blk("touchpad", 8, 80, 464, 140, ",\"inks\":{\"ember\":\"edge\"}")), "screen \"aspect\": block 0: bad inks", "seal_keys: seal ink refused on a touchpad");
+}
+
 int main() {
     valid_theme_loads(); min_fixture_loads(); start_not_first(); kind_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
@@ -2350,6 +2405,7 @@ int main() {
     alert_fx_ms_range(); alert_video_unlisted(); alert_video_odd_rect(); alert_x_count();
     words_loads(); words_needs_all(); words_outside(); words_overlap(); words_too_small_5x7(); words_font_unlisted(); words_on_rite_block();
     draft_alert_x_restored();
+    seal_keys();
     expect(drafts > 400, "draft invariant checked on " + std::to_string(drafts) + " loads");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

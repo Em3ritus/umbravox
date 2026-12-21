@@ -54,7 +54,8 @@ enum BlockType : uint8_t { B_NONE,
                            B_MAP,                                               // stage 5: Domain's map (domain screen only)
                            B_CHART,                                             // stage 6a: Detail's chart (detail screen only)
                            B_TOUCHPAD,                                          // stage 6b: Aspect's touch-test pad (aspect screen only)
-                           B_ALERT };                                           // 2.0 alerts: the alert takeover (scan screen only)
+                           B_ALERT,                                             // 2.0 alerts: the alert takeover (scan screen only)
+                           B_SEAL };                                            // GRIMOIRE: the live seal (scan screen only)
 // An alert block's rite when the theme names none: today's choice (the Aspect theme and its alert style, scanr::riteFor).
 // Any other value is a scanr::Rite (ui/scan_alert.h; this header does not include it).
 constexpr uint8_t kRiteTheme = 0xFF;
@@ -128,6 +129,9 @@ struct Block {
         // touchpad (stage 6b, plan Names): its inks ("inks": {...}), each defaulting to v1's (aspr::drawPad): the frame (edge),
         // the crosshair (witchHi) and the touch dots (green).
         struct { Color edge, cross, dot; } pad;
+        // seal (GRIMOIRE): its inks ("inks": {...}), each defaulting to v2seal::defaultInks: ground void, bone bone, ember
+        // liveHi, blood sweep, ash dim, violet witch.
+        struct { Color ground, bone, ember, blood, ash, violet; } seal;
     };
     uint8_t rowH, nCells;
     uint16_t firstCell;

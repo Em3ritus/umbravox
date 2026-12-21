@@ -33,6 +33,8 @@ constexpr int MAX_TAPS = 22;                 // tap blocks on every screen (uien
 // Stage 3: the radar block is square, radius 24..102 (today's limits: fr = (side - 5) / 2).
 constexpr int MIN_RADAR_BOX = 53;
 constexpr int MAX_RADAR_BOX = 209;
+constexpr int MIN_SEAL_BOX = 120;            // GRIMOIRE: a seal block's side (square), as v2seal::MIN_SIDE..MAX_SIDE
+constexpr int MAX_SEAL_BOX = 300;
 constexpr int MIN_BLOCK = 8;                 // other blocks' minimum w and h (group 1x1; picture = its art)
 // Stage 4: list row templates (plan decision 10).
 constexpr int MAX_CELLS = 256;               // cells per theme (Theme::cells)
