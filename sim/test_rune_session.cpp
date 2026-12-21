@@ -11,6 +11,7 @@ using sigilwire::Pos; using sigilwire::BleSight; using sigilwire::NodeInfo; usin
 
 struct FakeSource : Source {
     std::vector<bridgewire::Ap> aps; std::vector<BleSight> bles; std::vector<NodeInfo> nodeList; std::vector<CoordInfo> coordList;
+    int carriedOnly=0;   // nodes counted in the total but not in the list (carried by a coordinator, never pinned here)
     Pos pos; int enrolls=0; bool alwaysSkip=false; int calls=0;
     int nextAp(uint32_t& cur,uint32_t&,bridgewire::Ap& out,uint32_t) override{
         ++calls;
@@ -25,9 +26,10 @@ struct FakeSource : Source {
         out=bles[cur++];return 1;
     }
     Pos fix() override{return pos;}
-    int nodes(NodeInfo* out,int max) override{
-        for(int i=0;i<max&&i<int(nodeList.size());++i)out[i]=nodeList[i];
-        return int(nodeList.size());
+    int nodes(NodeInfo* out,int max,int& filled) override{
+        filled=0;
+        for(int i=0;i<max&&i<int(nodeList.size());++i)out[filled++]=nodeList[i];
+        return int(nodeList.size())+carriedOnly;
     }
     int coords(CoordInfo* out,int max) override{
         for(int i=0;i<max&&i<int(coordList.size());++i)out[i]=coordList[i];
@@ -328,6 +330,25 @@ static void coord_events_once_per_change(){
     src.coordList={coord("9F01",0,0)};
     pump(s,src,now,16,put,&r);
     assert(count(r,"coord_join")==1);
+}
+
+// A coordinator can carry nodes this handheld never pinned (it rebooted, or the pin table is full): they count in
+// the total but have no entry. The reply must not list blank ids for them, here or in "more" lines.
+static void cluster_total_above_the_list_lists_no_blanks(){
+    uint32_t now=10000; FakeSource src; Rec r; Session s=streaming(src,r,now);
+    src.nodeList={node("AAAA"),behind("BBBB","9F00")};
+    src.carriedOnly=10;
+    src.coordList={coord("9F00",11,500)};
+    pump(s,src,now,16,put,&r);
+    r.lines.clear();
+    assert(command(s,src,"cluster",now,put,&r));
+    for(int i=0;i<10;++i)pump(s,src,now,16,put,&r);
+    assert(wellFormed(r));
+    assert(has(r.lines[0],"\"nodes\":12,"));
+    assert(count(r,"\"id\":\"\"")==0);
+    assert(count(r,"\"node\":\"\"")==0);
+    assert(count(r,"\"ev\":\"more\"")==0);
+    assert(count(r,"\"AAAA\"")==1 && count(r,"\"BBBB\"")==1);
 }
 
 static void cluster_accept_opens_enrollment(){
@@ -662,6 +683,7 @@ int main(){
     cluster_reports_the_tree();
     coord_events_once_per_change();
     cluster_rest_follows_in_more_lines();
+    cluster_total_above_the_list_lists_no_blanks();
     cluster_accept_opens_enrollment();
     reset_drops_backlog_and_stream();
     stream_resumes_after_reset();

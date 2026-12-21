@@ -21,7 +21,9 @@ struct Source {                       // implemented on the device by rune_sourc
     virtual int  nextAp(uint32_t& cursor, uint32_t& gen, bridgewire::Ap& out, uint32_t now) = 0;
     virtual int  nextBle(uint32_t& cursor, uint32_t& gen, sigilwire::BleSight& out, uint32_t now) = 0;
     virtual sigilwire::Pos fix() = 0;
-    virtual int  nodes(sigilwire::NodeInfo* out, int max) = 0;   // live nodes; returns the total even if > max
+    // Live nodes: fills out[0..filled) (filled <= max) and returns the total, which may be larger than filled
+    // (more than max, or nodes a coordinator carries that this board has no entry for).
+    virtual int  nodes(sigilwire::NodeInfo* out, int max, int& filled) = 0;
     // Live coordinators (the nodes behind them are in nodes(), with via). A board with none keeps this default.
     virtual int  coords(sigilwire::CoordInfo*, int) { return 0; }
     virtual void counts(unsigned& wifi, unsigned& ble, int& ch) = 0;
@@ -118,9 +120,10 @@ inline void activate(Session& s,uint32_t now){
 inline bool due(uint32_t now,uint32_t at,uint32_t every){return int32_t(now-at)>=int32_t(every);}
 inline size_t cluster(char* out,Session& s,Source& src){
     sigilwire::NodeInfo list[NODE_SCAN];
-    int total=src.nodes(list,NODE_SCAN);
+    int filled=0;
+    int total=src.nodes(list,NODE_SCAN,filled);
     if(total<0)total=0;
-    const int n=total<NODE_SCAN?total:NODE_SCAN;
+    const int n=filled<0?0:filled<NODE_SCAN?filled:NODE_SCAN;
     sigilwire::CoordInfo co[MAX_COORDS];
     int nc=src.coords(co,MAX_COORDS);
     nc=nc<0?0:nc>MAX_COORDS?MAX_COORDS:nc;
@@ -253,10 +256,11 @@ inline void pump(Session& s,Source& src,uint32_t now,unsigned budget,Put put,voi
     }
     {
         NodeInfo list[NODE_SCAN];
-        int total=src.nodes(list,NODE_SCAN);
+        int filled=0;
+        int total=src.nodes(list,NODE_SCAN,filled);
         if(total<0)total=0;
-        const int n=total<NODE_SCAN?total:NODE_SCAN;
-        if(total<=NODE_SCAN){           // only a full list proves a node is gone
+        const int n=filled<0?0:filled<NODE_SCAN?filled:NODE_SCAN;
+        if(total<=NODE_SCAN||n<NODE_SCAN){   // only a list the source did not cut short proves a node is gone
             for(int i=0;i<s.nKnown;){
                 bool live=false;
                 for(int j=0;j<n&&!live;++j)live=detail::idEq(list[j].id,s.known[i]);
@@ -280,9 +284,10 @@ inline void pump(Session& s,Source& src,uint32_t now,unsigned budget,Put put,voi
     // not sent, one that joined has its own node_join (Rune asks for cluster again).
     if(s.clusterNext>=0){
         NodeInfo list[NODE_SCAN];
-        int total=src.nodes(list,NODE_SCAN);
+        int filled=0;
+        int total=src.nodes(list,NODE_SCAN,filled);
         if(total<0)total=0;
-        const int n=total<NODE_SCAN?total:NODE_SCAN;
+        const int n=filled<0?0:filled<NODE_SCAN?filled:NODE_SCAN;
         const int from=s.clusterNext;
         int k=0; size_t m=0;
         if(from<n)m=fmtClusterMore(out,sizeof out,list+from,n-from,&k);

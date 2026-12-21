@@ -69,7 +69,7 @@ struct Device final : runesession::Source {
         // Altitude and speed are not parsed (ui/gnss.h): left 0, as sigil-sense sends with no data.
         return p;
     }
-    int nodes(sigilwire::NodeInfo* out,int max) override {
+    int nodes(sigilwire::NodeInfo* out,int max,int& filled) override {
         const uint32_t now=millis();
         int total=0;
 #if !defined(UMBRAVOX_CORE)
@@ -108,6 +108,9 @@ struct Device final : runesession::Source {
         }
         total+=collector::carriedNodes();
         if(total<listed)total=listed;   // never claim fewer than we list
+        filled=out?listed:0;            // the total can exceed the entries: carried nodes this board never pinned
+#else
+        filled=out?(total<max?total:max):0;
 #endif
         return total;
     }
