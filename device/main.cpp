@@ -574,7 +574,7 @@ int coordSnap(CoordSnap* out, int max, uint32_t now) {
         if (!coords_[i].live) continue;
         CoordSnap& o = out[n++];
         memcpy(o.mac, coords_[i].mac, 6);
-        o.ageMs = now - coords_[i].lastMs;
+        { const int32_t a = int32_t(now - coords_[i].lastMs); o.ageMs = a > 0 ? uint32_t(a) : 0; }   // lastMs can be newer than the caller's now
         o.nodes = (uint16_t)(coords_[i].carried >= 0 ? coords_[i].carried : coords_[i].nodes);
         o.recs  = coords_[i].recs;
     }
@@ -590,7 +590,7 @@ int pinSnap(PinSnap* out, int max, uint32_t now) {
         PinSnap& o = out[n++];
         memcpy(o.mac, nmap_[k].mac, 6);
         memcpy(o.coordMac, coords_[nmap_[k].coord].mac, 6);
-        o.coordAgeMs = now - coords_[nmap_[k].coord].lastMs;
+        { const int32_t a = int32_t(now - coords_[nmap_[k].coord].lastMs); o.coordAgeMs = a > 0 ? uint32_t(a) : 0; }
     }
     portEXIT_CRITICAL(&mux);
     return n;
