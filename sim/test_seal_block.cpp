@@ -4,6 +4,7 @@
 // With SEAL_PNG_DIR set, the golden frames are also written there as PNGs (2x) in the GRIMOIRE colours.
 #include "../ui/v2/seal_block.h"
 #include "png_writer.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -194,6 +195,36 @@ static void seal_strips_equal_whole() {
     }
 }
 
+// The board also composes column regions (a strip window [lo,hi)) and short strips: the seal's span and early-exit
+// drawing (rings as spans, segments walked only through the strip) must give the whole frame's pixels there too.
+static void seal_windows_equal_whole() {
+    printf("seal_windows_equal_whole\n");
+    const v2seal::Inks k = testInks();
+    for (int n : {0, 5, 12}) {
+        const seal::State st = busyState(n, 25);
+        for (const Rect16 r : {Rect16{37, 50, 250, 250}, Rect16{144, 57, 192, 192}, Rect16{0, 0, 121, 121}}) {
+            const Fb whole = drawWhole(r, st, k);
+            Fb fb((size_t)W * H, SENTINEL);
+            const int cut[4] = {0, r.x + r.w / 3, r.x + 2 * r.w / 3 + 1, W};
+            for (int strip : {16, 7}) {
+                std::fill(fb.begin(), fb.end(), SENTINEL);
+                for (int y = 0; y < H; y += strip) {
+                    const int h = y + strip > H ? H - y : strip;
+                    for (int c = 0; c < 3; ++c) {
+                        const int lo = cut[c], hi = cut[c + 1];
+                        std::vector<uint16_t> buf((size_t)(hi - lo) * h, SENTINEL);
+                        scanr::S s(buf.data(), W, y, h, lo, hi);
+                        v2seal::draw(s, r, st, k);
+                        for (int yy = 0; yy < h; ++yy) memcpy(&fb[(size_t)(y + yy) * W + lo], &buf[(size_t)yy * (hi - lo)], (size_t)(hi - lo) * 2);
+                    }
+                }
+                char m[112]; snprintf(m, sizeof m, "%d nodes, rect side %d, %d-row strips in 3 column regions equal the whole frame", n, r.w, strip);
+                expect(fb == whole, m);
+            }
+        }
+    }
+}
+
 static void seal_stays_in_rect() {
     printf("seal_stays_in_rect\n");
     const v2seal::Inks k = testInks();
@@ -288,6 +319,7 @@ int main() {
     seal_fresh_report_flares();
     seal_thirteen_nodes_keep_twelve_slots();
     seal_strips_equal_whole();
+    seal_windows_equal_whole();
     seal_stays_in_rect();
     seal_inks_follow_the_block();
     seal_clock_wrap_no_jump();

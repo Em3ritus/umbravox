@@ -69,8 +69,14 @@ void ring(S& s, int cx, int cy, int r, uint16_t c, bool dash = false) {
         while (dx > 0 && 4 * (dx - 1) * (dx - 1) + d4 >= lo) --dx;
         while (4 * dx * dx + d4 < lo) ++dx;
         const int ay = dy < 0 ? -dy : dy;
+        if (!dash) {                       // one span each side (the pixel at cx, when dx starts at 0, is the same on both)
+            int de = dx;
+            while (4 * de * de + d4 < hi) ++de;
+            if (de > dx) { scanr::box(s, cx + dx, y, de - dx, 1, c); scanr::box(s, cx - de + 1, y, de - dx, 1, c); }
+            continue;
+        }
         for (; 4 * dx * dx + d4 < hi; ++dx) {
-            if (dash && (((ay - dx + 256) / 3) & 1)) continue;
+            if (((ay - dx + 256) / 3) & 1) continue;
             scanr::pt(s, cx + dx, y, c);
             if (dx) scanr::pt(s, cx - dx, y, c);
         }
@@ -87,6 +93,33 @@ void fill(S& s, int cx, int cy, int r, uint16_t c) {
     }
 }
 
+// The ground over r with the glow's 3 concentric discs (radii falling, gc[i + 1] inside gr[i]), each row written once: the
+// same pixels as the ground box then fill() of each disc in turn.
+void glowRows(S& s, const Rect16& r, int cx, int cy, const int gr[3], const uint16_t gc[4]) {
+    const int ya = r.y > s.y0 ? r.y : s.y0, yb = r.y + r.h < s.y0 + s.h ? r.y + r.h : s.y0 + s.h;
+    for (int y = ya; y < yb; y++) {
+        const int dy = y - cy;
+        int lx = r.x;                                  // the left half is written up to lx
+        int w[3], n = 0;
+        for (int i = 0; i < 3; i++) {
+            if (gr[i] < 0 || dy > gr[i] || -dy > gr[i]) break;
+            w[n++] = scanr::isqrt(gr[i] * gr[i] - dy * dy);
+        }
+        if (!n) { scanr::box(s, r.x, y, r.w, 1, gc[0]); continue; }
+        for (int i = 0; i < n; i++) {                  // left: colour i up to disc i's edge
+            const int to = cx - w[i];
+            if (to > lx) { scanr::box(s, lx, y, to - lx, 1, gc[i]); lx = to; }
+        }
+        const int in = w[n - 1];                       // the innermost disc's whole span
+        scanr::box(s, cx - in, y, 2 * in + 1, 1, gc[n]);
+        int rx = cx + in + 1;
+        for (int i = n - 1; i >= 0; i--) {             // right, inner to outer: colour i out to disc i - 1's edge (the rect's for i = 0)
+            const int to = i ? cx + w[i - 1] + 1 : r.x + r.w;
+            if (to > rx) { scanr::box(s, rx, y, to - rx, 1, gc[i]); rx = to; }
+        }
+    }
+}
+
 // A rune bitmap, scale k, centred on (cx,cy).
 void glyph(S& s, int idx, int cx, int cy, int k, uint16_t c) {
     const int half = 5 * k / 2;
@@ -97,9 +130,20 @@ void glyph(S& s, int idx, int cx, int cy, int k, uint16_t c) {
             if (b[ry] & (0x10 >> rx)) scanr::box(s, cx - half + rx * k, cy - half + ry * k, k, k, c);
 }
 
+// scanr::line's pixels, walked only as far as the strip: y moves one way, so the walk stops once it has left the strip's rows.
 void seg(S& s, int x0, int y0, int x1, int y1, uint16_t c) {
     if (!hits(s, y0 < y1 ? y0 : y1, y0 < y1 ? y1 : y0)) return;
-    scanr::line(s, x0, y0, x1, y1, c);
+    const int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = -(y1 > y0 ? y1 - y0 : y0 - y1), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    const int top = s.y0, bot = s.y0 + s.h;
+    int e = dx + dy;
+    for (;;) {
+        if (y0 >= top && y0 < bot) scanr::pt(s, x0, y0, c);
+        else if (sy > 0 ? y0 >= bot : y0 < top) return;
+        if (x0 == x1 && y0 == y1) return;
+        const int e2 = 2 * e;
+        if (e2 >= dy) { e += dy; x0 += sx; }
+        if (e2 <= dx) { e += dx; y0 += sy; }
+    }
 }
 
 void star(S& s, const Geo& g, int r, int step, int rot, uint16_t c) {
@@ -244,12 +288,12 @@ void draw(S& s0, const Rect16& r, const seal::State& st, const Inks& k) {
     const int ro = st.rotOuter & 1023, ri = st.rotInner & 1023;
 
     // Ground, and the blood glow: 3 concentric discs, stronger towards the centre, growing with power.
-    scanr::box(s, r.x, r.y, r.w, r.h, k.ground);
-    if (!seek) {
+    if (seek) scanr::box(s, r.x, r.y, r.w, r.h, k.ground);
+    else {
         const int glow = 14 + act * 46 / 255;
-        fill(s, cx, cy, g.R * 9 / 10, lerp(k.ground, k.blood, glow / 4));
-        fill(s, cx, cy, g.R * 6 / 10, lerp(k.ground, k.blood, glow / 2));
-        fill(s, cx, cy, g.R * 33 / 100, lerp(k.ground, k.blood, glow));
+        const int gr[3] = {g.R * 9 / 10, g.R * 6 / 10, g.R * 33 / 100};
+        const uint16_t gc[4] = {k.ground, lerp(k.ground, k.blood, glow / 4), lerp(k.ground, k.blood, glow / 2), lerp(k.ground, k.blood, glow)};
+        glowRows(s, r, cx, cy, gr, gc);
     }
 
     const uint16_t cOuter = seek ? k.ash : lerp(k.bone, k.ember, st.finMix);
@@ -278,6 +322,8 @@ void draw(S& s0, const Rect16& r, const seal::State& st, const Inks& k) {
     if (hits(s, cy - rt, cy + rt))
         for (int i = 0; i < 120; i++) {
             const int a = ri + i * 1024 / 120, len = (i % 5 == 0) ? tl : ts;
+            const int c = scanr::icos(a), ya = cy - rt * c / 1024, yb = cy - (rt - len) * c / 1024;
+            if (!hits(s, ya < yb ? ya : yb, ya < yb ? yb : ya)) continue;
             int x0, y0, x1, y1;
             scanr::polarPt(cx, cy, rt, a, x0, y0);
             scanr::polarPt(cx, cy, rt - len, a, x1, y1);
