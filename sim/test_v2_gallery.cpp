@@ -53,6 +53,16 @@ int main(int, char** argv) {
             }
             expect(noRed, f + ": no screen too slow under palette " + std::to_string(p));
         }
+        {   // its Codex changes its own filter and pages its own list, as the built-in Codex does
+            const int cx = T.screenFor(C_CODEX);
+            unsigned filt = 0, page = 0;
+            for (int i = T.screens[cx].first; cx >= 0 && i < T.screens[cx].first + T.screens[cx].n; ++i) {
+                const Action a = T.blocks[i].tap;
+                if (a.kind == v2nav::ACT_FILTER && a.arg < 4) filt |= 1u << a.arg;
+                if (a.kind == v2nav::ACT_PAGE && a.arg < 2) page |= 1u << a.arg;
+            }
+            expect(filt == 15 && page == 3, f + ": Codex taps filter:wifi|wifi5|ble|located and page:prev|next");
+        }
         const int scan = T.screenFor(C_SCAN), bscan = builtin.screenFor(C_SCAN);
         const auto mine = v2frames::frame(&T, scan, C_SCAN, g.palette, L.view);
         const auto base = v2frames::frame(&builtin, bscan, C_SCAN, g.palette, L.view);
