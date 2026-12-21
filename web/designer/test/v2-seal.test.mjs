@@ -39,7 +39,7 @@ test('the scan screen offers Seal and inserts the default rect; one per screen',
   assert.deepEqual(sealOf(ed, 'scan'), { type: 'seal', rect: [...n.at, n.w, n.h] });
   const again = ed.canAdd(s, 'seal');
   assert.equal(again.ok, false);
-  assert.match(again.reason, /seal/);
+  assert.match(again.reason, /more than one seal/);
 });
 
 test('the mesh screen does not offer Seal: the loader\'s refusal reads as written', () => {
@@ -59,7 +59,8 @@ test('the props panel shows when and the six inks, in the loader\'s order', () =
   for (const f of formFor('seal', inks)) assert.equal(f.kind, 'colour');
   assert.ok(PROPS.seal.every((p) => p.label && p.group));
   assert.ok(fieldsFor('seal', { type: 'seal', rect: [136, 56, 208, 208] }).some((f) => f.key === 'inks'));
-  assert.ok(FORMS && true);
+  assert.deepEqual(FORMS.look.map((x) => x.k), ['bg', 'ink', 'edge']);   // the six inks are the seal's own form, not one of the shared ones
+  assert.equal(FORMS.inks, undefined);
 });
 
 test('inks are set through the editor; a name outside the six is refused with the loader\'s words', () => {
@@ -72,6 +73,18 @@ test('inks are set through the editor; a name outside the six is refused with th
   const bad = ed.setKey(s, k, 'inks', { panel: 'panel' });
   assert.equal(bad.ok, false);
   assert.match(bad.reason, /bad inks/);
+});
+
+test('clearing every seal ink leaves `inks` out of the theme, not an empty object', () => {
+  const ed = blankEd(), s = idx(ed, 'scan');
+  ed.addBlock(s, 'seal');
+  const k = sealK(ed, s);
+  assert.equal(ed.setKey(s, k, 'inks', { ember: 'liveHi' }).ok, true);
+  assert.equal(ed.setKey(s, k, 'inks', {}).ok, true);
+  assert.equal('inks' in sealOf(ed, 'scan'), false);
+  assert.equal(ed.setKeys(s, k, { inks: { ember: 'liveHi' } }).ok, true);
+  assert.equal(ed.setKeys(s, k, { inks: {} }).ok, true);
+  assert.equal('inks' in sealOf(ed, 'scan'), false);
 });
 
 test('resizing keeps w == h: a drag of one side moves the other; a west or north drag keeps the far edge', () => {

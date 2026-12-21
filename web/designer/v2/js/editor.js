@@ -234,11 +234,14 @@ export function createEditor(entries, v2) {
   const setWordFont = (screen, k, line, font) => wordEdit(screen, k, line, (l) => { if (font) l.font = font; else delete l.font; });
   const setWordPlate = (screen, k, line, on) => wordEdit(screen, k, line, (l) => { if (on) l.plate = true; else delete l.plate; });
   // Several keys of one block in one edit (value undefined removes the key): a source switch takes rite, clip and video together.
+  // No value, or an `inks` with no ink in it: the key is left out of the theme (never written as {}).
+  const isNone = (key, v) => v === undefined || (key === 'inks' && v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0);
+
   function setKeys(screen, k, kv) {
     if ('type' in kv || 'rect' in kv) return fail('the type and the rect are not set here');
     const p = pick(screen, k);
     if (p.err) return p.err;
-    return apply(p.path, (o) => { const t = locate(o, p.b), it = t.arr[t.idx]; for (const [key, v] of Object.entries(kv)) { if (v === undefined) delete it[key]; else it[key] = v; } });
+    return apply(p.path, (o) => { const t = locate(o, p.b), it = t.arr[t.idx]; for (const [key, v] of Object.entries(kv)) { if (isNone(key, v)) delete it[key]; else it[key] = v; } });
   }
 
   function move(screen, k, dir) {
@@ -299,7 +302,7 @@ export function createEditor(entries, v2) {
     if (key === 'type' || key === 'rect') return { ok: false, reason: key === 'rect' ? 'the rect is set by moving or resizing' : 'a block\'s type cannot change' };
     const p = pick(screen, k);
     if (p.err) return p.err;
-    return apply(p.path, (o) => { const it = locate(o, p.b); if (value === undefined) delete it.arr[it.idx][key]; else it.arr[it.idx][key] = value; });
+    return apply(p.path, (o) => { const it = locate(o, p.b); if (isNone(key, value)) delete it.arr[it.idx][key]; else it.arr[it.idx][key] = value; });
   }
 
   // Raw text of an existing theme .json file, stored as typed.
