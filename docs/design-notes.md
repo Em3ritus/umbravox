@@ -531,7 +531,10 @@ at a boot), `dark` (screen off), `fps`, `draw_avg/max`, `blit_avg/max` (ms),
 `sd_max` (the longest SD write), `heap_free/min/blk` (free, low-water mark,
 largest block -- a shrinking block against steady free heap is fragmentation),
 `psram_free`, `stack_free`, `wifi_fps`, `ble_aps`, `wifi_n`, `ble_n`, `tbl_pct`
-(dedup table fill), `nodes`, `rep_s`, `loss_pct`, `camp`, `fix`, `theme`, `sweep`.
+(dedup table fill), `nodes`, `rep_s`, `loss_pct`, `camp`, `fix`, `theme`, `sweep`,
+`rec`, `coords`, `coord_nodes`. `nodes` and `rep_s` are only the nodes that report to
+the handheld itself; while a coordinator carries the cluster they read 0 and the
+cluster is in `coords` (live coordinators) and `coord_nodes` (the nodes they carry).
 
 The board is single-core, so a write stalls the loop: rows are held in RAM and
 appended three at a time (one ~20 ms stall per 30 s, and `sd_max` shows it, so

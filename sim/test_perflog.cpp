@@ -75,6 +75,23 @@ int main() {
     check("the recording state lands in its column (rec)", col("rec") >= 0 && !strcmp(f, "3"));
     field(b, col("tbl_pct"), f, sizeof f);
     check("dedup table 50% full",           !strcmp(f, "50"));
+    // nodes is only the handheld's own table. A cluster run through a coordinator logged nodes=0 for a whole drive
+    // (2026-12-21) while the coordinator relayed all 12, so the coordinator tier gets columns of its own, appended
+    // after rec so an older file's columns keep their places.
+    {
+        Snap c = s; c.nodes = 0; c.coords = 1; c.coordNodes = 12;
+        char cb[300];
+        row(cb, sizeof cb, r, c, 10000);
+        check("row still has one field per header column", fields(cb) == fields(header()));
+        check("coords and coord_nodes come after rec",
+              col("rec") >= 0 && col("coords") == col("rec") + 1 && col("coord_nodes") == col("rec") + 2);
+        field(cb, col("coords"), f, sizeof f);
+        check("live coordinators land in coords", !strcmp(f, "1"));
+        field(cb, col("coord_nodes"), f, sizeof f);
+        check("nodes carried by coordinators land in coord_nodes", !strcmp(f, "12"));
+        field(cb, col("nodes"), f, sizeof f);
+        check("nodes stays the handheld's own count", !strcmp(f, "0"));
+    }
     field(b, col("heap_min"), f, sizeof f);
     check("heap minimum recorded",          !strcmp(f, "60000"));
 
