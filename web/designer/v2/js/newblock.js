@@ -11,9 +11,9 @@ export const NEW_BLOCK = {
   list: { w: 300, h: 200, source: 'codex.filtered', row_h: 44 }, para: { w: 300, h: 100, source: 'omens.detail', line_h: 12, lines: 8 },
   map: { w: 224, h: 168 }, chart: { w: 300, h: 40 }, touchpad: { w: 304, h: 128 },
   // GRIMOIRE: the seal, a square centred where the built-in radar sits (`at` is where it goes, not a free spot; the loader refuses a seal
-  // elsewhere). 200 is the largest side the speed meter does not rate RED on the built-in scan screen with its radar taken out (a live
-  // seal repaints its whole square: 204 and 208 are RED, 192 and below GREEN); a seal on top of the radar is RED at any side.
-  seal: { w: 200, h: 200, at: [192, 60] },
+  // elsewhere). 192 is the largest side the speed meter rates GREEN on the built-in scan screen with its radar taken out (a live seal
+  // repaints its whole square: 196 and 200 are AMBER, 204 and up RED); a seal on top of the radar is RED at any side.
+  seal: { w: 192, h: 192, at: [196, 64] },
   // 2.0 alerts: the hero card (where the built-in alert draws), shown at any alert level. `at` is where it goes (not a free spot).
   alert: { w: 340, h: 216, at: [124, 52], when: 'scan.alert' },
 };

@@ -98,16 +98,16 @@ test('other blocks resize freely', () => {
 });
 
 // The seal stands where the radar stood (a theme swaps one for the other): the default side is the largest the meter does not rate RED.
-test('the default seal in place of the built-in radar does not meter RED; one side more does', () => {
+test('the default seal in place of the built-in radar meters GREEN; bigger squares warn, then go RED', () => {
   const ed = builtinEd(), s = idx(ed, 'scan');
   const r = ed.remove(s, ed.blocks(s).findIndex((b) => b.label.startsWith('radar')));
   assert.equal(r.ok, true, r.reason);
   assert.equal(v2.meter(s, 0).status, 'green', 'the scan screen without its radar');
   assert.equal(ed.addBlock(s, 'seal').ok, true, 'the seal fits the built-in scan screen');
   const k = sealK(ed, s), side = NEW_BLOCK.seal.w, [x, y] = NEW_BLOCK.seal.at;
-  assert.notEqual(v2.meter(s, 0).status, 'red', JSON.stringify(v2.meter(s, 0)));
-  for (const d of [4, 8]) {   // the same centre, a bigger square
+  assert.equal(v2.meter(s, 0).status, 'green', JSON.stringify(v2.meter(s, 0)));
+  for (const [d, want] of [[4, 'amber'], [8, 'amber'], [12, 'red']]) {   // the same centre, a bigger square
     assert.equal(ed.setRect(s, k, [x - d / 2, y - d / 2, side + d, side + d]).ok, true);
-    assert.equal(v2.meter(s, 0).status, 'red', `side ${side + d}`);
+    assert.equal(v2.meter(s, 0).status, want, `side ${side + d}`);
   }
 });
