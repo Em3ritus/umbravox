@@ -68,7 +68,8 @@ export const FORMS = {
   frame: [{ k: 'art', kind: 'art', label: 'Picture' }, ...['l', 't', 'r', 'b'].map((k, i) => ({ k, kind: 'int', label: ['Slice left', 'Slice top', 'Slice right', 'Slice bottom'][i], arr: 'slice', i }))],
   scrollbar: [I('x', 'Offset from right edge'), I('w', 'Width'), C('track', 'Track'), C('thumb', 'Thumb')],
 };
-const INKS = { map: inks('panel', 'edge', 'grid', 'ring', 'text', 'dim'), chart: inks('panel', 'edge', 'text'), touchpad: inks('edge', 'cross', 'dot') };
+const INKS = { map: inks('panel', 'edge', 'grid', 'ring', 'text', 'dim'), chart: inks('panel', 'edge', 'text'), touchpad: inks('edge', 'cross', 'dot'),
+  seal: inks('ground', 'bone', 'ember', 'blood', 'ash', 'violet') };
 export const formFor = (type, entry) => (entry.form === 'inks' ? INKS[type] : FORMS[entry.form]) || null;
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);

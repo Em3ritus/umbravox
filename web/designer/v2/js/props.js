@@ -87,6 +87,8 @@ const RAW = {
   map: [INKS('Colours (each optional): panel edge grid ring text dim.', { ring: 'witchHi' })],
   chart: [...pick('when'), INKS('Colours (each optional): panel edge text.', { edge: 'witch' })],
   touchpad: [...pick('when'), INKS('Colours (each optional): edge cross dot.', { cross: 'amber' })],
+  // GRIMOIRE: the seal block (scan screen only, square 120 to 300). No bg, frame or taps.
+  seal: [...pick('when'), INKS('Colours (each optional): ground bone ember blood ash violet.', { ember: 'liveHi' })],
   // 2.0 alerts: the Scan alert takeover. No colour keys and no taps (the firmware dismisses). rite and clip are exclusive (the loader says so).
   alert: [e('when', 'text', 'The alert level this block shows at: scan.alert (any), scan.alert.low, .med or .high; every level needs one.', { sample: 'scan.alert.low' }),
     e('rite', 'enum', 'The animation (default: the theme\'s own choice). Not with a clip.', { values: ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon'], sample: 'comet' }),
@@ -118,7 +120,7 @@ const MAIN = {
   button: ['label', 'on_tap', 'ink', 'bg', 'edge'], group: ['bg', 'on_tap'], count: ['source', 'label', 'accent'],
   badge: ['bg', 'on_tap'], channel: ['bg', 'on_tap'], radar: ['bg', 'on_tap'], spectrum: ['bg', 'on_tap'],
   list: ['bg', 'on_tap', 'source', 'row_h', 'rows'], para: ['source', 'line_h', 'lines', 'scale', 'ink', 'align'],
-  map: ['inks'], chart: ['when', 'inks'], touchpad: ['when', 'inks'], alert: ['when', 'rite', 'clip', 'video', 'in', 'in_ms', 'out', 'out_ms'],
+  map: ['inks'], chart: ['when', 'inks'], touchpad: ['when', 'inks'], seal: ['when', 'inks'], alert: ['when', 'rite', 'clip', 'video', 'in', 'in_ms', 'out', 'out_ms'],
 };
 const FORM = { underline: 'underline', pressed: 'look', selected: 'look', disabled: 'look', tones: 'tones', frame: 'frame', scrollbar: 'scrollbar', inks: 'inks' };
 export const PROPS = Object.fromEntries(Object.entries(RAW).map(([t, list]) => [t, list.map((x) => ({

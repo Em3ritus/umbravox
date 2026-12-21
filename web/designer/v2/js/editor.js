@@ -170,6 +170,14 @@ export function createEditor(entries, v2) {
     return { b, path: b.path };
   }
 
+  // A seal is square (the loader refuses otherwise): the side that changed wins (both: the larger), and a west or north drag keeps the
+  // far edge where it was.
+  function squareSeal(old, r) {
+    if (r[2] === r[3]) return r;
+    const side = r[2] !== old[2] && r[3] === old[3] ? r[2] : r[3] !== old[3] && r[2] === old[2] ? r[3] : Math.max(r[2], r[3]);
+    return [r[0] !== old[0] ? old[0] + old[2] - side : r[0], r[1] !== old[1] ? old[1] + old[3] - side : r[1], side, side];
+  }
+
   function setRect(screen, k, rect) {
     if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isInteger)) return { ok: false, reason: 'a rect is four whole numbers' };
     const p = pick(screen, k);
@@ -180,7 +188,7 @@ export function createEditor(entries, v2) {
       const t = locate(o, p.b), it = t.arr[t.idx];
       // An alert block's placed words are in the frame of its rect (2.0 alerts, layer 2): they move with its corner.
       if (it.type === 'alert' && isWords(it.words) && Array.isArray(it.rect) && it.rect.length === 4) shiftWords(it.words, rel[0] - it.rect[0], rel[1] - it.rect[1]);
-      it.rect = rel;
+      it.rect = (it.type === 'seal' && Array.isArray(it.rect) && it.rect.length === 4) ? squareSeal(it.rect, rel) : rel;
     });
   }
 
