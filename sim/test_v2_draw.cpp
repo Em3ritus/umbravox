@@ -1258,6 +1258,10 @@ static void v2_draw_seal_matches_block() {
     expect(alive, "v2_draw_seal_matches_block: the state is live (embers alive)");
     expect(same, "v2_draw_seal_matches_block: the block draws v2seal::draw's pixels (default inks, and a hex ember)");
     expect(strips && inside, "v2_draw_seal_matches_block: in 16-line strips it equals the whole draw; nothing outside its rect");
+    reset();
+    const int bi = mk(B_SEAL, r);
+    v2data::Ctx d{}; d.sc.scan = &sc;
+    expect(untouched(drawOne(bi, d)), "v2_draw_seal_matches_block: no state (BlockState::seal null) draws nothing (no static seeking state)");
 }
 
 // Alerts v2 task 1: the Scan alert modes follow the scene's alert (the dismissed gate is already folded into the scene).

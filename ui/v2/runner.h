@@ -545,7 +545,7 @@ private:
         entryShown_ = false;
         resetSeal();                                         // GRIMOIRE: no embers carried from another screen or theme
     }
-    void resetSeal() { seal_ = seal::State{}; sealShown_ = seal::State{}; sealFeed_ = v2seal::Feed{}; }
+    void resetSeal() { seal_ = seal::State{}; sealShown_ = seal::State{}; sealFeed_ = v2seal::Feed{}; sealTick_ = 0; }
     // GRIMOIRE: the screen's seal block (one per screen, the loader's rule): the state steps once per present, at the Scan
     // scene's clock; its look (sig) is whether it seeks; its motion, sampled once per SEAL_TICK_MS tick, is the rotation and
     // the tick (live: the embers and flares move every tick), or the rotation alone while seeking (still: nothing repaints).

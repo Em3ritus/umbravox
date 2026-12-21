@@ -765,10 +765,10 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
         v2listdraw::list(s0, t, b, d, b.frame.art < v2lim::MAX_ART_FILES ? a.art[b.frame.art] : nullptr);
         return;
     }
-    if (b.type == B_SEAL) {   // GRIMOIRE: the seal from the runner's state (none: seeking), its inks through today's palette
-        static const seal::State kSeeking = [] { seal::State z; z.seeking = true; return z; }();
+    if (b.type == B_SEAL) {   // GRIMOIRE: the seal from the runner's state (none: nothing drawn), its inks through today's palette
+        if (!st.seal) return;    // (the runner always supplies its state; no static seeking State: internal RAM is scarce)
         const v2seal::Inks k = v2seal::defaultInks();
-        v2seal::draw(s0, b.r, st.seal ? *st.seal : kSeeking,
+        v2seal::draw(s0, b.r, *st.seal,
                      v2seal::Inks{colour(b.seal.ground, k.ground), colour(b.seal.bone, k.bone), colour(b.seal.ember, k.ember),
                                   colour(b.seal.blood, k.blood), colour(b.seal.ash, k.ash), colour(b.seal.violet, k.violet)});
         return;
