@@ -236,6 +236,31 @@ int main() {
         check("no name: no pass",                            !dedup::runTwinPass(ins, "", 4));
         check("null name: no pass",                          !dedup::runTwinPass(ins, nullptr, 4));
         check("no auth: no pass",                            !dedup::runTwinPass(ins, "NET", 0));
+        // A node relays a hidden network's zero-filled SSID as one '.' per byte (device/node_main.cpp), so every
+        // hidden network of the same length arrived as the same "name" and the city's hidden APs were each
+        // other's evil twins (2026-12-21 handheld log: 123 of ~286 ROGUE flags were all-dot names).
+        check("an all-dot (hidden, relayed) name: no pass",  !dedup::runTwinPass(ins, "........", 4));
+        check("a one-dot name: no pass",                     !dedup::runTwinPass(ins, ".", 4));
+        check("twenty dots (a long hidden name, cut at 20): no pass", !dedup::runTwinPass(ins, "....................", 4));
+        check("a real name with dots still runs",            dedup::runTwinPass(ins, "Cafe..WiFi", 4));
+        check("a name ending in dots still runs",            dedup::runTwinPass(ins, "NET...", 4));
+    }
+
+    printf("relayed BSSID check:\n");
+    {
+        // The same log had a relayed 00:00:00:00:00:00 "optimumwifi" with a garbled auth; as the open hotspot's
+        // "twin" it flagged ~79 real optimumwifi APs ROGUE. A node relays addr3 unchecked.
+        const uint8_t zero[6] = {0, 0, 0, 0, 0, 0};
+        const uint8_t bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+        const uint8_t mcast[6] = {0x01, 0x00, 0x5E, 0x00, 0x00, 0x01};
+        const uint8_t real[6] = {0x1C, 0x57, 0x3E, 0xB8, 0x65, 0x20};
+        const uint8_t local[6] = {0x46, 0x25, 0x38, 0x20, 0x08, 0x37};   // locally administered: a real virtual BSSID
+        check("an all-zero BSSID is refused",   !dedup::bssidOk(zero));
+        check("broadcast is refused",           !dedup::bssidOk(bcast));
+        check("a group (multicast) address is refused", !dedup::bssidOk(mcast));
+        check("a vendor BSSID is kept",         dedup::bssidOk(real));
+        check("a locally administered BSSID is kept", dedup::bssidOk(local));
+        check("null is refused",                !dedup::bssidOk(nullptr));
     }
 
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
