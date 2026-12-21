@@ -226,7 +226,7 @@ static void cluster_list_truncates_but_counts_all(){
     assert(has(out,"\"nodes\":40"));
     int entries=0; for(const char* p=out;(p=strstr(p,"{\"id\":"));++p)++entries;
     assert(entries>0 && entries<40);
-    assert(n>=3 && !strcmp(out+n-3,"]}\n"));
+    assert(n>=15 && !strcmp(out+n-15,"],\"more\":true}\n"));   // cut short: more lines follow
     // Field set and order: sigil_sense.c:766-779 (cmd_cluster); Rune reads list[].id/rx/age, link.web.ts:384.
     n=fmtCluster(out,sizeof out,"1A2B",2,nodes,2,7);
     assert(n && validLine(out,n));
@@ -240,6 +240,44 @@ static void cluster_list_truncates_but_counts_all(){
     assert(!strcmp(out,"@SIGIL {\"t\":\"cluster\",\"ev\":\"node_join\",\"node\":\"A000\"}\n"));
     n=fmtClusterEvent(out,sizeof out,"node_lost","A001"); assert(n && !strcmp(out,"@SIGIL {\"t\":\"cluster\",\"ev\":\"node_lost\",\"node\":\"A001\"}\n"));
     puts("cluster_list_truncates_but_counts_all ok");
+}
+
+static void cluster_tree(){
+    // Coordinators go before the node list so they always fit; a node behind one carries "via".
+    char out[MAX_LINE+64]; size_t n;
+    NodeInfo nodes[2]; snprintf(nodes[0].id,5,"A1B2"); nodes[0].rx=120; nodes[0].ageS=3;
+    snprintf(nodes[1].id,5,"C3D4"); nodes[1].rx=80; nodes[1].ageS=4; snprintf(nodes[1].via,5,"9F00");
+    CoordInfo co[1]; snprintf(co[0].id,5,"9F00"); co[0].nodes=2; co[0].rx=200; co[0].ageS=1;
+    n=fmtCluster(out,sizeof out,"1A2B",3,nodes,2,400,co,1);
+    assert(n && validLine(out,n));
+    assert(!strcmp(out,"@SIGIL {\"t\":\"cluster\",\"id\":\"1A2B\",\"role\":\"core\",\"linked\":true,\"nodes\":3,\"home\":0,"
+        "\"rx\":400,\"tx\":0,\"drop\":0,\"coords\":[{\"id\":\"9F00\",\"nodes\":2,\"rx\":200,\"age\":1}],"
+        "\"list\":[{\"id\":\"A1B2\",\"rx\":120,\"age\":3},{\"id\":\"C3D4\",\"rx\":80,\"age\":4,\"via\":\"9F00\"}]}\n"));
+    // A big fleet behind two coordinators: both coordinators listed, the total true, the node list cut to fit.
+    NodeInfo many[40];
+    for(int i=0;i<40;++i){snprintf(many[i].id,5,"%04X",0xA000+i); many[i].rx=100000u+i; many[i].ageS=3600u+i; snprintf(many[i].via,5,i%2?"9F01":"9F00");}
+    CoordInfo two[2]; for(int i=0;i<2;++i){snprintf(two[i].id,5,"9F0%d",i); two[i].nodes=20; two[i].rx=4000000000u; two[i].ageS=99999;}
+    n=fmtCluster(out,sizeof out,"1A2B",40,many,40,1,two,2);
+    assert(n && n<MAX_LINE && validLine(out,n) && has(out,"\"nodes\":40,"));
+    assert(has(out,"{\"id\":\"9F00\",\"nodes\":20") && has(out,"{\"id\":\"9F01\",\"nodes\":20"));
+    assert(has(out,"\"via\":\"9F00\"") && !strcmp(out+n-15,"],\"more\":true}\n"));
+    // No coordinators: the line is exactly the old one (no "coords" key).
+    n=fmtCluster(out,sizeof out,"1A2B",1,nodes,1,7,nullptr,0); assert(n && !has(out,"coords"));
+    n=fmtClusterEvent(out,sizeof out,"coord_join","9F00");
+    assert(n && !strcmp(out,"@SIGIL {\"t\":\"cluster\",\"ev\":\"coord_join\",\"node\":\"9F00\"}\n"));
+    // listed: how many entries made the line, so the rest can follow in "more" lines.
+    int listed=-1; n=fmtCluster(out,sizeof out,"1A2B",40,many,40,1,two,2,&listed);
+    assert(n && listed>0 && listed<40);
+    listed=-1; n=fmtCluster(out,sizeof out,"1A2B",3,nodes,2,400,co,1,&listed); assert(n && listed==2);
+    int k=-1; n=fmtClusterMore(out,sizeof out,nodes,2,&k);
+    assert(n && k==2 && !strcmp(out,"@SIGIL {\"t\":\"cluster\",\"ev\":\"more\",\"list\":[{\"id\":\"A1B2\",\"rx\":120,\"age\":3},"
+        "{\"id\":\"C3D4\",\"rx\":80,\"age\":4,\"via\":\"9F00\"}]}\n"));
+    k=-1; n=fmtClusterMore(out,sizeof out,many,40,&k); assert(n && n<MAX_LINE && validLine(out,n) && k>0 && k<40);
+    // "more":true marks a line with more to follow, so Rune swaps the list in only when it is whole.
+    assert(!strcmp(out+n-15,"],\"more\":true}\n"));
+    listed=-1; n=fmtCluster(out,sizeof out,"1A2B",40,many,40,1,two,2,&listed); assert(has(out,"],\"more\":true}\n"));
+    n=fmtCluster(out,sizeof out,"1A2B",3,nodes,2,400,co,1); assert(n && !has(out,"more"));
+    puts("cluster_tree ok");
 }
 
 static void overflow_returns_zero(){
@@ -256,6 +294,7 @@ static void overflow_returns_zero(){
     memset(out,'x',cap); assert(z(fmtChans(out,cap,ch,1)));
     memset(out,'x',cap); assert(z(fmtChansRefused(out,cap)));
     memset(out,'x',cap); assert(z(fmtCluster(out,cap,"1A2B",1,&nd,1,0)));
+    { CoordInfo c; snprintf(c.id,5,"9F00"); memset(out,'x',cap); assert(z(fmtCluster(out,cap,"1A2B",1,&nd,1,0,&c,1))); }
     memset(out,'x',cap); assert(z(fmtClusterEvent(out,cap,"node_join","A000")));
     memset(out,'x',cap); assert(z(fmtLoraAbsent(out,cap)));
     memset(out,'x',cap); assert(z(fmtUnsupported(out,cap,"ota")));
@@ -464,6 +503,7 @@ int main(){
     json_escapes_hostile_names();
     enc_vocabulary();
     cluster_list_truncates_but_counts_all();
+    cluster_tree();
     overflow_returns_zero();
     non_finite_numbers();
     parse_each_command();

@@ -30,7 +30,8 @@ constexpr const char* EVT="53494749-4c53-454e-5345-000000000002";
 // The hub's own fix. Degrees x 1e7 so formatting needs no floating point for the position.
 struct Pos { bool valid=false; int32_t lat7=0, lon7=0; float alt=0; uint8_t fix=0; uint8_t sats=0; float speed=0; };
 struct BleSight { uint8_t mac[6]{}; char name[32]{}; int8_t rssi=0; bool randomAddr=false; uint32_t at=0; };
-struct NodeInfo { char id[5]{}; uint32_t rx=0; uint32_t ageS=0; };
+struct NodeInfo { char id[5]{}; uint32_t rx=0; uint32_t ageS=0; char via[5]{}; };   // via: its coordinator's id, "" = direct
+struct CoordInfo { char id[5]{}; uint32_t nodes=0; uint32_t rx=0; uint32_t ageS=0; };  // a live coordinator
 struct Info {
     const char* board; char id[5]; const char* fw; bool gps; bool pairOpen;
     uint8_t band;                 // 0 2g4, 1 5g, 2 dual
@@ -209,26 +210,73 @@ inline size_t fmtChansRefused(char* out,size_t cap){
     return l.end();
 }
 
-// A core's status with its node list. `nodes` is always the true total; list entries are added only
-// while the line stays within the cap (and under MAX_LINE), so a big fleet is counted but not all listed.
-inline size_t fmtCluster(char* out,size_t cap,const char* selfId,unsigned nodesTotal,const NodeInfo* list,int n,uint32_t rx){
-    detail::Line l(out,cap);
-    l.put("%s{\"t\":\"cluster\",\"id\":",PREFIX); l.str(selfId,4);
-    l.put(",\"role\":\"core\",\"linked\":true,\"nodes\":%u,\"home\":0,\"rx\":%u,\"tx\":0,\"drop\":0,\"list\":[",
-          nodesTotal,unsigned(rx));
-    constexpr size_t TAIL=3;   // "]}\n"
-    for(int i=0;l.ok&&list&&i<n;++i){
-        char e[64]; char q[16];
+namespace detail {
+// Node entries for a "list" array, while each still leaves room for the line's end and a "more" marker.
+// Returns how many went in.
+constexpr char MORE[]=",\"more\":true";
+inline int nodeEntries(Line& l,const NodeInfo* list,int n){
+    constexpr size_t TAIL=3+sizeof MORE-1;   // "]" + MORE + "}\n"
+    int i=0;
+    for(;l.ok&&list&&i<n;++i){
+        char e[96]; char q[16]; char v[32]="";
         if(!jsonQuote(q,sizeof q,list[i].id,sizeof list[i].id))break;
-        const int k=snprintf(e,sizeof e,"%s{\"id\":%s,\"rx\":%u,\"age\":%u}",i?",":"",q,unsigned(list[i].rx),unsigned(list[i].ageS));
+        if(list[i].via[0]){
+            char vq[16];
+            if(!jsonQuote(vq,sizeof vq,list[i].via,sizeof list[i].via))break;
+            snprintf(v,sizeof v,",\"via\":%s",vq);
+        }
+        const int k=snprintf(e,sizeof e,"%s{\"id\":%s,\"rx\":%u,\"age\":%u%s}",i?",":"",q,unsigned(list[i].rx),unsigned(list[i].ageS),v);
         if(k<0||size_t(k)>=sizeof e||!l.room(size_t(k)+TAIL))break;
         l.put("%s",e);
     }
-    l.put("]");
-    return l.end();
+    return i;
+}
+} // namespace detail
+
+// A core's status with its coordinators and node list. `nodes` is always the true total. Coordinators go first
+// (at most a few, so they always fit); node entries are added only while the line stays within the cap (and under
+// MAX_LINE), so a big fleet is counted but not all listed. A node behind a coordinator carries "via". With no
+// coordinators there is no "coords" key: the line is the one older Rune already reads.
+inline size_t fmtCluster(char* out,size_t cap,const char* selfId,unsigned nodesTotal,const NodeInfo* list,int n,uint32_t rx,
+                         const CoordInfo* coords=nullptr,int nc=0,int* listed=nullptr){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"cluster\",\"id\":",PREFIX); l.str(selfId,4);
+    l.put(",\"role\":\"core\",\"linked\":true,\"nodes\":%u,\"home\":0,\"rx\":%u,\"tx\":0,\"drop\":0,",
+          nodesTotal,unsigned(rx));
+    constexpr size_t TAIL=3;   // "]}\n"
+    if(coords&&nc>0){
+        l.put("\"coords\":[");
+        for(int i=0;l.ok&&i<nc;++i){
+            char e[96]; char q[16];
+            if(!jsonQuote(q,sizeof q,coords[i].id,sizeof coords[i].id))break;
+            const int k=snprintf(e,sizeof e,"%s{\"id\":%s,\"nodes\":%u,\"rx\":%u,\"age\":%u}",i?",":"",q,
+                                 unsigned(coords[i].nodes),unsigned(coords[i].rx),unsigned(coords[i].ageS));
+            if(k<0||size_t(k)>=sizeof e||!l.room(size_t(k)+2+TAIL+9))break;   // "]," + ,"list":[ + tail
+            l.put("%s",e);
+        }
+        l.put("],");
+    }
+    l.put("\"list\":[");
+    const int k=detail::nodeEntries(l,list,n);
+    l.put("]%s",k<n?detail::MORE:"");   // more lines follow: Rune keeps its list until the last one
+    const size_t len=l.end();
+    if(listed)*listed=len?k:0;
+    return len;
 }
 
-// node_join / node_lost: Rune asks for the list again on either.
+// The nodes a cluster line had no room for: {"t":"cluster","ev":"more","list":[...]}, as many as fit (listed).
+// Rune adds these to the list from the reply; an older Rune ignores an ev it does not know.
+inline size_t fmtClusterMore(char* out,size_t cap,const NodeInfo* list,int n,int* listed=nullptr){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"cluster\",\"ev\":\"more\",\"list\":[",PREFIX);
+    const int k=detail::nodeEntries(l,list,n);
+    l.put("]%s",k<n?detail::MORE:"");   // more lines follow: Rune keeps its list until the last one
+    const size_t len=l.end();
+    if(listed)*listed=len?k:0;
+    return len;
+}
+
+// node_join / node_lost, and coord_join / coord_lost for coordinators: Rune asks for the list again on any.
 inline size_t fmtClusterEvent(char* out,size_t cap,const char* ev,const char* nodeId){
     detail::Line l(out,cap);
     l.put("%s{\"t\":\"cluster\",\"ev\":",PREFIX); l.str(ev,16);
