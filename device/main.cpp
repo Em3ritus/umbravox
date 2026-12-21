@@ -705,7 +705,7 @@ void tick(uint32_t now) {
     int nGone = 0;
     portENTER_CRITICAL(&mux);
     for (int i = 0; i < nCoord_; i++) {
-        if (coords_[i].live && (now - coords_[i].lastMs) > COORD_TIMEOUT_MS) {
+        if (coords_[i].live && int32_t(now - coords_[i].lastMs) > int32_t(COORD_TIMEOUT_MS)) {
             if (nGone < 2) goneId[nGone++] = coords_[i].clusterId;
             // Free the dead coordinator's pins and shift the survivors' down
             // with the array, so each survivor keeps its real node count and a
