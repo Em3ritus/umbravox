@@ -18,6 +18,9 @@ constexpr int RUNES = 12;
 // The rings turn (and a rune catches fire) in steps, the flames in finer ones: a frame between two steps repaints only the
 // pointer, the letters that changed and the flames, not the whole seal. On the handheld a full frame is about 90 ms.
 constexpr int FLAME_MS = 66, RING_MS = 2 * FLAME_MS;
+// On a big rect even that keeps the panel busy (a step is about 115 ms), so its ring is a dial: one rune's place round as the
+// pointer lands on each letter, still in between. The runes catch on the same click.
+constexpr int CLICK = 1024 / 24;
 
 uint16_t mx(uint16_t a, uint16_t b, int n, int d) { return ui::Canvas::mix(a, b, std::max(0, std::min(n, d)), d); }
 int ease(int t) { t = std::max(0, std::min(1000, t)); return t < 500 ? 2 * t * t / 1000 : 1000 - 2 * (1000 - t) * (1000 - t) / 1000; }
@@ -191,6 +194,10 @@ template <class F> void eachChar(const Geom& g, const Spell& sp, const AlertScen
         f(ch, x, t - (letter(ch) ? said : said + 1) * sp.per + sp.per * 4 / 10); x += charAdv(ch, sc);
     }
 }
+// Whether the rings turn between two ages (once the seal has opened).
+bool turns(const Geom& g, const Spell& sp, int was, int age) {
+    return g.big ? spelled(sp, was - SPELL_AT) != spelled(sp, age - SPELL_AT) : age / RING_MS != was / RING_MS;
+}
 constexpr int COOL_MS = 500;   // a letter just said cools to white
 
 }  // namespace
@@ -209,10 +216,10 @@ int regions(const uieng::Rect& area, const AlertScene& a, uieng::Rect* out, int 
 int moved(const uieng::Rect& area, const AlertScene& a, int was, uieng::Rect* out, int cap) {
     const int age = a.age;
     if (cap < MAX_REGIONS || was > age) { out[0] = area; return 1; }
-    const bool flames = age / FLAME_MS != was / FLAME_MS, step = age / RING_MS != was / RING_MS;
+    const bool flames = age / FLAME_MS != was / FLAME_MS;
     if (was >= settledAt(a)) return flames ? regions(area, a, out, cap) : 0;
     const Spell sp = spell(a); const Geom g = geom(area, age); Card c = counts(g, a); Boxes b;
-    const bool opening = was < OPEN_AT + 750;   // the seal grows and takes its colour, the star opens, the letters come up
+    const bool step = turns(g, sp, was, age), opening = was < OPEN_AT + 750;   // the seal grows and takes its colour, the star opens, the letters come up
     if (opening || step) {   // the whole seal, and the flames that stand out of it
         const v2theme::Rect16 q = square(g), q0 = square(geom(area, was));
         b.add(S_FLAMES, {q.x, q.y, q.w, q.h}); b.add(S_FLAMES, {q0.x, q0.y, q0.w, q0.h}); addFlames(b, g, c, true);
@@ -244,8 +251,9 @@ void draw(S& s, const uieng::Rect& area, const AlertScene& a, uint16_t edge) {
     }
 
     // The seal. Its rings turn, and come to rest with the last candle: from then on only the flames move.
-    const int at = age / RING_MS * RING_MS, slow = std::max(0, std::min(at - sp.done, END_MS)), turn = (std::min(at, sp.done) + slow - slow * slow / (2 * END_MS)) / 5;
-    const int tl = at - SPELL_AT, lit = tl < 0 ? 0 : !sp.n ? c.flames : std::min(c.flames, c.flames * (tl + sp.per / 2) / (sp.n * sp.per));
+    const int at = age / RING_MS * RING_MS, slow = std::max(0, std::min(at - sp.done, END_MS)), said = spelled(sp, t);
+    const int turn = g.big ? std::min(at, SPELL_AT) / 5 + said * CLICK : (std::min(at, sp.done) + slow - slow * slow / (2 * END_MS)) / 5;
+    const int tl = at - SPELL_AT, lit = tl < 0 ? 0 : !sp.n ? c.flames : g.big ? c.flames * said / sp.n : std::min(c.flames, c.flames * (tl + sp.per / 2) / (sp.n * sp.per));
     const int fa = age / FLAME_MS * FLAME_MS;
     S in = s;   // the seal draws through the strip, cut to the rect (its own square can be no smaller than the ring's)
     {
@@ -274,7 +282,7 @@ void draw(S& s, const uieng::Rect& area, const AlertScene& a, uint16_t edge) {
 
     // The ring of letters: the ones already spelled keep a glow.
     const int lsc = std::max(1, (g.big ? 24 : 12) / lineH(1));
-    const int got = spelled(sp, t);
+    const int got = said;
     if (open >= 900 && fade < 1000) for (int q = 0; q < 26; q++) {
         int x, y; polarPt(g.cx, g.cy, g.lr, q * 1024 / 26, x, y);
         if (y + lineH(lsc) < s.y0 || y - lineH(lsc) >= s.y0 + s.h) continue;

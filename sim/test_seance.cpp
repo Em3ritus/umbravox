@@ -87,6 +87,21 @@ static void movedRegionsCover() {
         if (r.w == W) expect(mean < 65 && small + stepped >= spellN, at + ": while it spells, a frame without a step of the rings is under 30% of the screen (" + std::to_string(small) + " small, " + std::to_string(stepped) + " with a step, " + std::to_string(spellN) + " frames, " + std::to_string(mean) + "% on average)");
     }
 }
+// Full screen, the ring is a dial: it clicks round once as the pointer lands on each letter, and holds still in between and after.
+static void ringClicks() {
+    for (const char* nm : {"DRONE", "FOLLOW", "GLASSES"}) {
+        int clicks = 0, turned = 0; const AlertScene z = alert(2, 0, nm); uieng::Rect rg[v2seance::MAX_REGIONS];
+        for (int was = 1110; was < v2seance::settledAt(z); was += 10) {
+            const AlertScene a = alert(2, was + 10, nm); FontScope fs(&carved, FULL); const int n = v2seance::moved(FULL, a, was, rg, v2seance::MAX_REGIONS); bool all = false;
+            for (int i = 0; i < n; i++) all |= rg[i].w >= 290 && rg[i].h >= 290;
+            if (!all) continue;
+            clicks++; const Fb p = whole(FULL, alert(2, was, nm), &carved), q = whole(FULL, a, &carved); int diff = 0;
+            for (int i = 0; i < W * H; i++) diff += p[i] != q[i];
+            turned += diff > 1500;
+        }
+        expect(clicks == (int)strlen(nm) && turned == clicks, std::string(nm) + ": the full-screen ring clicks once a letter (" + std::to_string(clicks) + " clicks, " + std::to_string(turned) + " turn it)");
+    }
+}
 static void wordsInsideRing() {
     int bad = 0, gone = 0, cutMac = 0, overlap = 0; std::string first;
     for (const fontpack::Font* f : {(const fontpack::Font*)nullptr, (const fontpack::Font*)&carved}) for (const uieng::Rect& r : {HERO, FULL, MID, SMALL}) for (int lv = 0; lv < 3; lv++)
@@ -122,6 +137,6 @@ int main() {
     if (!fontpack::parse(carvedBytes.data(), carvedBytes.size(), carved, &why)) { printf("carved.fnt: %s\n", why); return 1; }
     pal::setTheme(pal::TH_GRIMOIRE);
     if (const char* raw = getenv("SEANCE_RAW")) { FILE* o = fopen(raw, "wb"); if (!o) return 1; for (int lv = 0; lv < 3; lv++) for (int age = 0; age < 6000; age += 60) { const Fb p = whole(lv == 2 ? FULL : HERO, alert(lv, age, lv == 2 ? "DRONE" : lv ? "TRACKER" : "ROGUE", lv == 2 ? "DRONE ID" : lv ? "AIRTAG" : "SAME NAME"), &carved, 0); fwrite(p.data(), 2, p.size(), o); } fclose(o); return 0; }
-    fillsItsRectOnly(); stripsEqualWhole(); settledRegionsCover(); movedRegionsCover(); wordsInsideRing(); pointerSpells(); levelIsCounted(); saysDroneId();
+    fillsItsRectOnly(); stripsEqualWhole(); settledRegionsCover(); movedRegionsCover(); ringClicks(); wordsInsideRing(); pointerSpells(); levelIsCounted(); saysDroneId();
     printf("%d checks, %d failed\n", checks, fails); return fails ? 1 : 0;
 }
