@@ -85,3 +85,17 @@ test('runes.fnt is 9 px with one distinct rune per letter A-Z', () => {
   assert.equal(shapes.size, 26);
   assert.ok(f.glyphs[0].adv > 0, 'space advances');
 });
+
+// Option B (owner, 2026-12-29): the bottom bar has a rune of its own per tab and plain words, the crown counts nodes.
+test('the bars: five different runes over readable words, the node count, and the channel bars inside their frame', () => {
+  const load = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/v2/examples/grimoire', f), 'utf8')).blocks;
+  const altar = load('sets/altar.json'), buttons = altar.filter((b) => b.type === 'button');
+  assert.deepEqual(buttons.map((b) => [b.label, b.font]), ['scan', 'codex', 'mesh', 'omens', 'menu'].map((l) => [l, 'carved.fnt']));
+  const marks = altar.filter((b) => b.type === 'text' && b.font === 'runes.fnt');
+  assert.equal(new Set(marks.map((b) => b.text)).size, 5);
+  marks.forEach((m, i) => assert.ok(m.rect[0] >= buttons[i].rect[0] && m.rect[0] + m.rect[2] <= buttons[i].rect[0] + buttons[i].rect[2]));
+  assert.ok(load('sets/crown.json').some((b) => b.source === 'mesh.nodes' && b.template === '{} NODES'));
+  const scan = load('screens/scan.json'), s = scan.find((b) => b.type === 'spectrum').rect;
+  const f = scan.find((b) => b.frame && b.rect[0] < s[0] && b.rect[1] < s[1] && b.rect[0] + b.rect[2] > s[0] + s[2] && b.rect[1] + b.rect[3] > s[1] + s[3]);
+  assert.ok(f, 'a frame block surrounds the spectrum');
+});
