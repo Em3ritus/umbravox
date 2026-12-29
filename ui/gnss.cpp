@@ -98,6 +98,18 @@ uint16_t toCenti(const char* s) {
     return (uint16_t)(v > 65535 ? 65535 : v);
 }
 
+// A signed decimal field in tenths, capped at +-100 km ("-12.6" -> -126, "" -> 0).
+int32_t toDeci(const char* s) {
+    const bool neg = *s == '-';
+    if (neg) s++;
+    int32_t v = 0;
+    for (; *s >= '0' && *s <= '9'; s++) if (v < 1000000) v = v * 10 + (*s - '0');
+    v *= 10;
+    if (*s == '.' && s[1] >= '0' && s[1] <= '9') v += s[1] - '0';
+    if (v > 1000000) v = 1000000;
+    return neg ? -v : v;
+}
+
 bool is3(const char* t, char a, char b, char c) { return t[0] == a && t[1] == b && t[2] == c; }
 
 int toInt(const char* s) {
@@ -203,6 +215,12 @@ bool sentence(const char* s, uint32_t nowMs) {
             char d[12], tf[16];
             field(s, 9, d, sizeof d);
             field(s, 1, tf, sizeof tf);
+            // Speed over ground (field 7, knots) counts only with a solution (field 2 'A'). 1 knot = 51.4444 cm/s.
+            char ok[4], kn[16];
+            field(s, 2, ok, sizeof ok);
+            field(s, 7, kn, sizeof kn);
+            const uint32_t cms = ok[0] == 'A' ? (uint32_t)((uint64_t)toCenti(kn) * 514444u / 1000000u) : 0;
+            cur.spdCms = (uint16_t)(toCenti(kn) == 65535 && ok[0] == 'A' ? 65535 : cms);
             int y, mo, dd;
             const int secs = hmsToSecs(tf);
             if (secs >= 0 && parseDate(d, y, mo, dd)) {
@@ -242,6 +260,8 @@ bool sentence(const char* s, uint32_t nowMs) {
     cur.used = sats;
     cur.lat7 = toDeg7(lat, ns[0]);
     cur.lon7 = toDeg7(lon, ew[0]);
+    field(s, 9, f, sizeof f);
+    cur.altDm = toDeci(f);
     cur.valid = true;
     cur.atMs  = nowMs;
     return true;
@@ -281,6 +301,8 @@ uint8_t inView() {
     for (int i = 0; i < nViews; i++) t += views[i].n;
     return (uint8_t)(t > 255 ? 255 : t);
 }
+
+bool heard(uint32_t nowMs) { return cnt.bytes && (nowMs - cnt.lastByteMs) < HEARD_MS; }
 
 bool fresh(uint32_t nowMs) {
     return cur.valid && (nowMs - cur.atMs) < FRESH_MS;

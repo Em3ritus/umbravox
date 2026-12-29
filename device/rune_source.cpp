@@ -60,13 +60,14 @@ struct Device final : runesession::Source {
     sigilwire::Pos fix() override {
         sigilwire::Pos p;
         const uint32_t now=millis();
+        p.fitted=ui::Gnss::heard(now); p.view=ui::Gnss::inView();
         if(!ui::Gnss::fresh(now))return p;
         const ui::Gnss::Fix& f=ui::Gnss::fix();
         p.valid=true; p.lat7=f.lat7; p.lon7=f.lon7; p.sats=f.used;
         // GSA mode when the receiver gave one (2 = 2D, 3 = 3D); a fresh GGA fix without GSA is at least 2D.
         const uint8_t mode=ui::Gnss::status().mode;
         p.fix=mode>=2?mode:2;
-        // Altitude and speed are not parsed (ui/gnss.h): left 0, as sigil-sense sends with no data.
+        p.alt=f.altDm/10.0f; p.speed=f.spdCms/100.0f;
         return p;
     }
     int nodes(sigilwire::NodeInfo* out,int max,int& filled) override {
@@ -153,7 +154,7 @@ struct Device final : runesession::Source {
         sigilwire::Info in{};
         in.board=BOARD; memcpy(in.id,id,sizeof in.id); in.fw=FW;
         const uint32_t now=millis();
-        in.gps=ui::Gnss::fresh(now);
+        in.gps=ui::Gnss::heard(now);              // a receiver, as Sigil means it; the fix has its own line
         in.pairOpen=enroll::active(now);
         in.band=2;                               // the session overrides it with the band Rune chose
 #if defined(UMBRAVOX_CORE)

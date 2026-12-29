@@ -28,7 +28,8 @@ constexpr const char* CMD="53494749-4c53-454e-5345-000000000001";
 constexpr const char* EVT="53494749-4c53-454e-5345-000000000002";
 
 // The hub's own fix. Degrees x 1e7 so formatting needs no floating point for the position.
-struct Pos { bool valid=false; int32_t lat7=0, lon7=0; float alt=0; uint8_t fix=0; uint8_t sats=0; float speed=0; };
+struct Pos { bool valid=false; int32_t lat7=0, lon7=0; float alt=0; uint8_t fix=0; uint8_t sats=0; float speed=0;
+             bool fitted=false; uint8_t view=0; };   // a receiver is talking, fix or not; satellites it sees
 struct BleSight { uint8_t mac[6]{}; char name[32]{}; int8_t rssi=0; bool randomAddr=false; uint32_t at=0; };
 struct NodeInfo { char id[5]{}; uint32_t rx=0; uint32_t ageS=0; char via[5]{}; };   // via: its coordinator's id, "" = direct
 struct CoordInfo { char id[5]{}; uint32_t nodes=0; uint32_t rx=0; uint32_t ageS=0; };  // a live coordinator
@@ -180,6 +181,14 @@ inline size_t fmtGps(char* out,size_t cap,const Pos& p){
     l.put("%s{\"t\":\"gps\",\"fix\":%u,\"sats\":%u,\"lat\":",PREFIX,unsigned(p.fix),unsigned(p.sats));
     l.deg(p.lat7); l.put(",\"lon\":"); l.deg(p.lon7);
     l.put(",\"alt\":%.1f,\"spd\":%.2f",detail::fin(p.alt),detail::fin(p.speed));
+    return l.end();
+}
+
+// How the receiver is doing (sigil_sense.c gps_emit_status): what Rune shows while there is no fix.
+inline size_t fmtGpsStat(char* out,size_t cap,const Pos& p){
+    detail::Line l(out,cap);
+    l.put("%s{\"t\":\"gpsstat\",\"ev\":\"status\",\"data\":%s,\"view\":%u,\"fix\":%s,\"src\":\"%s\"",PREFIX,
+          p.fitted?"true":"false",unsigned(p.view),p.valid?"true":"false",p.valid?"gps":"none");
     return l.end();
 }
 

@@ -144,6 +144,11 @@ static void gps_stat_drive_chans(){
     assert(!strcmp(out,"@SIGIL {\"t\":\"gps\",\"fix\":3,\"sats\":7,\"lat\":37.100000,\"lon\":-122.200000,\"alt\":12.2,\"spd\":1.50}\n")
         || !strcmp(out,"@SIGIL {\"t\":\"gps\",\"fix\":3,\"sats\":7,\"lat\":37.100000,\"lon\":-122.200000,\"alt\":12.3,\"spd\":1.50}\n"));
     n=fmtGps(out,sizeof out,Pos{}); assert(n && validLine(out,n) && has(out,"\"fix\":0,\"sats\":0,"));
+    // sigil_sense.c gps_emit_status; Rune reads data and view (boards/views.tsx gpsText).
+    Pos look; look.fitted=true; look.view=12;
+    n=fmtGpsStat(out,sizeof out,look); assert(n && validLine(out,n));
+    assert(!strcmp(out,"@SIGIL {\"t\":\"gpsstat\",\"ev\":\"status\",\"data\":true,\"view\":12,\"fix\":false,\"src\":\"none\"}\n"));
+    n=fmtGpsStat(out,sizeof out,Pos{}); assert(n && validLine(out,n) && has(out,"\"data\":false,\"view\":0,"));
     // sigil_proto.c:98-99 (sigil_fmt_stat); Rune reads wifi/ble/up/run, link.web.ts:356-359.
     n=fmtStat(out,sizeof out,120,34,3600,149,true); assert(n && validLine(out,n));
     assert(!strcmp(out,"@SIGIL {\"t\":\"stat\",\"wifi\":120,\"ble\":34,\"up\":3600,\"ch\":149,\"run\":true}\n"));

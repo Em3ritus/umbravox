@@ -572,6 +572,28 @@ int main() {
     Gnss::reset();
     eq("reset clears the q0 count", (long)Gnss::qualZero(), 0);
 
+    // Altitude (GGA field 9) and speed (RMC field 7, knots): what a Sigil board sends Rune with its position.
+    Gnss::reset();
+    Gnss::sentence("$GNGGA,123519.00,4807.0380,N,01131.0000,E,1,08,0.9,545.4,M,46.9,M,,*77", 1000);
+    eq("altitude, decimetres", Gnss::fix().altDm, 5454);
+    eq("no speed before an RMC", Gnss::fix().spdCms, 0);
+    Gnss::sentence("$GNRMC,123519.00,A,4807.0380,N,01131.0000,E,022.4,084.4,230326,,,A*45", 1000);
+    eq("22.4 knots is 11.52 m/s", Gnss::fix().spdCms, 1152);
+    Gnss::sentence("$GNGGA,123520.00,4807.0380,N,01131.0000,E,1,08,0.9,-12.6,M,46.9,M,,*65", 2000);
+    eq("below sea level", Gnss::fix().altDm, -126);
+    Gnss::sentence("$GNGGA,123521.00,4807.0380,N,01131.0000,E,1,08,0.9,,M,,M,,*47", 3000);
+    eq("no altitude given: 0, not the last one", Gnss::fix().altDm, 0);
+    Gnss::sentence("$GNRMC,123522.00,V,,,,,022.4,,230326,,,N*4A", 4000);
+    eq("RMC status V: no speed", Gnss::fix().spdCms, 0);
+    Gnss::sentence("$GNRMC,123523.00,A,4807.0380,N,01131.0000,E,99999999,084.4,230326,,,A*66", 5000);
+    eq("an impossible speed is capped", Gnss::fix().spdCms, 65535);
+    Gnss::reset();
+    eq("silent receiver: not heard", Gnss::heard(20000), 0);
+    Gnss::feed('$', 20000);
+    eq("a receiver that talks is heard, fix or not", Gnss::heard(20001), 1);
+    eq("10 s of silence: gone", Gnss::heard(30001), 0);
+    Gnss::reset();
+
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }
