@@ -8,6 +8,8 @@ constexpr uint16_t kWeightBg = 158;
 constexpr uint16_t kWeightFrame = 1437;   // per frame that composed anything: the fixed cost F (band frames); 0 when not measured
 constexpr uint32_t kWeightPass = 70;   // per compose call (one per strip or region the slice makes): meter units; 0 until fitted
 constexpr uint32_t kPass[B_TOUCHPAD + 1] = {0, 234, 173, 22, 190, 28, 132, 42, 112, 944, 63, 33, 322, 20745, 6, 9};   // per block per compose call that touches its box: meter units; 0 until fitted
-// GRIMOIRE seal block: meter units per 1000 block pixels, 2026-12-21, `sim/bench_v2_weights` (host ns per block pixel, text = 1000, a seal of side 208 in the built-in Scan radar's place):
-// five runs on a loaded host gave 2214, 931, 824, 1250, 1032; the median is kept. Not a board figure (the radar's host figures were 613..1329 against its board 1595): Task 12 refits it. No pass term yet (not fitted).
-constexpr uint16_t kWeightSeal = 1032;
+// GRIMOIRE seal block: meter units per 1000 block pixels, measured on the Waveshare (ws-c5-35-v2 at 6f45222), 2026-12-21,
+// tools/meterprobe_v2.py: a seal of side 192 at [144,57] on cal-empty's Scan (MESHDEMO 3: a live seal), full repaints (V2REDRAW),
+// 3 runs of 15 s: 696 frames, mean 14961 us, against cal-empty's 855 frames, mean 6515 us: 8445 us for 36864 seal pixels (runs
+// 985, 998, 1169; the RF around the board moves the seal's power, core and embers). Was 1032 (host bench). No pass term yet.
+constexpr uint16_t kWeightSeal = 1041;
