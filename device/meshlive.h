@@ -38,17 +38,33 @@ inline uint32_t ageMs(uint32_t nowMs, uint32_t lastMs) {
 struct CampHold {
     bool     held        = false;   // nodes were here, the hold is running
     uint32_t lastNodesMs = 0;       // last time any node was live
+    bool     idle        = false;   // a coordinator is live but carries no node: sweep, with listens
+    uint32_t idleAt      = 0;       // when that began
 };
 
-// Camp the report channel? Exactly the old rule (nodes in the table, a live
-// coordinator, or an open enrol window) plus the hold: CAMP_HOLD_MS after the
+// A coordinator with no nodes left (their power bank died, 2026-12-29) kept the
+// Core on channel 1 for hours, logging no Wi-Fi. Now the Core sweeps, but comes
+// back to listen: long enough for one 2.5 s batch, often enough that the 20 s
+// coordinator timeout never runs out. A batch that carries nodes, or a returning
+// node's Hello (one a second), is heard in a listen.
+constexpr uint32_t IDLE_LISTEN_MS  = 4000;
+constexpr uint32_t IDLE_SWEEP_MS   = 10000;
+
+// Camp the report channel? Yes with nodes in the table, a live coordinator that
+// carries nodes (`coordNodes`), or an open enrol window; a coordinator with none
+// gets the listens above. Plus the hold: CAMP_HOLD_MS after the
 // last node was seen. There is no hold at boot before any node, and a spent
 // hold is cleared so it cannot come back when millis() wraps.
-inline bool wantCamp(CampHold& h, int nodes, bool coordLive, bool enrolOpen,
-                     uint32_t nowMs) {
+inline bool wantCamp(CampHold& h, int nodes, bool coordLive, int coordNodes,
+                     bool enrolOpen, uint32_t nowMs) {
     if (nodes > 0) { h.held = true; h.lastNodesMs = nowMs; }
     if (h.held && nowMs - h.lastNodesMs >= CAMP_HOLD_MS) h.held = false;
-    return nodes > 0 || coordLive || enrolOpen || h.held;
+    const bool camp = nodes > 0 || (coordLive && coordNodes > 0) || enrolOpen || h.held;
+    const bool idle = coordLive && !camp;
+    if (idle && !h.idle) h.idleAt = nowMs;
+    h.idle = idle;
+    if (idle) return (nowMs - h.idleAt) % (IDLE_LISTEN_MS + IDLE_SWEEP_MS) < IDLE_LISTEN_MS;
+    return camp;
 }
 
 } // namespace meshlive

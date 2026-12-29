@@ -48,6 +48,7 @@ uint32_t dwellMs = 220;        // adjustable; see ATTUNE
 uint8_t  bandMode = 0;         // 0 both, 1 = 2.4 only, 2 = 5 only
 bool activeDiscovery=false;
 int      campIdx = -1;         // >=0: hold this channel index, do not hop
+int      resumeHop = -1;       // where the sweep was when a camp began; it carries on from there
 
 constexpr int N_CHAN = ui::CH24 + ui::CH5;
 // The dedup table lives in PSRAM, which is what makes this number a real
@@ -760,7 +761,18 @@ void tick(uint32_t nowMs) {
     // -- channel 1 carries real traffic, so the Core becomes its full-time
     // listener while also being where the nodes can reach it.
     if (campIdx >= 0) {
+        if (resumeHop < 0) resumeHop = hop;
         if (hop != campIdx) { hop = campIdx; park(hop); hopAt = nowMs; }
+        return;
+    }
+    // Camp over: carry on where the sweep left off. Short camps come every 14 s with an idle coordinator, and starting
+    // over from channel 1 each time would starve the last channels at a long dwell.
+    if (resumeHop >= 0) {
+        portENTER_CRITICAL(&mux);
+        loadCount[hop] = 0; loadCount[resumeHop] = 0;   // a camp's frames are not one dwell's
+        portEXIT_CRITICAL(&mux);
+        hop = resumeHop; resumeHop = -1;
+        park(hop); hopAt = nowMs;
         return;
     }
     if (nowMs - hopAt < dwellMs) return;

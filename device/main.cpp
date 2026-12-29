@@ -1528,6 +1528,7 @@ void loop() {
                         (unsigned long)loopGap, (unsigned)(ESP.getFreeHeap() >> 10));
     }
 
+    static bool coordIdle = false;   // a coordinator is live but carries no nodes (meshlive.h)
     // With nodes in the mesh the Core stops sweeping and holds the report
     // channel. Measured: a sweeping Core hears only 4% of what a node sends,
     // because it is on channel 1 for one dwell in twenty-one. Holding it
@@ -1546,7 +1547,19 @@ void loop() {
         // dwell in twenty-one, so dropping the camp is what stranded them.
         const int  nodesNow = meshcore::count();
         const bool coordNow = collector::active(), enrolNow = enroll::active(millis());
-        const bool want = meshlive::wantCamp(hold, nodesNow, coordNow, enrolNow, millis());
+        const bool want = meshlive::wantCamp(hold, nodesNow, coordNow, collector::carriedNodes(), enrolNow, millis());
+        // A coordinator with no nodes: sweep with short listens. Said once, not on every turn.
+        static bool wasIdle = false;
+        if (hold.idle != wasIdle) {
+            wasIdle = hold.idle;
+            if (hold.idle) {
+                Serial.println("mesh: coordinator has no nodes -- core sweeping, with short listens for it");
+                static elog::Gate idleGate;
+                if (idleGate.allow(millis(), 60000))
+                    elog::event(elog::INFO, "mesh", "coordinator has no nodes, core sweeping again");
+            }
+        }
+        coordIdle = hold.idle;
         // Camping only because of the hold-over: the one case whose end is
         // worth a diag line (an enrol window closing is not).
         static bool holdOnly = false;
@@ -1555,7 +1568,7 @@ void loop() {
         if (want != camped) {
             camped = want;
             cap::setCamp(want ? mesh::REPORT_CHAN : 0);
-            Serial.printf("mesh: %s\n", want
+            if (!hold.idle) Serial.printf("mesh: %s\n", want
                 ? (meshcore::count() > 0
                        ? "nodes present -- core holding the report channel"
                    : collector::active()
@@ -1620,7 +1633,7 @@ void loop() {
 #if defined(UMBRAVOX_V2)
     v2dev::fillMeshDemo(s);   // MESHDEMO n (bench only)
 #endif
-    s.coreCamping = cap::camping();
+    s.coreCamping = cap::camping() && !coordIdle;   // the short listens still read as sweeping
     s.coreChan    = s.chan;
     s.coreFrames  = cap::localFrames();
     s.meshHits    = cap::frames();
