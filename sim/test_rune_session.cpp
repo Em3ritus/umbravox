@@ -493,7 +493,20 @@ static void other_records(){
     assert(count(r,"\"t\":\"stat\"")==2 && count(r,"\"t\":\"gps\"")==2);
     src.pos.valid=false;
     pump(s,src,now+10000,16,put,&r);
-    assert(count(r,"\"t\":\"stat\"")==3 && count(r,"\"t\":\"gps\"")==2);
+    // The fix is gone: said once (sigil_sense.c gps_expire), or Rune would go on showing the last position.
+    assert(count(r,"\"t\":\"stat\"")==3 && count(r,"\"t\":\"gps\"")==3 && count(r,"\"t\":\"gps\",\"fix\":0")==1);
+    pump(s,src,now+15000,16,put,&r);
+    assert(count(r,"\"t\":\"gps\"")==3);
+    // Back again: sent at once, not up to 5 s later.
+    src.pos.valid=true; pump(s,src,now+15100,16,put,&r);
+    assert(count(r,"\"t\":\"gps\",\"fix\":3")==3);
+    // Asked while searching: how the receiver is doing, as a Sigil answers.
+    src.pos=Pos{}; src.pos.fitted=true; src.pos.view=9;
+    assert(command(s,src,"gps",now+15200,put,&r)); assert(has(r.lines.back(),"\"t\":\"gpsstat\"") && has(r.lines.back(),"\"view\":9"));
+    // A lost-fix line that did not fit is not forgotten.
+    { Rec q; Session z; FakeSource f; f.pos.valid=true; f.pos.fix=3; command(z,f,"stream off",now,put,&q); pump(z,f,now,16,put,&q);
+      f.pos.valid=false; q.lines.clear(); q.cap=0; pump(z,f,now+100,16,put,&q); q.cap=-1; pump(z,f,now+200,16,put,&q);
+      assert(count(q,"\"t\":\"gps\",\"fix\":0")==1); }
     assert(wellFormed(r));
 }
 

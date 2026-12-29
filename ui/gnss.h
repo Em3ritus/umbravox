@@ -15,6 +15,8 @@ struct Fix {
     int32_t  lon7  = 0;       // degrees x 10^7, east positive
     uint8_t  used  = 0;       // satellites in the solution
     uint32_t atMs  = 0;       // millis() the fix landed, for staleness
+    int32_t  altDm = 0;       // metres above sea level x 10 (0 when the GGA gave none)
+    uint16_t spdCms = 0;      // ground speed, cm/s, from the last RMC (0 when it had no solution)
 };
 
 // UTC seconds since the epoch, or 0 before the receiver has reported a date.
@@ -57,6 +59,10 @@ struct Status {
     uint16_t hdop100 = 0;   // last GGA HDOP x100 (99.99 = no solution; 0 = empty)
 };
 const Status& status();
+
+// A receiver is there and talking, fix or not: any byte in the last HEARD_MS.
+constexpr uint32_t HEARD_MS = 10000;
+bool heard(uint32_t nowMs);
 
 // Bring-up counters. `bytes` counts every byte fed, good or not, so "bytes
 // but nothing good" (a baud mismatch) is told apart from "no bytes" (wiring).

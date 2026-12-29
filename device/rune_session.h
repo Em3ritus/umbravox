@@ -52,7 +52,7 @@ constexpr int      MAX_CHANS=64;
 
 struct Session {
     bool active=false, stream=false, run=true; uint8_t band=2;
-    uint32_t apCur=0, apGen=0, bleCur=0, bleGen=0, statAt=0, gpsAt=0;
+    uint32_t apCur=0, apGen=0, bleCur=0, bleGen=0, statAt=0, gpsAt=0; bool hadFix=false;
     char known[MAX_KNOWN][5]{}; int nKnown=0;
     char knownC[MAX_COORDS][5]{}; int nKnownC=0;   // coordinators, for coord_join / coord_lost
     int clusterNext=-1;                     // the next node a "more" line lists after a cluster reply (-1: none)
@@ -168,7 +168,7 @@ inline bool command(Session& s,Source& src,const char* line,uint32_t now,Put put
     case STREAM_OFF: s.stream=false; return true;
     case INFO: { Info in=src.info(); in.band=s.band; n=fmtInfo(out,sizeof out,in); break; }
     case STAT: n=detail::stat(out,s,src,now); break;
-    case GPS: n=fmtGps(out,sizeof out,src.fix()); break;
+    case GPS: { const Pos p=src.fix(); n=p.valid?fmtGps(out,sizeof out,p):fmtGpsStat(out,sizeof out,p); break; }
     case CLUSTER: n=detail::cluster(out,s,src); break;
     case CLUSTER_ACCEPT: src.openEnroll(); n=detail::cluster(out,s,src); break;
     case SCAN: s.run=true; n=fmtDrive(out,sizeof out,true); break;
@@ -300,7 +300,12 @@ inline void pump(Session& s,Source& src,uint32_t now,unsigned budget,Put put,voi
         if(!send(detail::stat(out,s,src,now)))return;
     }
     const Pos fix=src.fix();
+    if(!fix.valid&&s.hadFix){                       // said once, or Rune would go on showing the last position
+        s.hadFix=false; s.gpsAt=now-GPS_MS;         // and the next fix goes out at once
+        if(!send(fmtGps(out,sizeof out,Pos{})))return;
+    }
     if(fix.valid&&detail::due(now,s.gpsAt,GPS_MS)){
+        s.hadFix=true;
         s.gpsAt=now;
         if(!send(fmtGps(out,sizeof out,fix)))return;
     }
