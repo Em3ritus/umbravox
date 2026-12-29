@@ -2,6 +2,7 @@
 #include "storage_paths.h"
 #include "csv.h"
 #include "sdlog.h"
+#include "savehold.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -88,6 +89,7 @@ void tick(const char* name,uint32_t now,uint32_t epoch,Source source){
  if(failed)return;
  if(!sweeping){if(int32_t(now-nextAt)<0)return;sweeping=true;cursor=0;}
  if(cursor>=clients::CAPACITY+evidence::PROBES){
+  if(savehold::held(now))return; // the sweep's rows wait in their batches
   for(auto& f:files)if(f.used){flush(f);return;}
   sweeping=false;nextAt=now+INTERVAL_MS;return;
  }

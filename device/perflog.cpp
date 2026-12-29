@@ -5,6 +5,7 @@
 #include "perflog.h"
 #include "elog.h"        // shouldRotate()
 #include "sdlog.h"
+#include "savehold.h"
 #include "capture.h"
 #include "blescan.h"
 #include "meshcore.h"
@@ -68,7 +69,9 @@ void loopStart(uint32_t now) {
 void frame(uint32_t drawMs, uint32_t blitMs) { acc.frame(drawMs, blitMs); }
 
 void tick(uint32_t now, const ui::State& s, bool dark) {
+    if (nrows >= BATCH && !savehold::held(now)) writeRows();      // a full batch a HIGH alert held back
     if (now - lastRow < INTERVAL_MS) return;
+    if (nrows >= BATCH) writeRows();                              // (a hold is shorter than an interval: never needs this)
     const uint32_t dt = lastRow ? now - lastRow : now;
     lastRow = now;
 
@@ -99,7 +102,7 @@ void tick(uint32_t now, const ui::State& s, bool dark) {
     acc.sd(sdlog::takeMaxStallMs());               // what the card cost this interval
     row(rows[nrows], sizeof rows[nrows], acc, sn, dt);
     acc.clear();
-    if (++nrows >= BATCH) writeRows();
+    if (++nrows >= BATCH && !savehold::held(now)) writeRows();
 }
 
 void flush() { writeRows(); }
