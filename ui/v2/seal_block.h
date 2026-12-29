@@ -36,9 +36,13 @@ struct Feed {
 void feed(Feed& f, seal::State& st, const scanr::ScanScene& sc, uint32_t nowMs);
 
 // Draws the seal in the largest centred square of r (side clamped to MIN_SIDE..MAX_SIDE), only rows of s inside r.
-void draw(scanr::S& s, const v2theme::Rect16& r, const seal::State& st, const Inks& k);
+// hollow: without the heptagram and everything inside it (the alert covers them, v2seance), only the ground's glow.
+void draw(scanr::S& s, const v2theme::Rect16& r, const seal::State& st, const Inks& k, bool hollow = false);
 
 // Sigil k's centre and outline radius in r (the tests read the sigils' ink here).
 void sigilAt(const v2theme::Rect16& r, int k, int& x, int& y, int& rs);
+// All 12 at once (one geometry).
+struct Sigils { int x[cview::MAX_NODES], y[cview::MAX_NODES], rs; };
+Sigils sigils(const v2theme::Rect16& r);
 
 }  // namespace v2seal

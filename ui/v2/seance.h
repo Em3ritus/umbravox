@@ -10,7 +10,7 @@
 namespace v2seance {
 
 constexpr int MIN_SIDE = 160;    // the smallest rect side the ring and its words fit
-constexpr int MAX_REGIONS = 7;   // regions() never needs more
+constexpr int MAX_REGIONS = 11;  // regions() never needs more
 
 // One line of the settled card, as drawn: its text (cut to the ring with ".." when too long), place and scale.
 struct Line { char text[24]; int x, y, w, h, scale; };

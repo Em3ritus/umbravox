@@ -51,8 +51,13 @@ Line fitLine(const Card& c, const char* t, int dy, int px) {
     l.scale = sc; l.w = textW(l.text, sc); l.h = lineH(sc); l.x = c.cx - l.w / 2; l.y = c.cy + dy;
     return l;
 }
+Card counts(const Geom& g, const AlertScene& a) {   // the card without its lines (measuring them costs: only where they show)
+    Card c{}; const int lv = a.conf == ui::CONF_HIGH ? 2 : a.conf == ui::CONF_MED ? 1 : 0;
+    c.cx = g.cx; c.cy = g.cy; c.inner = g.inner; c.flames = 4 * (lv + 1); c.candles = lv + 1;
+    return c;
+}
 Card cardIn(const Geom& g, const AlertScene& a) {
-    Card c{}; const int lv = a.conf == ui::CONF_HIGH ? 2 : a.conf == ui::CONF_MED ? 1 : 0; c.cx = g.cx; c.cy = g.cy; c.inner = g.inner; c.flames = 4 * (lv + 1); c.candles = lv + 1;
+    Card c = counts(g, a);
     // Heights for a 64 px ring (the 188 px seal) or a big one, shrunk with a smaller ring.
     const int k = std::min(64, g.inner);
     int y = g.big ? -18 : -24 * k / 64;
@@ -64,13 +69,10 @@ Card cardIn(const Geom& g, const AlertScene& a) {
 
 // Rune k of n burning ones: spread evenly round the ring.
 int burning(int k, int n) { return k * RUNES / n; }
-void runeAt(const Geom& g, int k, int& x, int& y, int& rs) {
-    const v2theme::Rect16 q{(int16_t)(g.cx - g.side / 2), (int16_t)(g.cy - g.side / 2), (int16_t)g.side, (int16_t)g.side};
-    v2seal::sigilAt(q, k, x, y, rs);
-}
+v2theme::Rect16 square(const Geom& g) { return {(int16_t)(g.cx - g.side / 2), (int16_t)(g.cy - g.side / 2), (int16_t)g.side, (int16_t)g.side}; }
 
 // The Scan screen's seal, its inks going from the theme's to the alert's (heat 0..1000).
-void seal(S& s, const Geom& g, uint16_t edge, int heat, int lit, int turn) {
+void seal(S& s, const Geom& g, uint16_t edge, int heat, int lit, int turn, bool hollow) {
     ::seal::State st; st.started = true; st.liveN = RUNES; st.power = 255; st.activity = (uint8_t)(heat * 255 / 1000);
     for (int k = 0; k < RUNES; k++) st.present[k] = true;
     for (int k = 0; k < lit; k++) st.flare[k] = ::seal::FLARE_MAX;
@@ -78,12 +80,12 @@ void seal(S& s, const Geom& g, uint16_t edge, int heat, int lit, int turn) {
     v2seal::Inks k = v2seal::defaultInks(); k.ground = pal::VOID;
     k.bone = mx(k.bone, mx(edge, pal::BONE, 2, 10), heat, 1000); k.ember = mx(k.ember, mx(edge, pal::BRIGHT, 5, 10), heat, 1000);
     k.blood = mx(k.blood, edge, heat, 1000); k.ash = mx(k.ash, mx(pal::VOID, edge, 6, 10), heat, 1000); k.violet = mx(k.violet, mx(pal::VOID, edge, 6, 10), heat, 1000);
-    v2seal::draw(s, v2theme::Rect16{(int16_t)(g.cx - g.side / 2), (int16_t)(g.cy - g.side / 2), (int16_t)g.side, (int16_t)g.side}, st, k);
+    v2seal::draw(s, square(g), st, k, hollow);
 }
 
 // A flame, three tongues one in another, `h` high and up to `w` to each side of cx (its sway adds w / 3).
 void flame(Rc& r, int cx, int foot, int h, int w, int seed, int age, uint16_t edge) {
-    if (h < 2 || foot < r.s.y0 || foot - h - 2 >= r.s.y0 + r.s.h) return;
+    if (h < 2 || foot < r.s.y0 || foot - h - 2 >= r.s.y0 + r.s.h || cx + w + w / 3 + 1 < r.s.lo || cx - w - w / 3 - 1 >= r.s.hi) return;
     static const uint8_t P[16] = {5, 8, 10, 11, 12, 12, 11, 11, 10, 9, 7, 6, 5, 3, 2, 1};
     const uint16_t ink[3] = {mx(pal::VOID, edge, 8, 10), mx(edge, pal::LIVE_HI, 4, 10), mx(edge, pal::BRIGHT, 8, 10)};
     static const uint8_t tall[3] = {100, 70, 38}, wide[3] = {100, 66, 34};
@@ -102,6 +104,7 @@ uieng::Rect flameBox(int cx, int foot, int h, int w) { const int sx = w + w / 3 
 constexpr int CANDLE_FLAME = 11;
 int candleTop(int foot, int sc) { return foot - 19 * sc; }
 void candle(Rc& r, int cx, int foot, int sc, int since, int seed, int age, uint16_t edge) {
+    if (cx + 7 * sc < r.s.lo || cx - 7 * sc >= r.s.hi || foot < r.s.y0 || foot - 36 * sc >= r.s.y0 + r.s.h) return;
     const uint16_t wax = mx(pal::VOID, pal::BONE, 7, 10), shade = mx(pal::VOID, pal::BONE, 4, 10), dish = mx(pal::VOID, pal::SWEEP, 5, 10);
     const int x = cx - 3 * sc, top = candleTop(foot, sc) + 2 * sc;
     afill(r, x, top, 6 * sc, foot - 2 * sc - top, wax); afill(r, x + 4 * sc, top, 2 * sc, foot - 2 * sc - top, shade);
@@ -135,22 +138,19 @@ int letterAt(const AlertScene& a, int age) {
 int regions(const uieng::Rect& area, const AlertScene& a, uieng::Rect* out, int cap) {
     const Geom g = geom(area, 60000); const Card c = cardIn(g, a);
     if (cap < MAX_REGIONS) { out[0] = area; return 1; }
-    int n = 0; bool any[MAX_REGIONS] = {}; uieng::Rect box[MAX_REGIONS];
+    const v2seal::Sigils ring = v2seal::sigils(square(g)); int n = 0; bool any[MAX_REGIONS] = {}; uieng::Rect box[MAX_REGIONS];
     auto add = [&](int slot, const uieng::Rect& q) {
         if (!any[slot]) { any[slot] = true; box[slot] = q; return; }
         uieng::Rect& b = box[slot]; const int x1 = std::max(b.x + b.w, q.x + q.w), y1 = std::max(b.y + b.h, q.y + q.h);
         b.x = std::min(b.x, q.x); b.y = std::min(b.y, q.y); b.w = x1 - b.x; b.h = y1 - b.y;
     };
-    for (int k = 0; k < c.flames; k++) {   // the ring's flames, neighbours together: six boxes
-        const int q = burning(k, c.flames); int x, y, rs; runeAt(g, q, x, y, rs); add(q / 2, flameBox(x, y + rs / 2, flameH(g), flameW(g)));
+    static const uint8_t slot[RUNES] = {0, 1, 2, 2, 3, 4, 4, 5, 6, 6, 7, 0};   // the pairs side by side or one over the other share a box
+    for (int k = 0; k < c.flames; k++) {
+        const int q = burning(k, c.flames); add(slot[q], flameBox(ring.x[q], ring.y[q] + ring.rs / 2, flameH(g), flameW(g)));
     }
     auto wick = [&](const Stand& s) { return flameBox(s.x, candleTop(s.foot, s.sc) + s.sc, CANDLE_FLAME * s.sc, 3 * s.sc); };
-    for (int k = 0; k < c.candles; k++) add(6, wick(stand(g, c, k)));
-    if (corners(area, g, c)) for (int k = 0; k < 6; k++) {   // with the nearest flames' box
-        const Stand s = corner(area, g, k); int best = 0, far = 1 << 30;
-        for (int b = 0; b < 6; b++) if (any[b]) { const int dx = box[b].x + box[b].w / 2 - s.x, dy = box[b].y + box[b].h / 2 - s.foot; if (dx * dx + dy * dy < far) { far = dx * dx + dy * dy; best = b; } }
-        add(best, wick(s));
-    }
+    for (int k = 0; k < c.candles; k++) add(8, wick(stand(g, c, k)));
+    if (corners(area, g, c)) for (int k = 0; k < 6; k++) add(k < 3 ? 9 : 10, wick(corner(area, g, k)));
     for (int b = 0; b < MAX_REGIONS; b++) if (any[b]) {
         const uieng::Rect& q = box[b]; const int x0 = std::max(q.x, area.x), y0 = std::max(q.y, area.y), x1 = std::min(q.x + q.w, area.x + area.w), y1 = std::min(q.y + q.h, area.y + area.h);
         if (x1 > x0 && y1 > y0) out[n++] = {x0, y0, x1 - x0, y1 - y0};
@@ -161,9 +161,13 @@ int regions(const uieng::Rect& area, const AlertScene& a, uieng::Rect* out, int 
 void draw(S& s, const uieng::Rect& area, const AlertScene& a, uint16_t edge) {
     if (area.y >= s.y0 + s.h || area.y + area.h <= s.y0) return;
     Rc r{s, area.x, area.y, area.w, area.h};
-    const int age = a.age; const Geom g = geom(area, age); const Spell sp = spell(a); const Card c = cardIn(g, a);
+    const int age = a.age; const Geom g = geom(area, age); const Spell sp = spell(a); Card c = counts(g, a);
     const int t = age - SPELL_AT, after = age - sp.done, fade = ease(after * 1000 / FADE_MS);
-    afill(r, area.x, area.y, area.w, area.h, pal::VOID);
+    {   // the ground, but for the seal's own square (the seal paints that)
+        const v2theme::Rect16 q = square(g); const int top = std::max((int)q.y, area.y), bot = std::min(q.y + q.h, area.y + area.h), x1 = area.x + area.w, y1 = area.y + area.h;
+        afill(r, area.x, area.y, area.w, top - area.y, pal::VOID); afill(r, area.x, bot, area.w, y1 - bot, pal::VOID);
+        afill(r, area.x, top, q.x - area.x, bot - top, pal::VOID); afill(r, q.x + q.w, top, x1 - q.x - q.w, bot - top, pal::VOID);
+    }
 
     // The seal. Its rings turn, and come to rest with the last candle: from then on only the flames move.
     const int slow = std::max(0, std::min(after, END_MS)), turn = (std::min(age, sp.done) + slow - slow * slow / (2 * END_MS)) / 5;
@@ -174,13 +178,21 @@ void draw(S& s, const uieng::Rect& area, const AlertScene& a, uint16_t edge) {
         if (x1 <= x0 || y1 <= y0) return;
         in.px = s.px + (y0 - s.y0) * s.stride + (x0 - s.lo); in.y0 = y0; in.h = y1 - y0; in.lo = x0; in.hi = x1;
     }
-    seal(in, g, edge, ease(age * 1000 / 900), lit, turn);
+    const int open = ease((age - OPEN_AT) * 1000 / OPEN_MS), ir = g.inner * open / 1000;
+    seal(in, g, edge, ease(age * 1000 / 900), lit, turn, open >= 1000);
 
     // The star opens on a dark glass.
-    const int open = ease((age - OPEN_AT) * 1000 / OPEN_MS), ir = g.inner * open / 1000;
-    if (ir > 1) {
-        adisc(r, g.cx, g.cy, ir + (g.big ? 3 : 2), edge); adisc(r, g.cx, g.cy, ir, pal::VOID);
-        for (int k = 0; k < 3; k++) adisc(r, g.cx, g.cy, ir * (3 - k) / 3, mx(pal::VOID, edge, 1 + k, 34));
+    if (ir > 1) {   // a rim and three discs one in another, each row written once
+        const int rad[4] = {ir + (g.big ? 3 : 2), ir, ir * 2 / 3, ir / 3};
+        const uint16_t ink[4] = {edge, mx(pal::VOID, edge, 1, 34), mx(pal::VOID, edge, 2, 34), mx(pal::VOID, edge, 3, 34)};
+        for (int y = std::max(g.cy - rad[0], s.y0), w[4] = {-1, -1, -1, -1}; y <= g.cy + rad[0] && y < s.y0 + s.h; y++) {
+            for (int k = 0; k < 4; k++) w[k] = stepRoot(rad[k] * rad[k] - (y - g.cy) * (y - g.cy), w[k]);
+            for (int k = 0; k < 4 && w[k] >= 0; k++) {
+                const int in1 = k < 3 ? w[k + 1] : -1;
+                if (in1 < 0) { afill(r, g.cx - w[k], y, 2 * w[k] + 1, 1, ink[k]); break; }
+                afill(r, g.cx - w[k], y, w[k] - in1, 1, ink[k]); afill(r, g.cx + in1 + 1, y, w[k] - in1, 1, ink[k]);
+            }
+        }
     }
 
     // The ring of letters: the ones already spelled keep a glow.
@@ -205,7 +217,8 @@ void draw(S& s, const uieng::Rect& area, const AlertScene& a, uint16_t edge) {
         for (int z = 0; z <= 8; z++) aline(r, ax + (bx - ax) * z / 8, ay + (by - ay) * z / 8, tx, ty, body, 255, g.big ? 2 : 1);
     }
 
-    for (int k = 0; k < lit; k++) { int x, y, rs; runeAt(g, burning(k, c.flames), x, y, rs); flame(r, x, y + rs / 2, flameH(g) * (after >= 0 ? 100 : 65) / 100, flameW(g), k, age, edge); }
+    const v2seal::Sigils ring = lit ? v2seal::sigils(square(g)) : v2seal::Sigils{};
+    for (int k = 0; k < lit; k++) { const int q = burning(k, c.flames); flame(r, ring.x[q], ring.y[q] + ring.rs / 2, flameH(g) * (after >= 0 ? 100 : 65) / 100, flameW(g), k, age, edge); }
 
     if (after < CARD_MS) {   // the name so far, in the middle of the ring
         if (open < 1000) return;
@@ -220,10 +233,14 @@ void draw(S& s, const uieng::Rect& area, const AlertScene& a, uint16_t edge) {
         }
         return;
     }
-    const int f = after - CARD_MS; const uint16_t ink[3] = {pal::BRIGHT, mx(pal::VOID, edge, f, 300), mx(pal::VOID, pal::TEXT, f - 150, 300)};
+    const int f = after - CARD_MS;
+    if (corners(area, g, c)) for (int k = 0; k < 6; k++) { const Stand q = corner(area, g, k); candle(r, q.x, q.foot, q.sc, f - 200 - k * 100, 30 + k, age, edge); }
+    const bool aside = g.cx - ir >= in.hi || g.cx + ir < in.lo;   // the words and their candles live on the glass
+    if (aside || g.cy - ir >= in.y0 + in.h || g.cy + ir < in.y0) return;
+    c = cardIn(g, a);
+    const uint16_t ink[3] = {pal::BRIGHT, mx(pal::VOID, edge, f, 300), mx(pal::VOID, pal::TEXT, f - 150, 300)};
     for (int i = 0; i < 3; i++) if (c.line[i].text[0] && ink[i] != pal::VOID) txt(in, c.line[i].x, c.line[i].y, c.line[i].text, c.line[i].scale, ink[i]);
     for (int k = 0; k < c.candles; k++) { const Stand q = stand(g, c, k); candle(r, q.x, q.foot, q.sc, f - 100 - k * 220, 20 + k, age, edge); }
-    if (corners(area, g, c)) for (int k = 0; k < 6; k++) { const Stand q = corner(area, g, k); candle(r, q.x, q.foot, q.sc, f - 200 - k * 100, 30 + k, age, edge); }
 }
 
 }  // namespace v2seance

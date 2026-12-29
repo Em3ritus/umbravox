@@ -25,6 +25,13 @@ uint16_t lerp(uint16_t a, uint16_t b, int t) {
 }
 
 bool hits(const S& s, int ya, int yb) { return yb >= s.y0 && ya < s.y0 + s.h; }
+bool hitsX(const S& s, int xa, int xb) { return xb >= s.lo && xa < s.hi; }
+// Whether the window can hold a pixel of the circle r (1 px either way): not wholly inside it, nor wholly outside.
+bool meets(const S& s, int cx, int cy, int r) {
+    const int l = s.lo - cx, rt = s.hi - 1 - cx, t = s.y0 - cy, b = s.y0 + s.h - 1 - cy;
+    const int nx = l > 0 ? l : rt < 0 ? -rt : 0, ny = t > 0 ? t : b < 0 ? -b : 0, fx = -l > rt ? -l : rt, fy = -t > b ? -t : b;
+    return nx * nx + ny * ny <= (r + 1) * (r + 1) && (r < 2 || fx * fx + fy * fy >= (r - 1) * (r - 1));
+}
 
 // The seal's geometry in a rect: centre, radius, and the 12 sigil centres and their radius.
 struct Geo {
@@ -59,7 +66,7 @@ Geo geo(const Rect16& r) {
 // A one pixel ring of radius r: the pixels whose centre lies within half a pixel of the circle (4d^2 in [(2r-1)^2,
 // (2r+1)^2)). Each row's span comes from isqrt, so the cost is the ring's own pixels. dash: only every other 3 px.
 void ring(S& s, int cx, int cy, int r, uint16_t c, bool dash = false) {
-    if (r <= 0 || !hits(s, cy - r - 1, cy + r + 1)) return;
+    if (r <= 0 || !hits(s, cy - r - 1, cy + r + 1) || !meets(s, cx, cy, r)) return;
     const int lo = (2 * r - 1) * (2 * r - 1), hi = (2 * r + 1) * (2 * r + 1);
     const int ya = cy - r - 1 > s.y0 ? cy - r - 1 : s.y0, yb = cy + r + 1 < s.y0 + s.h - 1 ? cy + r + 1 : s.y0 + s.h - 1;
     for (int y = ya; y <= yb; y++) {
@@ -85,7 +92,7 @@ void ring(S& s, int cx, int cy, int r, uint16_t c, bool dash = false) {
 
 // A filled disc, row spans from isqrt (pixels with d^2 <= r^2, as scanr::disc).
 void fill(S& s, int cx, int cy, int r, uint16_t c) {
-    if (r < 0 || !hits(s, cy - r, cy + r)) return;
+    if (r < 0 || !hits(s, cy - r, cy + r) || !hitsX(s, cx - r, cx + r)) return;
     const int ya = cy - r > s.y0 ? cy - r : s.y0, yb = cy + r < s.y0 + s.h - 1 ? cy + r : s.y0 + s.h - 1;
     for (int y = ya; y <= yb; y++) {
         const int dy = y - cy, w = scanr::isqrt(r * r - dy * dy);
@@ -123,7 +130,7 @@ void glowRows(S& s, const Rect16& r, int cx, int cy, const int gr[3], const uint
 // A rune bitmap, scale k, centred on (cx,cy).
 void glyph(S& s, int idx, int cx, int cy, int k, uint16_t c) {
     const int half = 5 * k / 2;
-    if (!hits(s, cy - half, cy - half + 5 * k - 1)) return;
+    if (!hits(s, cy - half, cy - half + 5 * k - 1) || !hitsX(s, cx - half, cx - half + 5 * k - 1)) return;
     const uint8_t* b = ui::runeBits(idx);
     for (int ry = 0; ry < 5; ry++)
         for (int rx = 0; rx < 5; rx++)
@@ -132,7 +139,7 @@ void glyph(S& s, int idx, int cx, int cy, int k, uint16_t c) {
 
 // scanr::line's pixels, walked only as far as the strip: y moves one way, so the walk stops once it has left the strip's rows.
 void seg(S& s, int x0, int y0, int x1, int y1, uint16_t c) {
-    if (!hits(s, y0 < y1 ? y0 : y1, y0 < y1 ? y1 : y0)) return;
+    if (!hits(s, y0 < y1 ? y0 : y1, y0 < y1 ? y1 : y0) || !hitsX(s, x0 < x1 ? x0 : x1, x0 < x1 ? x1 : x0)) return;
     const int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = -(y1 > y0 ? y1 - y0 : y0 - y1), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
     const int top = s.y0, bot = s.y0 + s.h;
     int e = dx + dy;
@@ -276,7 +283,14 @@ void sigilAt(const Rect16& r, int k, int& x, int& y, int& rs) {
     x = g.sx[i]; y = g.sy[i]; rs = g.rs;
 }
 
-void draw(S& s0, const Rect16& r, const seal::State& st, const Inks& k) {
+Sigils sigils(const Rect16& r) {
+    const Geo g = geo(r);
+    Sigils q; q.rs = g.rs;
+    for (int k = 0; k < cview::MAX_NODES; ++k) { q.x[k] = g.sx[k]; q.y[k] = g.sy[k]; }
+    return q;
+}
+
+void draw(S& s0, const Rect16& r, const seal::State& st, const Inks& k, bool hollow) {
     S s = v2draw::clipTo(s0, r);
     if (s.h <= 0 || s.hi <= s.lo) return;
     const Geo g = geo(r);
@@ -307,10 +321,15 @@ void draw(S& s0, const Rect16& r, const seal::State& st, const Inks& k) {
     const uint16_t cRune = fin ? k.ember : cRune0;
     const int runeK = (g.R + 40) / 80 > 1 ? (g.R + 40) / 80 : 1;
 
+    // Does the window reach the inscription and the ticks (between 0.7R and the outer ring)? Wholly inside or outside them: no.
+    const int wx = (cx - s.lo > s.hi - 1 - cx ? cx - s.lo : s.hi - 1 - cx), wy = (cy - s.y0 > s.y0 + s.h - 1 - cy ? cy - s.y0 : s.y0 + s.h - 1 - cy);
+    const int near = g.at(56) - 2;
+    const bool inscribed = wx * wx + wy * wy >= near * near && hitsX(s, cx - g.R, cx + g.R);
+
     // Outer ring pair (bone over ash), and the inscription of 24 runes turned by rotOuter.
     ring(s, cx, cy, g.R, cOuter);
     ring(s, cx, cy, g.R - 2, k.ash);
-    if (hits(s, cy - g.at(71) - 6, cy + g.at(71) + 6))
+    if (hits(s, cy - g.at(71) - 6, cy + g.at(71) + 6) && inscribed)
         for (int i = 0; i < 24; i++) {
             int x, y;
             scanr::polarPt(cx, cy, g.at(71), ro + i * 1024 / 24, x, y);
@@ -319,17 +338,20 @@ void draw(S& s0, const Rect16& r, const seal::State& st, const Inks& k) {
     // Tick ring at 0.8R: 120 ticks, every 5th long, turned the other way; the ring at 0.7R.
     const int rt = g.at(64), tl = g.at(6), ts = g.at(3);
     ring(s, cx, cy, rt, k.ash);
-    if (hits(s, cy - rt, cy + rt))
+    if (hits(s, cy - rt, cy + rt) && inscribed)
         for (int i = 0; i < 120; i++) {
             const int a = ri + i * 1024 / 120, len = (i % 5 == 0) ? tl : ts;
             const int c = scanr::icos(a), ya = cy - rt * c / 1024, yb = cy - (rt - len) * c / 1024;
             if (!hits(s, ya < yb ? ya : yb, ya < yb ? yb : ya)) continue;
+            const int n = scanr::isin(a), xa = cx + rt * n / 1024, xb = cx + (rt - len) * n / 1024;
+            if (!hitsX(s, xa < xb ? xa : xb, xa < xb ? xb : xa)) continue;
             int x0, y0, x1, y1;
             scanr::polarPt(cx, cy, rt, a, x0, y0);
             scanr::polarPt(cx, cy, rt - len, a, x1, y1);
             seg(s, x0, y0, x1, y1, (i % 5 == 0) ? cDimBone : k.ash);
         }
     ring(s, cx, cy, g.at(56), k.ash);
+    if (!hollow) {
     // Heptagram: {7/2} bone, faint, under {7/3} blood.
     star(s, g, g.at(54), 2, ri / 4, cStar2D);
     star(s, g, g.at(54), 3, ri / 4, cStarD);
@@ -374,6 +396,8 @@ void draw(S& s0, const Rect16& r, const seal::State& st, const Inks& k) {
             scanr::txt(s, x, y, t, 1, k.ash);
         }
     }
+
+    }   // !hollow
 
     // Node sigils (last, over the rings and embers): a rune in a small circle on violet. Lit ember on a fresh report,
     // bone when live, ash and dashed when quiet (lost, absent, or seeking).
