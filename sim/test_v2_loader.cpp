@@ -1617,15 +1617,26 @@ static void alert_block_loads() {
                    rectIs(b.r, 96, 44, 288, 228),
                "alert_block_loads: type alert, rite vortex, no clip, when scan.alert, its rect");
     }
-    const char* const names[6] = {"supernova", "vortex", "comet", "lockon", "ward", "summon"};
-    const int want[6] = {scanr::RITE_SUPERNOVA, scanr::RITE_VORTEX, scanr::RITE_COMET, scanr::RITE_LOCKON, scanr::RITE_WARD, scanr::RITE_SUMMON};
-    for (int i = 0; i < 6; ++i)
+    const char* const names[7] = {"supernova", "vortex", "comet", "lockon", "ward", "summon", "seance"};
+    const int want[7] = {scanr::RITE_SUPERNOVA, scanr::RITE_VORTEX, scanr::RITE_COMET, scanr::RITE_LOCKON, scanr::RITE_WARD, scanr::RITE_SUMMON, scanr::RITE_SEANCE};
+    for (int i = 0; i < 7; ++i)
         if (loads(withAlert(alertBlk(std::string(",\"rite\":\"") + names[i] + "\",\"when\":\"scan.alert\"")), std::string("alert_block_loads: rite ") + names[i]))
             expect(scanAt(9).rite == want[i], std::string("alert_block_loads: rite ") + names[i] + " is scanr's value");
     refuses(withAlert(alertBlk(",\"rite\":\"nova\",\"when\":\"scan.alert\"")), "screen \"scan\": block 9: bad rite", "alert_block_loads: unknown rite");
     refuses(withAlert(alertBlk(",\"rite\":\"ward\",\"when\":\"scan.alert\",\"bg\":\"void\"")), "screens/scan.json: unknown key \"bg\"", "alert_block_loads: no colour keys");
     refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"on_tap\":\"menu\"")), "screens/scan.json: unknown key \"on_tap\"", "alert_block_loads: no on_tap (the firmware dismisses)");
     refuses(withAlert(blk("text", 0, 100, 100, 20, ",\"text\":\"A\",\"rite\":\"ward\"")), "screens/scan.json: unknown key \"rite\"", "alert_block_loads: rite on a text block");
+}
+
+// GRIMOIRE: the seance takes a theme font for its words; the other rites keep the firmware's.
+static void alert_seance_font() {
+    const std::string fonts = ",\"fonts\":[\"big.fnt\"]";
+    if (loads(withAlert(alertBlk(",\"rite\":\"seance\",\"font\":\"big.fnt\",\"when\":\"scan.alert\""), fonts), "alert_seance_font: loads"))
+        expect(scanAt(9).rite == scanr::RITE_SEANCE && scanAt(9).font == 0, "alert_seance_font: the rite and its font");
+    if (loads(withAlert(alertBlk(",\"rite\":\"seance\",\"when\":\"scan.alert\"")), "alert_seance_font: no font loads"))
+        expect(scanAt(9).font == 0xFF, "alert_seance_font: no font -> the 5x7");
+    refuses(withAlert(alertBlk(",\"rite\":\"summon\",\"font\":\"big.fnt\",\"when\":\"scan.alert\""), fonts), "screen \"scan\": block 9: alert: font needs the seance rite", "alert_seance_font: another rite");
+    refuses(withAlert(alertBlk(",\"font\":\"big.fnt\",\"when\":\"scan.alert\""), fonts), "screen \"scan\": block 9: alert: font needs the seance rite", "alert_seance_font: no rite");
 }
 
 static void alert_rite_default() {
@@ -2399,7 +2410,7 @@ int main() {
     draft_problem_cap(); draft_include_unknown_set(); draft_wrong_type_skipped();
     draft_engine_rule_drops(); draft_engine_rule_drops_group(); draft_taps_listed_not_dropped(); draft_all_missing_engines();
     draft_all_unreachable(); draft_engine_twice_listed();
-    alert_block_loads(); alert_rite_default(); alert_rite_and_clip_refused(); alert_clip(); alert_needs_alert_mode(); alert_too_small();
+    alert_block_loads(); alert_seance_font(); alert_rite_default(); alert_rite_and_clip_refused(); alert_clip(); alert_needs_alert_mode(); alert_too_small();
     alert_scan_only(); alert_coverage(); alert_covered(); scan_without_alert_loads(); draft_alert_coverage_listed();
     fx_names_roundtrip(); alert_video_loads(); alert_video_manifest(); alert_video_exclusive(); alert_fx_needs_video(); alert_fx_unknown();
     alert_fx_ms_range(); alert_video_unlisted(); alert_video_odd_rect(); alert_x_count();

@@ -91,7 +91,8 @@ const RAW = {
   seal: [...pick('when'), INKS('Colours (each optional): ground bone ember blood ash violet.', { ember: 'liveHi' })],
   // 2.0 alerts: the Scan alert takeover. No colour keys and no taps (the firmware dismisses). rite and clip are exclusive (the loader says so).
   alert: [e('when', 'text', 'The alert level this block shows at: scan.alert (any), scan.alert.low, .med or .high; every level needs one.', { sample: 'scan.alert.low' }),
-    e('rite', 'enum', 'The animation (default: the theme\'s own choice). Not with a clip.', { values: ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon'], sample: 'comet' }),
+    e('rite', 'enum', 'The animation (default: the theme\'s own choice). Not with a clip.', { values: ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon', 'seance'], sample: 'comet' }),
+    e('font', 'font', 'A font of the theme for the seance\'s words (default the built-in 5x7). Only with the seance rite.', { sample: 'a.fnt' }),
     e('clip', 'art', 'A picture of the theme played in place of a rite (it must fit inside the rect). Not with a rite.', { sample: 'a.art' }),
     // layer 2: a video (the rect halved, so the rect is even), its in and out transitions and the placed words; all need the video.
     e('video', 'video', 'A video of the theme played in place of a rite, 2x, looping (it is the rect halved). Not with a rite or a clip.', { sample: 'v.vid' }),

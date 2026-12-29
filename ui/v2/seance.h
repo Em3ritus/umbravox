@@ -10,6 +10,7 @@
 namespace v2seance {
 
 constexpr int MIN_SIDE = 160;    // the smallest rect side the ring and its words fit
+constexpr int MAX_FONT_H = 16;   // a taller theme font is refused (v2assets): three lines of it would leave the ring
 constexpr int MAX_REGIONS = 11;  // regions() never needs more
 
 // One line of the settled card, as drawn: its text (cut to the ring with ".." when too long), place and scale.

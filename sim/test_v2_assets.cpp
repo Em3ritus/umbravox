@@ -326,6 +326,19 @@ static void words_too_small_font() {
     refuses(wordsFontTheme(rc(40, 200, 400, nh), rc(40, 240, ww - 1, wh)), wantWhy.c_str(), "words_too_small_font: why 1 px narrow of grim.fnt");
 }
 
+// GRIMOIRE: the seance's words sit inside its ring: a font of 16 px loads, a taller one is refused.
+static void seance_font_height() {
+    auto with = [](int h) {
+        Fake k = theme("{\"type\":\"text\",\"rect\":[0,0,100,20],\"text\":\"A\"}", ",\"fonts\":[\"grim.fnt\"]");
+        k.f["screens/scan.json"] = v2min::engineFile("scan", v2min::scanGo() + ",{\"type\":\"alert\",\"rect\":[0,0,480,320],\"when\":\"scan.alert\",\"rite\":\"seance\",\"font\":\"grim.fnt\"}");
+        k.f["fonts/grim.fnt"] = bytes(fontfix::make(h));
+        return k; };
+    Fake k = with(16); char why[96] = ""; const bool ok = loadTheme(k) && loadAssets(k, why);
+    expect(ok, std::string("seance_font_height: 16 px loads (") + why + ")");
+    if (ok) v2assets::release(L, &countFree);
+    refuses(with(17), "screen \"scan\": block 9: alert: grim.fnt is too tall for the seance (max 16)", "seance_font_height: 17 px is refused");
+}
+
 static void builtin_has_no_assets() {
     Fake k = theme("{\"type\":\"text\",\"rect\":[0,0,100,20],\"text\":\"A\"}", "");
     loadTheme(k);
@@ -341,6 +354,7 @@ int main() {
     alloc_fails(); every_prefix_refused(); builtin_has_no_assets(); alert_clip();
     video_loads(); video_wrong_size(); video_missing(); video_over_total(); video_not_anim_capped(); video_every_prefix_refused();
     words_too_small_font();
+    seance_font_height();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

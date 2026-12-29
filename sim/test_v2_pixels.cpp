@@ -29,6 +29,7 @@
 #include "detail_fixture.h"
 #include "files_fixture.h"
 #include "../ui/v2/runner.h"
+#include "../ui/v2/seance.h"
 #include "v2_omens_files_fixture.h"
 #include "v2_mesh_domain_fixture.h"
 #include "v2_menu_detail_fixture.h"
@@ -1217,6 +1218,18 @@ static int diffIn(const Fb& a, const Fb& b, const uieng::Rect& r) {
 static uieng::Rect alertArea(uint8_t conf) { return conf == ui::CONF_HIGH ? uieng::Rect{0, 0, W, H} : scanr::alertCardRect(W, H, ui::CONF_LOW); }
 static const auto kScanCompose = [](scanr::S& s, int w, int h, const scanr::ScanScene& x) { scanr::composeStrip(s, w, h, x); };
 
+// GRIMOIRE: the seance block draws v2seance::draw in its rect, at every level.
+static void alert_block_seance() {
+    if (!loadAlertTheme(alertT, ",\"rite\":\"seance\"")) { expect(false, "alert_block_seance: theme loads"); return; }
+    pal::setTheme(pal::TH_GRIMOIRE); int n = 0, same = 0;
+    for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_MED, (uint8_t)ui::CONF_HIGH}) for (int age : {0, 700, 2000, 5000}) {
+        scanr::ScanScene sc = scanfix::demo(pal::TH_GRIMOIRE); sc.alert = alert(conf); sc.alert.age = (uint16_t)age;
+        const uieng::Rect area = alertArea(conf); Fb want((size_t)W * H, 0); scanr::S s(want.data(), W, 0, H);
+        { scanr::FontScope fs(nullptr, area); v2seance::draw(s, area, sc.alert, scanr::alertEdge(conf)); }
+        ++n; same += diffIn(frame(sc, kScanCompose, C_SCAN, &alertT, false), want, area) == 0;
+    }
+    expect(n == 12 && same == n, "alert_block_seance: " + std::to_string(same) + "/" + std::to_string(n) + " frames equal v2seance::draw");
+}
 static void alert_block_matches_takeover() {
     if (!loadAlertTheme(alertT, "")) { expect(false, "alert_block_matches_takeover: theme loads"); return; }
     int n = 0, same = 0;
@@ -1555,7 +1568,7 @@ int main() {
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
     builtin_no_classic_scan(); over_equals_compose(); builtin_matches_v14(); omens_matches_v1(); files_matches_v1(); mesh_matches_v1(); domain_matches_v1(); mode_flip_pixels(); menu_listed_difference(); menu_matches_v1(); menu_label_flip(); detail_matches_v1(); attune_matches_v1(); aspect_matches_v1(); aspect_alert_live_flip(); chrome_states_match_v1(); scan_live_matches_v1(); scan_hits_match_v1(); alert_frame_from_blocks(); alert_hits_match_v1(); v1_layout_falls_back();
     codex_live_matches_v1(); echoes_live_matches_v1(); codex_hits_match_v1();
-    alert_block_matches_takeover(); alert_block_rite_override(); alert_block_clip(); alert_block_level_flip();
+    alert_block_matches_takeover(); alert_block_seance(); alert_block_rite_override(); alert_block_clip(); alert_block_level_flip();
     video_block_in_hold();
     placed_words();
     alarm_under_words();

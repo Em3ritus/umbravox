@@ -8,6 +8,7 @@
 #include "../ui/v2/loop.h"
 #include "../ui/v2/builtin.h"
 #include "../ui/v2/seal_block.h"
+#include "../ui/v2/seance.h"
 #include "../ui/input_events.h"
 #include "../ui/scan_render.h"
 #include "../ui/menu_render.h"
@@ -2753,6 +2754,30 @@ static void alert_dirty_settled() {
         expect(h.r.pending() && eq, (std::string("alert_dirty_settled: settled -> dirty rects == alertRegions (") + (*rite ? rite : "theme rite") + ", " + std::to_string(n) + " vs " + std::to_string(nw) + ")").c_str());
     }
 }
+// GRIMOIRE: the seance settles in its own time, then repaints only its flames, once per seal tick.
+static void alert_seance_settled() {
+    if (!makeAlertTheme(",\"rite\":\"seance\"")) { expect(false, "alert_seance_settled: theme loads"); return; }
+    for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
+        Harness h; h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
+        v2esc::Detector esc;
+        const uieng::Rect c = conf == ui::CONF_HIGH ? uieng::Rect{0, 0, W, H} : scanr::alertCardRect(W, H, conf);
+        const int t0 = v2seance::settledAt(alertOf(conf, 0));
+        uieng::Rect rg[v2run::Runner::MAX_REGIONS], want[v2seance::MAX_REGIONS];
+        auto step = [&](int age) {
+            h.scan.alert = alertOf(conf, (uint16_t)age); h.r.present(h.c(), 5000 + age, false, -1, -1, false, esc);
+            const int n = h.r.pending() ? h.r.regions(rg, v2run::Runner::MAX_REGIONS) : 0, all = h.r.pending() && !n; h.drain(); return all ? -1 : n; };   // -1: every row
+        auto whole = [&](int n) { if (n < 0) return true; for (int i = 0; i < n; ++i) if (rg[i].w >= c.w && rg[i].h >= c.h) return true; return false; };
+        step(100);
+        expect(whole(step(t0 - 40)), "alert_seance_settled: still moving -> the whole block (the other rites' settling time does not count)");
+        expect(whole(step(t0 + 10)), "alert_seance_settled: the frame that settles it is whole");
+        const int tick = (t0 / 66 + 3) * 66; step(tick);
+        const int n = step(tick + 66), nw = v2seance::regions(c, h.scan.alert, want, v2seance::MAX_REGIONS);
+        bool eq = n == nw; for (int i = 0; eq && i < n; ++i) eq = rg[i].x == want[i].x && rg[i].y == want[i].y && rg[i].w == want[i].w && rg[i].h == want[i].h;
+        expect(eq, ("alert_seance_settled: settled -> its regions (" + std::to_string(n) + " vs " + std::to_string(nw) + ")").c_str());
+        expect(step(tick + 80) == 0, "alert_seance_settled: the same tick -> nothing to repaint");
+        expect(step(tick + 66 * 2) == nw, "alert_seance_settled: the next tick -> its regions again");
+    }
+}
 // Final review Important 1: the alert blocks own an alert only on the runner's own scan-engine screen. A plain block
 // screen left from Scan (go:themes) or a plain start screen keeps v1Screen() == Scan, but it cannot hold an alert block,
 // so the v1 takeover (the fallback, as on main) shows the alert there and the dismiss is v1's (the runner adds no hits).
@@ -3263,7 +3288,7 @@ int main() {
     pal::setTheme(pal::TH_UMBRAVOX);
     runner_tests(); escape_tests(); boot_choice_tests();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
-    alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full(); alert_clip_settled(); alert_plain_screen_falls_back();
+    alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_seance_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full(); alert_clip_settled(); alert_plain_screen_falls_back();
     linger_after_dismiss(); linger_from_in_progress(); linger_skip_tap(); linger_cut_by_new_alert(); linger_cut_by_level_flip();
     video_runs_past_age_cap(); linger_cleared_by_enter_begin_assets(); linger_skip_after_dismiss_in_in();
     present_marks_changed_rows(); invalidate_rows_composes_only_the_band(); invalidate_rect_composes_one_region(); invalidate_rect_parts_are_regions(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_fallback_untouched();

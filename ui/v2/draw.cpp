@@ -3,6 +3,7 @@
 #include "draw.h"
 #include "scan_blocks.h"
 #include "seal_block.h"
+#include "seance.h"
 #include "list_blocks.h"
 #include "picker.h"
 #include "context.h"
@@ -755,6 +756,11 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
         if (const AlertX* x = alertVideoX(t, b)) {   // layer 2: its video and transitions
             alertVideoBlock(s, d.sc.scan->alert, urect(b.r), *x, x->video < v2lim::MAX_VIDEO_FILES ? a.video[x->video] : nullptr, alertSeed(d.sc.scan->alert, bi),
                             st.videoClock ? st.videoMs : d.sc.scan->alert.age, a.font);
+            return;
+        }
+        if (b.rite == scanr::RITE_SEANCE) {   // GRIMOIRE: the seal answers, in the block's font
+            scanr::FontScope fs(b.font < t.nFonts ? a.font[b.font] : nullptr, urect(b.r));
+            v2seance::draw(s, urect(b.r), d.sc.scan->alert, scanr::alertEdge(d.sc.scan->alert.conf));
             return;
         }
         const artpack::Art* clip = b.art < v2lim::MAX_ART_FILES ? a.art[b.art] : nullptr;

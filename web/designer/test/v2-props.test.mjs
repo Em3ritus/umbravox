@@ -234,11 +234,11 @@ test('when suggestions come from the screen\'s modes (ctx.modes), each with its 
 // ---- alerts-v2, task 7: the alert block ----
 import { createEditor } from '../v2/js/editor.js';
 import { fieldsFor } from '../v2/js/panel.js';
-const RITES = ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon'];
+const RITES = ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon', 'seance'];
 const blankEd = () => createEditor(new Map(Object.entries(walk(path.join(ROOT, 'docs/v2/examples/blank'))).map(([p, d]) => [p, { bytes: new Uint8Array(d), size: d.length }])), v2);
 const scanJson = (ed) => JSON.parse(dec.decode(ed.files().get('screens/scan.json').bytes));
-test('alert: the table has when, rite (theme\'s choice + six), clip (a picture) and layer 2\'s video keys; no colour keys', () => {
-  assert.deepEqual(names(PROPS.alert), ['clip', 'in', 'in_ms', 'out', 'out_ms', 'rite', 'video', 'when', 'words']);
+test('alert: the table has when, rite (theme\'s choice + seven), the seance\'s font, clip (a picture) and layer 2\'s video keys; no colour keys', () => {
+  assert.deepEqual(names(PROPS.alert), ['clip', 'font', 'in', 'in_ms', 'out', 'out_ms', 'rite', 'video', 'when', 'words']);
   const fx = ['cut', 'bleed', 'runerain', 'hexdecode', 'cascade', 'sigil', 'tube', 'possession', 'burn', 'invocation', 'gibson'];
   for (const k of ['in', 'out']) { const p = PROPS.alert.find((x) => x.key === k); assert.equal(p.kind, 'enum'); assert.deepEqual(p.values.slice().sort(), fx.slice().sort(), k); }
   for (const k of ['in_ms', 'out_ms']) { const p = PROPS.alert.find((x) => x.key === k); assert.equal(p.min, 100); assert.equal(p.max, 3000); assert.equal(p.slider, true, k); }

@@ -65,7 +65,7 @@ middle, nine-slice), `on_tap`, `on_hold` (actions), `when` (a screen mode, see E
 | `button` | `label`, `icon`, `pressed`, `selected` + text keys | `on_tap` required |
 | `group` | `blocks` | children's rects are relative to the group and inside it; no group in a group |
 | `count` `badge` `channel` `radar` `spectrum` | see Scan blocks | the scan engine screen only |
-| `alert` | `rite`, `clip`, `when`; see The alert block | the scan engine screen only |
+| `alert` | `rite`, `font`, `clip`, `when`; see The alert block | the scan engine screen only |
 | `list` | `source`, `row_h`, `rows`, `empty_y`, `empty_y2`, `ink`, `ink2`, `scrollbar` | see Lists; an engine screen with a list source |
 | `para` | `source`, `line_h`, `lines`, `align`, `text_x`, `scale`, `fit`, `ink`, `font` | firmware multi-line text (see Para blocks); takes no tap or hold and no `valign`, `text_y` or `underline`; the omens, files or mesh engine screen |
 | `map` | `inks` | see The map block; the domain engine screen only |
@@ -131,12 +131,17 @@ on any other screen (`... needs the scan screen`).
 `{"type": "alert", "rect": [96, 44, 288, 228], "rite": "ward", "when": "scan.alert"}`: today's alert takeover (the
 fill, the rite, then the firmware's words: the eye rune, the threat name, the why, the device name, the confidence),
 drawn in its rect while its `when` is on. It is for the `scan` engine screen only (`alert needs the scan screen`).
-It takes `rite`, `clip`, `when`, `video`, `in`, `in_ms`, `out`, `out_ms` and `words` only. It takes no colour keys: the words
+It takes `rite`, `font`, `clip`, `when`, `video`, `in`, `in_ms`, `out`, `out_ms` and `words` only. It takes no colour keys: the words
 and their edge colour are the firmware's, so they stay readable. `when` is required and must be one of `scan.alert` (any level), `scan.alert.low`,
 `scan.alert.med` or `scan.alert.high`, with no `!` (`alert: when must be an alert mode`).
 
-- `rite` (optional): `supernova`, `vortex`, `comet`, `lockon`, `ward` or `summon`. Left out, the rite is today's choice
+- `rite` (optional): `supernova`, `vortex`, `comet`, `lockon`, `ward`, `summon` or `seance`. Left out, the rite is today's choice
   (by the Aspect theme and its alert style), so the ALERT setting keeps working.
+- `seance` is the `seal` block's alert: the seal takes the alert's colour and opens on a ring of letters, a pointer spells the
+  threat, then candles light over the threat, the why and the device. The level is counted: 4, 8 or 12 burning runes and one,
+  two or three candles. It places its own words (no eye rune, no confidence word).
+- `font` (optional, only with `seance`; `alert: font needs the seance rite`): a listed font for its words, at most 16 px high
+  (`alert: big.fnt is too tall for the seance (max 16)`). Left out, the 5x7.
 - `clip` (optional, not with `rite`; `alert: rite and clip are exclusive`): a picture listed in `art`, played in place of
   the rite under the words, never scaled, centred. It must fit inside the rect (`alert: clip does not fit the rect`). An
   animated clip counts against the screen's 25600 px of animation (see Pictures and fonts), so it cannot fill a block

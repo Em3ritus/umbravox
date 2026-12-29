@@ -35,6 +35,7 @@
 #include "escape.h"
 #include "scan_blocks.h"
 #include "seal_block.h"   // GRIMOIRE: the seal block's feed and state
+#include "seance.h"       // GRIMOIRE: the seal's alert
 #include "picker.h"
 #include "gesture.h"
 #include "context.h"
@@ -268,8 +269,15 @@ public:
                 const bool wasOn = st_[i].sig != 0;
                 n.sig = 1;
                 const artpack::Art* clip = b.art < v2lim::MAX_ART_FILES && assets_ ? assets_->art[b.art] : nullptr;   // as drawBlock's
-                if (al && wasOn && !presentPending_ && havePrevAlert_ && scanpres::sameAlert(prevAlert_, *al) &&
-                    scanr::alertSettled(prevAlert_) && scanr::alertSettled(*al)) {
+                const bool same = al && wasOn && !presentPending_ && havePrevAlert_ && scanpres::sameAlert(prevAlert_, *al);
+                if (b.rite == scanr::RITE_SEANCE) {   // GRIMOIRE: it settles in its own time, then only its flames move, at the seal's tick
+                    n.motion = al ? al->age / SEAL_TICK_MS : 0;
+                    if (same && prevAlert_.age >= v2seance::settledAt(prevAlert_) && al->age >= v2seance::settledAt(*al)) {
+                        uieng::Rect rg[v2seance::MAX_REGIONS];
+                        const int nr = n.motion != st_[i].motion ? v2seance::regions(toRect(b.r), *al, rg, v2seance::MAX_REGIONS) : 0;
+                        for (int k = 0; k < nr; ++k) markRect(rg[k]);
+                    } else mark(b.r);
+                } else if (same && scanr::alertSettled(prevAlert_) && scanr::alertSettled(*al)) {
                     uieng::Rect rg[8];
                     const int nr = scanr::alertRegions(toRect(b.r), *al, d.sc.scan->theme, rg, 8, v2lim::PANEL_W, b.rite == v2theme::kRiteTheme ? -1 : (int)b.rite, clip);
                     for (int k = 0; k < nr; ++k) markRect(rg[k]);

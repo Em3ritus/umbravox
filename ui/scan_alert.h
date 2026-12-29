@@ -10,7 +10,8 @@
 
 namespace scanr {
 
-enum Rite : uint8_t { RITE_SUPERNOVA = 0, RITE_VORTEX, RITE_COMET, RITE_LOCKON, RITE_WARD, RITE_SUMMON };
+enum Rite : uint8_t { RITE_SUPERNOVA = 0, RITE_VORTEX, RITE_COMET, RITE_LOCKON, RITE_WARD, RITE_SUMMON,
+                      RITE_SEANCE };   // seance: a 2.0 alert block's only (ui/v2/seance.h draws it, not drawAlertTakeover)
 inline Rite riteFor(uint8_t theme, uint8_t style) {
     if (theme == pal::TH_BAPH0MAU5) return RITE_SUMMON;
     if (theme == pal::TH_COSMICMUFFIN) return style == ui::AL_VORTEX ? RITE_VORTEX : style == ui::AL_COMET ? RITE_COMET : style == ui::AL_LOCKON ? RITE_LOCKON : RITE_SUPERNOVA;

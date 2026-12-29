@@ -149,15 +149,15 @@ const uint64_t kAllowed[] = {0, COMMON | TEXTF | K_TEXT | K_EDGE,   // B_NONE: n
                              K_TYPE | K_RECT | K_INKS,    // map (plan decision 9): its rect and its inks only
                              K_TYPE | K_RECT | K_WHEN | K_INKS,    // chart (stage 6a, plan decision 4): likewise, and a mode (Detail hides it on the clients page)
                              K_TYPE | K_RECT | K_WHEN | K_INKS,    // touchpad (stage 6b, plan Names): as the chart
-                             K_TYPE | K_RECT | K_WHEN | K_RITE | K_CLIP |   // alert (2.0 alerts): no colour keys, no taps (the firmware dismisses)
+                             K_TYPE | K_RECT | K_WHEN | K_RITE | K_CLIP | K_FONT |   // alert (2.0 alerts): no colour keys, no taps (the firmware dismisses); a font for the seance
                                  K_VIDEO | K_IN | K_OUT | K_IN_MS | K_OUT_MS | K_WORDS,   // ... layer 2: a video, its transitions, its words
                              K_TYPE | K_RECT | K_WHEN | K_INKS};   // seal (GRIMOIRE): as the chart; no colour keys but its inks, no taps
 static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_SEAL + 1, "one key set per block type");
 // An alert's "rite" names, in scanr::Rite order (the Block holds the value; theme.h does not include scan_alert.h, ruling R1).
-const char* const kRites[] = {"supernova", "vortex", "comet", "lockon", "ward", "summon"};
+const char* const kRites[] = {"supernova", "vortex", "comet", "lockon", "ward", "summon", "seance"};
 static_assert(scanr::RITE_SUPERNOVA == 0 && scanr::RITE_VORTEX == 1 && scanr::RITE_COMET == 2 && scanr::RITE_LOCKON == 3 &&
-              scanr::RITE_WARD == 4 && scanr::RITE_SUMMON == 5 && sizeof kRites / sizeof kRites[0] == 6, "kRites is scanr::Rite's order");
-static_assert(kRiteTheme > scanr::RITE_SUMMON, "kRiteTheme is no rite");
+              scanr::RITE_WARD == 4 && scanr::RITE_SUMMON == 5 && scanr::RITE_SEANCE == 6 && sizeof kRites / sizeof kRites[0] == 7, "kRites is scanr::Rite's order");
+static_assert(kRiteTheme > scanr::RITE_SEANCE, "kRiteTheme is no rite");
 static_assert(v2data::M_SCAN_ALERT_MED == v2data::M_SCAN_ALERT_LOW + 1 && v2data::M_SCAN_ALERT_HIGH == v2data::M_SCAN_ALERT_LOW + 2,
               "alert levels 0..2 are M_SCAN_ALERT_LOW + level");
 const char* const kAlertLevel[3] = {"LOW", "MED", "HIGH"};
@@ -695,7 +695,7 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
             return r.str(c.clipArt, sizeof c.clipArt) || jsonFail(c.why, c.whyCap, c.path, r);
         }
         return readSmall(c, r, bi, "clip", v2lim::MIN_CLIP, v2lim::MAX_CLIP, b.value.clip);
-    case K_RITE: return readChoice(c, r, bi, "rite", kRites, 6, b.rite);
+    case K_RITE: return readChoice(c, r, bi, "rite", kRites, 7, b.rite);
     case K_VIDEO: return r.str(c.video, sizeof c.video) || jsonFail(c.why, c.whyCap, c.path, r);   // parseBlock resolves it
     case K_IN: return readFx(c, r, bi, "in", c.fxIn);
     case K_OUT: return readFx(c, r, bi, "out", c.fxOut);
@@ -894,6 +894,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     if ((seen & K_CLIP) && c.clipPic != (b.type == B_ALERT)) return say(c.why, c.whyCap, "%s: block %d: bad clip", c.label, bi);
     if (b.type == B_ALERT) {   // 2.0 alerts (spec "The alert block"); its clip's size is checked against the art by v2assets
         if ((seen & K_RITE) && (seen & K_CLIP)) return say(c.why, c.whyCap, "%s: block %d: alert: rite and clip are exclusive", c.label, bi);
+        if ((seen & K_FONT) && b.rite != scanr::RITE_SEANCE) return say(c.why, c.whyCap, "%s: block %d: alert: font needs the seance rite", c.label, bi);
         // layer 2 (spec "The alert block's new keys"; plan decisions 1, 4): a video, not with rite or clip; transitions only
         // with a video; its frames are the rect halved, so the rect is even; at most MAX_ALERT_X such blocks in a theme.
         if ((seen & K_VIDEO) && (seen & K_RITE)) return say(c.why, c.whyCap, "%s: block %d: alert: video and rite are exclusive", c.label, bi);
