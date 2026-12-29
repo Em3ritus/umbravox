@@ -137,10 +137,32 @@ inline bool longProbe(const Hit& h) {
     return h.kind == INSERT && h.probes > PROBE_LIMIT;
 }
 
+// A name made only of '.' says nothing about which network it is: '.' is what
+// a byte that cannot be shown becomes, and a node relays a hidden network's
+// zero-filled SSID as one '.' per byte (node_main.cpp). Compared as a name,
+// every hidden network of the same length was the same "SSID", and each one
+// with other security was flagged as the other's evil twin (2026-12-21
+// handheld log: ~40% of the ROGUE flags).
+inline bool nameIsAllDots(const char* name) {
+    if (!name || !name[0]) return false;
+    for (const char* c = name; *c; c++) if (*c != '.') return false;
+    return true;
+}
+
 // The evil-twin pass compares a newly seen AP with every other one, so it runs
 // only for an AP that was really inserted, with a name and security to compare.
 inline bool runTwinPass(const Hit& h, const char* name, uint16_t auth) {
-    return h.kind == INSERT && name && name[0] && auth;
+    return h.kind == INSERT && name && name[0] && auth && !nameIsAllDots(name);
+}
+
+// A BSSID a sighting may be filed under: not all zero and not a group
+// (multicast/broadcast) address. A node relays addr3 as it came off the air,
+// unchecked, and a relayed 00:00:00:00:00:00 with a garbled security reading
+// became every same-named hotspot's evil twin. Locally administered addresses
+// are real (virtual BSSIDs) and are kept.
+inline bool bssidOk(const uint8_t* m) {
+    if (!m || (m[0] & 0x01)) return false;
+    return (m[0] | m[1] | m[2] | m[3] | m[4] | m[5]) != 0;
 }
 
 } // namespace dedup

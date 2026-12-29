@@ -971,6 +971,7 @@ void fillSights(ui::State& s, int offset, bool only5, bool locatedOnly) {
 // spectrum shows mesh-wide activity rather than only what this radio heard.
 void ingest(const uint8_t* bssid, int8_t rssi, uint8_t chan, uint8_t band,
             const char* ssid, uint32_t ageMs, uint8_t src, uint16_t auth) {
+    if (!dedup::bssidOk(bssid)) return;     // a relayed zero/group BSSID is no AP (dedup.h)
     int idx = -1;
     for (int i = 0; i < N_CHAN; i++) if (chanAt(i) == chan) { idx = i; break; }
     if (idx < 0) return;
