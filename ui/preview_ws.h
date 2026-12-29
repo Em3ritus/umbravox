@@ -69,7 +69,7 @@ inline void demo(int theme, int frame, int sweep, bool alertOn, int alertStyle, 
         s.alertActive = true;
         s.alertThreat = ui::TH_DRONE;
         s.alertConf = (uint8_t)alertConf;
-        std::snprintf(s.alertWhy, sizeof s.alertWhy, "%s", "DRONEID");
+        std::snprintf(s.alertWhy, sizeof s.alertWhy, "%s", "DRONE ID");
         std::snprintf(s.alertName, sizeof s.alertName, "%s", "60:60:1F:A2:4C:19");
         s.alertAge = (uint16_t)(f * (uint32_t)frameMs);
     }
