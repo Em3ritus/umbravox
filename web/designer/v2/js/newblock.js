@@ -10,6 +10,10 @@ export const NEW_BLOCK = {
   radar: { w: 100, h: 100 }, spectrum: { w: 100, h: 44 },
   list: { w: 300, h: 200, source: 'codex.filtered', row_h: 44 }, para: { w: 300, h: 100, source: 'omens.detail', line_h: 12, lines: 8 },
   map: { w: 224, h: 168 }, chart: { w: 300, h: 40 }, touchpad: { w: 304, h: 128 },
+  // GRIMOIRE: the seal, a square centred where the built-in radar sits (`at` is where it goes, not a free spot; the loader refuses a seal
+  // elsewhere). 188 rates GREEN on the speed meter (190 is the last that does) on the built-in scan screen with its radar taken out (a live seal
+  // repaints its whole square: 192 to 202 are AMBER, 204 and up RED); a seal on top of the radar is RED at any side.
+  seal: { w: 188, h: 188, at: [198, 66] },
   // 2.0 alerts: the hero card (where the built-in alert draws), shown at any alert level. `at` is where it goes (not a free spot).
   alert: { w: 340, h: 216, at: [124, 52], when: 'scan.alert' },
 };

@@ -1,0 +1,6 @@
+{"blocks": [
+  {"type": "picture", "rect": [0, 15, 240, 6], "art": "rule.art"},
+  {"type": "picture", "rect": [240, 15, 240, 6], "art": "rule.art"},
+  {"type": "value", "rect": [4, 4, 84, 28], "source": "mesh.nodes", "template": "{} NODES", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "font": "carved.fnt", "ink": "bone"},
+  {"type": "value", "rect": [396, 4, 80, 28], "source": "sd.state", "template": "SD {}", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "font": "carved.fnt", "ink": "bone", "tones": {"good": "bone", "warn": "amber", "off": "dim"}}
+]}

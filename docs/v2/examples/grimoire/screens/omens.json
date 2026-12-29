@@ -1,0 +1,17 @@
+{"engine": "omens", "bg": "void", "blocks": [
+  {"type": "group", "rect": [8, 40, 464, 228], "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}},
+  {"type": "picture", "rect": [16, 46, 16, 40], "art": "candle.art"},
+  {"type": "picture", "rect": [448, 46, 16, 40], "art": "candle.art"},
+  {"type": "value", "rect": [40, 46, 250, 24], "source": "omens.level", "font": "carved.fnt", "scale": 2, "ink": "bone", "align": "left", "tones": {"warn": "amber"}, "when": "!omens.detail"},
+  {"type": "text", "rect": [40, 74, 250, 9], "text": "MATCH / SOURCE / AGE", "ink": "dim", "align": "left", "text_y": 0, "when": "!omens.detail"},
+  {"type": "button", "rect": [300, 44, 140, 44], "label": "TEST OMEN", "on_tap": "alert.test", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "font": "carved.fnt", "when": "!omens.detail"},
+  {"type": "list", "rect": [14, 88, 452, 176], "source": "omens.rows", "row_h": 44, "bg": "#100808", "ink": "dim", "on_tap": "open", "empty_y": 70, "empty_y2": 84, "ink2": "edgeLit", "scrollbar": {"x": -4, "w": 2, "track": "edge", "thumb": "bone"}, "rows": [{"kind": "box", "rect": [6, 0, 436, 1], "ink": "edge", "skip_first": true}, {"kind": "text", "rect": [6, 8, 330, 7], "field": "omen", "ink": "conf"}, {"kind": "text", "rect": [6, 21, 330, 7], "field": "source", "ink": "bone"}, {"kind": "text", "rect": [6, 32, 100, 7], "field": "conf", "ink": "conf"}, {"kind": "text", "rect": [340, 8, 100, 7], "field": "ago", "ink": "dim", "align": "right"}], "when": "!omens.detail"},
+  {"type": "button", "rect": [36, 44, 44, 44], "label": "<", "on_tap": "page:prev", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "scale": 2, "when": "omens.detail"},
+  {"type": "button", "rect": [84, 44, 44, 44], "label": ">", "on_tap": "page:next", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "scale": 2, "when": "omens.detail"},
+  {"type": "value", "rect": [132, 46, 160, 24], "source": "omens.detail_page", "font": "carved.fnt", "scale": 2, "ink": "bone", "when": "omens.detail"},
+  {"type": "button", "rect": [300, 44, 140, 44], "label": "CLOSE", "on_tap": "alert.close", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "font": "carved.fnt", "scale": 2, "when": "omens.detail"},
+  {"type": "para", "rect": [14, 94, 452, 166], "source": "omens.detail", "text_x": 8, "line_h": 18, "lines": 9, "scale": 2, "fit": true, "ink": "bone", "bg": "#100808", "when": "omens.detail"},
+  {"include": "crown"},
+  {"type": "text", "rect": [183, 4, 114, 28], "text": "OMENS", "font": "carved.fnt", "scale": 2, "ink": "bone", "bg": "void"},
+  {"include": "altar"}
+]}

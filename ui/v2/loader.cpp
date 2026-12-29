@@ -138,7 +138,7 @@ static_assert(kNKeys <= 64, "one bit per key");
 constexpr uint64_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD | K_WHEN;
 constexpr uint64_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE | K_TEXT_Y | K_TEXT_X;
 const char* const kTypes[] = {nullptr, "text", "value", "picture", "button", "group",   // BlockType order (B_NONE: no name, never picked)
-                               "count", "badge", "channel", "radar", "spectrum", "list", "para", "map", "chart", "touchpad", "alert"};
+                               "count", "badge", "channel", "radar", "spectrum", "list", "para", "map", "chart", "touchpad", "alert", "seal"};
 constexpr int kNTypes = sizeof kTypes / sizeof kTypes[0];
 const uint64_t kAllowed[] = {0, COMMON | TEXTF | K_TEXT | K_EDGE,   // B_NONE: nothing
                              COMMON | TEXTF | K_SOURCE | K_TEMPLATE | K_TONES | K_SHOW | K_CLIP, COMMON | K_ART,
@@ -149,14 +149,15 @@ const uint64_t kAllowed[] = {0, COMMON | TEXTF | K_TEXT | K_EDGE,   // B_NONE: n
                              K_TYPE | K_RECT | K_INKS,    // map (plan decision 9): its rect and its inks only
                              K_TYPE | K_RECT | K_WHEN | K_INKS,    // chart (stage 6a, plan decision 4): likewise, and a mode (Detail hides it on the clients page)
                              K_TYPE | K_RECT | K_WHEN | K_INKS,    // touchpad (stage 6b, plan Names): as the chart
-                             K_TYPE | K_RECT | K_WHEN | K_RITE | K_CLIP |   // alert (2.0 alerts): no colour keys, no taps (the firmware dismisses)
-                                 K_VIDEO | K_IN | K_OUT | K_IN_MS | K_OUT_MS | K_WORDS};  // ... layer 2: a video, its transitions, its words
-static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_ALERT + 1, "one key set per block type");
+                             K_TYPE | K_RECT | K_WHEN | K_RITE | K_CLIP | K_FONT |   // alert (2.0 alerts): no colour keys, no taps (the firmware dismisses); a font for the seance
+                                 K_VIDEO | K_IN | K_OUT | K_IN_MS | K_OUT_MS | K_WORDS,   // ... layer 2: a video, its transitions, its words
+                             K_TYPE | K_RECT | K_WHEN | K_INKS};   // seal (GRIMOIRE): as the chart; no colour keys but its inks, no taps
+static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_SEAL + 1, "one key set per block type");
 // An alert's "rite" names, in scanr::Rite order (the Block holds the value; theme.h does not include scan_alert.h, ruling R1).
-const char* const kRites[] = {"supernova", "vortex", "comet", "lockon", "ward", "summon"};
+const char* const kRites[] = {"supernova", "vortex", "comet", "lockon", "ward", "summon", "seance"};
 static_assert(scanr::RITE_SUPERNOVA == 0 && scanr::RITE_VORTEX == 1 && scanr::RITE_COMET == 2 && scanr::RITE_LOCKON == 3 &&
-              scanr::RITE_WARD == 4 && scanr::RITE_SUMMON == 5 && sizeof kRites / sizeof kRites[0] == 6, "kRites is scanr::Rite's order");
-static_assert(kRiteTheme > scanr::RITE_SUMMON, "kRiteTheme is no rite");
+              scanr::RITE_WARD == 4 && scanr::RITE_SUMMON == 5 && scanr::RITE_SEANCE == 6 && sizeof kRites / sizeof kRites[0] == 7, "kRites is scanr::Rite's order");
+static_assert(kRiteTheme > scanr::RITE_SEANCE, "kRiteTheme is no rite");
 static_assert(v2data::M_SCAN_ALERT_MED == v2data::M_SCAN_ALERT_LOW + 1 && v2data::M_SCAN_ALERT_HIGH == v2data::M_SCAN_ALERT_LOW + 2,
               "alert levels 0..2 are M_SCAN_ALERT_LOW + level");
 const char* const kAlertLevel[3] = {"LOW", "MED", "HIGH"};
@@ -167,7 +168,8 @@ constexpr MinSize kScanMin[5] = {{48, 44}, {24, 24}, {100, 24}, {v2lim::MIN_RADA
 const char* const kRoles[20] = {"void", "panel", "grid", "edge", "edgeLit", "dim", "text", "bright",   // = themepack::ROLE_KEYS
                                 "witch", "witchHi", "bone", "sweep", "sweepHi", "live", "liveHi",       // (sim/test_v2_loader
                                 "magenta", "ice", "green", "amber", "red"};                            //  checks they match)
-enum : uint16_t { R_PANEL = 1, R_GRID = 2, R_EDGE = 3, R_EDGELIT = 4, R_DIM = 5, R_TEXT = 6, R_BRIGHT = 7, R_WITCHHI = 9, R_MAGENTA = 15, R_ICE = 16, R_GREEN = 17, R_AMBER = 18, R_RED = 19 };
+enum : uint16_t { R_VOID = 0, R_PANEL = 1, R_GRID = 2, R_EDGE = 3, R_EDGELIT = 4, R_DIM = 5, R_TEXT = 6, R_BRIGHT = 7, R_WITCH = 8, R_WITCHHI = 9,
+                  R_BONE = 10, R_SWEEP = 11, R_LIVEHI = 14, R_MAGENTA = 15, R_ICE = 16, R_GREEN = 17, R_AMBER = 18, R_RED = 19 };
 
 int pick(const char* s, const char* const* names, int n) {
     for (int i = 0; i < n; ++i) if (names[i] && !strcmp(s, names[i])) return i;   // a null name (kTypes' B_NONE) never matches
@@ -202,8 +204,8 @@ struct Ctx {
     const char* ids[v2lim::MAX_SCREENS];   // screen ids, for go:<screen>
     char cellField[v2lim::MAX_ROW_CELLS][3][16];   // the list being parsed: its cells' field, when and before names
     uint8_t cellRowColour[v2lim::MAX_ROW_CELLS];   // ... and the row-colour words each names (bit 0 "band", bit 1 "conf")
-    uint8_t inks = 0;                              // the block being parsed: the "inks" names it gave (bit i: panel, edge, grid, ring, text, dim,
-                                                   // cross, dot)
+    uint16_t inks = 0;                             // the block being parsed: the "inks" names it gave (bit i: panel, edge, grid, ring, text, dim,
+                                                   // cross, dot, then a seal's ground, bone, ember, blood, ash, violet)
     Color padInk[2] = {};                          // ... and its cross and dot (a touchpad's only; the map's inks hold the other six)
     bool clipPic = false;                          // the block being parsed: its "clip" was a string (an alert's picture, named in clipArt;
     char clipArt[32] = {};                         // parseBlock resolves it once the type is known: a value's clip is a number)
@@ -249,7 +251,7 @@ bool engineBlock(Ctx& c, const Screen& sc, int i) {
     const Block& b = c.out.blocks[sc.first + i];
     const v2data::Src src = (v2data::Src)b.source;
     const bool part = b.type >= B_COUNT && b.type <= B_SPECTRUM;
-    if ((part || b.type == B_ALERT) && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
+    if ((part || b.type == B_ALERT || b.type == B_SEAL) && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
     if (b.type == B_MAP && sc.engine != C_DOMAIN) return say(c.why, c.whyCap, "%s: block %d: map needs the domain screen", c.label, i);
     if (b.type == B_CHART && sc.engine != C_DETAIL) return say(c.why, c.whyCap, "%s: block %d: chart needs the detail screen", c.label, i);
     if (b.type == B_TOUCHPAD && sc.engine != C_ASPECT) return say(c.why, c.whyCap, "%s: block %d: touchpad needs the aspect screen", c.label, i);
@@ -295,17 +297,18 @@ bool alertCoverage(Ctx& c, const Screen& sc) {
         if (!shown[level]) return say(c.why, c.whyCap, "%s: no alert block shows at %s", c.label, kAlertLevel[level]);
     return true;
 }
-// One radar, list, map, chart and touchpad per screen, checked in that order. On false, bad = the screen-relative index of
-// the second one.
+// One radar, list, map, chart, touchpad and seal per screen, checked in that order. On false, bad = the screen-relative index
+// of the second one.
 bool engineTotals(Ctx& c, const Screen& sc, int& bad) {
-    static const BlockType kOne[5] = {B_RADAR, B_LIST, B_MAP, B_CHART, B_TOUCHPAD};
-    int count[5] = {}, second[5] = {};
+    static const BlockType kOne[] = {B_RADAR, B_LIST, B_MAP, B_CHART, B_TOUCHPAD, B_SEAL};
+    constexpr int nOne = sizeof kOne / sizeof kOne[0];
+    int count[nOne] = {}, second[nOne] = {};
     for (int i = 0; i < sc.n; ++i) {
         const BlockType t = c.out.blocks[sc.first + i].type;
-        for (int k = 0; k < 5; ++k)
+        for (int k = 0; k < nOne; ++k)
             if (t == kOne[k] && ++count[k] == 2) second[k] = i;
     }
-    for (int k = 0; k < 5; ++k)
+    for (int k = 0; k < nOne; ++k)
         if (count[k] > 1) { bad = second[k]; return say(c.why, c.whyCap, "%s: more than one %s", c.label, kTypes[kOne[k]]); }
     return true;
 }
@@ -663,22 +666,27 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
         b.list.bar.on = true;
         return true;
     }
-    case K_INKS: {   // {"panel"?, "edge"?, "grid"?, "ring"?, "text"?, "dim"?, "cross"?, "dot"?: colour}, each at most once (a map
-                     // takes the first six, plan decision 9; a chart panel, edge and text; a touchpad edge, cross and dot: parseBlock
-                     // checks c.inks and moves them once the type is known)
-        static const char* const v[] = {"panel", "edge", "grid", "ring", "text", "dim", "cross", "dot"};
-        Color* const dst[8] = {&b.map.panel, &b.map.edge, &b.map.grid, &b.map.ring, &b.map.text, &b.map.dim, &c.padInk[0], &c.padInk[1]};
+    case K_INKS: {   // {"panel"?, "edge"?, "grid"?, "ring"?, "text"?, "dim"?, "cross"?, "dot"?, "ground"?, "bone"?, "ember"?, "blood"?,
+                     // "ash"?, "violet"?: colour}, each at most once (a map takes the first six, plan decision 9; a chart panel, edge
+                     // and text; a touchpad edge, cross and dot; a seal the last six: parseBlock checks c.inks and moves them once the
+                     // type is known). A seal's share the map's bytes: a block naming both kinds is refused by every type.
+        static const char* const v[] = {"panel", "edge", "grid", "ring", "text", "dim", "cross", "dot",
+                                        "ground", "bone", "ember", "blood", "ash", "violet"};
+        constexpr int nv = sizeof v / sizeof v[0];
+        Color* const dst[nv] = {&b.map.panel, &b.map.edge, &b.map.grid, &b.map.ring, &b.map.text, &b.map.dim, &c.padInk[0], &c.padInk[1],
+                                &b.seal.ground, &b.seal.bone, &b.seal.ember, &b.seal.blood, &b.seal.ash, &b.seal.violet};
+        static_assert(nv <= 16, "one bit of c.inks per ink");
         char key[32];
         unsigned got = 0;
         c.padInk[0] = c.padInk[1] = Color{0, 0};
         if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: bad inks", c.label, bi);
         while (r.nextKey(key, sizeof key)) {
-            const int i = pick(key, v, 8);
+            const int i = pick(key, v, nv);
             if (i < 0 || (got >> i & 1u)) return say(c.why, c.whyCap, "%s: block %d: bad inks", c.label, bi);
             got |= 1u << i;
             if (!readColour(c, r, bi, *dst[i])) return false;
         }
-        c.inks = (uint8_t)got;
+        c.inks = (uint16_t)got;
         return r.ok() || jsonFail(c.why, c.whyCap, c.path, r);
     }
     case K_CLIP:   // stage 6a, plan decision 1: a value's, a number; 2.0 alerts: an alert's, a picture's name (parseBlock resolves it)
@@ -687,7 +695,7 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
             return r.str(c.clipArt, sizeof c.clipArt) || jsonFail(c.why, c.whyCap, c.path, r);
         }
         return readSmall(c, r, bi, "clip", v2lim::MIN_CLIP, v2lim::MAX_CLIP, b.value.clip);
-    case K_RITE: return readChoice(c, r, bi, "rite", kRites, 6, b.rite);
+    case K_RITE: return readChoice(c, r, bi, "rite", kRites, 7, b.rite);
     case K_VIDEO: return r.str(c.video, sizeof c.video) || jsonFail(c.why, c.whyCap, c.path, r);   // parseBlock resolves it
     case K_IN: return readFx(c, r, bi, "in", c.fxIn);
     case K_OUT: return readFx(c, r, bi, "out", c.fxOut);
@@ -886,6 +894,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     if ((seen & K_CLIP) && c.clipPic != (b.type == B_ALERT)) return say(c.why, c.whyCap, "%s: block %d: bad clip", c.label, bi);
     if (b.type == B_ALERT) {   // 2.0 alerts (spec "The alert block"); its clip's size is checked against the art by v2assets
         if ((seen & K_RITE) && (seen & K_CLIP)) return say(c.why, c.whyCap, "%s: block %d: alert: rite and clip are exclusive", c.label, bi);
+        if ((seen & K_FONT) && b.rite != scanr::RITE_SEANCE) return say(c.why, c.whyCap, "%s: block %d: alert: font needs the seance rite", c.label, bi);
         // layer 2 (spec "The alert block's new keys"; plan decisions 1, 4): a video, not with rite or clip; transitions only
         // with a video; its frames are the rect halved, so the rect is even; at most MAX_ALERT_X such blocks in a theme.
         if ((seen & K_VIDEO) && (seen & K_RITE)) return say(c.why, c.whyCap, "%s: block %d: alert: video and rite are exclusive", c.label, bi);
@@ -992,6 +1001,15 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
         b.pad.edge = edge.kind ? edge : Color{1, R_EDGE};
         b.pad.cross = cross.kind ? cross : Color{1, R_WITCHHI};
         b.pad.dot = dot.kind ? dot : Color{1, R_GREEN};
+    }
+    if (b.type == B_SEAL) {   // GRIMOIRE: square, MIN..MAX_SEAL_BOX; inks ground..violet, defaulting as v2seal::defaultInks
+        if (b.r.w != b.r.h) return say(c.why, c.whyCap, "%s: block %d: seal must be square", c.label, bi);
+        if (b.r.w < v2lim::MIN_SEAL_BOX || b.r.w > v2lim::MAX_SEAL_BOX)
+            return say(c.why, c.whyCap, "%s: block %d: seal must be %d to %d px", c.label, bi, v2lim::MIN_SEAL_BOX, v2lim::MAX_SEAL_BOX);
+        if ((seen & K_INKS) && (c.inks & ~(0x3Fu << 8))) return say(c.why, c.whyCap, "%s: block %d: bad inks", c.label, bi);
+        static const uint16_t kInk[6] = {R_VOID, R_BONE, R_LIVEHI, R_SWEEP, R_DIM, R_WITCH};
+        Color* const ink[6] = {&b.seal.ground, &b.seal.bone, &b.seal.ember, &b.seal.blood, &b.seal.ash, &b.seal.violet};
+        for (int i = 0; i < 6; ++i) if (!ink[i]->kind) *ink[i] = Color{1, kInk[i]};
     }
     const int minSide = b.type == B_GROUP ? 1 : b.type == B_PICTURE ? 1 : v2lim::MIN_BLOCK;   // picture: its art's size (assets)
     if (b.r.w < minSide || b.r.h < minSide) return say(c.why, c.whyCap, "%s: block %d: too small", c.label, bi);

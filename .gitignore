@@ -158,6 +158,11 @@ sim/test_vfiles
 sim/test_nofixrow
 sim/test_rune_cursor
 sim/test_core_button
+sim/test_coord_view
+sim/test_seal_present
+sim/test_seal_block
+sim/test_seance
+sim/bench_seal_block
 sim/test_core_pairing
 sim/bridge_png
 

@@ -2,6 +2,8 @@
 // (ui/scan_render.h) at 480x320, measured from each piece's own rect there.
 #include "draw.h"
 #include "scan_blocks.h"
+#include "seal_block.h"
+#include "seance.h"
 #include "list_blocks.h"
 #include "picker.h"
 #include "context.h"
@@ -756,12 +758,25 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
                             st.videoClock ? st.videoMs : d.sc.scan->alert.age, a.font);
             return;
         }
+        if (b.rite == scanr::RITE_SEANCE) {   // GRIMOIRE: the seal answers, in the block's font
+            scanr::FontScope fs(b.font < t.nFonts ? a.font[b.font] : nullptr, urect(b.r));
+            v2seance::draw(s, urect(b.r), d.sc.scan->alert, scanr::alertEdge(d.sc.scan->alert.conf));
+            return;
+        }
         const artpack::Art* clip = b.art < v2lim::MAX_ART_FILES ? a.art[b.art] : nullptr;
         scanr::drawAlertTakeover(s, *d.sc.scan, urect(b.r), b.rite == kRiteTheme ? -1 : (int)b.rite, clip);
         return;
     }
     if (b.type == B_LIST) {
         v2listdraw::list(s0, t, b, d, b.frame.art < v2lim::MAX_ART_FILES ? a.art[b.frame.art] : nullptr);
+        return;
+    }
+    if (b.type == B_SEAL) {   // GRIMOIRE: the seal from the runner's state (none: nothing drawn), its inks through today's palette
+        if (!st.seal) return;    // (the runner always supplies its state; no static seeking State: internal RAM is scarce)
+        const v2seal::Inks k = v2seal::defaultInks();
+        v2seal::draw(s0, b.r, *st.seal,
+                     v2seal::Inks{colour(b.seal.ground, k.ground), colour(b.seal.bone, k.bone), colour(b.seal.ember, k.ember),
+                                  colour(b.seal.blood, k.blood), colour(b.seal.ash, k.ash), colour(b.seal.violet, k.violet)});
         return;
     }
     S s = clipTo(s0, b.r);

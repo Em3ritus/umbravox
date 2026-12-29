@@ -78,7 +78,8 @@ inline uint32_t passes(const v2loop::Shape& sh, const v2theme::Theme& t, int scr
 // with "fit" set picks its scale per line at draw time (scanr::fitScale), which is not modelled: it keeps kWeight. The tables are
 // parameters so a test can give them different values.
 inline uint16_t blockWeight(const v2theme::Block& b, const uint16_t* w1 = kWeight, const uint16_t* w2 = kWeightX2) {
-    if (b.type > B_TOUCHPAD) return 0;   // the alert block: charged by alertEstimate (below), not per frame
+    if (b.type == v2theme::B_ALERT) return 0;   // the alert block: charged by alertEstimate (below), not per frame
+    if (b.type == v2theme::B_SEAL) return kWeightSeal;   // GRIMOIRE: the seal, one weight (no text scale), counted in Features::sealPx
     return (b.scale >= 2 && !b.fit) ? w2[b.type] : w1[b.type];
 }
 
@@ -89,18 +90,18 @@ inline uint16_t blockWeight(const v2theme::Block& b, const uint16_t* w1 = kWeigh
 // composed area. `touch` is per block type the sum of the compose calls that touch a block of that type. Sums of frames are
 // plain additions; runFeatures averages them.
 struct Features {
-    double bgPx = 0, frames = 0, passes = 0;
+    double bgPx = 0, frames = 0, passes = 0, sealPx = 0;   // sealPx: B_SEAL block pixels, charged at kWeightSeal (no pass term: not fitted)
     double px1[B_TOUCHPAD + 1] = {}, px2[B_TOUCHPAD + 1] = {}, touch[B_TOUCHPAD + 1] = {};
 };
 
 // Copies of the six weight tables (meter_weights.inc), so a fit or a test can give them other values.
 struct Weights {
-    uint16_t w1[B_TOUCHPAD + 1], w2[B_TOUCHPAD + 1], bg, frame;
+    uint16_t w1[B_TOUCHPAD + 1], w2[B_TOUCHPAD + 1], bg, frame, seal;
     uint32_t pass, kpass[B_TOUCHPAD + 1];
     static Weights current() {
         Weights w;
         for (int i = 0; i <= B_TOUCHPAD; ++i) { w.w1[i] = kWeight[i]; w.w2[i] = kWeightX2[i]; w.kpass[i] = kPass[i]; }
-        w.bg = kWeightBg; w.frame = kWeightFrame; w.pass = kWeightPass;
+        w.bg = kWeightBg; w.seal = kWeightSeal; w.frame = kWeightFrame; w.pass = kWeightPass;
         return w;
     }
 };
@@ -119,7 +120,8 @@ inline void frameFeatures(const v2loop::Shape& sh, const v2theme::Theme& t, int 
         add.bgPx += (double)((uint64_t)g.w * (uint64_t)g.h);
         for (int k = 0; k < sc.n; ++k) {
             const v2theme::Block& b = t.blocks[sc.first + k];
-            if (b.type > B_TOUCHPAD) continue;   // the alert block (2.0 alerts): charged by alertEstimate, not in the scan frame
+            if (b.type == v2theme::B_ALERT) continue;   // the alert block (2.0 alerts): charged by alertEstimate, not in the scan frame
+            if (b.type == v2theme::B_SEAL) { add.sealPx += (double)overlap(g, b.r); continue; }   // GRIMOIRE: the seal paints its whole square
             double* px = (b.scale >= 2 && !b.fit) ? add.px2 : add.px1;
             if (ink && textLike(b)) {
                 px[b.type] += (double)overlap(g, ink[k]);
@@ -136,7 +138,7 @@ inline void frameFeatures(const v2loop::Shape& sh, const v2theme::Theme& t, int 
 
 // The pixel part of the cost (everything but the pass term), thousandths of a meter unit.
 inline uint64_t dotPixel1000(const Features& f, const Weights& w) {
-    double s = f.bgPx * w.bg + f.frames * w.frame * 1000.0;
+    double s = f.bgPx * w.bg + f.frames * w.frame * 1000.0 + f.sealPx * w.seal;
     for (int i = 0; i <= B_TOUCHPAD; ++i) s += f.px1[i] * w.w1[i] + f.px2[i] * w.w2[i];
     return (uint64_t)(s + 0.5);
 }
@@ -210,6 +212,11 @@ inline void liveScene(v2sample::Set& s, int k) {
     s.scan.chBand = hop < 13 ? "2.4 GHz" : "5 GHz";
     const long n = ms / COUNT_MS;
     s.scan.wifi += n; s.scan.g5 += n; s.scan.ble += n;
+    // The seal (GRIMOIRE): a live seal, as on the board with nodes in range (a node list), not the seeking one that never repaints:
+    // the meter charges the worst case, the seal repainting every tick. Nothing but a seal block reads the list.
+    static const scanr::SealNode kNodes[6] = {{{0x10, 0x20, 1}, true, 2}, {{0x10, 0x20, 2}, true, 2}, {{0x10, 0x20, 3}, true, 2},
+                                              {{0x10, 0x20, 4}, false, 2}, {{0x10, 0x20, 5}, true, 2}, {{0x10, 0x20, 6}, true, 2}};
+    s.scan.sealNodes = kNodes; s.scan.nSealNodes = 6;
     // Spectrum: change m (1, 2, ...) moves bar m % N by 37 (mod 101; 37 is coprime with 101, so every change is a new value).
     // Rebuilt from the fixture on every call (never written), so a pass depends on k alone.
     static int bars[scanr::kChannels];
@@ -293,7 +300,7 @@ inline Features runFeatures(const v2theme::Theme& t, const v2theme::Theme& built
         detail::frameFeatures(shapes[i], t, screen, (i + 1) * per <= ink.size() ? ink.data() + i * per : nullptr, sum);
     const double n = sum.frames;
     if (n <= 0) return sum;
-    sum.bgPx /= n; sum.passes /= n;
+    sum.bgPx /= n; sum.passes /= n; sum.sealPx /= n;
     for (int i = 0; i <= B_TOUCHPAD; ++i) { sum.px1[i] /= n; sum.px2[i] /= n; sum.touch[i] /= n; }
     sum.frames = 1;
     return sum;

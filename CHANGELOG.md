@@ -2,6 +2,16 @@
 
 Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier history is in git and the release notes.
 
+## Unreleased
+
+### Added
+- **GRIMOIRE, a bundled palette** (the T-Display seal's: ground `#030203`, bone, ember, blood). It is the eleventh built-in, so
+  SD palette packs' ids move up by one: a saved SD pack choice falls back once (to UMBRAVOX) and is picked again in Appearance.
+- **The seal block (2.0 themes).** A theme can place the Grimoire seal in a square (120 to 300 px) on the scan screen:
+  `{"type": "seal", "rect": [...]}` with optional `when` and six `inks` (`ground bone ember blood ash violet`). One per
+  screen. Still while no node is in range; with nodes, a live seal repaints about every 66 ms. The speed meter counts it;
+  its weight is pending a refit on the board. See `docs/v2/format.md`.
+
 ## v2.0.1 (2026-12-11)
 
 Web pages only; the firmware is unchanged from v2.0.0 apart from its version string.

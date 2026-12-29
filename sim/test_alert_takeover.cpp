@@ -35,6 +35,84 @@ static AlertScene mk(uint8_t conf, int age, uint8_t style = 0) {
     std::snprintf(a.label, sizeof a.label, "%s", "DRONE"); std::snprintf(a.name, sizeof a.name, "%s", "AA:BB:CC:DD"); std::snprintf(a.why, sizeof a.why, "%s", "DRONEID");
     return a;
 }
+// The takeover's shapes as first written, pixel by pixel: the faster ones in scan_alert.h must draw exactly these.
+namespace ref {
+static void dot(Rc& r, int x, int y, int th, uint16_t col, int lum) { for (int j = 0; j < th; j++) for (int i = 0; i < th; i++) apx(r, x + i, y + j, col, lum); }
+static void fill(Rc& r, int x, int y, int w, int h, uint16_t col, int lum) { for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) apx(r, x + i, y + j, col, lum); }
+static void line(Rc& r, int x0, int y0, int x1, int y1, uint16_t col, int lum, int th) {
+    const int dx = std::abs(x1 - x0), dy = -std::abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    for (int err = dx + dy;;) {
+        dot(r, x0, y0, th, col, lum);
+        if (x0 == x1 && y0 == y1) break;
+        const int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+static void ring(Rc& r, int cx, int cy, int rad, uint16_t col, int lum, int th) {
+    if (rad < 1) return;
+    const int in = std::max(0, rad - th);
+    for (int dy = -rad; dy <= rad; dy++) {
+        const int outer = isqrt(rad * rad - dy * dy), i2 = in * in - dy * dy, inner = i2 >= 0 ? isqrt(i2) : -1;
+        if (inner < 0) fill(r, cx - outer, cy + dy, 2 * outer + 1, 1, col, lum);
+        else { fill(r, cx - outer, cy + dy, outer - inner, 1, col, lum); fill(r, cx + inner + 1, cy + dy, outer - inner, 1, col, lum); }
+    }
+}
+static void disc(Rc& r, int cx, int cy, int rad, uint16_t col, int lum) { for (int dy = -rad; dy <= rad; dy++) { const int hw = isqrt(rad * rad - dy * dy); fill(r, cx - hw, cy + dy, 2 * hw + 1, 1, col, lum); } }
+}  // namespace ref
+static void shapesMatch() {
+    uint32_t seed = 1; auto rnd = [&](int lo, int hi) { seed = seed * 1664525u + 1013904223u; return lo + int((seed >> 8) % uint32_t(hi - lo + 1)); };
+    std::vector<uint16_t> a(120 * 100), b;
+    int bad[5] = {};
+    for (int k = 0; k < 40000; k++) {
+        const uint16_t base = (uint16_t)rnd(0, 65535); const bool noisy = k & 1;
+        for (auto& v : a) v = noisy ? (uint16_t)(base ^ (rnd(0, 7) ? 0 : 0x1082)) : base;
+        b = a;
+        const int lo = rnd(0, 60), hi = lo + rnd(1, 60), y0 = rnd(0, 80), h = rnd(1, 20), X = rnd(0, 50), Y = rnd(0, 40);
+        const int W = rnd(1, 120 - X), H = rnd(1, 100 - Y), lum = rnd(0, 2) ? 255 : rnd(0, 254), th = rnd(1, 4); const uint16_t col = (uint16_t)rnd(0, 65535);
+        S sa{a.data() + y0 * 120 + lo, 120, y0, h}, sb{b.data() + y0 * 120 + lo, 120, y0, h};
+        sa.lo = sb.lo = lo; sa.hi = sb.hi = hi; sa.stride = sb.stride = 120;
+        Rc ra{sa, X, Y, W, H}, rb{sb, X, Y, W, H};
+        const int x = rnd(-20, 140), y = rnd(-20, 120), x2 = rnd(-20, 140), y2 = rnd(-20, 120), rad = rnd(0, 50), kind = k / 2 % 5;
+        switch (kind) {
+        case 0: aline(ra, x, y, x2, y2, col, lum, th); ref::line(rb, x, y, x2, y2, col, lum, th); break;
+        case 1: aring(ra, x, y, rad, col, lum, th); ref::ring(rb, x, y, rad, col, lum, th); break;
+        case 2: adisc(ra, x, y, rad, col, lum); ref::disc(rb, x, y, rad, col, lum); break;
+        case 3: adot(ra, x, y, th, col, lum); ref::dot(rb, x, y, th, col, lum); break;
+        default: afill(ra, x, y, rad, rad / 2, col, lum); ref::fill(rb, x, y, rad, rad / 2, col, lum); break;
+        }
+        bad[kind] += a != b;
+    }
+    const char* names[5] = {"line", "ring", "disc", "dot", "fill"};
+    for (int i = 0; i < 5; i++) { char m[80]; std::snprintf(m, sizeof m, "%s: the same pixels as drawn one by one (%d of 8000 differ)", names[i], bad[i]); expect(!bad[i], m); }
+    bool same = true;   // the remembered edge colour follows the palette and the level
+    for (int k = 0; k < 60; k++) { pal::setTheme(k % 2 ? pal::TH_UMBRAVOX : k % 11); const uint8_t c = k % 3 == 0 ? ui::CONF_LOW : k % 3 == 1 ? ui::CONF_MED : ui::CONF_HIGH; same &= alertEdge(c) == alertEdgeNow(c); }
+    expect(same, "the remembered edge colour is the one worked out afresh, across palettes and levels");
+}
+
+// Strips skip what cannot reach them: any cut of the takeover must equal the takeover drawn in one piece, which skips nothing.
+static void cutsMatch() {
+    static const char* names[6] = {"supernova", "vortex", "comet", "lockon", "ward", "summon"};
+    pal::setTheme(pal::TH_GRIMOIRE);
+    std::vector<uint16_t> whole(480 * 320), cut(480 * 320);
+    for (int rite = 0; rite < 6; rite++) {
+        int bad = 0;
+        for (int conf = 0; conf < 3; conf++) for (int age = 0; age < 5000; age += 331) {
+            ScanScene sc{}; sc.theme = pal::TH_GRIMOIRE; sc.alert = mk(conf == 2 ? ui::CONF_HIGH : conf ? ui::CONF_MED : ui::CONF_LOW, age);
+            const uieng::Rect area = conf == 2 ? uieng::Rect{0, 0, 480, 320} : uieng::Rect{146, 59, 188, 188};
+            std::fill(whole.begin(), whole.end(), 0); cut = whole;
+            S one{whole.data(), 480, 0, 320}; drawAlertTakeover(one, sc, area, rite);
+            const int cols[6] = {0, 6, 152, 300, 474, 480}, step = age % 2 ? 16 : 7;
+            for (int y = 0; y < 320; y += step) for (int c = 0; c < 5; c++) {
+                S t{cut.data() + y * 480 + cols[c], 480, y, std::min(step, 320 - y)}; t.lo = cols[c]; t.hi = cols[c + 1]; t.stride = 480;
+                drawAlertTakeover(t, sc, area, rite);
+            }
+            bad += whole != cut;
+        }
+        char m[96]; std::snprintf(m, sizeof m, "%s: cut into strips and columns, the same pixels as in one piece", names[rite]); expect(!bad, m);
+    }
+}
+
 struct RiteCase { const char* name; int theme; uint8_t style; };
 static const RiteCase kRites[] = { {"ward", pal::TH_UMBRAVOX, 0}, {"summoning", pal::TH_BAPH0MAU5, 0}, {"supernova", pal::TH_COSMICMUFFIN, ui::AL_SUPERNOVA},
     {"vortex", pal::TH_COSMICMUFFIN, ui::AL_VORTEX}, {"comet strike", pal::TH_COSMICMUFFIN, ui::AL_COMET}, {"lock-on", pal::TH_COSMICMUFFIN, ui::AL_LOCKON} };
@@ -505,6 +583,7 @@ static void cydTests() {
 }
 
 int main() {
+    shapesMatch(); cutsMatch();
     const int W = 480, H = 320;
     const uieng::Rect hero = uieng::scan(W, H).hero;
     // 1. Which level takes what.

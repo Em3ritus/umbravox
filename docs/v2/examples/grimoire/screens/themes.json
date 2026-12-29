@@ -1,0 +1,15 @@
+{"bg": "void", "blocks": [
+  {"type": "group", "rect": [8, 40, 464, 228], "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}},
+  {"type": "picture", "rect": [16, 46, 16, 40], "art": "candle.art"},
+  {"type": "picture", "rect": [448, 46, 16, 40], "art": "candle.art"},
+  {"type": "value", "rect": [40, 54, 400, 12], "source": "themes.active", "template": "NOW {}", "ink": "dim"},
+  {"type": "button", "rect": [24, 92, 64, 64], "label": "<", "on_tap": "theme.prev", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "scale": 2},
+  {"type": "value", "rect": [96, 92, 288, 64], "source": "themes.pick", "fit": 3, "ink": "bright", "tones": {"on": "sweepHi"}},
+  {"type": "button", "rect": [392, 92, 64, 64], "label": ">", "on_tap": "theme.next", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "scale": 2},
+  {"type": "value", "rect": [24, 166, 432, 12], "source": "themes.status", "ink": "bone", "tones": {"warn": "amber"}},
+  {"type": "button", "rect": [24, 194, 208, 64], "label": "USE", "on_tap": "theme.use", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "font": "carved.fnt", "scale": 2},
+  {"type": "button", "rect": [248, 194, 208, 64], "label": "BACK", "on_tap": "back", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "font": "carved.fnt", "scale": 2},
+  {"include": "crown"},
+  {"type": "text", "rect": [174, 4, 132, 28], "text": "THEMES", "font": "carved.fnt", "scale": 2, "ink": "bone", "bg": "void"},
+  {"include": "altar"}
+]}

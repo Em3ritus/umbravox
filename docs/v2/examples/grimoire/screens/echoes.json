@@ -1,0 +1,14 @@
+{"engine": "echoes", "bg": "void", "blocks": [
+  {"type": "group", "rect": [8, 40, 464, 228], "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}},
+  {"type": "picture", "rect": [16, 46, 16, 40], "art": "candle.art"},
+  {"type": "picture", "rect": [448, 46, 16, 40], "art": "candle.art"},
+  {"type": "button", "rect": [36, 44, 44, 44], "label": "<", "on_tap": "page:prev", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "scale": 2},
+  {"type": "button", "rect": [400, 44, 44, 44], "label": ">", "on_tap": "page:next", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "scale": 2},
+  {"type": "value", "rect": [84, 46, 312, 24], "source": "echoes.count", "font": "carved.fnt", "scale": 2, "ink": "bone"},
+  {"type": "value", "rect": [84, 74, 312, 9], "source": "echoes.page", "ink": "dim", "text_y": 0},
+  {"type": "list", "rect": [14, 90, 452, 156], "source": "echoes.rows", "row_h": 52, "bg": "#100808", "ink": "dim", "empty_y": 60, "scrollbar": {"x": -4, "w": 2, "track": "edge", "thumb": "bone"}, "rows": [{"kind": "box", "rect": [6, 0, 436, 1], "ink": "edge", "skip_first": true}, {"kind": "text", "rect": [8, 4, 430, 14], "field": "seeking", "fit": 2, "ink": "sweepHi"}, {"kind": "text", "rect": [8, 21, 430, 7], "field": "who", "ink": "bone"}, {"kind": "text", "rect": [8, 31, 430, 7], "field": "stats", "ink": "bone"}, {"kind": "text", "rect": [8, 41, 430, 7], "field": "link", "ink": "dim"}]},
+  {"type": "value", "rect": [14, 250, 452, 9], "source": "echoes.drops", "ink": "dim", "text_y": 0, "tones": {"warn": "amber"}},
+  {"include": "crown"},
+  {"type": "text", "rect": [177, 4, 126, 28], "text": "ECHOES", "font": "carved.fnt", "scale": 2, "ink": "bone", "bg": "void"},
+  {"include": "altar"}
+]}

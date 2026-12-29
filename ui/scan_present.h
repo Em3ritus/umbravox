@@ -18,6 +18,7 @@
 // Host and device compilable (no Arduino deps).
 #pragma once
 #include "scan_render.h"
+#include "coord_view.h"
 #include <cstdint>
 #include <cstddef>
 
@@ -55,6 +56,7 @@ public:
         sc_ = ScanScene{};
         sc_.theme = theme; sc_.now = now;
         sc_.blips = b_; sc_.nBlips = 0;
+        ns_ = 0; sc_.sealNodes = sn_; sc_.nSealNodes = 0;
         sc_.channels = ch_; sc_.nChannels = NCH;
         for (int i = 0; i < NCH; i++) ch_[i] = 0;
         ch_buf_[0] = 0; band_buf_[0] = 0;
@@ -90,6 +92,20 @@ public:
         return true;
     }
 
+    // Append a node for the seal block (copied in). Returns false when full.
+    bool addSealNode(const uint8_t id[3], bool live, uint32_t ageS) {
+        if (ns_ >= cview::MAX_NODES) return false;
+        scanr::SealNode& n = sn_[ns_++];
+        n.id[0] = id[0]; n.id[1] = id[1]; n.id[2] = id[2]; n.live = live; n.ageS = ageS;
+        sc_.nSealNodes = ns_;
+        return true;
+    }
+    // Point the scene at a caller-built list (copied into the store, capped at cview::MAX_NODES).
+    void sealNodes(const scanr::SealNode* rows, int n) {
+        ns_ = 0; sc_.nSealNodes = 0;
+        for (int i = 0; rows && i < n; i++) if (!addSealNode(rows[i].id, rows[i].live, rows[i].ageS)) break;
+    }
+
     const ScanScene& scene() const { return sc_; }
     int contactCount() const { return nb_; }
 
@@ -99,6 +115,8 @@ private:
     }
     FieldBlip b_[MAXC];
     int       nb_ = 0;
+    scanr::SealNode sn_[cview::MAX_NODES];
+    int       ns_ = 0;
     int       ch_[NCH];
     char      ch_buf_[12], band_buf_[12];
     ScanScene sc_;

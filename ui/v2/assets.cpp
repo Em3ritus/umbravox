@@ -1,5 +1,6 @@
 // assets.cpp -- see assets.h.
 #include "assets.h"
+#include "seance.h"
 #include "../themepack.h"   // themepack::parseVideo (2.0 alerts, layer 2)
 #include <stdarg.h>
 #include <stdio.h>
@@ -101,6 +102,8 @@ bool loadAll(const v2theme::Source& src, const v2theme::Theme& t, Loaded& out, A
         long anim = 0;
         for (int k = 0; k < sc.n; ++k) {
             const v2theme::Block& b = t.blocks[sc.first + k];
+            if (b.type == v2theme::B_ALERT && b.font < t.nFonts && out.font[b.font].h > v2seance::MAX_FONT_H)   // GRIMOIRE: its words must fit the ring
+                return say(why, cap, "screen \"%s\": block %d: alert: %s is too tall for the seance (max %d)", sc.id, k, t.fonts[b.font], v2seance::MAX_FONT_H);
             // 2.0 alerts, layer 2: a placed line in a theme font is measured with it (the loader measured the 5x7 ones).
             if (b.type == v2theme::B_ALERT && b.alertX < t.nAlertX && t.alertX[b.alertX].words)
                 for (int i = 0; i < v2theme::AW_N; ++i) {

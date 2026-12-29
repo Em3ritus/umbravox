@@ -10,7 +10,8 @@
 
 namespace scanr {
 
-enum Rite : uint8_t { RITE_SUPERNOVA = 0, RITE_VORTEX, RITE_COMET, RITE_LOCKON, RITE_WARD, RITE_SUMMON };
+enum Rite : uint8_t { RITE_SUPERNOVA = 0, RITE_VORTEX, RITE_COMET, RITE_LOCKON, RITE_WARD, RITE_SUMMON,
+                      RITE_SEANCE };   // seance: a 2.0 alert block's only (ui/v2/seance.h draws it, not drawAlertTakeover)
 inline Rite riteFor(uint8_t theme, uint8_t style) {
     if (theme == pal::TH_BAPH0MAU5) return RITE_SUMMON;
     if (theme == pal::TH_COSMICMUFFIN) return style == ui::AL_VORTEX ? RITE_VORTEX : style == ui::AL_COMET ? RITE_COMET : style == ui::AL_LOCKON ? RITE_LOCKON : RITE_SUPERNOVA;
@@ -37,18 +38,41 @@ inline void afill(Rc& r, int x, int y, int w, int h, uint16_t col, int lum = 255
     for (int yy = y0; yy < y1; yy++) {
         uint16_t* row = r.s.px + (yy - r.s.y0) * r.s.stride - r.s.lo;
         if (lum >= 255) for (int xx = x0; xx < x1; xx++) row[xx] = col;
-        else for (int xx = x0; xx < x1; xx++) row[xx] = ui::Canvas::mix(row[xx], col, lum, 255);
+        else for (int xx = x0; xx < x1; xx++) {   // a run of one colour is blended once
+            const uint16_t under = row[xx], over = ui::Canvas::mix(under, col, lum, 255);
+            row[xx] = over;
+            while (xx + 1 < x1 && row[xx + 1] == under) row[++xx] = over;
+        }
     }
 }
 inline void adot(Rc& r, int x, int y, int th, uint16_t col, int lum = 255) {
-    if (x + th <= std::max(r.X, r.s.lo) || x >= std::min(r.X + r.W, r.s.hi) || y + th <= std::max(r.Y, r.s.y0) || y >= std::min(r.Y + r.H, r.s.y0 + r.s.h)) return;
-    for (int j = 0; j < th; j++) for (int i = 0; i < th; i++) apx(r, x + i, y + j, col, lum);
+    afill(r, x, y, th, th, col, lum);
 }
 inline void aline(Rc& r, int x0, int y0, int x1, int y1, uint16_t col, int lum, int th) {
     const int wx0 = std::max(r.X, r.s.lo) - th, wx1 = std::min(r.X + r.W, r.s.hi), wy0 = std::max(r.Y, r.s.y0) - th, wy1 = std::min(r.Y + r.H, r.s.y0 + r.s.h);
     if ((x0 < wx0 && x1 < wx0) || (x0 >= wx1 && x1 >= wx1) || (y0 < wy0 && y1 < wy0) || (y0 >= wy1 && y1 >= wy1)) return;   // segment wholly outside this strip/window
     const int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0, sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
     int err = dx + dy;
+    if (lum >= 255) {   // opaque: after the first dot only its leading column and row are new, and the clip is taken once
+        const int cx0 = wx0 + th, cy0 = wy0 + th;
+        afill(r, x0, y0, th, th, col);
+        while (x0 != x1 || y0 != y1) {
+            const int e2 = 2 * err; bool mx = false, my = false;
+            if (e2 >= dy) { err += dy; x0 += sx; mx = true; }
+            if (e2 <= dx) { err += dx; y0 += sy; my = true; }
+            if (y0 >= wy1 ? sy > 0 : y0 + th <= cy0 && sy < 0) return;   // past the strip, going away
+            if (x0 + th <= cx0 || x0 >= wx1 || y0 + th <= cy0 || y0 >= wy1) continue;
+            if (mx) {
+                const int x = sx > 0 ? x0 + th - 1 : x0;
+                if (x >= cx0 && x < wx1) for (int y = std::max(y0, cy0), e = std::min(y0 + th, wy1); y < e; y++) r.s.px[(y - r.s.y0) * r.s.stride + (x - r.s.lo)] = col;
+            }
+            if (my) {
+                const int y = sy > 0 ? y0 + th - 1 : y0;
+                if (y >= cy0 && y < wy1) for (int x = std::max(x0, cx0), e = std::min(x0 + th, wx1); x < e; x++) r.s.px[(y - r.s.y0) * r.s.stride + (x - r.s.lo)] = col;
+            }
+        }
+        return;
+    }
     for (;;) {
         adot(r, x0, y0, th, col, lum);
         if (x0 == x1 && y0 == y1) break;
@@ -57,21 +81,32 @@ inline void aline(Rc& r, int x0, int y0, int x1, int y1, uint16_t col, int lum, 
         if (e2 <= dx) { err += dx; y0 += sy; }
     }
 }
+// floor(sqrt(v)) stepped from the row before's (v moves little from row to row); v < 0 gives -1.
+inline int stepRoot(int v, int from) {
+    if (v < 0) return -1;
+    if (from < 0) return isqrt(v);
+    while (from * from > v) from--;
+    while ((from + 1) * (from + 1) <= v) from++;
+    return from;
+}
 // A ring, row by row: each row of the strip draws the one or two runs where the circle's band crosses it, so a strip
 // only pays for its own rows (no walk round the whole circle per strip).
 inline void aring(Rc& r, int cx, int cy, int rad, uint16_t col, int lum, int th = 1) {
     if (rad < 1) return;
     const int ya = std::max({cy - rad, r.Y, r.s.y0}), yb = std::min({cy + rad, r.Y + r.H - 1, r.s.y0 + r.s.h - 1});
+    if (cx + rad < std::max(r.X, r.s.lo) || cx - rad >= std::min(r.X + r.W, r.s.hi)) return;
     const int in = std::max(0, rad - th);
-    for (int y = ya; y <= yb; y++) {
-        const int dy = y - cy, outer = isqrt(rad * rad - dy * dy);
-        const int inner2 = in * in - dy * dy, inner = inner2 >= 0 ? isqrt(inner2) : -1;
+    for (int y = ya, outer = -1, inner = -1; y <= yb; y++) {
+        const int dy = y - cy;
+        outer = stepRoot(rad * rad - dy * dy, outer); inner = stepRoot(in * in - dy * dy, inner);
         if (inner < 0) afill(r, cx - outer, y, 2 * outer + 1, 1, col, lum);
         else { afill(r, cx - outer, y, outer - inner, 1, col, lum); afill(r, cx + inner + 1, y, outer - inner, 1, col, lum); }
     }
 }
 inline void adisc(Rc& r, int cx, int cy, int rad, uint16_t col, int lum = 255) {
-    for (int y = cy - rad; y <= cy + rad; y++) { if (y < r.s.y0 || y >= r.s.y0 + r.s.h) continue; const int hw = isqrt(rad * rad - (y - cy) * (y - cy)); afill(r, cx - hw, y, 2 * hw + 1, 1, col, lum); }
+    if (cx + rad < std::max(r.X, r.s.lo) || cx - rad >= std::min(r.X + r.W, r.s.hi)) return;
+    const int yb = std::min(cy + rad, r.s.y0 + r.s.h - 1);
+    for (int y = std::max(cy - rad, r.s.y0), hw = -1; y <= yb; y++) { hw = stepRoot(rad * rad - (y - cy) * (y - cy), hw); afill(r, cx - hw, y, 2 * hw + 1, 1, col, lum); }
 }
 inline void aframe(Rc& r, int th, uint16_t col, int lum = 255) {
     afill(r, r.X, r.Y, r.W, th, col, lum); afill(r, r.X, r.Y + r.H - th, r.W, th, col, lum);
@@ -140,6 +175,12 @@ inline void alertText(Rc& r, const AlertScene& a, uint16_t edge, int age, const 
     const int ds = activeFont() ? 1 : 2;   // a card font draws the details at its own size
     const AlertWords w = alertWords(r.Y, r.H, scanr::lineH(ns), scanr::lineH(ds), b.hi);
     const int ny = w.ny;
+    {   // this strip meets neither the eye and the name nor the detail lines (8 px spare covers the outline and the runes)
+        const int s0 = r.s.y0 - 8, s1 = r.s.y0 + r.s.h + 8;
+        const int eyeTop = w.eyeY - ui::RUNE_S * w.eyeSc;
+        if ((s1 <= std::min(eyeTop, ny) || s0 >= std::max(ny + scanr::lineH(ns), w.eyeY + ui::RUNE_S * w.eyeSc)) &&
+            (s1 <= w.y1 || s0 >= w.y1 + 2 * w.step + scanr::lineH(ds))) return;
+    }
     int n = 0; while (a.label[n]) n++;
     const int startX = cx - scanr::textW(a.label, ns) / 2, settle = b.trace;
     const int tail = settle + n * b.charMs, step = w.step, y1 = w.y1;
@@ -335,6 +376,12 @@ inline void riteSummon(Rc& r, const ScanScene& sc, uint16_t edge, int age, const
         return;
     }
     const bool held = age >= b.trace; const int fade = held ? 2 : 1;
+    // The side borders of a settled alert repaint as their own thin strips: only the frame reaches them.
+    const int reach = rad + th + 2;
+    if (held && (r.s.hi <= mx - reach || r.s.lo > mx + reach || r.s.y0 + r.s.h <= my - reach || r.s.y0 > my + reach)) {
+        aframe(r, th, ui::Canvas::mix(pal::VOID, edge, 14 + int(anoise(uint32_t(age / 90), 7) % 24), 60));
+        return;
+    }
     const int br = !held ? (rad + 6) * (age - b.flare) / (b.trace - b.flare) : rad / 2 + int(anoise(uint32_t(age / 80), 11) % 7) - 3;
     if (br > 0) {
         adisc(r, mx, my, br, ui::Canvas::mix(pal::VOID, edge, heatN, 10 * fade));
@@ -491,10 +538,20 @@ inline int alertRegions(const uieng::Rect& area, const AlertScene& a, uint8_t th
 }
 
 // The alert's colour: its confidence, kept readable on VOID and PANEL (the card's edge, and the effects' tint).
-inline uint16_t alertEdge(uint8_t conf) {
+inline uint16_t alertEdgeNow(uint8_t conf) {
     return conf == ui::CONF_HIGH ? ui::safeEdge(pal::RED, ui::SAFE_HIGH, pal::VOID, pal::PANEL)
          : conf == ui::CONF_MED  ? ui::safeEdge(pal::AMBER, ui::SAFE_MED, pal::VOID, pal::PANEL)
                                  : ui::safeEdge(pal::WITCH, ui::SAFE_LOW, pal::VOID, pal::PANEL);
+}
+// Remembered: every strip of every alert frame asks (about 50 a frame), and the contrast sums are slow without an FPU.
+// Drawing runs on one task, so the one entry needs no lock.
+inline uint16_t alertEdge(uint8_t conf) {
+    static uint16_t key[4]; static int was = -1; static uint16_t edge;
+    const uint16_t now[4] = {conf == ui::CONF_HIGH ? pal::RED : conf == ui::CONF_MED ? pal::AMBER : pal::WITCH, pal::VOID, pal::PANEL, 0};
+    if (was != conf || now[0] != key[0] || now[1] != key[1] || now[2] != key[2]) {
+        edge = alertEdgeNow(conf); was = conf; for (int i = 0; i < 4; i++) key[i] = now[i];
+    }
+    return edge;
 }
 
 // Overlay the takeover rectangle `area` onto the strip. riteOverride (a Rite value; -1 = the theme's choice, riteFor) and

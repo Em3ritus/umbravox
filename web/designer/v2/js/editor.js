@@ -170,6 +170,14 @@ export function createEditor(entries, v2) {
     return { b, path: b.path };
   }
 
+  // A seal is square (the loader refuses otherwise): the side that changed wins (both: the larger), and a west or north drag keeps the
+  // far edge where it was.
+  function squareSeal(old, r) {
+    if (r[2] === r[3]) return r;
+    const side = r[2] !== old[2] && r[3] === old[3] ? r[2] : r[3] !== old[3] && r[2] === old[2] ? r[3] : Math.max(r[2], r[3]);
+    return [r[0] !== old[0] ? old[0] + old[2] - side : r[0], r[1] !== old[1] ? old[1] + old[3] - side : r[1], side, side];
+  }
+
   function setRect(screen, k, rect) {
     if (!Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isInteger)) return { ok: false, reason: 'a rect is four whole numbers' };
     const p = pick(screen, k);
@@ -180,7 +188,7 @@ export function createEditor(entries, v2) {
       const t = locate(o, p.b), it = t.arr[t.idx];
       // An alert block's placed words are in the frame of its rect (2.0 alerts, layer 2): they move with its corner.
       if (it.type === 'alert' && isWords(it.words) && Array.isArray(it.rect) && it.rect.length === 4) shiftWords(it.words, rel[0] - it.rect[0], rel[1] - it.rect[1]);
-      it.rect = rel;
+      it.rect = (it.type === 'seal' && Array.isArray(it.rect) && it.rect.length === 4) ? squareSeal(it.rect, rel) : rel;
     });
   }
 
@@ -226,11 +234,14 @@ export function createEditor(entries, v2) {
   const setWordFont = (screen, k, line, font) => wordEdit(screen, k, line, (l) => { if (font) l.font = font; else delete l.font; });
   const setWordPlate = (screen, k, line, on) => wordEdit(screen, k, line, (l) => { if (on) l.plate = true; else delete l.plate; });
   // Several keys of one block in one edit (value undefined removes the key): a source switch takes rite, clip and video together.
+  // No value, or an `inks` with no ink in it: the key is left out of the theme (never written as {}).
+  const isNone = (key, v) => v === undefined || (key === 'inks' && v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0);
+
   function setKeys(screen, k, kv) {
     if ('type' in kv || 'rect' in kv) return fail('the type and the rect are not set here');
     const p = pick(screen, k);
     if (p.err) return p.err;
-    return apply(p.path, (o) => { const t = locate(o, p.b), it = t.arr[t.idx]; for (const [key, v] of Object.entries(kv)) { if (v === undefined) delete it[key]; else it[key] = v; } });
+    return apply(p.path, (o) => { const t = locate(o, p.b), it = t.arr[t.idx]; for (const [key, v] of Object.entries(kv)) { if (isNone(key, v)) delete it[key]; else it[key] = v; } });
   }
 
   function move(screen, k, dir) {
@@ -291,7 +302,7 @@ export function createEditor(entries, v2) {
     if (key === 'type' || key === 'rect') return { ok: false, reason: key === 'rect' ? 'the rect is set by moving or resizing' : 'a block\'s type cannot change' };
     const p = pick(screen, k);
     if (p.err) return p.err;
-    return apply(p.path, (o) => { const it = locate(o, p.b); if (value === undefined) delete it.arr[it.idx][key]; else it.arr[it.idx][key] = value; });
+    return apply(p.path, (o) => { const it = locate(o, p.b); if (isNone(key, value)) delete it.arr[it.idx][key]; else it.arr[it.idx][key] = value; });
   }
 
   // Raw text of an existing theme .json file, stored as typed.

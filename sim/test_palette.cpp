@@ -38,7 +38,15 @@ static themepack::Pack mkPack(const char* name, themepack::Dial dial, uint16_t s
 }
 
 int main() {
-    check("ten bundled themes", pal::TH_COUNT == 10);
+    check("eleven bundled themes", pal::TH_COUNT == 11);
+    {   // GRIMOIRE, the T-Display seal's palette, closes the bundled list
+        check("TH_GRIMOIRE is the last built-in", pal::TH_GRIMOIRE == pal::TH_COUNT - 1);
+        check("GRIMOIRE name", !strcmp(pal::themeName(pal::TH_GRIMOIRE), "GRIMOIRE"));
+        pal::setTheme(pal::TH_GRIMOIRE);
+        check("GRIMOIRE void is #030203", pal::VOID == pal::rgb(0x03, 0x02, 0x03));
+        check("GRIMOIRE text is bone #C9B897", pal::TEXT == pal::rgb(0xC9, 0xB8, 0x97));
+        pal::setTheme(pal::TH_UMBRAVOX);
+    }
     {   // every name a built-in displays must be refused to a pack
         bool all = true;
         for (int i = 0; i < pal::TH_SLICK; i++) {

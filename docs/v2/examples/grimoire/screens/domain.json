@@ -1,0 +1,19 @@
+{"engine": "domain", "bg": "void", "blocks": [
+  {"type": "group", "rect": [8, 40, 312, 228], "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}},
+  {"type": "picture", "rect": [16, 46, 16, 40], "art": "candle.art"},
+  {"type": "picture", "rect": [296, 46, 16, 40], "art": "candle.art"},
+  {"type": "button", "rect": [36, 44, 256, 44], "label": "", "on_tap": "filter:located", "pressed": {"bg": "mix:panel,sweep,1/4"}},
+  {"type": "text", "rect": [36, 46, 256, 24], "text": "LOCATED", "font": "carved.fnt", "scale": 2, "ink": "bone"},
+  {"type": "value", "rect": [36, 74, 256, 9], "source": "domain.header", "ink": "dim", "text_y": 0},
+  {"type": "list", "rect": [14, 90, 300, 168], "source": "domain.rows", "row_h": 56, "bg": "#100808", "on_tap": "open", "rows": [{"kind": "box", "rect": [6, 0, 288, 1], "ink": "edge", "skip_first": true}, {"kind": "text", "rect": [8, 6, 284, 14], "field": "label", "fit": 2, "ink": "band"}, {"kind": "text", "rect": [8, 26, 284, 7], "field": "mac", "ink": "dim"}, {"kind": "text", "rect": [8, 38, 284, 7], "field": "stats", "ink": "bone"}]},
+  {"type": "text", "rect": [20, 120, 288, 9], "text": "NO LOCATED APS", "ink": "bone", "text_y": 0, "when": "domain.empty"},
+  {"type": "text", "rect": [20, 136, 288, 9], "text": "Capture with a GPS fix.", "ink": "dim", "text_y": 0, "when": "domain.empty"},
+  {"type": "text", "rect": [20, 150, 288, 9], "text": "All discoveries: CODEX", "ink": "dim", "text_y": 0, "when": "domain.empty"},
+  {"type": "group", "rect": [324, 40, 148, 182], "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}},
+  {"type": "map", "rect": [330, 52, 136, 164], "inks": {"panel": "#100808", "edge": "sweep", "grid": "grid", "ring": "sweep", "text": "bone", "dim": "sweepHi"}},
+  {"type": "button", "rect": [324, 224, 72, 44], "label": "IN", "on_tap": "range:-", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "font": "carved.fnt", "scale": 2},
+  {"type": "button", "rect": [400, 224, 72, 44], "label": "OUT", "on_tap": "range:+", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "font": "carved.fnt", "scale": 2},
+  {"include": "crown"},
+  {"type": "text", "rect": [178, 4, 124, 28], "text": "DOMAIN", "font": "carved.fnt", "scale": 2, "ink": "bone", "bg": "void"},
+  {"include": "altar"}
+]}

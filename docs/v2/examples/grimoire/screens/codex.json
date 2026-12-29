@@ -1,0 +1,17 @@
+{"engine": "codex", "bg": "void", "blocks": [
+  {"type": "group", "rect": [8, 40, 464, 228], "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}},
+  {"type": "picture", "rect": [16, 46, 16, 40], "art": "candle.art"},
+  {"type": "picture", "rect": [448, 46, 16, 40], "art": "candle.art"},
+  {"type": "button", "rect": [36, 44, 102, 44], "label": "2.4 GHZ", "on_tap": "filter:wifi", "font": "carved.fnt", "ink": "bone", "text_y": 14, "selected": {"ink": "sweepHi"}, "pressed": {"bg": "mix:panel,sweep,1/4"}, "underline": {"y": 34, "ink": "sweepHi", "when": "selected"}},
+  {"type": "button", "rect": [138, 44, 102, 44], "label": "5 GHZ", "on_tap": "filter:wifi5", "font": "carved.fnt", "ink": "bone", "text_y": 14, "selected": {"ink": "sweepHi"}, "pressed": {"bg": "mix:panel,sweep,1/4"}, "underline": {"y": 34, "ink": "sweepHi", "when": "selected"}},
+  {"type": "button", "rect": [240, 44, 102, 44], "label": "BLE", "on_tap": "filter:ble", "font": "carved.fnt", "ink": "bone", "text_y": 14, "selected": {"ink": "sweepHi"}, "pressed": {"bg": "mix:panel,sweep,1/4"}, "underline": {"y": 34, "ink": "sweepHi", "when": "selected"}},
+  {"type": "button", "rect": [342, 44, 102, 44], "label": "LOCATED", "on_tap": "filter:located", "font": "carved.fnt", "ink": "bone", "text_y": 14, "selected": {"ink": "sweepHi"}, "pressed": {"bg": "mix:panel,sweep,1/4"}, "underline": {"y": 34, "ink": "sweepHi", "when": "selected"}},
+  {"type": "list", "rect": [14, 90, 404, 176], "source": "codex.filtered", "row_h": 44, "bg": "#100808", "ink": "dim", "on_tap": "open", "scrollbar": {"x": -4, "w": 2, "track": "edge", "thumb": "bone"}, "rows": [{"kind": "box", "rect": [6, 0, 392, 1], "ink": "edge", "skip_first": true}, {"kind": "text", "rect": [6, 10, 56, 7], "field": "band", "ink": "band"}, {"kind": "text", "rect": [6, 26, 56, 7], "field": "chan", "ink": "dim"}, {"kind": "text", "rect": [66, 7, 284, 30], "field": "name", "scale": 2, "wrap": 2, "ink": "bone"}, {"kind": "text", "rect": [66, 18, 284, 7], "field": "hidden", "ink": "dim"}, {"kind": "meter", "rect": [362, 20, 23, 16], "field": "rssi", "ink": "band", "off": "edge"}, {"kind": "frame", "rect": [2, 2, 396, 40], "ink": "red", "when": "threat"}]},
+  {"type": "button", "rect": [422, 90, 44, 86], "label": "<", "on_tap": "page:prev", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "scale": 2, "text_y": 24},
+  {"type": "value", "rect": [422, 140, 44, 9], "source": "codex.range", "ink": "dim", "text_y": 0},
+  {"type": "button", "rect": [422, 178, 44, 86], "label": ">", "on_tap": "page:next", "frame": {"art": "frame.art", "slice": [6, 6, 6, 6]}, "ink": "bone", "pressed": {"ink": "sweepHi"}, "disabled": {"ink": "edge"}, "scale": 2, "text_y": 24},
+  {"type": "value", "rect": [422, 228, 44, 9], "source": "codex.total", "ink": "dim", "text_y": 0},
+  {"include": "crown"},
+  {"type": "text", "rect": [185, 4, 110, 28], "text": "CODEX", "font": "carved.fnt", "scale": 2, "ink": "bone", "bg": "void"},
+  {"include": "altar"}
+]}

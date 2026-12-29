@@ -70,6 +70,16 @@ int main(){
       expect(o.nBlips==3 && !strcmp(o.ch,"CH 06"), "scan: blips + channel label");
       expect(o.channels[0]==10 && o.channels[ui::CH24]==20, "scan: 2.4 then 5 channel loads"); }
 
+    { ui::State b=s; b.nNodes=3;                                            // the scan scene carries the node list for the seal
+      for(int i=0;i<3;i++){ b.nodes[i].id[0]=0x10; b.nodes[i].id[1]=0xA0; b.nodes[i].id[2]=(uint8_t)(i+1); b.nodes[i].live=(i!=1); b.nodes[i].ageS=(i==1?75:i); }
+      scanpres::SceneStore st; scan(st, b, c); const auto& o=st.scene();
+      mshpres::MeshStore ms; mesh(ms, b, c);
+      bool same=o.nSealNodes==3; for(int i=0;i<3&&same;i++) same=!memcmp(o.sealNodes[i].id, ms.scene().rows[i].id, 3);
+      expect(o.nSealNodes==3 && o.sealNodes[1].live==false && o.sealNodes[1].ageS==75 && same, "project_scan_carries_seal_nodes");
+      ui::State d=s; d.nNodes=14; for(int i=0;i<14;i++) d.nodes[i].id[2]=(uint8_t)i;
+      scanpres::SceneStore st2; scan(st2, d, c);
+      expect(st2.scene().nSealNodes==12, "scan: seal nodes capped at cview::MAX_NODES"); }
+
     { dompres::DomainStore st; domain(st, s, c); const auto& o=st.scene();
       expect(o.nDots==4 && o.dots[0].threat && !o.dots[1].threat, "domain: dots + threat ring on plot 0");
       expect(o.plotShown==4 && o.plotTotal==9 && o.plotBeyond==3 && o.rangeM==250, "domain: counts/range");

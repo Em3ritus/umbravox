@@ -1,7 +1,7 @@
 # Bundled themes
 
-Every firmware target includes the same ten bundled themes:
-UMBRAVOX, CVLT OF BAPH0MAU5, COSMIC MUFFIN, SLICK, EMBER, SKULD, GLACIER, OBSIDIAN, CYBER, and ULTRAVIOLET.
+Every firmware target includes the same eleven bundled themes:
+UMBRAVOX, CVLT OF BAPH0MAU5, COSMIC MUFFIN, SLICK, EMBER, SKULD, GLACIER, OBSIDIAN, CYBER, ULTRAVIOLET, and GRIMOIRE.
 No SD card is needed for their palettes or logos. BAPH0MAU5, EM3RITUS, PHOSPHOR, DUNE and COSMIC MUFFIN 2 were
 bundled in earlier builds and are no longer built in; their folders under `packs/` still work as ordinary SD packs.
 Built-in themes are saved by ID, and the IDs after SLICK moved up when those were removed: a device that saved one of them

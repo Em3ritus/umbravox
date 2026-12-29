@@ -7,6 +7,8 @@
 #include "../ui/v2/boot_choice.h"
 #include "../ui/v2/loop.h"
 #include "../ui/v2/builtin.h"
+#include "../ui/v2/seal_block.h"
+#include "../ui/v2/seance.h"
 #include "../ui/input_events.h"
 #include "../ui/scan_render.h"
 #include "../ui/menu_render.h"
@@ -2752,6 +2754,33 @@ static void alert_dirty_settled() {
         expect(h.r.pending() && eq, (std::string("alert_dirty_settled: settled -> dirty rects == alertRegions (") + (*rite ? rite : "theme rite") + ", " + std::to_string(n) + " vs " + std::to_string(nw) + ")").c_str());
     }
 }
+// GRIMOIRE: after its first frame the seance repaints only what moved since the last one; settled, its flames at the seal's tick.
+static void alert_seance_settled() {
+    if (!makeAlertTheme(",\"rite\":\"seance\"")) { expect(false, "alert_seance_settled: theme loads"); return; }
+    for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
+        Harness h; h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
+        v2esc::Detector esc;
+        const uieng::Rect c = conf == ui::CONF_HIGH ? uieng::Rect{0, 0, W, H} : scanr::alertCardRect(W, H, conf);
+        const int t0 = v2seance::settledAt(alertOf(conf, 0));
+        uieng::Rect rg[v2run::Runner::MAX_REGIONS], want[v2seance::MAX_REGIONS];
+        auto step = [&](int age) {
+            h.scan.alert = alertOf(conf, (uint16_t)age); h.r.present(h.c(), 5000 + age, false, -1, -1, false, esc);
+            const int n = h.r.pending() ? h.r.regions(rg, v2run::Runner::MAX_REGIONS) : 0, all = h.r.pending() && !n; h.drain(); return all ? -1 : n; };   // -1: every row
+        auto whole = [&](int n) { if (n < 0) return true; for (int i = 0; i < n; ++i) if (rg[i].w >= c.w && rg[i].h >= c.h) return true; return false; };
+        expect(whole(step(100)), "alert_seance_settled: its first frame -> the whole block");
+        step(1990); const int nm = step(2050), wm = v2seance::moved(c, h.scan.alert, 1990, want, v2seance::MAX_REGIONS); long px = 0; bool same = nm == wm;
+        for (int i = 0; i < nm; ++i) { px += (long)rg[i].w * rg[i].h; same &= rg[i].x == want[i].x && rg[i].y == want[i].y && rg[i].w == want[i].w && rg[i].h == want[i].h; }
+        expect(nm > 0 && same && px * 100 < (long)c.w * c.h * 40, ("alert_seance_settled: while it spells -> only what moved (" + std::to_string(nm) + " regions, " + std::to_string(px * 100 / ((long)c.w * c.h)) + "%)").c_str());
+        h.scan.alert = alertOf(conf, 900); h.r.present(h.c(), 5900, false, -1, -1, false, esc);   // the clock went back: a new alert of the same kind
+        expect(whole(h.r.pending() ? h.r.regions(rg, v2run::Runner::MAX_REGIONS) : 0) || (h.r.pending() && h.r.regions(rg, v2run::Runner::MAX_REGIONS) == 0), "alert_seance_settled: raised again -> the whole block"); h.drain();
+        const int tick = (t0 / 66 + 3) * 66; step(tick);
+        const int n = step(tick + 66), nw = v2seance::regions(c, h.scan.alert, want, v2seance::MAX_REGIONS);
+        bool eq = n == nw; for (int i = 0; eq && i < n; ++i) eq = rg[i].x == want[i].x && rg[i].y == want[i].y && rg[i].w == want[i].w && rg[i].h == want[i].h;
+        expect(eq, ("alert_seance_settled: settled -> its regions (" + std::to_string(n) + " vs " + std::to_string(nw) + ")").c_str());
+        expect(step(tick + 80) == 0, "alert_seance_settled: the same tick -> nothing to repaint");
+        expect(step(tick + 66 * 2) == nw, "alert_seance_settled: the next tick -> its regions again");
+    }
+}
 // Final review Important 1: the alert blocks own an alert only on the runner's own scan-engine screen. A plain block
 // screen left from Scan (go:themes) or a plain start screen keeps v1Screen() == Scan, but it cannot hold an alert block,
 // so the v1 takeover (the fallback, as on main) shows the alert there and the dismiss is v1's (the runner adds no hits).
@@ -2870,13 +2899,13 @@ static void alert_cancels_press() {
     }
 }
 static void alert_incremental_equals_full() {
-    for (const char* rite : {"", ",\"rite\":\"lockon\""}) for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
+    for (const char* rite : {"", ",\"rite\":\"lockon\"", ",\"rite\":\"seance\""}) for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
         if (!makeAlertTheme(rite)) { expect(false, "alert_incremental_equals_full: theme loads"); return; }
         Harness h; h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
         v2esc::Detector esc;
         h.r.present(h.c(), 1000, false, -1, -1, false, esc); h.drain(); h.inc = h.full();
         int bad = 0, frames = 0;
-        for (int age = 0; age <= 3600; age += 60) {
+        for (int age = 0; age <= (strstr(rite, "seance") ? 5600 : 3600); age += strstr(rite, "seance") ? 47 : 60) {
             h.scan.alert = alertOf(conf, (uint16_t)age);
             h.r.present(h.c(), 1000 + age, false, -1, -1, false, esc); h.drain();
             ++frames; bad += h.inc != h.full();
@@ -2884,7 +2913,7 @@ static void alert_incremental_equals_full() {
         h.scan.alert = scanr::AlertScene{};
         h.r.present(h.c(), 9000, false, -1, -1, false, esc); h.drain();
         ++frames; bad += h.inc != h.full();
-        expect(bad == 0, (std::string("alert_incremental_equals_full: ") + std::to_string(frames) + " frames, conf " + std::to_string(conf) + (*rite ? ", lockon" : ", theme rite") + ", " + std::to_string(bad) + " differ").c_str());
+        expect(bad == 0, (std::string("alert_incremental_equals_full: ") + std::to_string(frames) + " frames, conf " + std::to_string(conf) + (*rite ? std::string(", ") + rite : ", theme rite") + ", " + std::to_string(bad) + " differ").c_str());
     }
 }
 // A clip block: its picture (the block's art, here index 0) plays in place of the rite; settled, only the picture and the border move.
@@ -3166,13 +3195,103 @@ static void linger_skip_after_dismiss_in_in() {
     expect(diffs(h.inc, freshFrame(scanr::AlertScene{}, 5032, as)) == 0, "linger_skip_in_in: the rect repaints as the no-alert screen");
 }
 
+// ---- GRIMOIRE: the seal block in the runner (one seal::State and v2seal::Feed per runner, fed once per present) ----
+static v2theme::Theme sealT;
+static const v2theme::Rect16 kSealR = {136, 56, 208, 208};
+static bool makeSeal() {
+    return loadWithScan(sealT, "{\"engine\":\"scan\",\"blocks\":["
+        "{\"type\":\"count\",\"rect\":[364,52,100,68],\"source\":\"wifi.count\",\"on_tap\":\"filter:wifi\"},"
+        "{\"type\":\"seal\",\"rect\":[136,56,208,208]},{\"include\":\"bars\"}]}");
+}
+struct SealH : ScanH {
+    scanr::SealNode rows[12];
+    explicit SealH(int live) : ScanH(sealT) {
+        scan.fx.on = false;
+        for (int i = 0; i < 12; ++i) rows[i] = scanr::SealNode{{0x10, 0x20, (uint8_t)(i + 1)}, true, 2};
+        scan.sealNodes = live ? rows : nullptr; scan.nSealNodes = live;
+        if (!live) scan.nBlips = 0;
+    }
+    void at(uint32_t t) { scan.now = t; for (int i = 0; i < scan.nBlips; ++i) blips[i].lastSeen = t - 500; present(); }
+    // The pending frame touches the seal's rect (rows, when there are no regions, count as touching).
+    bool sealDirty() {
+        uieng::Rect rg[12];
+        const int n = r.regions(rg, 12);
+        if (!r.pending()) return false;
+        if (n == 0) return true;
+        for (int i = 0; i < n; ++i)
+            if (rg[i].x < kSealR.x + kSealR.w && kSealR.x < rg[i].x + rg[i].w && rg[i].y < kSealR.y + kSealR.h && kSealR.y < rg[i].y + rg[i].h) return true;
+        return false;
+    }
+};
+static bool sameState(const seal::State& a, const seal::State& b) { return memcmp(&a, &b, sizeof a) == 0; }
+static bool embersAlive(const seal::State& s) { for (const auto& e : s.embers) if (e.life) return true; return false; }
+
+static void seal_repaints_on_its_tick() {
+    SealH h(12);
+    h.at(5000); h.drain();
+    h.at(5010);
+    const bool clean = !h.sealDirty();
+    h.drain();
+    h.at(5080);
+    const bool dirty = h.sealDirty();
+    h.drain();
+    expect(clean, "seal_repaints_on_its_tick: two presents 10 ms apart (one tick): the seal rect is clean the second time");
+    expect(dirty, "seal_repaints_on_its_tick: 70 ms later (the next 66 ms tick) it is dirty");
+    bool equal = h.inc == h.full();
+    int repaints = 0;
+    for (uint32_t t = 5096; t < 6096; t += 16) {   // one second of 16 ms presents
+        h.at(t);
+        repaints += h.sealDirty();
+        h.drain();
+        if (h.inc != h.full()) { equal = false; printf("    seal frame at %u: incremental != full\n", t); break; }
+    }
+    printf("    seal: %d repaints in 1 s of 16 ms presents\n", repaints);
+    expect(repaints >= 13 && repaints <= 16, "seal_repaints_on_its_tick: live, it repaints about 15 times a second, not every present");
+    expect(equal, "seal_repaints_on_its_tick: the region-composed frames equal a full compose");
+}
+
+static void seal_still_when_seeking() {
+    SealH h(0);
+    h.at(5000); h.drain();
+    bool clean = true;
+    for (uint32_t t = 6000; t <= 10000; t += 1000) { h.at(t); clean &= !h.sealDirty(); h.drain(); }
+    expect(clean, "seal_still_when_seeking: no nodes, no contacts: presents 1 s apart leave the seal rect clean");
+    expect(h.r.sealState().seeking, "seal_still_when_seeking: the state is seeking");
+}
+
+static void seal_state_resets_on_enter_and_theme() {
+    const seal::State fresh{};
+    auto live = [](SealH& h) { for (uint32_t t = 5000; t <= 7000; t += 66) { h.at(t); h.drain(); } };
+    {   SealH h(12);
+        live(h);
+        const bool warm = embersAlive(h.r.sealState()) && !sameState(h.r.sealState(), fresh);
+        h.r.go(sealT.screenFor(v2theme::C_MENU));
+        h.r.back();
+        expect(warm && h.r.sealState().started == false && sameState(h.r.sealState(), fresh),
+               "seal_state_resets_on_enter_and_theme: 12 live (embers alive), leave Scan and enter again: a fresh seal::State"); }
+    {   SealH h(12);
+        live(h);
+        h.r.begin(&sealT, &builtin);
+        expect(sameState(h.r.sealState(), fresh), "seal_state_resets_on_enter_and_theme: a theme loaded (begin): a fresh seal::State"); }
+    {   SealH h(12);
+        live(h);
+        const bool warm = embersAlive(h.r.sealState());
+        h.scan.theme = (uint8_t)((h.scan.theme + 1) % 10);   // a palette change
+        h.at(7066);
+        seal::State want{};
+        v2seal::Feed f{};
+        v2seal::feed(f, want, h.scan, 7066);
+        expect(warm && sameState(h.r.sealState(), want),
+               "seal_state_resets_on_enter_and_theme: a palette change: the state is a fresh seal::State stepped once (no old embers)"); }
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
     pal::setTheme(pal::TH_UMBRAVOX);
     runner_tests(); escape_tests(); boot_choice_tests();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
-    alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full(); alert_clip_settled(); alert_plain_screen_falls_back();
+    alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_seance_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full(); alert_clip_settled(); alert_plain_screen_falls_back();
     linger_after_dismiss(); linger_from_in_progress(); linger_skip_tap(); linger_cut_by_new_alert(); linger_cut_by_level_flip();
     video_runs_past_age_cap(); linger_cleared_by_enter_begin_assets(); linger_skip_after_dismiss_in_in();
     present_marks_changed_rows(); invalidate_rows_composes_only_the_band(); invalidate_rect_composes_one_region(); invalidate_rect_parts_are_regions(); incremental_equals_full(); selected_follows_screen(); pressed_flash(); hits_fallback_untouched();
@@ -3221,6 +3340,8 @@ int main() {
     if (!makeTouchpad()) { printf("  FAIL touchpad themes load\n"); return 1; }
     touchpad_moved(); touchpad_marks_pad_only(); touchpad_rect_cases(); pad_rect_fallback();
     aspect_taps_match_v1(); navigation();
+    if (!makeSeal()) { printf("  FAIL seal theme load\n"); return 1; }
+    seal_repaints_on_its_tick(); seal_still_when_seeking(); seal_state_resets_on_enter_and_theme();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

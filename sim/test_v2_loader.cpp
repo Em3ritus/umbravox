@@ -7,6 +7,7 @@
 #include "../ui/v2/data.h"
 #include "../ui/scan_render.h"   // scanr::Rite (an alert block's rite holds its value)
 #include "../ui/alert_fx.h"      // alertfx::Fx (an alert block's in and out hold its values)
+#include "../ui/v2/seal_block.h"  // v2seal::MIN_SIDE, MAX_SIDE (the seal block's bounds match the renderer's)
 #include "v2_min_fixture.h"
 #include <algorithm>
 #include <cstdio>
@@ -1616,15 +1617,26 @@ static void alert_block_loads() {
                    rectIs(b.r, 96, 44, 288, 228),
                "alert_block_loads: type alert, rite vortex, no clip, when scan.alert, its rect");
     }
-    const char* const names[6] = {"supernova", "vortex", "comet", "lockon", "ward", "summon"};
-    const int want[6] = {scanr::RITE_SUPERNOVA, scanr::RITE_VORTEX, scanr::RITE_COMET, scanr::RITE_LOCKON, scanr::RITE_WARD, scanr::RITE_SUMMON};
-    for (int i = 0; i < 6; ++i)
+    const char* const names[7] = {"supernova", "vortex", "comet", "lockon", "ward", "summon", "seance"};
+    const int want[7] = {scanr::RITE_SUPERNOVA, scanr::RITE_VORTEX, scanr::RITE_COMET, scanr::RITE_LOCKON, scanr::RITE_WARD, scanr::RITE_SUMMON, scanr::RITE_SEANCE};
+    for (int i = 0; i < 7; ++i)
         if (loads(withAlert(alertBlk(std::string(",\"rite\":\"") + names[i] + "\",\"when\":\"scan.alert\"")), std::string("alert_block_loads: rite ") + names[i]))
             expect(scanAt(9).rite == want[i], std::string("alert_block_loads: rite ") + names[i] + " is scanr's value");
     refuses(withAlert(alertBlk(",\"rite\":\"nova\",\"when\":\"scan.alert\"")), "screen \"scan\": block 9: bad rite", "alert_block_loads: unknown rite");
     refuses(withAlert(alertBlk(",\"rite\":\"ward\",\"when\":\"scan.alert\",\"bg\":\"void\"")), "screens/scan.json: unknown key \"bg\"", "alert_block_loads: no colour keys");
     refuses(withAlert(alertBlk(",\"when\":\"scan.alert\",\"on_tap\":\"menu\"")), "screens/scan.json: unknown key \"on_tap\"", "alert_block_loads: no on_tap (the firmware dismisses)");
     refuses(withAlert(blk("text", 0, 100, 100, 20, ",\"text\":\"A\",\"rite\":\"ward\"")), "screens/scan.json: unknown key \"rite\"", "alert_block_loads: rite on a text block");
+}
+
+// GRIMOIRE: the seance takes a theme font for its words; the other rites keep the firmware's.
+static void alert_seance_font() {
+    const std::string fonts = ",\"fonts\":[\"big.fnt\"]";
+    if (loads(withAlert(alertBlk(",\"rite\":\"seance\",\"font\":\"big.fnt\",\"when\":\"scan.alert\""), fonts), "alert_seance_font: loads"))
+        expect(scanAt(9).rite == scanr::RITE_SEANCE && scanAt(9).font == 0, "alert_seance_font: the rite and its font");
+    if (loads(withAlert(alertBlk(",\"rite\":\"seance\",\"when\":\"scan.alert\"")), "alert_seance_font: no font loads"))
+        expect(scanAt(9).font == 0xFF, "alert_seance_font: no font -> the 5x7");
+    refuses(withAlert(alertBlk(",\"rite\":\"summon\",\"font\":\"big.fnt\",\"when\":\"scan.alert\""), fonts), "screen \"scan\": block 9: alert: font needs the seance rite", "alert_seance_font: another rite");
+    refuses(withAlert(alertBlk(",\"font\":\"big.fnt\",\"when\":\"scan.alert\""), fonts), "screen \"scan\": block 9: alert: font needs the seance rite", "alert_seance_font: no rite");
 }
 
 static void alert_rite_default() {
@@ -2324,6 +2336,60 @@ static void draft_alert_coverage_listed() {
            "draft_alert_coverage_listed: the covering text dropped, then the screen's coverage listed, the alert kept (got" + problems() + ")");
 }
 
+// ---- GRIMOIRE: the seal block (scan screen only, square, 120 to 300 px; inks ground, bone, ember, blood, ash, violet) ----
+static const Block* sealOf(const char* screen) {
+    const Screen& sc = T.screens[indexOf(screen)];
+    for (int i = 0; i < sc.n; ++i) if (T.blocks[sc.first + i].type == B_SEAL) return &T.blocks[sc.first + i];
+    return nullptr;
+}
+static bool colourIs(const Color& c, uint8_t kind, uint16_t v) { return c.kind == kind && c.v == v; }
+static void seal_keys() {
+    static_assert(B_SEAL == B_ALERT + 1, "seal follows alert: earlier block type numbers unchanged");
+    static_assert(v2lim::MIN_SEAL_BOX == v2seal::MIN_SIDE && v2lim::MAX_SEAL_BOX == v2seal::MAX_SIDE, "the loader's seal bounds are the renderer's");
+    if (loads(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208]}"), "seal_keys: a seal on the scan screen loads")) {
+        const Block* b = sealOf("scan");
+        expect(b && rectIs(b->r, 136, 56, 208, 208), "seal_keys: a seal block at its rect");
+        expect(b && colourIs(b->seal.ground, 1, themepack::R_VOID) && colourIs(b->seal.bone, 1, themepack::R_BONE) &&
+               colourIs(b->seal.ember, 1, themepack::R_LIVEHI) && colourIs(b->seal.blood, 1, themepack::R_SWEEP) &&
+               colourIs(b->seal.ash, 1, themepack::R_DIM) && colourIs(b->seal.violet, 1, themepack::R_WITCH),
+               "seal_keys: inks default as v2seal::defaultInks (void, bone, liveHi, sweep, dim, witch)");
+    }
+    if (loads(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208],\"when\":\"!scan.alert\",\"inks\":{\"ember\":\"#E0412A\","
+                         "\"blood\":\"red\",\"ash\":\"mix:void,bone,1/2\"}}"), "seal_keys: inks and when load")) {
+        const Block* b = sealOf("scan");
+        expect(b && b->seal.ember.kind == 2 && colourIs(b->seal.blood, 1, themepack::R_RED) && b->seal.ash.kind == 3 &&
+               colourIs(b->seal.ground, 1, themepack::R_VOID) && colourIs(b->seal.violet, 1, themepack::R_WITCH) && b->modeNot,
+               "seal_keys: inks stored (hex, role, mix), the rest default; the mode stored");
+    }
+    loads(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,60,120,120]}"), "seal_keys: side 120 loads");
+    loads(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,0,300,300]}"), "seal_keys: side 300 loads");
+    refuses(withMesh("{\"type\":\"seal\",\"rect\":[136,56,208,208]}"), "screen \"mesh\": block 0: seal needs the scan screen", "seal_keys: a seal on mesh");
+    refuses(withX("{\"type\":\"seal\",\"rect\":[136,56,208,208]}"), "screen \"x\": block 0: seal needs the scan screen", "seal_keys: a seal on a plain screen");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,0,200,208]}"), "screen \"scan\": block 6: seal must be square", "seal_keys: 200 x 208");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,60,100,100]}"), "screen \"scan\": block 6: seal must be 120 to 300 px", "seal_keys: side 100");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,0,119,119]}"), "screen \"scan\": block 6: seal must be 120 to 300 px", "seal_keys: side 119");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,0,310,310]}"), "screen \"scan\": block 6: seal must be 120 to 300 px", "seal_keys: side 310");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[0,0,301,301]}"), "screen \"scan\": block 6: seal must be 120 to 300 px", "seal_keys: side 301");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208]},{\"type\":\"seal\",\"rect\":[0,60,120,120]}"),
+            "screen \"scan\": more than one seal", "seal_keys: two seals");
+    for (const char* ink : {"glow", "panel", "edge", "cross"})
+        refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208],\"inks\":{\"" + ink + "\":\"red\"}}"),
+                "screen \"scan\": block 6: bad inks", std::string("seal_keys: ink ") + ink + " refused on a seal");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208],\"inks\":{\"bone\":\"bone\",\"bone\":\"text\"}}"),
+            "screen \"scan\": block 6: bad inks", "seal_keys: an ink twice");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208],\"inks\":{\"bone\":\"nope\"}}"),
+            "screen \"scan\": block 6: bad colour \"nope\"", "seal_keys: a bad colour");
+    for (const char* k : {"\"bg\":\"void\"", "\"on_tap\":\"back\"", "\"ink\":\"dim\"", "\"on_hold\":\"back\""})
+        refuses(withEngine(scanBlocks() + ",{\"type\":\"seal\",\"rect\":[136,56,208,208]," + k + "}"),
+                (std::string("screens/scan.json: unknown key \"") + std::string(k).substr(1, std::string(k).find('"', 1) - 1) + "\"").c_str(),
+                std::string("seal_keys: ") + k + " refused on a seal");
+    for (const char* ink : {"ground", "violet"})
+        refuses(withDomain(mapBlk(328, 52, 144, 168, std::string(",\"inks\":{\"") + ink + "\":\"edge\"}")), "screen \"domain\": block 0: bad inks",
+                std::string("seal_keys: seal ink ") + ink + " refused on a map");
+    refuses(withDetail(blk("chart", 8, 224, 464, 44, ",\"inks\":{\"ash\":\"edge\"}")), "screen \"detail\": block 0: bad inks", "seal_keys: seal ink refused on a chart");
+    refuses(withAspect(blk("touchpad", 8, 80, 464, 140, ",\"inks\":{\"ember\":\"edge\"}")), "screen \"aspect\": block 0: bad inks", "seal_keys: seal ink refused on a touchpad");
+}
+
 int main() {
     valid_theme_loads(); min_fixture_loads(); start_not_first(); kind_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
@@ -2344,12 +2410,13 @@ int main() {
     draft_problem_cap(); draft_include_unknown_set(); draft_wrong_type_skipped();
     draft_engine_rule_drops(); draft_engine_rule_drops_group(); draft_taps_listed_not_dropped(); draft_all_missing_engines();
     draft_all_unreachable(); draft_engine_twice_listed();
-    alert_block_loads(); alert_rite_default(); alert_rite_and_clip_refused(); alert_clip(); alert_needs_alert_mode(); alert_too_small();
+    alert_block_loads(); alert_seance_font(); alert_rite_default(); alert_rite_and_clip_refused(); alert_clip(); alert_needs_alert_mode(); alert_too_small();
     alert_scan_only(); alert_coverage(); alert_covered(); scan_without_alert_loads(); draft_alert_coverage_listed();
     fx_names_roundtrip(); alert_video_loads(); alert_video_manifest(); alert_video_exclusive(); alert_fx_needs_video(); alert_fx_unknown();
     alert_fx_ms_range(); alert_video_unlisted(); alert_video_odd_rect(); alert_x_count();
     words_loads(); words_needs_all(); words_outside(); words_overlap(); words_too_small_5x7(); words_font_unlisted(); words_on_rite_block();
     draft_alert_x_restored();
+    seal_keys();
     expect(drafts > 400, "draft invariant checked on " + std::to_string(drafts) + " loads");
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

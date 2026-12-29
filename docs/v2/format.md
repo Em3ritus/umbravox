@@ -5,6 +5,8 @@ community gallery). This page grew with each stage of the 2.0 plan
 (`docs/superpowers/specs/2026-11-19-v2-theme-engine-design.md`). Only the `ws-c5-35-v2` Waveshare build reads
 format 2. v1 firmware refuses a format-2 `theme.json` ("pack format is newer than this firmware") and keeps going.
 A worked example: `docs/v2/examples/blocks-demo/` (preview a screen with `make -C sim v2_png && sim/v2_png <dir> <screen> out.png`).
+The gallery themes, offered by the designer's Gallery picker as starting points, are `docs/v2/examples/slick/`, `cvlt/`,
+`cosmic-muffin/` and `grimoire/` (GRIMOIRE: its own pictures and fonts, the seal in place of the radar; made for palette 10).
 
 ## A theme is a folder
 
@@ -63,11 +65,12 @@ middle, nine-slice), `on_tap`, `on_hold` (actions), `when` (a screen mode, see E
 | `button` | `label`, `icon`, `pressed`, `selected` + text keys | `on_tap` required |
 | `group` | `blocks` | children's rects are relative to the group and inside it; no group in a group |
 | `count` `badge` `channel` `radar` `spectrum` | see Scan blocks | the scan engine screen only |
-| `alert` | `rite`, `clip`, `when`; see The alert block | the scan engine screen only |
+| `alert` | `rite`, `font`, `clip`, `when`; see The alert block | the scan engine screen only |
 | `list` | `source`, `row_h`, `rows`, `empty_y`, `empty_y2`, `ink`, `ink2`, `scrollbar` | see Lists; an engine screen with a list source |
 | `para` | `source`, `line_h`, `lines`, `align`, `text_x`, `scale`, `fit`, `ink`, `font` | firmware multi-line text (see Para blocks); takes no tap or hold and no `valign`, `text_y` or `underline`; the omens, files or mesh engine screen |
 | `map` | `inks` | see The map block; the domain engine screen only |
 | `chart` | `inks`, `when` | see The chart block; the detail engine screen only |
+| `seal` | `inks`, `when` | see The seal block; the scan engine screen only |
 
 Text keys: `ink` (colour, default `text`), `font` (`"5x7"` default, or a listed font), `scale` (1-4, default 1) or
 `fit` (1-4: the largest scale up to `fit` that fits `w - 8`), `align` (`left center right`, default `center`:
@@ -128,12 +131,17 @@ on any other screen (`... needs the scan screen`).
 `{"type": "alert", "rect": [96, 44, 288, 228], "rite": "ward", "when": "scan.alert"}`: today's alert takeover (the
 fill, the rite, then the firmware's words: the eye rune, the threat name, the why, the device name, the confidence),
 drawn in its rect while its `when` is on. It is for the `scan` engine screen only (`alert needs the scan screen`).
-It takes `rite`, `clip`, `when`, `video`, `in`, `in_ms`, `out`, `out_ms` and `words` only. It takes no colour keys: the words
+It takes `rite`, `font`, `clip`, `when`, `video`, `in`, `in_ms`, `out`, `out_ms` and `words` only. It takes no colour keys: the words
 and their edge colour are the firmware's, so they stay readable. `when` is required and must be one of `scan.alert` (any level), `scan.alert.low`,
 `scan.alert.med` or `scan.alert.high`, with no `!` (`alert: when must be an alert mode`).
 
-- `rite` (optional): `supernova`, `vortex`, `comet`, `lockon`, `ward` or `summon`. Left out, the rite is today's choice
+- `rite` (optional): `supernova`, `vortex`, `comet`, `lockon`, `ward`, `summon` or `seance`. Left out, the rite is today's choice
   (by the Aspect theme and its alert style), so the ALERT setting keeps working.
+- `seance` is the `seal` block's alert: the seal takes the alert's colour and opens on a ring of letters, a pointer spells the
+  threat, then candles light over the threat, the why and the device. The level is counted: 4, 8 or 12 burning runes and one,
+  two or three candles. It places its own words (no eye rune, no confidence word).
+- `font` (optional, only with `seance`; `alert: font needs the seance rite`): a listed font for its words, at most 16 px high
+  (`alert: big.fnt is too tall for the seance (max 16)`). Left out, the 5x7.
 - `clip` (optional, not with `rite`; `alert: rite and clip are exclusive`): a picture listed in `art`, played in place of
   the rite under the words, never scaled, centred. It must fit inside the rect (`alert: clip does not fit the rect`). An
   animated clip counts against the screen's 25600 px of animation (see Pictures and fonts), so it cannot fill a block
@@ -332,6 +340,30 @@ inside the body (`[8, 52, 464, 216]`). `inks` (each optional, given once): `pane
 ```json
 {"type": "chart", "rect": [364, 52, 108, 32], "when": "!detail.page2", "inks": {"edge": "witch", "text": "witchHi"}}
 ```
+
+### The seal block
+
+`{"type": "seal", "rect": [160, 40, 160, 160]}`: the Grimoire seal, drawn in a square on the scan engine screen (refused
+elsewhere: `... seal needs the scan screen`). One per screen. It takes `rect`, `when` and `inks` only: no `bg`, `frame`
+or taps. The rect must be square, 120 to 300 px a side (`seal must be square`, `seal must be 120 to 300 px`). The seal
+scales to the square, leaving a 2 px margin all round, and draws nothing outside it.
+
+`inks` (each optional, given once): `ground` (default `void`), `bone` (`bone`), `ember` (`liveHi`), `blood` (`sweep`),
+`ash` (`dim`), `violet` (`witch`). A name outside these six, or one given twice, is refused (`bad inks`); a map's inks
+(`panel`, `edge`, ...) cannot be mixed in. The ground is flat, with a blood glow of three discs.
+
+What it shows: the seal for the nodes the Scan screen can see. With no node in the list it is the seeking seal: still, and
+never repainted. With nodes, each takes a sigil of its own and flares when it reports; a node that leaves the list loses
+its sigil, and embers rise with the number of contacts heard in the last 10 s. A live seal repaints its whole square at most
+once every 66 ms (about 15 Hz). A seal hidden by `when` is not fed, so its rotation jumps when it shows again. Changing the
+palette, entering the screen or loading a theme starts it afresh.
+
+```json
+{"type": "seal", "rect": [170, 50, 140, 140], "inks": {"ember": "liveHi", "violet": "witch"}}
+```
+
+The speed meter counts a seal at its own weight per pixel, and charges the worst case (a live seal repainting every
+tick). The weight is not yet fitted on the board, so for now treat the seal's figure as a guess that errs high.
 
 ### Menu and Detail (stage 6a)
 
@@ -538,8 +570,9 @@ To check a folder by hand as the gallery does (build the preview first with `too
 node tools/v2-preview.mjs <theme-folder> --palette N --out <dir>
 ```
 
-Palettes: 0 UMBRAVOX, 1 BAPH0MAU5, 2 COSMIC MUFFIN, 3 SLICK. Exit 0 writes `<dir>/<screen id>.png` for every screen
-and `<dir>/check.json` (the meter status of every screen under all four palettes); exit 1 prints the refusal line and
+Palettes, by id: 0 UMBRAVOX, 1 BAPH0MAU5, 2 COSMIC MUFFIN, 3 SLICK, 4 EMBER, 5 SKULD, 6 GLACIER, 7 OBSIDIAN, 8 CYBER, 9 ULTRAVIOLET,
+10 GRIMOIRE (`--palette 10`). Exit 0 writes `<dir>/<screen id>.png` for every screen
+and `<dir>/check.json` (the meter status of every screen under palettes 0 to 3, and under the chosen palette when it is past 3); exit 1 prints the refusal line and
 writes nothing; exit 2 is a usage error; exit 3 means it could not run (the preview is not built, or an internal error).
 
 ## The speed meter
