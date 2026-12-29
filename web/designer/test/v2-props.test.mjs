@@ -161,7 +161,8 @@ function trial(type, extra) {
   if (ONE.includes(type)) f.blocks = f.blocks.filter((b) => b.type !== type);   // one per screen: swap the demo's own
   // the demo's scan ends with its alert block, and nothing may follow (cover) it: a block under test goes in where the editor puts it
   const item = insertIndex(f.blocks, type);   // the editor's own place (newblock.js insertIndex)
-  const needs = type === 'alert' && Object.keys(extra).some((k) => NEEDS_VIDEO.includes(k)) && !('video' in extra) ? { video: 'v.vid' } : {};
+  const needs = type === 'alert' && Object.keys(extra).some((k) => NEEDS_VIDEO.includes(k)) && !('video' in extra) ? { video: 'v.vid' }
+    : type === 'alert' && 'font' in extra && !('rite' in extra) ? { rite: 'seance' } : {};   // the loader: "font needs the seance rite"
   f.blocks.splice(item, 0, { type, ...BASEBLOCK[type], ...needs, ...extra });
   const b = enc.encode(JSON.stringify(f));
   files.set(p, { bytes: b, size: b.length });
