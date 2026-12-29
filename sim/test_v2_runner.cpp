@@ -2754,7 +2754,7 @@ static void alert_dirty_settled() {
         expect(h.r.pending() && eq, (std::string("alert_dirty_settled: settled -> dirty rects == alertRegions (") + (*rite ? rite : "theme rite") + ", " + std::to_string(n) + " vs " + std::to_string(nw) + ")").c_str());
     }
 }
-// GRIMOIRE: the seance settles in its own time, then repaints only its flames, once per seal tick.
+// GRIMOIRE: after its first frame the seance repaints only what moved since the last one; settled, its flames at the seal's tick.
 static void alert_seance_settled() {
     if (!makeAlertTheme(",\"rite\":\"seance\"")) { expect(false, "alert_seance_settled: theme loads"); return; }
     for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
@@ -2767,9 +2767,12 @@ static void alert_seance_settled() {
             h.scan.alert = alertOf(conf, (uint16_t)age); h.r.present(h.c(), 5000 + age, false, -1, -1, false, esc);
             const int n = h.r.pending() ? h.r.regions(rg, v2run::Runner::MAX_REGIONS) : 0, all = h.r.pending() && !n; h.drain(); return all ? -1 : n; };   // -1: every row
         auto whole = [&](int n) { if (n < 0) return true; for (int i = 0; i < n; ++i) if (rg[i].w >= c.w && rg[i].h >= c.h) return true; return false; };
-        step(100);
-        expect(whole(step(t0 - 40)), "alert_seance_settled: still moving -> the whole block (the other rites' settling time does not count)");
-        expect(whole(step(t0 + 10)), "alert_seance_settled: the frame that settles it is whole");
+        expect(whole(step(100)), "alert_seance_settled: its first frame -> the whole block");
+        step(1990); const int nm = step(2050), wm = v2seance::moved(c, h.scan.alert, 1990, want, v2seance::MAX_REGIONS); long px = 0; bool same = nm == wm;
+        for (int i = 0; i < nm; ++i) { px += (long)rg[i].w * rg[i].h; same &= rg[i].x == want[i].x && rg[i].y == want[i].y && rg[i].w == want[i].w && rg[i].h == want[i].h; }
+        expect(nm > 0 && same && px * 100 < (long)c.w * c.h * 40, ("alert_seance_settled: while it spells -> only what moved (" + std::to_string(nm) + " regions, " + std::to_string(px * 100 / ((long)c.w * c.h)) + "%)").c_str());
+        h.scan.alert = alertOf(conf, 900); h.r.present(h.c(), 5900, false, -1, -1, false, esc);   // the clock went back: a new alert of the same kind
+        expect(whole(h.r.pending() ? h.r.regions(rg, v2run::Runner::MAX_REGIONS) : 0) || (h.r.pending() && h.r.regions(rg, v2run::Runner::MAX_REGIONS) == 0), "alert_seance_settled: raised again -> the whole block"); h.drain();
         const int tick = (t0 / 66 + 3) * 66; step(tick);
         const int n = step(tick + 66), nw = v2seance::regions(c, h.scan.alert, want, v2seance::MAX_REGIONS);
         bool eq = n == nw; for (int i = 0; eq && i < n; ++i) eq = rg[i].x == want[i].x && rg[i].y == want[i].y && rg[i].w == want[i].w && rg[i].h == want[i].h;
@@ -2896,13 +2899,13 @@ static void alert_cancels_press() {
     }
 }
 static void alert_incremental_equals_full() {
-    for (const char* rite : {"", ",\"rite\":\"lockon\""}) for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
+    for (const char* rite : {"", ",\"rite\":\"lockon\"", ",\"rite\":\"seance\""}) for (uint8_t conf : {(uint8_t)ui::CONF_LOW, (uint8_t)ui::CONF_HIGH}) {
         if (!makeAlertTheme(rite)) { expect(false, "alert_incremental_equals_full: theme loads"); return; }
         Harness h; h.r.begin(&alertTh, &alertTh); h.r.go(idx(alertTh, "scan"));
         v2esc::Detector esc;
         h.r.present(h.c(), 1000, false, -1, -1, false, esc); h.drain(); h.inc = h.full();
         int bad = 0, frames = 0;
-        for (int age = 0; age <= 3600; age += 60) {
+        for (int age = 0; age <= (strstr(rite, "seance") ? 5600 : 3600); age += strstr(rite, "seance") ? 47 : 60) {
             h.scan.alert = alertOf(conf, (uint16_t)age);
             h.r.present(h.c(), 1000 + age, false, -1, -1, false, esc); h.drain();
             ++frames; bad += h.inc != h.full();
@@ -2910,7 +2913,7 @@ static void alert_incremental_equals_full() {
         h.scan.alert = scanr::AlertScene{};
         h.r.present(h.c(), 9000, false, -1, -1, false, esc); h.drain();
         ++frames; bad += h.inc != h.full();
-        expect(bad == 0, (std::string("alert_incremental_equals_full: ") + std::to_string(frames) + " frames, conf " + std::to_string(conf) + (*rite ? ", lockon" : ", theme rite") + ", " + std::to_string(bad) + " differ").c_str());
+        expect(bad == 0, (std::string("alert_incremental_equals_full: ") + std::to_string(frames) + " frames, conf " + std::to_string(conf) + (*rite ? std::string(", ") + rite : ", theme rite") + ", " + std::to_string(bad) + " differ").c_str());
     }
 }
 // A clip block: its picture (the block's art, here index 0) plays in place of the rite; settled, only the picture and the border move.

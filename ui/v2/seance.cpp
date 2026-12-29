@@ -15,6 +15,9 @@ constexpr int HOLD_MS = 150, FADE_MS = 500;   // after the last letter: a breath
 constexpr int CARD_MS = 250;                  // from the spelling's end to the card's words
 constexpr int END_MS = 1500;                  // from the spelling's end to stillness (the last candle is lit)
 constexpr int RUNES = 12;
+// The rings turn (and a rune catches fire) in steps, the flames in finer ones: a frame between two steps repaints only the
+// pointer, the letters that changed and the flames, not the whole seal. On the handheld a full frame is about 90 ms.
+constexpr int FLAME_MS = 66, RING_MS = 2 * FLAME_MS;
 
 uint16_t mx(uint16_t a, uint16_t b, int n, int d) { return ui::Canvas::mix(a, b, std::max(0, std::min(n, d)), d); }
 int ease(int t) { t = std::max(0, std::min(1000, t)); return t < 500 ? 2 * t * t / 1000 : 1000 - 2 * (1000 - t) * (1000 - t) / 1000; }
@@ -128,34 +131,105 @@ int flameW(const Geom& g) { return g.big ? 9 : 5; }
 
 Card card(const uieng::Rect& area, const AlertScene& a) { return cardIn(geom(area, 60000), a); }
 
-int settledAt(const AlertScene& a) { return spell(a).done + END_MS; }
-
 int letterAt(const AlertScene& a, int age) {
     const Spell sp = spell(a); const int t = age - SPELL_AT; if (!sp.n || t < 0 || age >= sp.done) return -1;
     const int k = std::min(sp.n - 1, t / sp.per); return glide(sp, t, k) < 1000 ? -1 : sp.seq[k] - 'A';
 }
 
-int regions(const uieng::Rect& area, const AlertScene& a, uieng::Rect* out, int cap) {
-    const Geom g = geom(area, 60000); const Card c = cardIn(g, a);
-    if (cap < MAX_REGIONS) { out[0] = area; return 1; }
-    const v2seal::Sigils ring = v2seal::sigils(square(g)); int n = 0; bool any[MAX_REGIONS] = {}; uieng::Rect box[MAX_REGIONS];
-    auto add = [&](int slot, const uieng::Rect& q) {
+namespace {
+
+struct Boxes {   // up to MAX_REGIONS boxes, a slot each; more in one slot grow it
+    bool any[MAX_REGIONS] = {}; uieng::Rect box[MAX_REGIONS];
+    void add(int slot, const uieng::Rect& q) {
         if (!any[slot]) { any[slot] = true; box[slot] = q; return; }
         uieng::Rect& b = box[slot]; const int x1 = std::max(b.x + b.w, q.x + q.w), y1 = std::max(b.y + b.h, q.y + q.h);
         b.x = std::min(b.x, q.x); b.y = std::min(b.y, q.y); b.w = x1 - b.x; b.h = y1 - b.y;
-    };
+    }
+    int out(const uieng::Rect& area, uieng::Rect* o) const {   // cut to the area
+        int n = 0;
+        for (int b = 0; b < MAX_REGIONS; b++) if (any[b]) {
+            const uieng::Rect& q = box[b]; const int x0 = std::max(q.x, area.x), y0 = std::max(q.y, area.y), x1 = std::min(q.x + q.w, area.x + area.w), y1 = std::min(q.y + q.h, area.y + area.h);
+            if (x1 > x0 && y1 > y0) o[n++] = {x0, y0, x1 - x0, y1 - y0};
+        }
+        return n;
+    }
+};
+enum { S_FLAMES = 0, S_MIDDLE = 8, S_LEFT = 9, S_RIGHT = 10 };   // the slots: the runes' flames 0..7, then these
+// The burning runes' flames, in their own slots or all in one.
+void addFlames(Boxes& b, const Geom& g, const Card& c, bool one) {
     static const uint8_t slot[RUNES] = {0, 1, 2, 2, 3, 4, 4, 5, 6, 6, 7, 0};   // the pairs side by side or one over the other share a box
+    const v2seal::Sigils ring = v2seal::sigils(square(g));
     for (int k = 0; k < c.flames; k++) {
-        const int q = burning(k, c.flames); add(slot[q], flameBox(ring.x[q], ring.y[q] + ring.rs / 2, flameH(g), flameW(g)));
+        const int q = burning(k, c.flames); b.add(one ? S_FLAMES : S_FLAMES + slot[q], flameBox(ring.x[q], ring.y[q] + ring.rs / 2, flameH(g), flameW(g)));
     }
-    auto wick = [&](const Stand& s) { return flameBox(s.x, candleTop(s.foot, s.sc) + s.sc, CANDLE_FLAME * s.sc, 3 * s.sc); };
-    for (int k = 0; k < c.candles; k++) add(8, wick(stand(g, c, k)));
-    if (corners(area, g, c)) for (int k = 0; k < 6; k++) add(k < 3 ? 9 : 10, wick(corner(area, g, k)));
-    for (int b = 0; b < MAX_REGIONS; b++) if (any[b]) {
-        const uieng::Rect& q = box[b]; const int x0 = std::max(q.x, area.x), y0 = std::max(q.y, area.y), x1 = std::min(q.x + q.w, area.x + area.w), y1 = std::min(q.y + q.h, area.y + area.h);
-        if (x1 > x0 && y1 > y0) out[n++] = {x0, y0, x1 - x0, y1 - y0};
+}
+uieng::Rect wick(const Stand& s) { return flameBox(s.x, candleTop(s.foot, s.sc) + s.sc, CANDLE_FLAME * s.sc, 3 * s.sc); }
+uieng::Rect standing(const Stand& s) { return {s.x - 7 * s.sc, s.foot - 36 * s.sc, 14 * s.sc + 1, 36 * s.sc + 1}; }   // as candle()'s own bounds
+
+// The pointer: its glass at x, y and its tail to tx, ty on the rim.
+struct Pointer { int x, y, tx, ty, q, th; };
+Pointer pointer(const Geom& g, const Spell& sp, int t) {
+    const int k = t < 0 ? 0 : std::min(sp.n - 1, t / sp.per), p = t < 0 ? 1000 : ease(glide(sp, t, k));
+    const int t1 = (sp.seq[k] - 'A') * 1024 / 26, t0 = k ? (sp.seq[k - 1] - 'A') * 1024 / 26 : t1; int d = (t1 - t0) & 1023; if (d > 512) d -= 1024;
+    const int lift = d ? 0 : isin(p * 512 / 1000) * (g.big ? 9 : 5) / 1024;   // the same letter again: it lifts and comes back
+    Pointer o; o.q = g.big ? 19 : 10; o.th = t0 + d * p / 1000;
+    polarPt(g.cx, g.cy, g.lr - lift, o.th, o.x, o.y); polarPt(g.cx, g.cy, g.R * 80 / 100 - lift, o.th, o.tx, o.ty);
+    return o;
+}
+uieng::Rect pointerBox(const Pointer& p) {
+    const int m = p.q + 4, x0 = std::min(p.x - m, p.tx - 3), y0 = std::min(p.y - m, p.ty - 3), x1 = std::max(p.x + m, p.tx + 3), y1 = std::max(p.y + m, p.ty + 3);
+    return {x0, y0, x1 - x0 + 1, y1 - y0 + 1};
+}
+int spelled(const Spell& sp, int t) { return t < 0 || !sp.n ? 0 : std::min(sp.n, (t + sp.per * 4 / 10) / sp.per); }   // the letters that keep a glow
+
+// The name in the middle while it is spelled: each character's place and how long ago it was said (< 0: not yet).
+int nameScale(const Geom& g, const AlertScene& a) { int sc = std::max(1, (g.big ? 36 : 24) / lineH(1)); while (sc > 1 && textW(a.label, sc) > 2 * (g.lr - (g.big ? 24 : 12))) sc--; return sc; }
+template <class F> void eachChar(const Geom& g, const Spell& sp, const AlertScene& a, int t, int sc, F f) {
+    int x = g.cx - textW(a.label, sc) / 2, said = 0;
+    for (int i = 0; a.label[i]; i++) {
+        const char ch = a.label[i]; if (letter(ch)) said++;
+        f(ch, x, t - (letter(ch) ? said : said + 1) * sp.per + sp.per * 4 / 10); x += charAdv(ch, sc);
     }
-    return n;
+}
+constexpr int COOL_MS = 500;   // a letter just said cools to white
+
+}  // namespace
+
+int settledAt(const AlertScene& a) { return (spell(a).done + END_MS + RING_MS - 1) / RING_MS * RING_MS; }   // on a step: the rings' last
+
+int regions(const uieng::Rect& area, const AlertScene& a, uieng::Rect* out, int cap) {
+    if (cap < MAX_REGIONS) { out[0] = area; return 1; }
+    const Geom g = geom(area, 60000); const Card c = cardIn(g, a); Boxes b;
+    addFlames(b, g, c, false);
+    for (int k = 0; k < c.candles; k++) b.add(S_MIDDLE, wick(stand(g, c, k)));
+    if (corners(area, g, c)) for (int k = 0; k < 6; k++) b.add(k < 3 ? S_LEFT : S_RIGHT, wick(corner(area, g, k)));
+    return b.out(area, out);
+}
+
+int moved(const uieng::Rect& area, const AlertScene& a, int was, uieng::Rect* out, int cap) {
+    const int age = a.age;
+    if (cap < MAX_REGIONS || was > age) { out[0] = area; return 1; }
+    const bool flames = age / FLAME_MS != was / FLAME_MS, step = age / RING_MS != was / RING_MS;
+    if (was >= settledAt(a)) return flames ? regions(area, a, out, cap) : 0;
+    const Spell sp = spell(a); const Geom g = geom(area, age); Card c = counts(g, a); Boxes b;
+    const bool opening = was < OPEN_AT + 750;   // the seal grows and takes its colour, the star opens, the letters come up
+    if (opening || step) {   // the whole seal, and the flames that stand out of it
+        const v2theme::Rect16 q = square(g), q0 = square(geom(area, was));
+        b.add(S_FLAMES, {q.x, q.y, q.w, q.h}); b.add(S_FLAMES, {q0.x, q0.y, q0.w, q0.h}); addFlames(b, g, c, true);
+    } else if (flames || (was < sp.done && age >= sp.done)) addFlames(b, g, c, false);
+    if (age >= sp.done) {
+        const int f = age - sp.done - CARD_MS, f0 = was - sp.done - CARD_MS;
+        if (f0 < 450) b.add(S_MIDDLE, {g.cx - g.inner, g.cy - g.inner, 2 * g.inner + 1, 2 * g.inner + 1});   // the letters go, the words come
+        if (sp.n && was < sp.done + FADE_MS) b.add(S_MIDDLE, pointerBox(pointer(g, sp, age - SPELL_AT)));   // its tail stands out of the glass
+        else { c = cardIn(g, a); for (int k = 0; k < c.candles; k++) b.add(S_MIDDLE, wick(stand(g, c, k))); }
+        if (f >= 0 && corners(area, g, c)) for (int k = 0; k < 6; k++) { const Stand q = corner(area, g, k); b.add(k < 3 ? S_LEFT : S_RIGHT, f0 < 0 ? standing(q) : wick(q)); }
+    } else if (!opening && !step && sp.n) {
+        const int t = age - SPELL_AT, t0 = was - SPELL_AT; const Pointer p = pointer(g, sp, t), p0 = pointer(g, sp, t0);
+        if (p.x != p0.x || p.y != p0.y || p.tx != p0.tx || p.ty != p0.ty || p.th != p0.th || spelled(sp, t) != spelled(sp, t0)) { b.add(S_RIGHT, pointerBox(p)); b.add(S_RIGHT, pointerBox(p0)); }
+        const int sc = nameScale(g, a);
+        eachChar(g, sp, a, t, sc, [&](char ch, int x, int since) { if (since >= 0 && since - (age - was) < COOL_MS) b.add(S_MIDDLE, {x, g.cy - lineH(sc) / 2, charAdv(ch, sc), lineH(sc) + 1}); });
+    }
+    return b.out(area, out);
 }
 
 void draw(S& s, const uieng::Rect& area, const AlertScene& a, uint16_t edge) {
@@ -170,8 +244,9 @@ void draw(S& s, const uieng::Rect& area, const AlertScene& a, uint16_t edge) {
     }
 
     // The seal. Its rings turn, and come to rest with the last candle: from then on only the flames move.
-    const int slow = std::max(0, std::min(after, END_MS)), turn = (std::min(age, sp.done) + slow - slow * slow / (2 * END_MS)) / 5;
-    const int lit = t < 0 ? 0 : !sp.n ? c.flames : std::min(c.flames, c.flames * (t + sp.per / 2) / (sp.n * sp.per));
+    const int at = age / RING_MS * RING_MS, slow = std::max(0, std::min(at - sp.done, END_MS)), turn = (std::min(at, sp.done) + slow - slow * slow / (2 * END_MS)) / 5;
+    const int tl = at - SPELL_AT, lit = tl < 0 ? 0 : !sp.n ? c.flames : std::min(c.flames, c.flames * (tl + sp.per / 2) / (sp.n * sp.per));
+    const int fa = age / FLAME_MS * FLAME_MS;
     S in = s;   // the seal draws through the strip, cut to the rect (its own square can be no smaller than the ring's)
     {
         const int x0 = std::max(s.lo, area.x), x1 = std::min(s.hi, area.x + area.w), y0 = std::max(s.y0, area.y), y1 = std::min(s.y0 + s.h, area.y + area.h);
@@ -179,10 +254,12 @@ void draw(S& s, const uieng::Rect& area, const AlertScene& a, uint16_t edge) {
         in.px = s.px + (y0 - s.y0) * s.stride + (x0 - s.lo); in.y0 = y0; in.h = y1 - y0; in.lo = x0; in.hi = x1;
     }
     const int open = ease((age - OPEN_AT) * 1000 / OPEN_MS), ir = g.inner * open / 1000;
-    seal(in, g, edge, ease(age * 1000 / 900), lit, turn, open >= 1000);
+    const int fx = std::max(g.cx - in.lo, in.hi - 1 - g.cx), fy = std::max(g.cy - in.y0, in.y0 + in.h - 1 - g.cy);   // the window's farthest corner
+    if (ir <= 1 || fx * fx + fy * fy >= ir * ir) seal(in, g, edge, ease(age * 1000 / 900), lit, turn, open >= 1000);   // else the glass hides it all
 
     // The star opens on a dark glass.
-    if (ir > 1) {   // a rim and three discs one in another, each row written once
+    const int nx = std::max({in.lo - g.cx, g.cx - in.hi + 1, 0}), ny = std::max({in.y0 - g.cy, g.cy - in.y0 - in.h + 1, 0});   // its nearest point
+    if (ir > 1 && nx * nx + ny * ny <= (ir + 4) * (ir + 4)) {   // a rim and three discs one in another, each row written once
         const int rad[4] = {ir + (g.big ? 3 : 2), ir, ir * 2 / 3, ir / 3};
         const uint16_t ink[4] = {edge, mx(pal::VOID, edge, 1, 34), mx(pal::VOID, edge, 2, 34), mx(pal::VOID, edge, 3, 34)};
         for (int y = std::max(g.cy - rad[0], s.y0), w[4] = {-1, -1, -1, -1}; y <= g.cy + rad[0] && y < s.y0 + s.h; y++) {
@@ -197,7 +274,7 @@ void draw(S& s, const uieng::Rect& area, const AlertScene& a, uint16_t edge) {
 
     // The ring of letters: the ones already spelled keep a glow.
     const int lsc = std::max(1, (g.big ? 24 : 12) / lineH(1));
-    const int got = t < 0 || !sp.n ? 0 : std::min(sp.n, (t + sp.per * 4 / 10) / sp.per);
+    const int got = spelled(sp, t);
     if (open >= 900 && fade < 1000) for (int q = 0; q < 26; q++) {
         int x, y; polarPt(g.cx, g.cy, g.lr, q * 1024 / 26, x, y);
         if (y + lineH(lsc) < s.y0 || y - lineH(lsc) >= s.y0 + s.h) continue;
@@ -207,40 +284,34 @@ void draw(S& s, const uieng::Rect& area, const AlertScene& a, uint16_t edge) {
     }
     // The pointer: a glass over the letter, its tail to the rim.
     if (sp.n && t > -300 && fade < 1000) {
-        const int k = t < 0 ? 0 : std::min(sp.n - 1, t / sp.per), p = t < 0 ? 1000 : ease(glide(sp, t, k));
-        const int t1 = (sp.seq[k] - 'A') * 1024 / 26, t0 = k ? (sp.seq[k - 1] - 'A') * 1024 / 26 : t1; int d = (t1 - t0) & 1023; if (d > 512) d -= 1024;
-        const int th = t0 + d * p / 1000, lift = d ? 0 : isin(p * 512 / 1000) * (g.big ? 9 : 5) / 1024;   // the same letter again: it lifts and comes back
-        const int q = g.big ? 19 : 10; int x, y, tx, ty, ax, ay, bx, by;
-        polarPt(g.cx, g.cy, g.lr - lift, th, x, y); polarPt(g.cx, g.cy, g.R * 80 / 100 - lift, th, tx, ty); polarPt(x, y, q, th - 150, ax, ay); polarPt(x, y, q, th + 150, bx, by);
+        const Pointer p = pointer(g, sp, t); const int x = p.x, y = p.y, tx = p.tx, ty = p.ty, q = p.q; int ax, ay, bx, by;
+        polarPt(x, y, q, p.th - 150, ax, ay); polarPt(x, y, q, p.th + 150, bx, by);
         const uint16_t body = mx(mx(edge, pal::BONE, 2, 10), pal::VOID, fade, 1000);
         aring(r, x, y, q, body, 255, g.big ? 4 : 2); aring(r, x, y, q + 1, mx(pal::BRIGHT, pal::VOID, fade, 1000), 255, 1);
         for (int z = 0; z <= 8; z++) aline(r, ax + (bx - ax) * z / 8, ay + (by - ay) * z / 8, tx, ty, body, 255, g.big ? 2 : 1);
     }
 
     const v2seal::Sigils ring = lit ? v2seal::sigils(square(g)) : v2seal::Sigils{};
-    for (int k = 0; k < lit; k++) { const int q = burning(k, c.flames); flame(r, ring.x[q], ring.y[q] + ring.rs / 2, flameH(g) * (after >= 0 ? 100 : 65) / 100, flameW(g), k, age, edge); }
+    for (int k = 0; k < lit; k++) { const int q = burning(k, c.flames); flame(r, ring.x[q], ring.y[q] + ring.rs / 2, flameH(g) * (after >= 0 ? 100 : 65) / 100, flameW(g), k, fa, edge); }
 
     if (after < CARD_MS) {   // the name so far, in the middle of the ring
         if (open < 1000) return;
-        int sc = std::max(1, (g.big ? 36 : 24) / lineH(1)); while (sc > 1 && textW(a.label, sc) > 2 * (g.lr - (g.big ? 24 : 12))) sc--;
-        const int y = g.cy - lineH(sc) / 2; int x = g.cx - textW(a.label, sc) / 2, said = 0;
-        for (int i = 0; a.label[i]; i++) {
-            const char ch[2] = {a.label[i], 0}; const int adv = charAdv(ch[0], sc); if (letter(ch[0])) said++;
-            const int since = t - (letter(ch[0]) ? said : said + 1) * sp.per + sp.per * 4 / 10;
-            if (since >= 0) txt(in, x, y, ch, sc, mx(pal::LIVE_HI, pal::BRIGHT, since, 500));
-            else afill(r, x, y + lineH(sc) - sc, glyphW(ch[0], sc) - sc, 1, mx(pal::VOID, pal::BONE, 4, 10));
-            x += adv;
-        }
+        const int sc = nameScale(g, a), y = g.cy - lineH(sc) / 2;
+        eachChar(g, sp, a, t, sc, [&](char c1, int x, int since) {
+            const char ch[2] = {c1, 0};
+            if (since >= 0) txt(in, x, y, ch, sc, mx(pal::LIVE_HI, pal::BRIGHT, since, COOL_MS));
+            else afill(r, x, y + lineH(sc) - sc, glyphW(c1, sc) - sc, 1, mx(pal::VOID, pal::BONE, 4, 10));
+        });
         return;
     }
     const int f = after - CARD_MS;
-    if (corners(area, g, c)) for (int k = 0; k < 6; k++) { const Stand q = corner(area, g, k); candle(r, q.x, q.foot, q.sc, f - 200 - k * 100, 30 + k, age, edge); }
+    if (corners(area, g, c)) for (int k = 0; k < 6; k++) { const Stand q = corner(area, g, k); candle(r, q.x, q.foot, q.sc, f - 200 - k * 100, 30 + k, fa, edge); }
     const bool aside = g.cx - ir >= in.hi || g.cx + ir < in.lo;   // the words and their candles live on the glass
     if (aside || g.cy - ir >= in.y0 + in.h || g.cy + ir < in.y0) return;
     c = cardIn(g, a);
     const uint16_t ink[3] = {pal::BRIGHT, mx(pal::VOID, edge, f, 300), mx(pal::VOID, pal::TEXT, f - 150, 300)};
     for (int i = 0; i < 3; i++) if (c.line[i].text[0] && ink[i] != pal::VOID) txt(in, c.line[i].x, c.line[i].y, c.line[i].text, c.line[i].scale, ink[i]);
-    for (int k = 0; k < c.candles; k++) { const Stand q = stand(g, c, k); candle(r, q.x, q.foot, q.sc, f - 100 - k * 220, 20 + k, age, edge); }
+    for (int k = 0; k < c.candles; k++) { const Stand q = stand(g, c, k); candle(r, q.x, q.foot, q.sc, f - 100 - k * 220, 20 + k, fa, edge); }
 }
 
 }  // namespace v2seance

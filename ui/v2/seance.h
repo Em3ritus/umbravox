@@ -11,7 +11,7 @@ namespace v2seance {
 
 constexpr int MIN_SIDE = 160;    // the smallest rect side the ring and its words fit
 constexpr int MAX_FONT_H = 16;   // a taller theme font is refused (v2assets): three lines of it would leave the ring
-constexpr int MAX_REGIONS = 11;  // regions() never needs more
+constexpr int MAX_REGIONS = 11;  // regions() and moved() never need more
 
 // One line of the settled card, as drawn: its text (cut to the ring with ".." when too long), place and scale.
 struct Line { char text[24]; int x, y, w, h, scale; };
@@ -22,5 +22,7 @@ int  letterAt(const scanr::AlertScene& a, int age);   // the letter the pointer 
 int  settledAt(const scanr::AlertScene& a);           // the age (ms) after which only the flames move
 void draw(scanr::S& s, const uieng::Rect& area, const scanr::AlertScene& a, uint16_t edge);
 int  regions(const uieng::Rect& area, const scanr::AlertScene& a, uieng::Rect* out, int cap);   // what still moves once settled
+// What changed between the frame at age `was` and this one (a.age), for any two ages; 0: nothing. Same alert only.
+int  moved(const uieng::Rect& area, const scanr::AlertScene& a, int was, uieng::Rect* out, int cap);
 
 }  // namespace v2seance

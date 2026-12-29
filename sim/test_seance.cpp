@@ -63,6 +63,30 @@ static void settledRegionsCover() {
         expect(n > 0 && area * 100 < (long)r.w * r.h * 45, at + ": the regions are under 45% of the rect (" + std::to_string(area * 100 / ((long)r.w * r.h)) + "%)");
     }
 }
+// Between any two frames only moved()'s regions change, and while it spells they are a small part of the rect.
+static void movedRegionsCover() {
+    static const char* const NAME[4] = {"DRONE", "FOLLOW", "GLASSES", ""};
+    for (const uieng::Rect& r : {HERO, FULL, MID}) for (int lv = 0; lv < 3; lv++) {
+        long missed = 0, outside = 0, spellPx = 0, spellN = 0, small = 0, stepped = 0; int most = 0; unsigned seed = 7 + lv;
+        for (const char* nm : NAME) {
+            const int end = v2seance::settledAt(alert(lv, 0, nm)) + 400; int was = 0; Fb p = whole(r, alert(lv, 0, nm), &carved);
+            while (was < end) {
+                seed = seed * 1103515245u + 12345u; const int now = was + 25 + (int)(seed >> 16) % 150;
+                const AlertScene a = alert(lv, now, nm); const Fb q = whole(r, a, &carved); uieng::Rect rg[v2seance::MAX_REGIONS];
+                int n; { FontScope fs(&carved, r); n = v2seance::moved(r, a, was, rg, v2seance::MAX_REGIONS); } most = std::max(most, n);
+                std::vector<uint8_t> cov(W * H, 0); long px = 0;
+                for (int i = 0; i < n; i++) { px += (long)rg[i].w * rg[i].h;
+                    for (int y = rg[i].y; y < rg[i].y + rg[i].h; y++) for (int x = rg[i].x; x < rg[i].x + rg[i].w; x++) if (in(r, x, y)) cov[y * W + x] = 1; else outside++; }
+                for (int i = 0; i < W * H; i++) missed += p[i] != q[i] && !cov[i];
+                if (was > 1200 && now < end - 2300 && *nm) { spellPx += px; spellN++; small += px * 100 < (long)r.w * r.h * 30; stepped += now / 132 != was / 132; }
+                p = q; was = now;
+            }
+        }
+        const std::string at = std::to_string(r.w) + "x" + std::to_string(r.h) + " level " + std::to_string(lv); const long mean = spellN ? spellPx * 100 / spellN / ((long)r.w * r.h) : 100;
+        expect(!missed && !outside, at + ": between frames only the moved regions change (" + std::to_string(missed) + " px missed, " + std::to_string(outside) + " outside, at most " + std::to_string(most) + " regions)");
+        if (r.w == W) expect(mean < 65 && small + stepped >= spellN, at + ": while it spells, a frame without a step of the rings is under 30% of the screen (" + std::to_string(small) + " small, " + std::to_string(stepped) + " with a step, " + std::to_string(spellN) + " frames, " + std::to_string(mean) + "% on average)");
+    }
+}
 static void wordsInsideRing() {
     int bad = 0, gone = 0, cutMac = 0, overlap = 0; std::string first;
     for (const fontpack::Font* f : {(const fontpack::Font*)nullptr, (const fontpack::Font*)&carved}) for (const uieng::Rect& r : {HERO, FULL, MID, SMALL}) for (int lv = 0; lv < 3; lv++)
@@ -98,6 +122,6 @@ int main() {
     if (!fontpack::parse(carvedBytes.data(), carvedBytes.size(), carved, &why)) { printf("carved.fnt: %s\n", why); return 1; }
     pal::setTheme(pal::TH_GRIMOIRE);
     if (const char* raw = getenv("SEANCE_RAW")) { FILE* o = fopen(raw, "wb"); if (!o) return 1; for (int lv = 0; lv < 3; lv++) for (int age = 0; age < 6000; age += 60) { const Fb p = whole(lv == 2 ? FULL : HERO, alert(lv, age, lv == 2 ? "DRONE" : lv ? "TRACKER" : "ROGUE", lv == 2 ? "DRONE ID" : lv ? "AIRTAG" : "SAME NAME"), &carved, 0); fwrite(p.data(), 2, p.size(), o); } fclose(o); return 0; }
-    fillsItsRectOnly(); stripsEqualWhole(); settledRegionsCover(); wordsInsideRing(); pointerSpells(); levelIsCounted(); saysDroneId();
+    fillsItsRectOnly(); stripsEqualWhole(); settledRegionsCover(); movedRegionsCover(); wordsInsideRing(); pointerSpells(); levelIsCounted(); saysDroneId();
     printf("%d checks, %d failed\n", checks, fails); return fails ? 1 : 0;
 }

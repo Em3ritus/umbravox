@@ -270,11 +270,10 @@ public:
                 n.sig = 1;
                 const artpack::Art* clip = b.art < v2lim::MAX_ART_FILES && assets_ ? assets_->art[b.art] : nullptr;   // as drawBlock's
                 const bool same = al && wasOn && !presentPending_ && havePrevAlert_ && scanpres::sameAlert(prevAlert_, *al);
-                if (b.rite == scanr::RITE_SEANCE) {   // GRIMOIRE: it settles in its own time, then only its flames move, at the seal's tick
-                    n.motion = al ? al->age / SEAL_TICK_MS : 0;
-                    if (same && prevAlert_.age >= v2seance::settledAt(prevAlert_) && al->age >= v2seance::settledAt(*al)) {
+                if (b.rite == scanr::RITE_SEANCE) {   // GRIMOIRE: it says itself what moved since the frame before
+                    if (same && al->age >= prevAlert_.age) {
                         uieng::Rect rg[v2seance::MAX_REGIONS];
-                        const int nr = n.motion != st_[i].motion ? v2seance::regions(toRect(b.r), *al, rg, v2seance::MAX_REGIONS) : 0;
+                        const int nr = v2seance::moved(toRect(b.r), *al, prevAlert_.age, rg, v2seance::MAX_REGIONS);
                         for (int k = 0; k < nr; ++k) markRect(rg[k]);
                     } else mark(b.r);
                 } else if (same && scanr::alertSettled(prevAlert_) && scanr::alertSettled(*al)) {

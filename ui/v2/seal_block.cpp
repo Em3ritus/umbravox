@@ -69,10 +69,12 @@ void ring(S& s, int cx, int cy, int r, uint16_t c, bool dash = false) {
     if (r <= 0 || !hits(s, cy - r - 1, cy + r + 1) || !meets(s, cx, cy, r)) return;
     const int lo = (2 * r - 1) * (2 * r - 1), hi = (2 * r + 1) * (2 * r + 1);
     const int ya = cy - r - 1 > s.y0 ? cy - r - 1 : s.y0, yb = cy + r + 1 < s.y0 + s.h - 1 ? cy + r + 1 : s.y0 + s.h - 1;
+    int root = -1;                         // the inner edge, stepped from the row above
     for (int y = ya; y <= yb; y++) {
         const int dy = y - cy, d4 = 4 * dy * dy;
         if (d4 >= hi) continue;
-        int dx = lo > d4 ? scanr::isqrt((lo - d4) / 4) : 0;
+        int dx = 0;
+        if (lo > d4) dx = root = scanr::stepRoot((lo - d4) / 4, root);
         while (dx > 0 && 4 * (dx - 1) * (dx - 1) + d4 >= lo) --dx;
         while (4 * dx * dx + d4 < lo) ++dx;
         const int ay = dy < 0 ? -dy : dy;
@@ -104,13 +106,14 @@ void fill(S& s, int cx, int cy, int r, uint16_t c) {
 // same pixels as the ground box then fill() of each disc in turn.
 void glowRows(S& s, const Rect16& r, int cx, int cy, const int gr[3], const uint16_t gc[4]) {
     const int ya = r.y > s.y0 ? r.y : s.y0, yb = r.y + r.h < s.y0 + s.h ? r.y + r.h : s.y0 + s.h;
+    int root[3] = {-1, -1, -1};                        // each disc's half width, stepped from the row above
     for (int y = ya; y < yb; y++) {
         const int dy = y - cy;
         int lx = r.x;                                  // the left half is written up to lx
         int w[3], n = 0;
         for (int i = 0; i < 3; i++) {
             if (gr[i] < 0 || dy > gr[i] || -dy > gr[i]) break;
-            w[n++] = scanr::isqrt(gr[i] * gr[i] - dy * dy);
+            w[n++] = root[i] = scanr::stepRoot(gr[i] * gr[i] - dy * dy, root[i]);
         }
         if (!n) { scanr::box(s, r.x, y, r.w, 1, gc[0]); continue; }
         for (int i = 0; i < n; i++) {                  // left: colour i up to disc i's edge
@@ -403,7 +406,7 @@ void draw(S& s0, const Rect16& r, const seal::State& st, const Inks& k, bool hol
     // bone when live, ash and dashed when quiet (lost, absent, or seeking).
     for (int n = 0; n < cview::MAX_NODES; n++) {
         const int x = g.sx[n], y = g.sy[n];
-        if (!hits(s, y - g.rs, y + g.rs)) continue;
+        if (!hits(s, y - g.rs - 1, y + g.rs + 1) || !hitsX(s, x - g.rs - 1, x + g.rs + 1)) continue;
         const bool lit = st.present[n] && !st.lost[n] && !seek;
         const uint16_t c = lit ? lerp(k.bone, k.ember, st.flare[n] * 255 / seal::FLARE_MAX) : k.ash;
         fill(s, x, y, g.rs - 1, k.violet);
