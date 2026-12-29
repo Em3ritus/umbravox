@@ -465,6 +465,13 @@ nothing, and sweeping at once used to strand the nodes it had just lost). Channe
 is not idling there -- it becomes its full-time camper while also being
 reachable.
 
+With a coordinator the Core parks there only while the coordinator carries nodes.
+If they all go (their power bank dies), the coordinator drops them after 75 s of
+silence and the Core sweeps again: 10 s of sweep, carrying on where it left off,
+then 4 s listening on channel 1, which hears at least one 2.5 s batch and keeps
+the coordinator inside its 20 s timeout. It parks for good as soon as a batch
+reports nodes. The header reads SWEEP throughout.
+
 Nodes get everything else, split evenly. The 2.4 GHz run is listed first, so
 with exactly two nodes the split lands on the band boundary, which is the
 division that makes physical sense. A node handed a single channel is told to

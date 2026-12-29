@@ -141,7 +141,7 @@ bool camped = false;
 meshlive::CampHold hold;
 void campTick(uint32_t now) {
     const int nodes = meshcore::count();
-    const bool want = meshlive::wantCamp(hold, nodes, false, enroll::active(now), now);
+    const bool want = meshlive::wantCamp(hold, nodes, false, 0, enroll::active(now), now);
     if (want == camped) return;
     camped = want;
     cap::setCamp(want ? mesh::REPORT_CHAN : 0);
