@@ -240,3 +240,4 @@ sim/snd_check
 sim/test_discoverypolicy
 /sim/test_scan_frame
 /sim/test_meter
+/sim/test_savehold

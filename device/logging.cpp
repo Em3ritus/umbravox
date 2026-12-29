@@ -3,6 +3,7 @@
 #include "logging.h"
 #include "storage_paths.h"
 #include "sdlog.h"
+#include "savehold.h"
 #include "csv.h"
 #include "wigle.h"
 #include <stdio.h>
@@ -420,7 +421,7 @@ void tick(uint32_t nowMs, uint32_t nowEpoch) {
             st = ACTIVE;
             f = outcome(flushOnce(nowMs, nowEpoch));   // may demote again
         }
-    } else if (st == ACTIVE && (int32_t)(nowMs - nextFlushMs) >= 0) {
+    } else if (st == ACTIVE && (int32_t)(nowMs - nextFlushMs) >= 0 && (rollWaiting || !savehold::held(nowMs))) {
         f = outcome(flushOnce(nowMs, nowEpoch));
     }
     checkRoll(nowMs, nowEpoch, f);

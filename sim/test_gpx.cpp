@@ -1,3 +1,4 @@
+#include "../device/savehold.h"
 #include "../device/gpx.h"
 #include "../device/sdlog.h"
 #include <cstring>
@@ -40,6 +41,10 @@ int main(){
  assert(occurrences(files["/WD-0002.gpx"],"<trkseg>")==2);assert(files["/WD-0002.gpx"].find("<time>")==std::string::npos);complete("/WD-0002.gpx");
  // Strict freshness cutoff and invalid coordinates never exported.
  gpx::tick("/WD-0003.csv",fix(30000),35000,0);auto bad=fix(35001);bad.lat7=INT32_MIN;gpx::tick("/WD-0003.csv",bad,35001,0);stop(35002);assert(!files.count("/WD-0003.gpx"));
+ // A HIGH alert holds the timed write; the points are still taken, and written when it ends.
+ {tick("/WD-0033.csv",36000);tick("/WD-0033.csv",41000);const auto was=files["/WD-0033.gpx"];savehold::gate={};savehold::gate.update(45500,true,0);
+  for(int t=42000;t<=49000;t+=1000)tick("/WD-0033.csv",t);
+  assert(files["/WD-0033.gpx"]==was);tick("/WD-0033.csv",50000);assert(occurrences(files["/WD-0033.gpx"],"<trkpt ")==11);savehold::gate={};stop(50001);complete("/WD-0033.gpx");}
  // Rollover drains old file and starts new one on the following loop pass.
  tick("/WD-0004.csv",40000);tick("/WD-0005.csv",41000);complete("/WD-0004.gpx");assert(!files.count("/WD-0005.gpx"));tick("/WD-0005.csv",41001);stop(41002);complete("/WD-0005.gpx");
  // Existing file is never overwritten, including a restart with same CSV.

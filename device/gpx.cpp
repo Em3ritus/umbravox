@@ -1,6 +1,7 @@
 #include "gpx.h"
 #include "storage_paths.h"
 #include "sdlog.h"
+#include "savehold.h"
 #include "csv.h"
 #include <cstdio>
 #include <cstring>
@@ -71,7 +72,7 @@ void tick(const char* name,const ui::Gnss::Fix& f,uint32_t now,uint32_t epoch){
   if(segment){memcpy(batch+used,split,sizeof(split)-1);used+=sizeof(split)-1;}
   memcpy(batch+used,point,n);used+=n;pending++;lastFix=f.atMs;seen=true;gap=false;
  }
- if(now-flushedAt>=FLUSH_MS)flush(now);
+ if(now-flushedAt>=FLUSH_MS && !savehold::held(now))flush(now);
 }
 const char* status(){return failed?"WRITE ERROR":!recording?(count?"SAVED":"OFF"):!seen?"WAIT GPS":"RECORDING";}
 const char* fileName(){return path;}

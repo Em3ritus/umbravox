@@ -1,3 +1,4 @@
+#include "../device/savehold.h"
 #include "../ui/capture_paths.h"
 #include "../device/evidence_csv.h"
 #include "../device/sdlog.h"
@@ -47,6 +48,8 @@ int main(){
  // An unchanged record is not written again: only new or changed evidence adds a row.
  run("/WD-0001.csv",13000);assert(evidencecsv::rows()==2);evidencecsv::stop();
  assert(files["/WD-0001-probes.csv"].find("2026-")!=std::string::npos);
+ // A HIGH alert holds the timed write; the row waits in the batch.
+ {run("/WD-0033.csv",14000);auto was=files;c.frames++;savehold::gate={};savehold::gate.update(26000,true,0);run("/WD-0033.csv",26000);assert(files==was);run("/WD-0033.csv",30000);assert(files!=was);savehold::gate={};c.frames--;evidencecsv::stop();}
  // Existing files aren't overwritten, including restart with same stem.
  old=files;run("/WD-0001.csv",15000);assert(evidencecsv::takeError()&&files==old);assert(evidencecsv::failReason()[0]);evidencecsv::stop();
  // Failure rolls partial append back and latches; no repeated writes.

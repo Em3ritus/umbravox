@@ -4,6 +4,7 @@
 // without hardware.
 #include "../device/logging.h"
 #include "../device/sdlog.h"
+#include "../device/savehold.h"
 #include "../device/wigle.h"
 #include "../device/nofixrow.h"
 #include <stdio.h>
@@ -1031,6 +1032,19 @@ int main() {
         check("no nofix.csv, nothing in wifi.csv", files.count(nofixPath(w)) == 0 &&
               occurrences(files[w], "W00000") == 0);
         stop(3 * FLUSH_MS + 1);
+    }
+
+    printf("a HIGH alert holds the timed save, not a stop:\n");
+    {
+        fresh(); begin(false, hooks(), 0, T0); start(0, T0);
+        const std::string f = fileName(); const uint32_t due = FLUSH_MS;
+        wifi.add(2); const std::string was = files[f];
+        savehold::gate = {}; savehold::gate.update(due - 100, true, 0);
+        tick(due, T0); check("due during the hold: it waits", files[f] == was);
+        tick(due - 100 + savehold::HOLD_MS, T0); check("the hold over: the rows are written, none lost", files[f] == was + row("W", 0) + row("W", 1));
+        wifi.add(1); savehold::gate = {}; savehold::gate.update(20000, true, 0);
+        stop(20000); tick(20300, T0); check("a stop during a hold writes at once", occurrences(files[f], row("W", 2)) == 1);
+        savehold::gate = {};
     }
 
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);

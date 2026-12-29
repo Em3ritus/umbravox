@@ -41,6 +41,7 @@ static unsigned consoleDwell=220;
 #include "dedup.h"
 #include "meshlive.h"
 #include "perflog.h"
+#include "savehold.h"
 #if defined(UMBRAVOX_SCAN_ENGINE)
 #include "../ui/project.h"
 #include "engine_adapter.h"   // Shared native UI engine, all screens
@@ -2003,6 +2004,7 @@ void loop() {
             lastName[0] = 0;
             lastEpisode = 0;
         }
+        savehold::update(millis(), s.alertActive && s.alertConf == ui::CONF_HIGH, s.alertAge);   // its first seconds: timed saves wait
     }
 
     if (s.alertActive && testStep < 0 && haveHistoryAlert) {
