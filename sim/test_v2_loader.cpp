@@ -8,6 +8,7 @@
 #include "../ui/scan_render.h"   // scanr::Rite (an alert block's rite holds its value)
 #include "../ui/alert_fx.h"      // alertfx::Fx (an alert block's in and out hold its values)
 #include "../ui/v2/seal_block.h"  // v2seal::MIN_SIDE, MAX_SIDE (the seal block's bounds match the renderer's)
+#include "../ui/v2/em3.h"
 #include "v2_min_fixture.h"
 #include <algorithm>
 #include <cstdio>
@@ -2390,7 +2391,64 @@ static void seal_keys() {
     refuses(withAspect(blk("touchpad", 8, 80, 464, 140, ",\"inks\":{\"ember\":\"edge\"}")), "screen \"aspect\": block 0: bad inks", "seal_keys: seal ink refused on a touchpad");
 }
 
+// ---- EM3RITUS: the living parts ("em3" blocks) and the sigil alert ----
+static std::string em3(const char* part, const char* rect, const std::string& more = "") {
+    return std::string("{\"type\":\"em3\",\"part\":\"") + part + "\",\"rect\":" + rect + more + "}";
+}
+static Files scanOnly(const std::string& blocks) { Files f = withEngine(em3("scan", "[0,0,480,320]")); f["screens/scan.json"] = "{\"engine\":\"scan\",\"blocks\":[" + blocks + "]}";
+    f["screens/attune.json"] = "{\"engine\":\"attune\",\"blocks\":[{\"type\":\"button\",\"rect\":[8,60,80,44],\"label\":\"A\",\"on_tap\":\"go:aspect\"}]}"; return f; }
+static void em3_keys() {
+    static_assert(B_EM3 == B_SEAL + 1, "em3 follows seal: earlier block type numbers unchanged");
+    const std::string whole = "[0,0,480,320]";
+    if (loads(scanOnly(em3("scan", whole.c_str())), "em3_keys: the daemon alone is a scan screen")) {
+        const Screen& sc = T.screens[indexOf("scan")];
+        expect(sc.n == 1 && T.blocks[sc.first].type == B_EM3 && T.blocks[sc.first].part == v2em3::PT_SCAN, "em3_keys: the part is stored");
+        bool seen[v2lim::MAX_SCREENS]; v2nav::reachable(T, seen); bool all = true;
+        for (int k : {C_CODEX, C_DOMAIN, C_MESH, C_FILES, C_ATTUNE, C_ECHOES, C_OMENS}) all = all && seen[T.screenFor((ScreenKind)k)];
+        expect(all, "em3_keys: the halo menu leads to its eight screens");
+    }
+    loads(withMesh(em3("frame", whole.c_str()) + "," + em3("web", "[20,56,440,234]", ",\"when\":\"mesh.handheld\"")), "em3_keys: frame and web on mesh");
+    refuses(withMesh(em3("scan", whole.c_str())), "screen \"mesh\": block 0: em3 scan needs the scan screen", "em3_keys: the daemon elsewhere");
+    refuses(withEngine(scanBlocks() + "," + em3("web", "[20,56,440,234]")), "screen \"scan\": block 6: em3 web needs the mesh screen", "em3_keys: the web elsewhere");
+    refuses(withEngine(scanBlocks() + "," + em3("gauge", "[221,71,250,125]")), "screen \"scan\": block 6: em3 gauge needs the detail screen", "em3_keys: the gauge elsewhere");
+    refuses(withEngine(scanBlocks() + "," + em3("compass", "[22,52,236,236]")), "screen \"scan\": block 6: em3 compass needs the domain screen", "em3_keys: the compass elsewhere");
+    refuses(scanOnly(em3("scan", "[0,0,480,300]")), "screen \"scan\": block 0: em3 scan must be at 0, 0, 480 x 320", "em3_keys: another rect");
+    refuses(scanOnly(em3("scan", whole.c_str()) + "," + em3("frame", whole.c_str())), "screen \"scan\": block 1: em3 frame is part of em3 scan", "em3_keys: a frame over the daemon");
+    refuses(withMesh(em3("frame", whole.c_str()) + "," + em3("frame", whole.c_str())), "screen \"mesh\": more than one em3 frame", "em3_keys: two frames");
+    refuses(scanOnly("{\"type\":\"em3\",\"rect\":[0,0,480,320]}"), "screen \"scan\": block 0: missing \"part\"", "em3_keys: no part");
+    refuses(scanOnly(em3("moon", whole.c_str())), "screen \"scan\": block 0: bad part", "em3_keys: an unknown part");
+    refuses(withEngine(scanBlocks() + ",{\"type\":\"text\",\"rect\":[0,0,100,20],\"text\":\"A\",\"part\":\"scan\"}"), "screens/scan.json: unknown key \"part\"", "em3_keys: part on a text");
+}
+static void sigil_rite() {
+    const std::string low = "{\"type\":\"alert\",\"rect\":[110,214,260,74],\"rite\":\"sigil\",\"when\":\"scan.alert.low\"},"
+                            "{\"type\":\"alert\",\"rect\":[110,214,260,74],\"rite\":\"sigil\",\"when\":\"scan.alert.med\"},";
+    auto high = [](const char* rect) { return std::string("{\"type\":\"alert\",\"rect\":") + rect + ",\"rite\":\"sigil\",\"when\":\"scan.alert.high\"}"; };
+    if (loads(scanOnly(em3("scan", "[0,0,480,320]") + "," + low + high("[0,0,480,320]")), "sigil_rite: loads"))
+        expect(T.blocks[T.screens[indexOf("scan")].first + 3].rite == scanr::RITE_SIGIL, "sigil_rite: stored");
+    refuses(scanOnly(em3("scan", "[0,0,480,320]") + "," + low + high("[0,0,480,300]")), "screen \"scan\": block 3: alert: the sigil rite at HIGH needs the whole screen", "sigil_rite: HIGH smaller than the screen");
+    refuses(scanOnly(em3("scan", "[0,0,480,320]") + ",{\"type\":\"alert\",\"rect\":[110,214,190,74],\"rite\":\"sigil\",\"when\":\"scan.alert.low\"}"),
+            "screen \"scan\": block 1: alert: rect too small for the alert words (min 200x70)", "sigil_rite: a card too small");
+}
+
+// List rows: a font for the list's words and one per cell, the bars-and-dots tally, the burning sigil, names that fade.
+static void cell_fonts_and_kinds() {
+    auto files = [](const std::string& rows, const std::string& keys = "") {
+        Files f = withEngine(scanBlocks());
+        const size_t at = f["theme.json"].find('{') + 1; f["theme.json"].insert(at, "\"fonts\":[\"a.fnt\",\"b.fnt\"],");
+        f["screens/omens.json"] = "{\"engine\":\"omens\",\"blocks\":[{\"type\":\"list\",\"rect\":[20,60,440,168],\"source\":\"omens.rows\",\"row_h\":56" + keys + ",\"rows\":[" + rows + "]}]}";
+        return f;
+    };
+    if (loads(files("{\"kind\":\"sigil\",\"rect\":[4,4,48,48],\"field\":\"conf\"},{\"kind\":\"text\",\"rect\":[60,8,200,24],\"field\":\"omen\",\"font\":\"b.fnt\",\"fade\":true},"
+                    "{\"kind\":\"text\",\"rect\":[60,34,200,16],\"field\":\"source\"}", ",\"font\":\"a.fnt\""), "cell_fonts: a list with fonts loads")) {
+        const Block& b = T.blocks[T.screens[T.screenFor(C_OMENS)].first]; const Cell* c = &T.cells[b.firstCell];
+        expect(b.font == 0 && c[0].kind == CK_SIGIL && c[1].font == 1 && c[1].fade && c[2].font == 0xFF && !c[2].fade, "cell_fonts: stored");
+    }
+    refuses(files("{\"kind\":\"text\",\"rect\":[60,8,200,24],\"field\":\"omen\",\"font\":\"c.fnt\"}"), "font \"c.fnt\" not listed", "cell_fonts: an unlisted font");
+    refuses(files("{\"kind\":\"tally\",\"rect\":[4,4,48,16]}"), "screen \"omens\": block 0: cell 0: missing \"field\"", "cell_fonts: a tally without a field");
+}
+
 int main() {
+    cell_fonts_and_kinds(); em3_keys(); sigil_rite();
     valid_theme_loads(); min_fixture_loads(); start_not_first(); kind_names(); refusals(); limits();
     truncated_screen_file(); why_truncates(); small_scratch(); format_of();
     blocks_parse(); group_relative(); sets_include(); strings_limit(); sizes(); fields();

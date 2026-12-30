@@ -15,7 +15,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'v2prev-'));
 before(async () => { await loadModule(); });          // builds the wasm the CLI needs
 
 test('accepts the gallery themes', () => {
-  for (const [name, pal] of [['slick', 3], ['cvlt', 1], ['cosmic-muffin', 2], ['grimoire', 10]]) {
+  for (const [name, pal] of [['slick', 3], ['cvlt', 1], ['cosmic-muffin', 2], ['grimoire', 10], ['em3ritus', 10]]) {
     const out = tmp();
     const r = run(path.join(ROOT, 'docs/v2/examples', name), '--palette', String(pal), '--out', out);
     assert.equal(r.status, 0, r.stdout + r.stderr);

@@ -43,7 +43,7 @@ bool g_trying = false;
 
 // Sample set and meter budgets: per palette, rebuilt when the palette changes. The built-in reference never changes.
 std::unique_ptr<v2sample::Set> g_set;
-bool g_setSeal = false;                 // g_set was made for a theme with a seal block
+int g_setSeal = 0;                      // g_set was made for a theme with: 0 neither, 1 a seal block, 2 em3 blocks
 int g_setPal = -1;
 v2meter::Budget g_budget[v2theme::C_N + 1];
 bool g_haveBudget[v2theme::C_N + 1];
@@ -95,7 +95,7 @@ bool builtin() {
 bool palOk(int p) { return p >= 0 && p < pal::themeCount(); }
 bool screenOk(int s) { return g_drawable && s >= 0 && s < g_theme.nScreens; }
 const v2sample::Set& sample(int palette) {
-    const bool seal = v2sample::hasSeal(g_theme);   // GRIMOIRE: a theme with a seal is shown with nodes in range
+    const int seal = v2sample::hasEm3(g_theme) ? 2 : v2sample::hasSeal(g_theme);   // GRIMOIRE: a theme with a seal is shown with nodes in range
     if (!g_set || g_setPal != palette || g_setSeal != seal) { g_set.reset(new v2sample::Set(v2sample::demoFor(g_theme, (uint8_t)palette))); g_setPal = palette; g_setSeal = seal; }
     return *g_set;
 }

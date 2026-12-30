@@ -3285,11 +3285,81 @@ static void seal_state_resets_on_enter_and_theme() {
                "seal_state_resets_on_enter_and_theme: a palette change: the state is a fresh seal::State stepped once (no old embers)"); }
 }
 
+// ---- EM3RITUS: the living parts in the runner (one v2em3::State per runner, stepped once per tick) ----
+static v2theme::Theme em3T;
+static bool makeEm3() {
+    return loadWithScan(em3T, "{\"engine\":\"scan\",\"blocks\":[{\"type\":\"em3\",\"part\":\"scan\",\"rect\":[0,0,480,320]},"
+        "{\"type\":\"alert\",\"rect\":[110,214,260,74],\"rite\":\"sigil\",\"when\":\"scan.alert.low\"},"
+        "{\"type\":\"alert\",\"rect\":[110,214,260,74],\"rite\":\"sigil\",\"when\":\"scan.alert.med\"},"
+        "{\"type\":\"alert\",\"rect\":[0,0,480,320],\"rite\":\"sigil\",\"when\":\"scan.alert.high\"}]}");
+}
+struct Em3H : ScanH {
+    scanr::SealNode rows[12];
+    bool down = false; int px = -1, py = -1;
+    Em3H() : ScanH(em3T) {
+        for (int i = 0; i < 12; ++i) rows[i] = scanr::SealNode{{0x10, 0x20, (uint8_t)(i + 1)}, true, 2};
+        scan.sealNodes = rows; scan.nSealNodes = 12;
+    }
+    void at(uint32_t t) { scan.now = t; for (int i = 0; i < scan.nBlips; ++i) blips[i].lastSeen = t - 500; r.present(c(), t, down, px, py, false, esc); }
+    // One tick: true when what the regions repainted is the whole picture.
+    bool tick(uint32_t& t) { t += 66; at(t); drain(); return inc == full(); }
+    const uieng::Hit* find(uieng::HitList& h, int x, int y) {
+        r.hits(h, false);
+        for (int i = 0; i < h.count; ++i) { const auto& q = h.items[i].rect; if (x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h) return &h.items[i]; }
+        return nullptr;
+    }
+    bool tapAt(int x, int y, uieng::Hit& out) { uieng::HitList h; const uieng::Hit* p = find(h, x, y); return p && r.tapHit(p->payload, c(), out); }
+};
+static void em3_frames_and_menu() {
+    Em3H h; uint32_t t = 5000; bool same = true;
+    h.at(t); h.drain(); same = h.inc == h.full();
+    for (int i = 0; i < 70; ++i) { if (i % 9 == 0) ++h.scan.wifi; same = h.tick(t) && same; }
+    expect(same, "em3: the repainted regions are the whole picture");
+    uieng::HitList hl; uieng::Hit out;
+    expect(h.find(hl, 240, 214) && hl.count == 1, "em3: Scan's only touch area is the sigil");
+    expect(!h.find(hl, 20, 40), "em3: nothing else on Scan answers");
+    expect(!h.tapAt(240, 214, out), "em3: opening the menu asks nothing of the device");
+    for (int i = 0; i < 20; ++i) same = h.tick(t) && same;
+    expect(h.r.em3State().look.open == 5 && h.r.em3State().look.pop == 8, "em3: the menu is open");
+    h.find(hl, 0, 0); expect(hl.count == 10, "em3: eight symbols, the sigil and the rest of the screen answer");
+    h.down = true; h.px = 315; h.py = 85; same = h.tick(t) && same;
+    expect(h.r.em3State().look.pick == 1, "em3: the touched symbol lights"); h.down = false;
+    expect(same, "em3: the menu's regions are the whole picture too");
+    expect(h.tapAt(240, 160, out) == false && !h.r.em3State().menu, "em3: the sigil closes it");
+    same = h.tick(t); expect(same && h.r.em3State().look.open == 0, "em3: and Scan is back whole");
+    h.tapAt(240, 214, out); h.tick(t);
+    expect(!h.tapAt(5, 5, out) && !h.r.em3State().menu, "em3: a touch beside the ring closes it");
+    h.tapAt(240, 214, out); h.tick(t);
+    expect(!h.tapAt(240, 54, out) && !h.r.em3State().menu && h.r.screen() == em3T.screenFor(v2theme::C_SCAN), "em3: SCAN on Scan only closes it");
+    h.tapAt(240, 214, out); h.tick(t);
+    expect(h.tapAt(315, 85, out) && out.action == uieng::Action::Nav && out.payload == (int)v2theme::C_CODEX && h.r.screen() == em3T.screenFor(v2theme::C_CODEX),
+           "em3: CODEX opens Codex through the router");
+    expect(!h.r.em3State().menu, "em3: the menu is closed on the new screen");
+    h.r.back(); expect(h.r.screen() == em3T.screenFor(v2theme::C_SCAN), "em3: back returns to Scan");
+    expect(h.r.em3State().look.nodes == 12, "em3: the daemon stays awake across screens");
+}
+static void em3_alert() {
+    Em3H h; uint32_t t = 5000; uieng::Hit out; h.at(t); h.drain();
+    for (int i = 0; i < 60; ++i) h.tick(t);
+    h.tapAt(240, 214, out); for (int i = 0; i < 10; ++i) h.tick(t);
+    h.scan.alert = alertOf(ui::CONF_HIGH, 0);
+    const uint32_t t0 = t; bool same = true;
+    for (int i = 0; i < 60; ++i) { h.scan.alert.age = t + 66 - t0; same = h.tick(t) && same; if (!same) { printf("    alert frame at age %u differs\n", (unsigned)h.scan.alert.age); break; } }
+    expect(!h.r.em3State().menu, "em3_alert: a HIGH alert closes the menu");
+    expect(same, "em3_alert: the regions are the whole picture");
+    long px = 0; uieng::Rect rg[12]; h.scan.alert.age += 66; t += 66; h.at(t); const int n = h.r.regions(rg, 12); for (int i = 0; i < n; ++i) px += rg[i].w * rg[i].h; h.drain();
+    expect(n > 0 && px < 40000, "em3_alert: settled, only the fire repaints");
+    h.scan.alert.active = false; same = true; for (int i = 0; i < 10; ++i) same = h.tick(t) && same;
+    expect(same && h.r.em3State().look.hue == 0, "em3_alert: dismissed, the daemon turns green again");
+}
+
 int main() {
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
     if (!v2builtin::load(builtin, scratch.data(), scratch.size())) { printf("  FAIL builtin load\n"); return 1; }
     pal::setTheme(pal::TH_UMBRAVOX);
     runner_tests(); escape_tests(); boot_choice_tests();
+    if (!makeEm3()) { printf("  FAIL em3 theme load\n"); return 1; }
+    em3_frames_and_menu(); em3_alert();
     if (!makeBlocks()) { printf("  FAIL blocks theme load\n"); return 1; }
     alert_tap_dismisses(); alert_high_tap_anywhere(); alert_dirty_settled(); alert_seance_settled(); alert_modes_off_when_dismissed(); alert_cancels_press(); alert_incremental_equals_full(); alert_clip_settled(); alert_plain_screen_falls_back();
     linger_after_dismiss(); linger_from_in_progress(); linger_skip_tap(); linger_cut_by_new_alert(); linger_cut_by_level_flip();

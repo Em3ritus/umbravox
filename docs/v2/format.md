@@ -6,7 +6,8 @@ community gallery). This page grew with each stage of the 2.0 plan
 format 2. v1 firmware refuses a format-2 `theme.json` ("pack format is newer than this firmware") and keeps going.
 A worked example: `docs/v2/examples/blocks-demo/` (preview a screen with `make -C sim v2_png && sim/v2_png <dir> <screen> out.png`).
 The gallery themes, offered by the designer's Gallery picker as starting points, are `docs/v2/examples/slick/`, `cvlt/`,
-`cosmic-muffin/` and `grimoire/` (GRIMOIRE: its own pictures and fonts, the seal in place of the radar; made for palette 10).
+`cosmic-muffin/`, `grimoire/` (GRIMOIRE: its own pictures and fonts, the seal in place of the radar; made for palette 10) and
+`em3ritus/` (EM3RITUS: a living picture on Scan, a halo menu in place of a button bar; made for palette 10).
 
 ## A theme is a folder
 
@@ -15,7 +16,7 @@ The gallery themes, offered by the designer's Gallery picker as starting points,
   theme.json          the manifest
   screens/<id>.json   one file per screen listed in the manifest
   sets/<id>.json      shared blocks (header, footer...) placed into screens with "include"
-  art/<name>.art      pictures (v1 .art files)        fonts/<name>.fnt   fonts (v1 .fnt files)
+  art/<name>.art      pictures (v1 .art files)        fonts/<name>.fnt   fonts (v1 .fnt files, or version 2: two bits a pixel, smooth edges)
   video/<name>.vid    alert videos (UVRV files, see The alert block)
 ```
 
@@ -66,11 +67,12 @@ middle, nine-slice), `on_tap`, `on_hold` (actions), `when` (a screen mode, see E
 | `group` | `blocks` | children's rects are relative to the group and inside it; no group in a group |
 | `count` `badge` `channel` `radar` `spectrum` | see Scan blocks | the scan engine screen only |
 | `alert` | `rite`, `font`, `clip`, `when`; see The alert block | the scan engine screen only |
-| `list` | `source`, `row_h`, `rows`, `empty_y`, `empty_y2`, `ink`, `ink2`, `scrollbar` | see Lists; an engine screen with a list source |
+| `list` | `source`, `row_h`, `rows`, `empty_y`, `empty_y2`, `ink`, `ink2`, `font`, `scrollbar` | see Lists; an engine screen with a list source |
 | `para` | `source`, `line_h`, `lines`, `align`, `text_x`, `scale`, `fit`, `ink`, `font` | firmware multi-line text (see Para blocks); takes no tap or hold and no `valign`, `text_y` or `underline`; the omens, files or mesh engine screen |
 | `map` | `inks` | see The map block; the domain engine screen only |
 | `chart` | `inks`, `when` | see The chart block; the detail engine screen only |
 | `seal` | `inks`, `when` | see The seal block; the scan engine screen only |
+| `em3` | `part`, `when` | see The em3 block |
 
 Text keys: `ink` (colour, default `text`), `font` (`"5x7"` default, or a listed font), `scale` (1-4, default 1) or
 `fit` (1-4: the largest scale up to `fit` that fits `w - 8`), `align` (`left center right`, default `center`:
@@ -135,11 +137,13 @@ It takes `rite`, `font`, `clip`, `when`, `video`, `in`, `in_ms`, `out`, `out_ms`
 and their edge colour are the firmware's, so they stay readable. `when` is required and must be one of `scan.alert` (any level), `scan.alert.low`,
 `scan.alert.med` or `scan.alert.high`, with no `!` (`alert: when must be an alert mode`).
 
-- `rite` (optional): `supernova`, `vortex`, `comet`, `lockon`, `ward`, `summon` or `seance`. Left out, the rite is today's choice
+- `rite` (optional): `supernova`, `vortex`, `comet`, `lockon`, `ward`, `summon`, `seance` or `sigil`. Left out, the rite is today's choice
   (by the Aspect theme and its alert style), so the ALERT setting keeps working.
 - `seance` is the `seal` block's alert: the seal takes the alert's colour and opens on a ring of letters, a pointer spells the
   threat, then candles light over the threat, the why and the device. The level is counted: 4, 8 or 12 burning runes and one,
   two or three candles. It places its own words (no eye rune, no confidence word).
+- `sigil` is the `em3` blocks' alert. At HIGH (`scan.alert.high`) its rect is the whole screen: the halo comes forward, the sigil draws itself
+  in green, flashes and burns gold, then the threat's name, why and level. At other levels it is a card, 200 x 70 px or larger. It places its own words.
 - `font` (optional, only with `seance`; `alert: font needs the seance rite`): a listed font for its words, at most 16 px high
   (`alert: big.fnt is too tall for the seance (max 16)`). Left out, the 5x7.
 - `clip` (optional, not with `rite`; `alert: rite and clip are exclusive`): a picture listed in `art`, played in place of
@@ -195,14 +199,16 @@ A `list` block draws a firmware list through a row template. `source`: `codex.fi
 most 8 rows), `echoes.rows` (on `"engine": "echoes"`, at most 6), `omens.rows` (on `"engine": "omens"`, at most 6)
 or `files.rows` (on `"engine": "files"`, at most 4). `row_h` (12-160; 44 or more with `on_tap`): rows
 shown = `h / row_h`, and the device projects exactly that many. `rows`: up to 12 cells (256 per theme), each
-`{"kind": "text|box|frame|meter", "rect": [x, y, w, h]}` relative to the row and inside it, drawn in order and never
+`{"kind": "text|box|frame|meter|tally|sigil", "rect": [x, y, w, h]}` relative to the row and inside it, drawn in order and never
 outside its row. `field` names a row field (text, meter; required), `when` a field that must be non-empty / true (`"!selected"`:
 empty / false), `skip_first` (true: not on the first row, for dividers), `ink`, `off` (a meter's unlit bars, default
 `edge`). Text cells: `scale` or `fit` (fits the cell's `w`), `wrap` (1 or 2 lines, split at a space as v1's names),
 `align`, and `before` + `gap`: `"before": "size"` puts this cell's text so that it ends `gap` px (0-32, default 8) left
 of where the field `size` starts when that field is right-aligned in the same rect. Give both cells the same rect and
 the same right edge. `before` needs a text cell and a text field (not the cell's own field, not a flag). A meter
-is v1's four stepped bars (5 px wide, 4-16 px tall, on the cell's bottom). With no rows the source's words (`NOTHING
+is v1's four stepped bars (5 px wide, 4-16 px tall, on the cell's bottom). A `tally` is the same reading as a row of bars and dots.
+A `sigil` (Omens) is EM3RITUS's sigil, burning by the row's level. A text cell takes `font` (a listed font) and `fade` (Echoes: `true`
+dims the text as the row ages: full for 10 minutes, two thirds to an hour, then one third). With no rows the source's words (`NOTHING
 YET`, `NO PROBES HEARD`, `PROBE CAPTURE UNAVAILABLE`) are centred in `ink` at `empty_y` (default: the middle). Omens
 has a second line (`NO MATCHES RECORDED` or, at level OFF, `ALERTS DISABLED`, over a hint): `empty_y2` is its top (default: 10 px below the first) and `ink2` its
 colour (default: `ink`). One list per screen; no block with a tap may overlap it; a list has no `on_hold`. Its `on_tap`
@@ -364,6 +370,28 @@ palette, entering the screen or loading a theme starts it afresh.
 
 The speed meter counts a seal at its own weight per pixel, and charges the worst case (a live seal repainting every
 tick). The weight is not yet fitted on the board, so for now treat the seal's figure as a guess that errs high.
+
+### The em3 block
+
+`{"type": "em3", "part": "frame", "rect": [0, 0, 480, 320]}`: a living part of the EM3RITUS theme. Its picture, colours and
+touch areas are the firmware's. It takes `rect`, `when` and `part` only. Each part has one place and one screen, and a screen has at most
+one of each:
+
+| part | rect | screen | shows |
+|---|---|---|---|
+| `scan` | `[0, 0, 480, 320]` | scan | the daemon: twelve windows and chips for the nodes, the halo, the counts, the newest find |
+| `frame` | `[0, 0, 480, 320]` | any (not with `scan`) | the seal frame, the screen's symbol, the sigil button |
+| `web` | `[20, 56, 440, 234]` | mesh | the twelve nodes wired to the sigil; touch one to read it |
+| `gauge` | `[221, 71, 250, 125]` | detail | the signal on half the halo |
+| `compass` | `[22, 52, 236, 236]` | domain | the halo round the map |
+
+With a `scan` or `frame` part, touching the sigil opens the halo menu: eight symbols, one for each screen. It counts as the way to the menu and to
+those screens, so the theme needs no button bar. With no node in range the daemon is dark and nearly still. The first time a node is seen it is
+given one of twelve places, and keeps it over a restart. When the ANIM idle mode is on, the idle picture is the halo.
+
+```json
+{"type": "em3", "part": "compass", "rect": [22, 52, 236, 236]}
+```
 
 ### Menu and Detail (stage 6a)
 

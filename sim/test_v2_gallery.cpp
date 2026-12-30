@@ -29,7 +29,7 @@ int main(int, char** argv) {
     if (!loadDir(here + "/../ui/v2/builtin", builtin, nullptr)) { printf("built-in refused\n"); return 1; }
     struct G { const char* folder; const char* name; uint8_t palette; };
     const G gallery[] = {{"slick", "SLICK", pal::TH_SLICK}, {"cvlt", "CVLT OF BAPH0MAU5", pal::TH_BAPH0MAU5},
-                         {"cosmic-muffin", "COSMIC MUFFIN", pal::TH_COSMICMUFFIN}, {"grimoire", "GRIMOIRE", pal::TH_GRIMOIRE}};
+                         {"cosmic-muffin", "COSMIC MUFFIN", pal::TH_COSMICMUFFIN}, {"grimoire", "GRIMOIRE", pal::TH_GRIMOIRE}, {"em3ritus", "EM3RITUS", pal::TH_GRIMOIRE}};
     const size_t nGallery = sizeof gallery / sizeof gallery[0];
     std::vector<std::vector<uint16_t>> scans;
     for (const G& g : gallery) {

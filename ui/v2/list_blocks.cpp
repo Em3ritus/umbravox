@@ -6,6 +6,7 @@
 #include "../codex_render.h"
 #include "../domain_render.h"
 #include "../omens_render.h"
+#include "../echoes_render.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -44,7 +45,11 @@ void cell(S& s, const Cell& c, v2data::Src src, const v2data::Ctx& d, int row, i
         if (on == c.whenNot) return;
     }
     const int x = rx + c.r.x, y = ry + c.r.y;
-    const uint16_t ink = colour(c.ink, pal::TEXT, src, band);
+    uint16_t ink = colour(c.ink, pal::TEXT, src, band);
+    if (c.fade && src == v2data::S_ECHO_ROWS && d.sc.echoes) {   // the older, the fainter
+        const uint32_t ago = d.sc.echoes->rows[row].agoS;
+        ink = scanr::third(0, ink, 3 - (ago >= 600) - (ago >= 3600));
+    }
     switch (c.kind) {
     case CK_BOX: scanr::box(s, x, y, c.r.w, c.r.h, ink); return;
     case CK_FRAME: scanr::frame(s, x, y, c.r.w, c.r.h, ink); return;
@@ -58,6 +63,17 @@ void cell(S& s, const Cell& c, v2data::Src src, const v2data::Ctx& d, int row, i
         }
         return;
     }
+    case CK_TALLY: {   // bar, bar, dot, bar, bar, dot
+        v2list::field(src, d, row, c.field, text, sizeof text, num);
+        const int lit = num <= -96 || num >= 0 ? 0 : std::min(6, (num + 98) / 8);
+        const uint16_t off = colour(c.off, pal::EDGE, src, band);
+        for (int i = 0; i < 6; ++i) {
+            const uint16_t k = i < lit ? ink : off;
+            if (i % 3 == 2) scanr::box(s, x + i * 6, y + c.r.h / 2 - 1, 3, 3, k); else scanr::box(s, x + i * 6, y, 2, c.r.h, k);
+        }
+        return;
+    }
+    case CK_SIGIL: v2em3::drawSigil(s, x + c.r.w / 2, y + c.r.h / 2, band); return;
     default: break;
     }
     v2list::field(src, d, row, c.field, text, sizeof text, num);
@@ -84,12 +100,13 @@ void cell(S& s, const Cell& c, v2data::Src src, const v2data::Ctx& d, int row, i
 
 }  // namespace
 
-void list(S& s0, const Theme& t, const Block& b, const v2data::Ctx& d, const artpack::Art* frame) {
+void list(S& s0, const Theme& t, const Block& b, const v2data::Ctx& d, const artpack::Art* frame, const v2draw::Assets* a) {
     S s = v2draw::clipTo(s0, b.r);
     if (s.h <= 0 || s.hi <= s.lo) return;
     if (b.bg.kind) scanr::box(s, b.r.x, b.r.y, b.r.w, b.r.h, v2draw::colour(b.bg, pal::VOID));
     if (frame) scanr::nineInto(s, *frame, uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}, b.frame.slice);
     const v2data::Src src = (v2data::Src)b.source;
+    scanr::FontScope words(a && b.font < t.nFonts ? a->font[b.font] : nullptr, uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h});
     const char* empty = v2list::emptyText(src, d);
     if (empty[0]) {   // one line (v1 Codex/Files: the middle - 3) or two (v1 Omens: the middle - 6 and + 4)
         const char* empty2 = v2list::emptyText2(src, d);
@@ -114,6 +131,9 @@ void list(S& s0, const Theme& t, const Block& b, const v2data::Ctx& d, const art
         for (int k = 0; k < b.nCells; ++k) {
             const Cell& c = t.cells[b.firstCell + k];
             if (c.skipFirst && i == 0) continue;
+            const uint8_t fi = c.font != 0xFF ? c.font : b.font;
+            const uieng::Rect cr{row.x + c.r.x, row.y + c.r.y, c.r.w, c.r.h};
+            scanr::FontScope fs(a && fi < t.nFonts ? a->font[fi] : nullptr, cr);
             cell(rs, c, src, d, i, row.x, row.y, (uint8_t)rc);
         }
     }

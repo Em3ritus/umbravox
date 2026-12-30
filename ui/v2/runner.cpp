@@ -89,7 +89,7 @@ void Runner::listEnded(v2touch::ListGesture::Ev ev) {
 
 bool Runner::listPress(int x, int y, const v2data::Ctx& d0) {
     const int i = listBlock();
-    if (i < 0 || lastV1_) return false;
+    if (i < 0 || lastV1_ || em3_.menu) return false;   // (the open halo menu takes every touch)
     const v2theme::Block& b = theme_->blocks[theme_->screens[screen_].first + i];
     if (x < b.r.x || x >= b.r.x + b.r.w || y < b.r.y || y >= b.r.y + b.r.h) return false;
     if (gesture_.active()) listEnded(gesture_.sample(false, x, y, 0));   // the previous press ended between samples

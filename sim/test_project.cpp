@@ -70,6 +70,14 @@ int main(){
       expect(o.nBlips==3 && !strcmp(o.ch,"CH 06"), "scan: blips + channel label");
       expect(o.channels[0]==10 && o.channels[ui::CH24]==20, "scan: 2.4 then 5 channel loads"); }
 
+    { ui::State b=s; scanpres::SceneStore st; scan(st, b, c); expect(!st.scene().find[0] && !st.scene().findSeq, "scan: nothing found yet, no words");
+      snprintf(b.findName,sizeof b.findName,"ESP_3C71"); b.findChan=6; b.findRssi=-46; b.findSeq=9; scan(st, b, c);
+      expect(!strcmp(st.scene().find,"2.4G ESP_3C71 -46 DBM") && st.scene().findSeq==9, "scan: the newest find in words");
+      snprintf(b.findName,sizeof b.findName,"A-VERY-LONG-NETWORK-NAME-INDEED"); b.findChan=149; scan(st, b, c);
+      expect(!strcmp(st.scene().find,"5G A-VERY-LONG-NETW -46 DBM"), "scan: a long name cut, 5 GHz by its channel");
+      snprintf(b.findName,sizeof b.findName,"........"); scan(st, b, c); expect(!strcmp(st.scene().find,"5G HIDDEN -46 DBM"), "scan: a relayed hidden name is HIDDEN");
+      b.nNodes=1; b.nodes[0].recs=77; mshpres::MeshStore ms; mesh(ms, b, c); expect(ms.scene().rows[0].recs==77, "mesh: a node's sightings"); }
+
     { ui::State b=s; b.nNodes=3;                                            // the scan scene carries the node list for the seal
       for(int i=0;i<3;i++){ b.nodes[i].id[0]=0x10; b.nodes[i].id[1]=0xA0; b.nodes[i].id[2]=(uint8_t)(i+1); b.nodes[i].live=(i!=1); b.nodes[i].ageS=(i==1?75:i); }
       scanpres::SceneStore st; scan(st, b, c); const auto& o=st.scene();

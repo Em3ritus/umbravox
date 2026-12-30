@@ -312,6 +312,15 @@ class Fit(unittest.TestCase):
             r = subprocess.run(["g++", "-fsyntax-only", str(snippet)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_keeps_the_weights_it_does_not_fit(self):
+        with tempfile.TemporaryDirectory() as d:
+            themes, csvp = build(d)
+            out = Path(d) / "w.inc"
+            out.write_text("constexpr uint16_t kWeightSeal = 1041;\nconstexpr uint16_t kWeightEm3[5] = {1000, 125, 640, 750, 805};\n")
+            run(themes, csvp, out)
+            self.assertIn("kWeightSeal = 1041;", out.read_text())
+            self.assertIn("kWeightEm3[5] = {1000, 125, 640, 750, 805};", out.read_text())
+
     def test_unmeasurable_type_gets_largest(self):
         with tempfile.TemporaryDirectory() as d:
             themes, csvp = build(d)

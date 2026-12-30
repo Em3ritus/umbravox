@@ -1,0 +1,13 @@
+{
+  "engine": "echoes",
+  "bg": "#000000",
+  "blocks": [
+    {"type": "picture", "rect": [22, 56, 190, 229], "art": "hood.art"},
+    {"include": "frame"},
+    {"type": "text", "rect": [62, 17, 230, 26], "text": "ECHOES", "font": "title.fnt", "ink": "#EEE6CF", "align": "left", "text_y": 0},
+    {"type": "value", "rect": [300, 24, 152, 14], "source": "echoes.count", "font": "label.fnt", "ink": "#D6A454", "align": "right", "text_y": 0},
+    {"type": "text", "rect": [222, 60, 232, 18], "text": "Names phones are calling for", "font": "small.fnt", "ink": "#D6A454", "align": "left", "text_y": 0},
+    {"type": "list", "rect": [218, 80, 238, 176], "source": "echoes.rows", "row_h": 44, "font": "body.fnt", "ink": "#968F7E", "scrollbar": {"x": -3, "w": 2, "track": "#3A3222", "thumb": "#D6A454"}, "rows": [{"kind": "box", "rect": [4, 0, 224, 1], "ink": "#4A3C22", "skip_first": true}, {"kind": "text", "rect": [4, 4, 222, 20], "field": "seeking", "font": "body.fnt", "ink": "#54E292", "fade": true}, {"kind": "text", "rect": [4, 26, 222, 14], "field": "stats", "font": "small.fnt", "ink": "#968F7E"}]},
+    {"type": "value", "rect": [280, 262, 174, 14], "source": "echoes.drops", "font": "small.fnt", "ink": "#3A3222", "align": "right", "text_y": 0, "tones": {"warn": "#FF9632"}}
+  ]
+}

@@ -105,7 +105,7 @@ inline void compose(scanr::S& s, const v2theme::Theme& t, int screen, const Bloc
     if (d.sc.scan)
         for (int i = sc.n - 1; i >= 0 && from < 0; --i) {
             const v2theme::Block& b = t.blocks[sc.first + i];
-            if (b.type == v2theme::B_ALERT && b.r.x <= s.lo && b.r.x + b.r.w >= s.hi && b.r.y <= s.y0 && b.r.y + b.r.h >= s.y0 + s.h &&
+            if (b.type == v2theme::B_ALERT && b.rite != scanr::RITE_SIGIL && b.r.x <= s.lo && b.r.x + b.r.w >= s.hi && b.r.y <= s.y0 && b.r.y + b.r.h >= s.y0 + s.h &&
                 shownUnder(t, sc.first + i, modes)) from = i;
         }
     if (from < 0) scanr::box(s, s.lo, s.y0, s.hi - s.lo, s.h, colour(sc.bg, pal::VOID));
@@ -120,6 +120,7 @@ inline void compose(scanr::S& s, const v2theme::Theme& t, int screen, const Bloc
         scanr::S c = clipTo(s, v2theme::Rect16{(int16_t)r.x, (int16_t)r.y, (int16_t)r.w, (int16_t)r.h});
         if (c.h > 0 && c.hi > c.lo) alertfx::draw(c, *linger);
     }
+    for (int i = 0; i < sc.n; ++i) if (st[i].em3) { v2em3::drawMenu(s, *st[i].em3); break; }   // EM3RITUS: the halo menu, over everything
     drawRing(s, ring);
 }
 

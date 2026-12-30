@@ -10,6 +10,7 @@
 // rebuilt from blocks are pixel-identical.
 #pragma once
 #include <stdint.h>
+#include "em3.h"
 #include "theme.h"
 #include "data.h"
 #include "../scan_render.h"
@@ -29,7 +30,7 @@ constexpr int TEXT_CAP = v2lim::MAX_CLIP + 1;
 // scene's alert age, which saturates); with videoClock false the block's video runs on the alert's age.
 // seal (GRIMOIRE): a seal block's state, the runner's one seal::State (fed once per present); null draws nothing.
 struct BlockState { uint32_t sig; char text[TEXT_CAP]; uint8_t tone; bool pressed, selected, on, disabled; uint8_t frame; uint32_t motion, at;
-                    bool videoClock; uint32_t videoMs; const seal::State* seal; };
+                    bool videoClock; uint32_t videoMs; const seal::State* seal; const v2em3::Look* em3; };
 // video (2.0 alerts, layer 2): Theme::videos' parsed frames, null for one no alert block names (never read).
 struct Assets { const artpack::Art* art[v2lim::MAX_ART_FILES]; const fontpack::Font* font[v2lim::MAX_FONT_FILES];
                 const scanr::RadarVideo* video[v2lim::MAX_VIDEO_FILES]; };

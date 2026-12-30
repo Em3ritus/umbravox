@@ -479,6 +479,23 @@ static void para_lines_follow_mode() {
     expect(inList && r.paraLines() == 8 && r.listRows() == 0, "para_lines_follow_mode: paraLines 0 / listRows 3 on the list, 8 / 0 in the detail");
 }
 
+// A cell in a theme font draws that font's pixels inside its rect; a tally lights more marks for a stronger signal.
+static void cell_fonts_drawn() {
+    static v2theme::Theme X = T; const int si = X.screenFor(v2theme::C_CODEX); v2theme::Block* b = nullptr;
+    for (int i = 0; i < X.screens[si].n; ++i) if (X.blocks[X.screens[si].first + i].type == v2theme::B_LIST) b = &X.blocks[X.screens[si].first + i];
+    std::vector<uint8_t> raw; { FILE* f = fopen("../docs/v2/examples/em3ritus/fonts/body.fnt", "rb"); expect(f != nullptr, "cell_fonts_drawn: the font file"); if (!f) return; int c; while ((c = fgetc(f)) != EOF) raw.push_back((uint8_t)c); fclose(f); }
+    fontpack::Font fnt; const char* why = nullptr; expect(fontpack::parse(raw.data(), raw.size(), fnt, &why), "cell_fonts_drawn: it parses");
+    v2draw::Assets as = {}; as.font[0] = &fnt; X.nFonts = 1;
+    codr::CodexRow rows[2] = {{"w:1", "CAFE", 0, -50, 1, false}, {"w:2", "CAFE", 0, -95, 1, false}};
+    codr::CodexScene sc = codfix::demo(0); sc.rows = rows; sc.nRows = 2; sc.listTotal = 2; v2data::Ctx d{}; d.sc.codex = &sc;
+    b->nCells = 1; v2theme::Cell& c = X.cells[b->firstCell]; c = v2theme::Cell{}; c.kind = v2theme::CK_TEXT; c.field = v2data::CF_NAME; c.when = c.before = 0xFF; c.scale = c.wrap = 1; c.r = {4, 2, 120, 20}; c.ink = v2theme::Color{2, 0xFFFF};
+    auto shot = [&](uint8_t font) { c.font = font; std::vector<uint16_t> fb((size_t)W * H, 0); scanr::S s(fb.data(), W, 0, H); v2listdraw::list(s, X, *b, d, nullptr, &as); return fb; };
+    auto lit = [&](const std::vector<uint16_t>& fb, int row) { long n = 0; for (int y = 0; y < b->rowH; ++y) for (int x = 0; x < b->r.w - 12; ++x) n += fb[(size_t)(b->r.y + row * b->rowH + y) * W + b->r.x + x] == 0xFFFF; return n; };
+    expect(shot(0) != shot(0xFF), "cell_fonts_drawn: another font, other pixels");
+    c.kind = v2theme::CK_TALLY; c.field = v2data::CF_RSSI; c.r = {4, 2, 40, 12}; const auto t = shot(0xFF);
+    expect(lit(t, 0) > lit(t, 1), "cell_fonts_drawn: -50 lights more of the tally than -95");
+}
+
 int main() {
     char why[96];
     if (!v2lfix::load(T, v2lfix::codexList(), v2lfix::echoList(), why)) { printf("  FAIL theme: %s\n", why); return 1; }
@@ -486,7 +503,7 @@ int main() {
                                            "{\"kind\":\"text\",\"rect\":[10,6,200,7],\"field\":\"name\"}]", false), v2lfix::echoList(), why)) {
         printf("  FAIL five-row theme: %s\n", why); return 1;
     }
-    codex_rows_match_v1(); echo_rows_match_v1(); more_rows_than_v1(); cells_clipped(); mix_and_band_colours(); button_edge_disabled();
+    codex_rows_match_v1(); cell_fonts_drawn(); echo_rows_match_v1(); more_rows_than_v1(); cells_clipped(); mix_and_band_colours(); button_edge_disabled();
     scrollbar_matches_v1(); empty_two_lines(); before_cell(); conf_colour(); omens_rows_window(); mode_flip_repaints(); mode_flip_turn_off_pixels(); para_lines_follow_mode();
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

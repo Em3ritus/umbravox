@@ -80,3 +80,9 @@ Licence: Tamsyn licence (free to use, copy, modify and distribute)
 Source: https://github.com/sunaku/tamzen-font (bdf/)
 Copyright: Copyright 2010 Scott Fial (Tamsyn); Tamzen by Suraj N. Kurapati
 Licence text: licenses/tamzen.txt
+
+## The EM3RITUS theme's fonts (`docs/v2/examples/em3ritus/fonts`, `ui/v2/em3_art.inc`)
+Font: Linux Libertine Display O, drawn to pixels at the sizes the theme uses by `tools/gen-em3ritus.py`
+Licence: SIL Open Font License 1.1 (also GPL with font exception; used here under the OFL)
+Source: https://libertine-fonts.org
+Copyright: Copyright (c) 2003-2012, Philipp H. Poll

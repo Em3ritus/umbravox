@@ -37,10 +37,21 @@ test('encodeFont refuses what the device refuses', () => {
   bad((f) => { f.glyphs[3].rows = [1]; }, /rows/);
 });
 
+test('decodeFont reads a version 2 font (two bits a pixel): rows are its solid pixels, levels its shades', () => {
+  const table = new Uint8Array(95 * 4), h = 6;
+  table.set([6, 5, 0, 0], ('A'.charCodeAt(0) - 32) * 4);                       // 5 wide: 10 bits, 2 bytes a row
+  const bits = new Uint8Array(h * 2); bits[0] = 0b00011011; bits[1] = 0b11000000;   // 0 1 2 3 3
+  const bin = new Uint8Array([0x55, 0x56, 0x46, 0x4e, 2, h, 5, 32, 95, 0, 0, 0, ...table, ...bits]);
+  const g = decodeFont(bin).glyphs[33];
+  assert.equal(g.w, 5); assert.equal(g.rows[0], 0b00111); assert.equal(g.rows[1], 0);
+  assert.deepEqual(g.levels[0], [0, 1, 2, 3, 3]);
+  assert.throws(() => decodeFont(bin.slice(0, -1)), /truncated/);
+});
+
 test('decodeFont refuses a truncated or foreign file', () => {
   const bin = encodeFont(sample());
   assert.throws(() => decodeFont(bin.slice(0, 20)), /short|truncated/);
-  const v = bin.slice(); v[4] = 2; assert.throws(() => decodeFont(v), /version/);
+  const v = bin.slice(); v[4] = 3; assert.throws(() => decodeFont(v), /version/);
   const m = bin.slice(); m[0] = 0; assert.throws(() => decodeFont(m), /not a font/);
 });
 

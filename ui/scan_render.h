@@ -125,6 +125,8 @@ struct ScanScene {
     AlertScene alert;          // takeover (wide panels only); a device with no alert leaves it inactive
     Fx fx;                     // side-panel texture and motion (wide panels only)
     const RadarVideo* video = nullptr;   // a clip in the radar disc (wide panels only)
+    char find[34] = {};        // the newest find, ready to show ("2.4G ESP_3C71 -46 DBM"); findSeq grows with each new one
+    uint32_t findSeq = 0;
 };
 
 // --- projections (pure, host-testable): scene data -> draw-ready values --------
@@ -274,6 +276,13 @@ inline int glyphW(char c, int sc) {
     const int a = fontpack::advance(*f, c);
     return (a > 1 ? a - 1 : a) * sc;
 }
+// c over d by k thirds (1, 2; 3 is c), for a version 2 font's edges.
+inline uint16_t third(uint16_t d, uint16_t c, int k) {
+    if (k >= 3) return c;
+    const uint32_t a = (d | (uint32_t)d << 16) & 0x07E0F81Fu, b = (c | (uint32_t)c << 16) & 0x07E0F81Fu;
+    const uint32_t m = ((a * (32 - k * 11) + b * (k * 11)) >> 5) & 0x07E0F81Fu;
+    return (uint16_t)(m | m >> 16);
+}
 // Pack-font text: proportional glyphs at integer scale, clipped to textstate::clip and to the strip.
 inline void txtPack(S& s, const fontpack::Font& f, int gx, int gy, const char* t, int sc, uint16_t fg) {
     const uieng::Rect& c = textstate::clip;
@@ -289,9 +298,10 @@ inline void txtPack(S& s, const fontpack::Font& f, int gx, int gy, const char* t
                 const int ry = (y - gy) / sc;
                 uint16_t* row = s.px + (y - s.y0) * s.stride;
                 for (int px = 0; px < adv; ++px) {
-                    if (!fontpack::pixel(f, t[i], px, ry)) continue;
+                    const int lv = fontpack::level(f, t[i], px, ry);
+                    if (!lv) continue;
                     const int x0 = std::max(x + px * sc, cx0), x1 = std::min(x + px * sc + sc, cx1);
-                    for (int xx = x0; xx < x1; ++xx) row[xx - s.lo] = fg;
+                    for (int xx = x0; xx < x1; ++xx) row[xx - s.lo] = lv == 3 ? fg : third(row[xx - s.lo], fg, lv);
                 }
             }
         }

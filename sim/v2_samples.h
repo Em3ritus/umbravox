@@ -71,9 +71,10 @@ inline Set demo(uint8_t palette, uint32_t now = 5000) {
 constexpr int SEAL_NODES = 12;
 inline bool hasSeal(const v2theme::Theme& t) {
     for (int k = 0; k < t.nScreens; ++k)
-        for (int i = 0; i < t.screens[k].n; ++i) if (t.blocks[t.screens[k].first + i].type == v2theme::B_SEAL) return true;
+        for (int i = 0; i < t.screens[k].n; ++i) if (t.blocks[t.screens[k].first + i].type == v2theme::B_SEAL || t.blocks[t.screens[k].first + i].type == v2theme::B_EM3) return true;
     return false;
 }
+inline bool hasEm3(const v2theme::Theme& t) { for (int i = 0; i < t.nBlocks; ++i) if (t.blocks[i].type == v2theme::B_EM3) return true; return false; }
 inline Set demoFor(const v2theme::Theme& t, uint8_t palette, uint32_t now = 5000) {
     Set s = demo(palette, now);
     if (!hasSeal(t)) return s;
@@ -81,6 +82,18 @@ inline Set demoFor(const v2theme::Theme& t, uint8_t palette, uint32_t now = 5000
         scanr::SealNode n[SEAL_NODES];
         Rows() { for (int i = 0; i < SEAL_NODES; ++i) n[i] = scanr::SealNode{{0x10, 0x20, (uint8_t)(i + 1)}, true, 1}; }
     } rows;
+    static const struct Mesh {   // the same twelve on the Nodes screen, one of them gone quiet
+        mshr::MeshNode n[SEAL_NODES];
+        Mesh() {
+            static const uint8_t kCh[4][3] = {{1, 36, 149}, {6, 40, 153}, {11, 44, 157}, {3, 48, 161}};
+            for (int i = 0; i < SEAL_NODES; ++i) {
+                n[i] = mshr::MeshNode{}; n[i].id[0] = 0x10; n[i].id[1] = 0x20; n[i].id[2] = (uint8_t)(i + 1);
+                n[i].live = i != 8; n[i].ageS = i == 8 ? 340 : 1 + i % 3; n[i].lossPct = (uint8_t)(i % 5); n[i].recs = 1204u + 311u * (uint32_t)i;
+                n[i].diag.known = true; n[i].diag.assignedCount = 3; for (int c = 0; c < 3; ++c) n[i].diag.assignedChannels[c] = kCh[i % 4][c];
+            }
+        }
+    } mesh;
+    if (hasEm3(t)) { s.mesh.rows = mesh.n; s.mesh.nRows = SEAL_NODES; s.mesh.nodes = SEAL_NODES - 1; snprintf(s.scan.find, sizeof s.scan.find, "2.4G CAFE-GUEST -46 DBM"); s.scan.findSeq = 1; }
     s.scan.sealNodes = rows.n; s.scan.nSealNodes = SEAL_NODES; s.scan.nodes = SEAL_NODES;
     s.chrome = v2draw::chromeOf(s.scan);
     return s;

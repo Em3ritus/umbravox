@@ -12,7 +12,7 @@ import { loadModule, walk } from './_v2wasm.mjs';
 import { buildVideo } from '../js/radarvideo.js';
 
 const DOC = fs.readFileSync(path.join(ROOT, 'docs/v2/format.md'), 'utf8');
-const TYPES = ['text', 'value', 'picture', 'button', 'group', 'count', 'badge', 'channel', 'radar', 'spectrum', 'list', 'para', 'map', 'chart', 'touchpad', 'seal', 'alert'];
+const TYPES = ['text', 'value', 'picture', 'button', 'group', 'count', 'badge', 'channel', 'radar', 'spectrum', 'list', 'para', 'map', 'chart', 'touchpad', 'seal', 'em3', 'alert'];
 const names = (list) => list.map((p) => p.key).sort();
 const set = (a) => [...new Set(a)].sort();
 
@@ -70,12 +70,13 @@ const list = (type) => PROPS[type];
 
 // Keys the doc names for a type: its row, the text keys when it says so, the common keys, and what its section adds.
 function docKeys(type) {
-  const r = ['map', 'chart', 'touchpad', 'seal', 'count', 'badge', 'channel', 'radar', 'spectrum'].includes(type) ? null : row(type);
+  const r = ['map', 'chart', 'touchpad', 'seal', 'em3', 'count', 'badge', 'channel', 'radar', 'spectrum'].includes(type) ? null : row(type);
   let keys = [];
   if (['count', 'badge', 'channel', 'radar', 'spectrum'].includes(type)) keys = [...docCommon, ...scanKeys(type)];
   else if (type === 'map') keys = keysIn(sentenceAfter(between('### The map block', '\n```'), /It takes (.*?) only/s));
   else if (type === 'chart') keys = keysIn(sentenceAfter(between('### The chart block', '\n```'), /It takes (.*?) only/s));
   else if (type === 'seal') keys = keysIn(sentenceAfter(between('### The seal block', '\n```'), /It takes (.*?) only/s));
+  else if (type === 'em3') keys = keysIn(sentenceAfter(between('### The em3 block', '\n```'), /It takes (.*?) only/s));
   else if (type === 'alert') keys = keysIn(sentenceAfter(between('### The alert block', '\n- `rite`'), /It takes (.*?) only/s));
   else if (type === 'touchpad') keys = keysIn(sentenceAfter(between('**The touchpad block.**', '\n```'), /It takes (.*?) only/s));
   else {
@@ -150,7 +151,7 @@ const ONE = ['radar', 'list', 'para', 'map', 'chart', 'touchpad', 'seal', 'alert
 // Where each type's base block sits (its size and keys are newblock.js's).
 const POS = {
   text: [0, 60], value: [0, 60], picture: [0, 60], button: [0, 60], group: [0, 60], count: [0, 60], badge: [0, 60], channel: [0, 60],
-  radar: [0, 60], spectrum: [0, 60], list: [8, 52], para: [8, 60], map: [8, 52], chart: [8, 52], touchpad: [88, 84], seal: [136, 56], alert: [124, 52],
+  radar: [0, 60], spectrum: [0, 60], list: [8, 52], para: [8, 60], map: [8, 52], chart: [8, 52], touchpad: [88, 84], seal: [136, 56], em3: [0, 0], alert: [124, 52],
 };
 const BASEBLOCK = Object.fromEntries(Object.entries(NEW_BLOCK).filter(([t]) => t in POS).map(([t, { w, h, at, ...keys }]) => [t, { rect: [...POS[t], w, h], ...keys }]));
 // Load the demo theme with one block of `type` carrying `extra`; the loader's problems naming that block (or an unknown key).
@@ -235,10 +236,10 @@ test('when suggestions come from the screen\'s modes (ctx.modes), each with its 
 // ---- alerts-v2, task 7: the alert block ----
 import { createEditor } from '../v2/js/editor.js';
 import { fieldsFor } from '../v2/js/panel.js';
-const RITES = ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon', 'seance'];
+const RITES = ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon', 'seance', 'sigil'];
 const blankEd = () => createEditor(new Map(Object.entries(walk(path.join(ROOT, 'docs/v2/examples/blank'))).map(([p, d]) => [p, { bytes: new Uint8Array(d), size: d.length }])), v2);
 const scanJson = (ed) => JSON.parse(dec.decode(ed.files().get('screens/scan.json').bytes));
-test('alert: the table has when, rite (theme\'s choice + seven), the seance\'s font, clip (a picture) and layer 2\'s video keys; no colour keys', () => {
+test('alert: the table has when, rite (theme\'s choice + eight), the seance\'s font, clip (a picture) and layer 2\'s video keys; no colour keys', () => {
   assert.deepEqual(names(PROPS.alert), ['clip', 'font', 'in', 'in_ms', 'out', 'out_ms', 'rite', 'video', 'when', 'words']);
   const fx = ['cut', 'bleed', 'runerain', 'hexdecode', 'cascade', 'sigil', 'tube', 'possession', 'burn', 'invocation', 'gibson'];
   for (const k of ['in', 'out']) { const p = PROPS.alert.find((x) => x.key === k); assert.equal(p.kind, 'enum'); assert.deepEqual(p.values.slice().sort(), fx.slice().sort(), k); }
@@ -254,7 +255,8 @@ test('alert: props round-trip an alert block unchanged', () => {
   assert.equal(ed.addBlock(s, 'alert').ok, true);
   const k = ed.blocks(s).findIndex((b) => b.label.startsWith('alert'));
   assert.ok(k >= 0);
-  for (const rite of RITES) assert.equal(ed.setKey(s, k, 'rite', rite).ok, true, rite);
+  for (const rite of RITES.filter((r) => r !== 'sigil')) assert.equal(ed.setKey(s, k, 'rite', rite).ok, true, rite);
+  assert.equal(ed.setKey(s, k, 'rite', 'sigil').ok, false, 'at any level that means HIGH too, where the sigil needs the whole screen');
   assert.equal(ed.setKey(s, k, 'rite', 'comet').ok, true);
   const before = JSON.stringify(scanJson(ed));
   const item = scanJson(ed).blocks.at(-1);

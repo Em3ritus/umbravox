@@ -69,6 +69,14 @@ public:
     void fx(bool on) { sc_.fx.on = on; }                   // side-panel texture and motion (wide panels)
     scanr::Fx& fxState() { return sc_.fx; }                // the engine fills the history in just before a commit
     void alert(const scanr::AlertScene& a) { sc_.alert = a; }
+    // The newest find in words: "2.4G ESP_3C71 -46 DBM"; a hidden network (no name, or a relayed one's dots) is HIDDEN.
+    void find(const char* name, int chan, int rssi, uint32_t seq) {
+        char n[17]; int k = 0; bool dots = true;
+        for (; name[k] && k < 16; ++k) { const char c = name[k]; n[k] = c >= 32 && c < 127 ? c : '?'; dots &= c == '.'; }
+        n[k] = 0;
+        snprintf(sc_.find, sizeof sc_.find, "%s %s %d DBM", chan > 14 ? "5G" : "2.4G", dots ? "HIDDEN" : n, rssi);
+        sc_.findSeq = seq;
+    }
     void gps(const GnssFix& f)                    { sc_.gps = f; }
     void storage(ui::StorageState sd){sc_.sd=sd;}
     void header(bool bridge, bool pmu, bool charging) { sc_.bridgeOn=bridge; sc_.pmuOk=pmu; sc_.charging=charging; }

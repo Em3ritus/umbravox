@@ -1,0 +1,10 @@
+{
+  "engine": "scan",
+  "bg": "#000000",
+  "blocks": [
+    {"type": "em3", "part": "scan", "rect": [0, 0, 480, 320]},
+    {"type": "alert", "rect": [110, 214, 260, 74], "rite": "sigil", "when": "scan.alert.low"},
+    {"type": "alert", "rect": [110, 214, 260, 74], "rite": "sigil", "when": "scan.alert.med"},
+    {"type": "alert", "rect": [0, 0, 480, 320], "rite": "sigil", "when": "scan.alert.high"}
+  ]
+}

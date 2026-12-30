@@ -76,6 +76,7 @@ const RAW = {
     e('empty_y', 'int', 'Where the empty-list words sit (top, 0 to 254; default the middle).', { min: 0, max: 254, sample: 20 }),
     e('empty_y2', 'int', 'Top of the second empty-list line (Omens), 0 to 254.', { min: 0, max: 254, sample: 30 }),
     e('ink', 'colour', 'Colour of the empty-list words.', { sample: 'dim' }),
+    e('font', 'font', 'A font of the theme for the rows and the empty-list words (a cell can name its own; default the built-in 5x7).', { sample: 'f.fnt' }),
     e('ink2', 'colour', 'Colour of the second empty-list line (default ink).', { sample: 'dim' }),
     e('scrollbar', 'json', 'A bar when there are more rows than shown: {"x", "w", "track", "thumb"}.', { sample: { x: -6, w: 4 } })],
   // A para takes no on_tap, on_hold, valign, text_y or underline (the loader refuses them; docs/v2/format.md says so too).
@@ -89,9 +90,11 @@ const RAW = {
   touchpad: [...pick('when'), INKS('Colours (each optional): edge cross dot.', { cross: 'amber' })],
   // GRIMOIRE: the seal block (scan screen only, square 120 to 300). No bg, frame or taps.
   seal: [...pick('when'), INKS('Colours (each optional): ground bone ember blood ash violet.', { ember: 'liveHi' })],
+  // EM3RITUS: a living part. It brings its own colours, place and touch areas.
+  em3: [...pick('when'), e('part', 'enum', 'Which part: scan (the daemon), frame (every other screen), web (Nodes), gauge (Detail) or compass (Domain). Each has one place.', { values: ['scan', 'frame', 'web', 'gauge', 'compass'], sample: 'frame' })],
   // 2.0 alerts: the Scan alert takeover. No colour keys and no taps (the firmware dismisses). rite and clip are exclusive (the loader says so).
   alert: [e('when', 'text', 'The alert level this block shows at: scan.alert (any), scan.alert.low, .med or .high; every level needs one.', { sample: 'scan.alert.low' }),
-    e('rite', 'enum', 'The animation (default: the theme\'s own choice). Not with a clip.', { values: ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon', 'seance'], sample: 'comet' }),
+    e('rite', 'enum', 'The animation (default: the theme\'s own choice). Not with a clip.', { values: ['supernova', 'vortex', 'comet', 'lockon', 'ward', 'summon', 'seance', 'sigil'], sample: 'comet' }),
     e('font', 'font', 'A font of the theme for the seance\'s words (default the built-in 5x7). Only with the seance rite.', { sample: 'f.fnt' }),
     e('clip', 'art', 'A picture of the theme played in place of a rite (it must fit inside the rect). Not with a rite.', { sample: 'a.art' }),
     // layer 2: a video (the rect halved, so the rect is even), its in and out transitions and the placed words; all need the video.
@@ -111,7 +114,7 @@ const LABEL = {
   underline: 'Underline', text: 'Words', edge: 'Edge colour', source: 'Shows', template: 'Text around the value', tones: 'Colour by state',
   show: 'Indicator', clip: 'Cut long values at', art: 'Picture', label: 'Label', icon: 'Icon', pressed: 'While pressed', selected: 'While current',
   disabled: 'While disabled', blocks: 'Child blocks', accent: 'Accent colour', row_h: 'Row height', rows: 'Row layout', empty_y: 'Empty text top',
-  empty_y2: 'Second empty line top', ink2: 'Second line colour', scrollbar: 'Scroll bar', line_h: 'Line spacing', lines: 'Lines per page', inks: 'Colours',
+  empty_y2: 'Second empty line top', ink2: 'Second line colour', scrollbar: 'Scroll bar', line_h: 'Line spacing', lines: 'Lines per page', inks: 'Colours', part: 'Part',
 };
 const LABEL_T = { 'alert.when': 'Shows at', 'alert.rite': 'Alert animation', 'alert.clip': 'Picture instead of an animation',
   'alert.video': 'Video instead of an animation', 'alert.in': 'In (how it appears)', 'alert.in_ms': 'In length (ms)', 'alert.out': 'Out (how it goes)',
@@ -121,7 +124,7 @@ const MAIN = {
   button: ['label', 'on_tap', 'ink', 'bg', 'edge'], group: ['bg', 'on_tap'], count: ['source', 'label', 'accent'],
   badge: ['bg', 'on_tap'], channel: ['bg', 'on_tap'], radar: ['bg', 'on_tap'], spectrum: ['bg', 'on_tap'],
   list: ['bg', 'on_tap', 'source', 'row_h', 'rows'], para: ['source', 'line_h', 'lines', 'scale', 'ink', 'align'],
-  map: ['inks'], chart: ['when', 'inks'], touchpad: ['when', 'inks'], seal: ['when', 'inks'], alert: ['when', 'rite', 'clip', 'video', 'in', 'in_ms', 'out', 'out_ms'],
+  map: ['inks'], chart: ['when', 'inks'], touchpad: ['when', 'inks'], seal: ['when', 'inks'], em3: ['part', 'when'], alert: ['when', 'rite', 'clip', 'video', 'in', 'in_ms', 'out', 'out_ms'],
 };
 const FORM = { underline: 'underline', pressed: 'look', selected: 'look', disabled: 'look', tones: 'tones', frame: 'frame', scrollbar: 'scrollbar', inks: 'inks' };
 export const PROPS = Object.fromEntries(Object.entries(RAW).map(([t, list]) => [t, list.map((x) => ({

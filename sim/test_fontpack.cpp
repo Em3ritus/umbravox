@@ -54,7 +54,7 @@ int main() {
 
     // Refusals.
     { auto d = good; d[0] = 'X'; refused("bad magic", d); }
-    { auto d = good; d[4] = 2; refused("version 2", d); }
+    { auto d = good; d[4] = 3; refused("version 3", d); }
     { auto d = good; d[5] = 5; refused("h 5", d); }
     { auto d = good; d[5] = 33; refused("h 33", d); }
     { auto d = good; d[8] = 94; refused("count 94", d); }
@@ -88,6 +88,24 @@ int main() {
     }
     printf("mutants parsed: %d of 2000\n", parsedMutants);
 
+    // Version 2: two bits a pixel (four levels), so a serif keeps its thin strokes on the panel.
+    {
+        std::vector<uint8_t> v(12 + 95 * 4, 0);
+        const uint8_t head[12] = {'U', 'V', 'F', 'N', 2, 8, 7, 32, 95, 0, 0, 0};
+        std::copy(head, head + 12, v.begin());
+        for (int i = 0; i < 95; ++i) { v[12 + i * 4] = 6; v[12 + i * 4 + 1] = 5; }   // every glyph: the same 5 px bitmap at 0, 2 bytes a row
+        for (int y = 0; y < 8; ++y) { v.push_back(0x1B); v.push_back(0xC0); }        // levels 0 1 2 3 3
+        fontpack::Font g; const char* w2 = "";
+        check("v2: parses", parses(v, g, &w2));
+        check("v2: levels", fontpack::level(g, 'A', 0, 0) == 0 && fontpack::level(g, 'A', 1, 0) == 1 && fontpack::level(g, 'A', 2, 7) == 2 && fontpack::level(g, 'A', 4, 7) == 3);
+        check("v2: outside is 0", fontpack::level(g, 'A', 5, 0) == 0 && fontpack::level(g, 'A', 0, 8) == 0);
+        check("v2: pixel is the upper half", !fontpack::pixel(g, 'A', 1, 0) && fontpack::pixel(g, 'A', 2, 0));
+        check("v1: a set pixel is level 3", fontpack::level(f, 'A', 0, 6) == (fontpack::pixel(f, 'A', 0, 6) ? 3 : 0));
+        std::vector<uint8_t> cut(v.begin(), v.end() - 1);
+        check("v2: a bitmap cut short is refused", !parses(cut, g, &w2));
+        std::vector<uint8_t> v3 = v; v3[4] = 3;
+        check("v3 is refused", !parses(v3, g, &w2));
+    }
     printf(fails ? "test_fontpack: %d FAILED\n" : "test_fontpack: all passed\n", fails);
     return fails ? 1 : 0;
 }
