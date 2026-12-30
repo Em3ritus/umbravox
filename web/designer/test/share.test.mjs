@@ -37,11 +37,11 @@ test('the format-2 path rule', () => {
   for (const bad of ['screens/A.json', '../theme.json', 'screens/a/b.json', 'screens/scan.json\n', 'art/x.json']) assert.equal(V2_PATH_RE.test(bad), false, JSON.stringify(bad));
 });
 
-test('shareUrl palette: an integer 0-3 adds the form option text; anything else adds nothing', () => {
-  const names = ['UMBRAVOX', 'BAPH0MAU5', 'COSMIC MUFFIN', 'SLICK'];
+test('shareUrl palette: a built-in palette (0-10) adds the form option text; anything else adds nothing', () => {
+  const names = ['UMBRAVOX', 'BAPH0MAU5', 'COSMIC MUFFIN', 'SLICK', 'EMBER', 'SKULD', 'GLACIER', 'OBSIDIAN', 'CYBER', 'ULTRAVIOLET', 'GRIMOIRE'];
   names.forEach((n, i) => assert.equal(new URL(shareUrl({ name: 'X' }, '', i)).searchParams.get('palette'), n));
   assert.ok(shareUrl({ name: 'X' }, '', 2).includes('palette=COSMIC+MUFFIN'));
-  for (const p of [7, -1, 1.5, '2', null, undefined, NaN]) assert.equal(new URL(shareUrl({ name: 'X' }, '', p)).searchParams.has('palette'), false, String(p));
+  for (const p of [11, -1, 1.5, '2', null, undefined, NaN]) assert.equal(new URL(shareUrl({ name: 'X' }, '', p)).searchParams.has('palette'), false, String(p));
   assert.equal(shareUrl({ name: 'X', author: 'A' }, 'b-1'), shareUrl({ name: 'X', author: 'A' }, 'b-1', null));
 });
 
