@@ -83,14 +83,15 @@ Rect sparkBox(int k, int f);
 // ---- the halo ----
 // Its texture value is angle << 3 | shade: a table gives each its colour. lit(a): brightness (1/256) at screen angle a, 32 to a turn
 // clockwise from the top.
-template <class L> void haloTable(uint16_t* t, int rot, L lit) {
+template <class L> void haloInk(uint16_t* t, L lit) {         // lit(a): the brightness of the texture's own angle a
     static const uint8_t kR[8] = {0, 48, 92, 132, 170, 206, 236, 255}, kG[8] = {0, 28, 60, 90, 122, 156, 190, 224}, kB[8] = {0, 6, 14, 22, 32, 46, 68, 108};
     for (int a = 0; a < 32; ++a) {
-        const int k = lit((a + (rot >> 3)) & 31);
+        const int k = lit(a);
         t[a << 3] = 0;
         for (int h = 1; h < 8; ++h) t[a << 3 | h] = rgbs(kR[h] * k >> 8, kG[h] * k >> 8, kB[h] * k >> 8);
     }
 }
+template <class L> void haloTable(uint16_t* t, int rot, L lit) { haloInk(t, [&](int a) { return lit((a + (rot >> 3)) & 31); }); }
 struct Spin { int c, s, cx, cy, step; };           // rot: 256 to a turn, clockwise
 Spin spin(int cx, int cy, int px, int rot) { return {scanr::icos(rot * 4), scanr::isin(rot * 4), cx, cy, (320 << 16) / px}; }
 inline void at(const Spin& p, int x, int y, int32_t& u, int32_t& v, int32_t& du, int32_t& dv) {
@@ -99,9 +100,8 @@ inline void at(const Spin& p, int x, int y, int32_t& u, int32_t& v, int32_t& du,
     u = (160 << 16) + dx * du - dy * dv; v = (160 << 16) + dx * dv + dy * du;
 }
 // The whole ring, clear parts left alone. ground: outside the band's inner edge the clear parts are painted black (Domain's compass).
-void halo(S& s, int cx, int cy, int px, int rot, const uint16_t* t, bool ground = false, int yMax = H) {
-    const int R = px / 2, in = px * 176 / 640;      // the band starts at 178 of 320
-    const Spin p = spin(cx, cy, px, rot);
+void halo(S& s, const Spin& p, int px, const uint16_t* t, bool ground = false, int yMax = H) {
+    const int cx = p.cx, cy = p.cy, R = px / 2, in = px * 176 / 640;      // the band starts at 178 of 320
     for (int y = std::max(cy - R, s.y0); y < std::min({cy + R, s.y0 + s.h, yMax}); ++y) {
         const int dy = y - cy, hw = scanr::isqrt(R * R - dy * dy), iw = dy * dy < in * in ? scanr::isqrt(in * in - dy * dy) : -1;
         uint16_t* o = s.px + (y - s.y0) * s.stride - s.lo;
@@ -117,6 +117,7 @@ void halo(S& s, int cx, int cy, int px, int rot, const uint16_t* t, bool ground 
         }
     }
 }
+void halo(S& s, int cx, int cy, int px, int rot, const uint16_t* t, bool ground = false, int yMax = H) { halo(s, spin(cx, cy, px, rot), px, t, ground, yMax); }
 
 // ---- the daemon ----
 struct RGB { int r, g, b; };
@@ -680,10 +681,16 @@ void drawAlert(S& s, const Rect& r, const scanr::AlertScene& a) {
 // ---- idle ----
 void drawIdle(S& s, uint32_t ms) {
     for (int y = 0; y < s.h; ++y) memset(s.px + y * s.stride, 0, (size_t)(s.hi - s.lo) * 2);
-    const int rot = (int)(256 - ms * 256u / 60000u % 256u) & 255, head = (int)(ms % 15000u * 32u / 15000u);
+    // Fine steps, or the slow turn ticks: the ring turns in 4096ths (a quarter pixel at its rim), the light runs in 1024ths.
+    const int rot = (int)(4096 - ms % 60000u * 4096u / 60000u) & 4095, head = (int)(ms % 15000u * 1024u / 15000u);
+    const auto fine = [&](int (*f)(int)) { const int a = rot >> 2, q = rot & 3; return (f(a) * (4 - q) + f((a + 1) & 1023) * q) / 4; };
     uint16_t t[256];
-    haloTable(t, rot, [&](int a) { const int d = (head - a) & 31; static const int16_t kTail[12] = {350, 330, 262, 190, 130, 84, 50, 28, 15, 8, 4, 1}; return 122 + (d < 12 ? kTail[d] / 2 * 5 / 4 : d == 31 ? 110 : 0); });
-    halo(s, CX, 160, 316, rot, t);
+    haloInk(t, [&](int a) {
+        static const int16_t kTail[14] = {0, 110, 218, 206, 163, 118, 81, 52, 31, 17, 9, 5, 2, 0};   // from one mark ahead of the light, back
+        const int d = (head + 32 - a * 32 - (rot >> 2)) & 1023, i = d >> 5, q = d & 31;
+        return 122 + (i < 13 ? (kTail[i] * (32 - q) + kTail[i + 1] * q) / 32 : 0);
+    });
+    halo(s, Spin{fine([](int a) { return (int)scanr::icos(a); }), fine([](int a) { return (int)scanr::isin(a); }), CX, 160, (320 << 16) / 316}, 316, t);
     for (int i = 0; i < 7; ++i) {                          // embers drift off the points
         const uint32_t life = 4200 + i * 370, t0 = ms + i * 1931u, u = t0 % life, gen = t0 / life;
         const int an = (int)((gen * 389u + i * 147u) & 1023) + (int)(u * 60 / life), R = 118 + (int)(u * 40 / life);
