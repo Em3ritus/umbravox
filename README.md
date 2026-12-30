@@ -18,7 +18,10 @@ demonstration data. These are not hardware photographs.
 
 <table>
 <tr>
+<td align="center"><img src="docs/theme-grimoire.gif" alt="GRIMOIRE theme: the live seal on SCAN, then its alert spelling out DRONE on a spirit board" width="320"><br><b>GRIMOIRE</b><br>live seal and its own alert</td>
 <td align="center"><img src="docs/theme-cvlt.gif" alt="CVLT OF BAPH0MAU5 theme with its animated radar clip" width="320"><br><b>CVLT OF BAPH0MAU5</b><br>animated radar clip</td>
+</tr>
+<tr>
 <td align="center"><img src="docs/theme-cosmic-muffin.gif" alt="COSMIC MUFFIN theme with its animated radar clip" width="320"><br><b>COSMIC MUFFIN</b><br>animated radar clip</td>
 <td align="center"><img src="docs/theme-slick.gif" alt="SLICK theme with its live radar sweep" width="320"><br><b>SLICK</b><br>live radar sweep</td>
 </tr>
@@ -26,6 +29,15 @@ demonstration data. These are not hardware photographs.
 
 Waveshare 3.5-inch SCAN screen, rendered by the same shared drawing code the firmware uses, with synthetic
 demonstration data (not hardware photographs). COSMIC MUFFIN and CVLT OF BAPH0MAU5 play their clips as built in.
+
+**GRIMOIRE** replaces the radar with a seal that wakes when your scanning nodes connect: each node lights its own rune and
+embers rise with nearby activity. When an alert fires, the seal turns red, a pointer spells the threat letter by letter, and
+candles light over the details. Its colors are built in; the full theme is a 2.0 theme folder for the SD card
+([`docs/v2/examples/grimoire`](docs/v2/examples/grimoire)) and a starting point in the 2.0 theme builder's gallery. It needs
+the Waveshare 3.5-inch board and firmware newer than v2.0.1.
+
+Make your own in the [theme builder](https://em3ritus.github.io/umbravox/designer/), or read the
+[2.0 theme format](docs/v2/format.md).
 
 A theme pack can show its own image or radar clip clean: `theme.json` takes two optional keys, `heptagram` and `contacts`
 (`"on"` by default, or `"off"`), that hide the drawn heptagram and the coloured contact dots. The theme designer has a
@@ -37,12 +49,12 @@ checkbox for each. Boards on older firmware ignore the keys until they are refla
 | --- | --- | --- |
 | Waveshare ESP32-C5-Touch-LCD-3.5 (reference board) | 480×320 | Browser installation, all four image hashes, and boot confirmed; the current source is also tested on this board |
 | Waveshare ESP32-C5-Touch-LCD-2.8 | 320×240 | Browser installation, all four image hashes, and boot confirmed on the earlier prerelease; the current source is compile-checked only |
-| NerdMinder NM-CYD-C5 | 320×240, the original UI | Current source flashed with PlatformIO, 12 of 12 clean boots; the browser install of this image is not yet run |
+| NerdMinder NM-CYD-C5 | 320×240, the original UI | Current source flashed with PlatformIO, 12 of 12 clean boots, SD recording confirmed; the browser install of this image is not yet run |
 
 Each release's firmware packages carry the commit they were built from and a source snapshot
 (`manifest.json`, `SHA256SUMS.txt`); the release notes say which commit that is. The evidence in the table above is
 from the earlier prerelease published by slickrick773. Hardware testing of the current source so far: the
-Waveshare 3.5-inch handheld with a XIAO ESP32-C5 node and a Waveshare ESP32-C5 dev-kit coordinator (flashed with esptool;
+Waveshare 3.5-inch handheld with 12 XIAO ESP32-C5 nodes reporting through a T-Display C5 coordinator (flashed with esptool;
 the browser installer has not yet been run on the current build), and the NM-CYD-C5 (original UI, flashed with PlatformIO). The 2.8-inch image is compile-checked only.
 See [node validation](docs/XIAO-NODE-VALIDATION.md) and
 [GPS recovery](docs/FLASHING-TOOLS.md#external-gps-after-flashing) for boundaries.
@@ -84,6 +96,7 @@ See [Waveshare partitions](docs/WAVESHARE-PARTITIONS.md),
 - WiGLE-compatible Wi-Fi CSV recordings.
 - GPX tracks from valid GPS fixes during recording.
 - Client and probe CSV companion files. A record is written when it first appears and again only when it changes, so a long recording stays small; a file that reaches 16 MiB continues in numbered parts (`-2`, `-3`, ... up to 8) instead of stopping.
+- **Scans without GPS:** while there is no fix, the handheld keeps what it hears in a separate `nofix.csv` instead of dropping it, so Rune can place those scans later from a GPS track.
 - Raw 802.11 PCAP capture for inspection in Wireshark, controlled separately from normal recording.
 - A dedicated **POI** action for marking points of interest.
 - Organized session and capture folders on SD, with a Files browser, access to legacy recordings, and protection against deleting files that are still in use.
@@ -91,7 +104,8 @@ See [Waveshare partitions](docs/WAVESHARE-PARTITIONS.md),
 ## Connect your phone and nodes
 
 - **WarDriveGo and Biscuit BLE bridge:** stream Wi-Fi observations to the selected phone app. Toggle the bridge from the header; the phone supplies location for its own records. This is not a BLE-device or raw-PCAP export stream.
-- **Coordinated scanning nodes:** distribute channel work and configure scanning mode/dwell from the handheld.
+- **Rune:** drive the handheld over BLE or USB. The firmware also sends its GPS position and its saved SD logs to Rune; showing and importing them needs a Rune version with UMBRAVOX log import.
+- **Coordinated scanning nodes:** distribute channel work and configure scanning mode/dwell from the handheld. Nodes connect directly or through a coordinator board; tested with 12 nodes on one coordinator. If every node goes silent, the handheld goes back to sweeping Wi-Fi by itself after about a minute.
 - **Nodes diagnostics:** inspect applied versus requested settings, report freshness, queue occupancy/drops and delivery failures.
 - Bridge streaming, local scanning and SD recording have separate controls. Stopping recording does not stop discovery.
 
