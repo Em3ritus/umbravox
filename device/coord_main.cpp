@@ -25,6 +25,7 @@
 #include <esp_mac.h>
 #include <Preferences.h>
 #include "mesh.h"
+#include "ap_name.h"
 #include "meshcore.h"
 #include "mesh_timing.h"
 
@@ -100,6 +101,7 @@ void fold(const uint8_t* bssid, int8_t rssi, uint8_t chan, uint8_t band,
         for (int k = 0; k < 6; k++) if (store_[i].bssid[k] != bssid[k]) { eq = false; break; }
         if (eq) { slot = i; break; }
     }
+    const bool sameAp = slot >= 0;
     if (slot < 0) slot = free;
     if (slot < 0) {
         // Full. The CYD holds the real table and dedups, so an entry that has
@@ -122,10 +124,7 @@ void fold(const uint8_t* bssid, int8_t rssi, uint8_t chan, uint8_t band,
     s.band = band == ui::BAND_5 ? 1 : 0;
     s.auth = auth;
     s.lastMs = heardAt;
-    int n = 0;
-    if (ssid) for (; n < 20 && ssid[n]; n++) s.ssid[n] = ssid[n];
-    s.ssidLen = (uint8_t)n;
-    for (int k = n; k < 20; k++) s.ssid[k] = 0;
+    apname::keep(s.ssid, s.ssidLen, ssid, sameAp);
     s.dirty = true;
     portEXIT_CRITICAL(&mux);
 }

@@ -11,6 +11,7 @@
 #include <esp_now.h>
 #include <esp_mac.h>
 #include "mesh.h"
+#include "ap_name.h"
 #include "model.h"
 #include "capture.h"
 #include "chanplan.h"
@@ -176,9 +177,7 @@ void onRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
         char ssid[21];
         for (int k = 0; k < pending->count && k < mesh::MAX_RECS; k++) {
             const mesh::Rec& rc = pending->recs[k];
-            const int n = rc.ssidLen > 20 ? 20 : rc.ssidLen;
-            for (int j = 0; j < n; j++) ssid[j] = rc.ssid[j];
-            ssid[n] = 0;
+            apname::relayed(rc.ssid, rc.ssidLen, ssid);
             if (sink_)
                 sink_(rc.bssid, rc.rssi, rc.chan,
                       rc.band ? ui::BAND_5 : ui::BAND_24, ssid, rc.ageMs,
