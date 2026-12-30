@@ -66,6 +66,26 @@ inline Set demo(uint8_t palette, uint32_t now = 5000) {
     return s;
 }
 
+// GRIMOIRE: the sample for a theme with a seal block: a full cluster in range, listed for the seal and counted in the header, so
+// the seal is awake in the designer's previews. A theme without a seal keeps demo()'s scene.
+constexpr int SEAL_NODES = 12;
+inline bool hasSeal(const v2theme::Theme& t) {
+    for (int k = 0; k < t.nScreens; ++k)
+        for (int i = 0; i < t.screens[k].n; ++i) if (t.blocks[t.screens[k].first + i].type == v2theme::B_SEAL) return true;
+    return false;
+}
+inline Set demoFor(const v2theme::Theme& t, uint8_t palette, uint32_t now = 5000) {
+    Set s = demo(palette, now);
+    if (!hasSeal(t)) return s;
+    static const struct Rows {
+        scanr::SealNode n[SEAL_NODES];
+        Rows() { for (int i = 0; i < SEAL_NODES; ++i) n[i] = scanr::SealNode{{0x10, 0x20, (uint8_t)(i + 1)}, true, 1}; }
+    } rows;
+    s.scan.sealNodes = rows.n; s.scan.nSealNodes = SEAL_NODES; s.scan.nodes = SEAL_NODES;
+    s.chrome = v2draw::chromeOf(s.scan);
+    return s;
+}
+
 // Device Live::ctx() (device/v2dev.cpp): the chrome, the engine scenes (each served on its own engine screen only: the
 // device's snapshot sets one), and omenOffset; the picker and the screen context are the sample's (see Set). `engine` is a v2theme::ScreenKind,
 // or -1 for a plain block screen (no scene is served).
