@@ -129,27 +129,38 @@ inline Inline gate(bool wantPass, const char* ssid, uint32_t seed, const SsidFil
 }
 
 // The loop task's side: one bounded chunk of one deferred check per call.
-struct Job { bool active = false; uint16_t slot = 0; uint32_t gen = 0; uint32_t q = 0; };
-enum Step : uint8_t { IDLE, WAITING, WORKING, DONE, FOUND, ABANDONED };
+struct Job { bool active = false; uint16_t slot = 0; uint32_t gen = 0; uint32_t q = 0; bool weak = false; };
+enum Step : uint8_t { IDLE, WAITING, WORKING, DONE, FOUND, ABANDONED, FOUND_WEAK };
+// What the predicate says of one entry (a bool works too: true is MATCH). WEAK does not end the walk: a later entry
+// may be a MATCH, so FOUND_WEAK is only reported once every entry has been seen.
+enum Match : uint8_t { NO_MATCH = 0, MATCH = 1, WEAK = 2 };
 // `matchFor(slot)` returns a predicate over table positions q: "entry q is a
-// twin of slot". `gen` is the table's current generation, `n` its entry count.
-// On FOUND, `foundSlot` is the deferred AP to flag.
+// twin of slot" (a Match, or a bool). `gen` is the table's current generation, `n` its entry count.
+// On FOUND or FOUND_WEAK, `foundSlot` is the deferred AP to flag.
 template <class MatchFor>
 inline Step step(Job& j, DeferRing& r, Bucket& b, uint32_t nowMs, uint32_t gen,
                  uint32_t n, MatchFor matchFor, uint16_t& foundSlot) {
     if (!j.active) {
         DeferRing::Item it;
         if (!r.popNewest(it, gen)) return IDLE;
-        j.active = true; j.slot = it.slot; j.gen = it.gen; j.q = 0;
+        j.active = true; j.slot = it.slot; j.gen = it.gen; j.q = 0; j.weak = false;
     }
     if (j.gen != gen) { j.active = false; return ABANDONED; }
     const uint32_t left = j.q < n ? n - j.q : 0;
     const uint32_t todo = left < CHUNK ? left : CHUNK;
     if (!b.take(nowMs, todo)) return WAITING;
     auto match = matchFor(j.slot);
-    for (uint32_t k = 0; k < todo; k++, j.q++)
-        if (match(j.q)) { j.active = false; foundSlot = j.slot; return FOUND; }
-    if (j.q >= n) { j.active = false; return DONE; }
+    for (uint32_t k = 0; k < todo; k++, j.q++) {
+        const Match m = (Match)match(j.q);
+        if (m == MATCH) { j.active = false; foundSlot = j.slot; return FOUND; }
+        if (m == WEAK) j.weak = true;
+    }
+    if (j.q >= n) {
+        j.active = false;
+        if (!j.weak) return DONE;
+        foundSlot = j.slot;
+        return FOUND_WEAK;
+    }
     return WORKING;
 }
 

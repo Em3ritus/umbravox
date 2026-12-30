@@ -75,11 +75,13 @@ that hide behind a locally-administered MAC).
 ### CAMERA — fixed / consumer cameras
 | Vendor | Confidence |
 |--------|-----------|
-| Ring (15 OUIs) | **HIGH** (two MED) |
 | Hikvision, Axis, Verkada, Avigilon, i-PRO (Panasonic) | **HIGH** |
-| Wyze | **HIGH** (one MOD at LOW) |
-| Amazon, Blink | **MED** |
+| Ring (15 OUIs), Amazon, Blink | **MED** |
+| Wyze | **MED** (two OUIs, or a setup SSID `wzap`); LOW for the block its routers share and one module maker |
 | Arlo, Tuya, Realtek | LOW |
+
+Home cameras are MED on purpose: they are really there, but on every other house, so they raise the small card and not
+the full-screen alert.
 
 ### GLASSES — camera glasses
 | Vendor | Evidence | Confidence |
@@ -150,7 +152,7 @@ that contradict each other:
 | Threat | What it is |
 |--------|-----------|
 | **DEAUTH** | A deauthentication / disassociation flood |
-| **ROGUE** | One SSID advertised by two BSSIDs that disagree on security (evil twin) |
+| **ROGUE** | One SSID advertised by two makers' BSSIDs that are joined differently: open, a password or a login (evil twin). **MED**. Other security differences, such as WPA2 against WPA3, are LOW: marked on the network, no alert |
 | **FOLLOW** | A tracker that has travelled with you across locations |
 
 ---

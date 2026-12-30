@@ -235,6 +235,27 @@ int main() {
         check("and it is the rogue entry that is flagged", found && tbl[foundSlot].auth == 2);
     }
 
+    printf("weak matches (logged LOW) in a deferred job:\n");
+    {
+        // A weak match early in the table must not hide a real one further on, even in a later chunk.
+        auto run = [](uint32_t weakAt, uint32_t matchAt) {
+            DeferRing r; Bucket b; Job j; r.push(5, 1);
+            auto f = [=](uint16_t) { return [=](uint32_t q) { return q == matchAt ? MATCH : q == weakAt ? WEAK : NO_MATCH; }; };
+            uint16_t sl = 0; Step st = WORKING;
+            for (uint32_t t = 0; t < 1000 && (st == WORKING || st == WAITING); t++) st = step(j, r, b, t, 1, 5000, f, sl);
+            return st == IDLE || ((st == FOUND || st == FOUND_WEAK) && sl != 5) ? ABANDONED : st;
+        };
+        check("weak only: reported when the walk ends",   run(3, 9999) == FOUND_WEAK);
+        check("weak first, a match in a later chunk: match", run(3, 4000) == FOUND);
+        check("a match first ends the walk",              run(4000, 3) == FOUND);
+        check("neither: done",                            run(9999, 9999) == DONE);
+        DeferRing r; Bucket b; Job j; uint16_t sl = 0;
+        r.push(6, 1); r.push(5, 1);                       // newest first: 5 has a weak match, 6 has none
+        auto f = [](uint16_t s) { return [s](uint32_t q) { return s == 5 && q == 3 ? WEAK : NO_MATCH; }; };
+        check("one job's weak match",                     step(j, r, b, 0, 1, 100, f, sl) == FOUND_WEAK && sl == 5);
+        check("does not leak into the next job",          step(j, r, b, 1, 1, 100, f, sl) == DONE);
+    }
+
     printf("deferred job and a rollover:\n");
     {
         DeferRing r; Bucket b; Job j;

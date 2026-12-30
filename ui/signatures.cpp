@@ -35,6 +35,7 @@ const SsidSig SSIDS[] = {
     {"flock-", TH_FLOCK, CONF_MED, "FLOCK-SETUP"},
     {"Pineapple_", TH_PENTEST, CONF_HIGH, "PINEAPPLE"},
     {"pwned", TH_PENTEST, CONF_MED, "DEAUTHER"},
+    {"wzap", TH_CAMERA, CONF_MED, "WYZE"},           // a Wyze camera waiting to be set up (wzap3542)
 };
 
 // --- WiFi OUIs ----------------------------------------------------------
@@ -101,9 +102,13 @@ const OuiSig OUIS[] = {
     {{0x20, 0x13, 0x00}, TH_SKIMMER, CONF_LOW, "SKIM-LINVOR"},
     {{0x98, 0xD3, 0x00}, TH_SKIMMER, CONF_LOW, "SKIM-SPP"},
     {{0x00, 0x1A, 0x7D}, TH_SKIMMER, CONF_LOW, "SKIM-CSR"},
-    {{0x2C, 0xAA, 0x8E}, TH_CAMERA, CONF_HIGH, "WYZE"},
-    {{0xD0, 0x3F, 0x27}, TH_CAMERA, CONF_HIGH, "WYZE"},
-    {{0x7C, 0x78, 0xB2}, TH_CAMERA, CONF_HIGH, "WYZE"},
+    // Home cameras (Ring, Wyze, Blink, Amazon) are MED: real, but on every other house, so a card and not the whole
+    // screen. HIGH is kept for the makers that watch streets, shops and offices.
+    {{0x2C, 0xAA, 0x8E}, TH_CAMERA, CONF_MED, "WYZE"},
+    {{0xD0, 0x3F, 0x27}, TH_CAMERA, CONF_MED, "WYZE"},
+    // Wyze's routers and extenders share this block, and broadcast the home's own network name (6 of the 11 networks
+    // on it in the 2026-12-21 drive; 3 were cameras in setup, 2 hidden). LOW; a camera in setup names itself (wzap, above).
+    {{0x7C, 0x78, 0xB2}, TH_CAMERA, CONF_LOW, "WYZE"},
     {{0xB8, 0xD7, 0xAF}, TH_CAMERA, CONF_LOW, "WYZE-MOD"},
     {{0x34, 0xD2, 0x70}, TH_CAMERA, CONF_MED, "AMAZON"},
     {{0xF0, 0x27, 0x2D}, TH_CAMERA, CONF_MED, "AMAZON"},
@@ -123,19 +128,19 @@ const OuiSig OUIS[] = {
     {{0xA4, 0xC1, 0x38}, TH_CAMERA, CONF_LOW, "TUYA"},
     {{0xFC, 0x65, 0xDE}, TH_CAMERA, CONF_MED, "RING"},
     {{0x68, 0x37, 0xE9}, TH_CAMERA, CONF_MED, "RING"},
-    {{0xAC, 0x9F, 0xC3}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0x18, 0x7F, 0x88}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0x34, 0x3E, 0xA4}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0x54, 0xE0, 0x19}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0x5C, 0x47, 0x5E}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0x64, 0x9A, 0x63}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0x90, 0x48, 0x6C}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0x9C, 0x76, 0x13}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0xCC, 0x3B, 0xFB}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0xC4, 0xDB, 0xAD}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0x24, 0x2B, 0xD6}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0x00, 0xB4, 0x63}, TH_CAMERA, CONF_HIGH, "RING"},
-    {{0x50, 0xE4, 0x67}, TH_CAMERA, CONF_HIGH, "RING"},
+    {{0xAC, 0x9F, 0xC3}, TH_CAMERA, CONF_MED, "RING"},
+    {{0x18, 0x7F, 0x88}, TH_CAMERA, CONF_MED, "RING"},
+    {{0x34, 0x3E, 0xA4}, TH_CAMERA, CONF_MED, "RING"},
+    {{0x54, 0xE0, 0x19}, TH_CAMERA, CONF_MED, "RING"},
+    {{0x5C, 0x47, 0x5E}, TH_CAMERA, CONF_MED, "RING"},
+    {{0x64, 0x9A, 0x63}, TH_CAMERA, CONF_MED, "RING"},
+    {{0x90, 0x48, 0x6C}, TH_CAMERA, CONF_MED, "RING"},
+    {{0x9C, 0x76, 0x13}, TH_CAMERA, CONF_MED, "RING"},
+    {{0xCC, 0x3B, 0xFB}, TH_CAMERA, CONF_MED, "RING"},
+    {{0xC4, 0xDB, 0xAD}, TH_CAMERA, CONF_MED, "RING"},
+    {{0x24, 0x2B, 0xD6}, TH_CAMERA, CONF_MED, "RING"},
+    {{0x00, 0xB4, 0x63}, TH_CAMERA, CONF_MED, "RING"},
+    {{0x50, 0xE4, 0x67}, TH_CAMERA, CONF_MED, "RING"},
     {{0xE0, 0xA7, 0x00}, TH_CAMERA, CONF_HIGH, "VERKADA"},
     {{0x70, 0x1A, 0xD5}, TH_CAMERA, CONF_HIGH, "AVIGILON"},
     {{0x00, 0x40, 0x8C}, TH_CAMERA, CONF_HIGH, "AXIS"},

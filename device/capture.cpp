@@ -31,6 +31,7 @@
 #include "plotproj.h"
 #include "dedup.h"
 #include "twinbudget.h"
+#include "twinrule.h"
 #include <string.h>
 
 namespace cap {
@@ -358,7 +359,8 @@ void onPacket(void* buf, wifi_promiscuous_pkt_type_t type) {
 
 // The evil-twin rule, shared by the inline pass and the deferred one: entry
 // `o` advertises the same SSID as the AP at `self` with different security,
-// from different hardware (another OUI). Mux held.
+// from different hardware (another OUI). How much that is worth, a card or
+// only a LOW mark, is twinrule.h's. Mux held.
 //
 // Same SSID from a second BSSID is not suspicious by itself: that is what
 // every mesh, extender and enterprise roaming setup looks like. What a
@@ -369,25 +371,28 @@ void onPacket(void* buf, wifi_promiscuous_pkt_type_t type) {
 // attacker who spoofs the OUI too will slip past this. That is the trade: a
 // rule that fires on every dual-band router in the street is one you stop
 // reading.
-bool isTwin(const Node& o, const Node* self, const char* name, uint16_t auth,
-            const uint8_t* mac) {
-    if (&o == self || !o.ssid[0] || !o.auth) return false;
-    if (o.auth == auth) return false;
+twinbudget::Match twinClash(const Node& o, const Node* self, const char* name, uint16_t auth,
+                            const uint8_t* mac) {
+    if (&o == self || !o.ssid[0] || !o.auth) return twinbudget::NO_MATCH;
+    if (o.auth == auth) return twinbudget::NO_MATCH;
     for (int k = 0; k < (int)ui::AP_SSID_MAX; k++) {
-        if (o.ssid[k] != name[k]) return false;
+        if (o.ssid[k] != name[k]) return twinbudget::NO_MATCH;
         if (!o.ssid[k]) break;
     }
-    return !(o.mac[0] == mac[0] && o.mac[1] == mac[1] && o.mac[2] == mac[2]);
+    if (o.mac[0] == mac[0] && o.mac[1] == mac[1] && o.mac[2] == mac[2]) return twinbudget::NO_MATCH;
+    return twinrule::clash(o.auth, auth);
 }
 
-// MED, not HIGH: a half-reconfigured AP looks exactly like this. Mux held.
-void flagTwin(int slot, const char* name) {
+// Mark the AP at `slot` for a clash (MATCH: MED; WEAK: LOW). Mux held.
+void flagTwin(int slot, const char* name, twinbudget::Match m) {
+    const uint8_t conf = twinrule::confOf(m);
+    if (!twinrule::mayMark(table_[slot].threat, table_[slot].conf, conf)) return;
     table_[slot].threat = ui::TH_ROGUE;
-    table_[slot].conf   = ui::CONF_MED;
+    table_[slot].conf   = conf;
     table_[slot].why    = "SSID AUTH CLASH";
-    if (alert_.conf <= ui::CONF_MED || (millis() - alert_.atMs) > 6000) {
+    if (alert_.conf <= conf || (millis() - alert_.atMs) > 6000) {
         alert_.threat = ui::TH_ROGUE;
-        alert_.conf   = ui::CONF_MED;
+        alert_.conf   = conf;
         alert_.why    = "SSID AUTH CLASH";
         memcpy(alert_.mac,table_[slot].mac,6);alert_.address=ui::AlertAddress::WifiBssid;
         int k = 0;
@@ -478,7 +483,7 @@ void insert(const uint8_t* bssid, int8_t rssi, int chanIdx, uint8_t band,
             table_[slot].bestRssi = rssi;
         }
     }
-    // --- evil twin (the rule: isTwin above) -----------------------------
+    // --- evil twin (the rule: twinClash above) --------------------------
     //
     // The pass walks the whole table, so it is gated (twinbudget.h): no walk
     // when no AP in the table has this SSID (the filter), a walk paid from a
@@ -497,15 +502,17 @@ void insert(const uint8_t* bssid, int8_t rssi, int chanIdx, uint8_t band,
         millis(), nOrder, (*twinR), (uint16_t)slot, tableGen);
     if (tg == twinbudget::DEFERRED) nTwinDeferred++;
     if (tg == twinbudget::RUN) {
+        // A WEAK clash does not end the walk: a later entry may be a MATCH.
+        twinbudget::Match worst = twinbudget::NO_MATCH;
         for (uint32_t q = 0; q < nOrder; q++) {
 #if CONFIG_FREERTOS_UNICORE
             if (twinbudget::chunkDue(q)) { portEXIT_CRITICAL(&mux); portENTER_CRITICAL(&mux); }
 #endif
-            if (isTwin(table_[order_[q]], &table_[slot], name, auth, bssid)) {
-                flagTwin(slot, name);
-                break;
-            }
+            const twinbudget::Match m = twinClash(table_[order_[q]], &table_[slot], name, auth, bssid);
+            if (m != twinbudget::NO_MATCH) worst = m;
+            if (m == twinbudget::MATCH) break;
         }
+        if (worst != twinbudget::NO_MATCH) flagTwin(slot, name, worst);
     }
 
     // Keep the strongest verdict this device has ever earned, so a probe
@@ -728,10 +735,11 @@ void tick(uint32_t nowMs) {
             [](uint16_t tgt) {
                 return [tgt](uint32_t q) {
                     const Node& t = table_[tgt];
-                    return isTwin(table_[order_[q]], &t, t.ssid, t.auth, t.mac);
+                    return twinClash(table_[order_[q]], &t, t.ssid, t.auth, t.mac);
                 };
             }, found);
-        if (st == twinbudget::FOUND) flagTwin(found, table_[found].ssid);
+        if (st == twinbudget::FOUND) flagTwin(found, table_[found].ssid, twinbudget::MATCH);
+        if (st == twinbudget::FOUND_WEAK) flagTwin(found, table_[found].ssid, twinbudget::WEAK);
     }
     portEXIT_CRITICAL(&mux);
 
