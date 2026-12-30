@@ -50,7 +50,7 @@ test('site copy has the blank theme (designer/v2/blank/) beside the built-in, an
 // (designer/v2/gallery/<folder>/), each loads, and the page's Gallery picker lists them and fetches ../gallery/<folder>/.
 test('site copy has the gallery themes (designer/v2/gallery/<folder>/), and the page offers each in its Gallery picker', () => {
   const html = fs.readFileSync(path.join(ROOT, 'web/designer/v2/index.html'), 'utf8');
-  for (const f of ['slick', 'cvlt', 'cosmic-muffin', 'grimoire']) {
+  for (const f of ['slick', 'cvlt', 'cosmic-muffin', 'grimoire', 'em3ritus']) {
     const copy = walk(path.join(tmp, 'designer/v2/gallery', f));
     const src = walk(path.join(ROOT, 'docs/v2/examples', f));
     assert.ok(copy['theme.json'], `${f}: theme.json`);

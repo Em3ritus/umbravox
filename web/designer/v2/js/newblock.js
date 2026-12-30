@@ -14,6 +14,8 @@ export const NEW_BLOCK = {
   // elsewhere). 188 rates GREEN on the speed meter (190 is the last that does) on the built-in scan screen with its radar taken out (a live seal
   // repaints its whole square: 192 to 202 are AMBER, 204 and up RED); a seal on top of the radar is RED at any side.
   seal: { w: 188, h: 188, at: [198, 66] },
+  // EM3RITUS: the seal frame with the sigil button; every part has one place, so `at` is where it goes.
+  em3: { w: 480, h: 320, at: [0, 0], part: 'frame' },
   // 2.0 alerts: the hero card (where the built-in alert draws), shown at any alert level. `at` is where it goes (not a free spot).
   alert: { w: 340, h: 216, at: [124, 52], when: 'scan.alert' },
 };

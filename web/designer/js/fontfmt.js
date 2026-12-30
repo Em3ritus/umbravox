@@ -39,16 +39,21 @@ export function encodeFont(f) {
 export function decodeFont(b) {
   if (!b || b.length < HEADER) throw new Error('font file too short');
   if (b[0] !== 0x55 || b[1] !== 0x56 || b[2] !== 0x46 || b[3] !== 0x4e) throw new Error('not a font file');
-  if (b[4] !== 1) throw new Error('unsupported font version');
-  const h = b[5], ascent = b[6];
+  if (b[4] !== 1 && b[4] !== 2) throw new Error('unsupported font version');
+  const h = b[5], ascent = b[6], bpp = b[4];              // version 2 (smooth fonts): two bits a pixel
   if (b[7] !== FIRST || b[8] !== COUNT) throw new Error('font must hold chars 32..126');
   const base = HEADER + COUNT * ENTRY;
   if (b.length < base) throw new Error('font glyph table truncated');
   const glyphs = [];
   for (let i = 0; i < COUNT; i++) {
-    const e = HEADER + i * ENTRY, adv = b[e], w = b[e + 1], off = b[e + 2] | (b[e + 3] << 8), s = stride(w);
+    const e = HEADER + i * ENTRY, adv = b[e], w = b[e + 1], off = b[e + 2] | (b[e + 3] << 8), s = stride(w * bpp);
     if (base + off + h * s > b.length) throw new Error('font glyph runs past the end (truncated)');
     const rows = [];
+    if (bpp === 2) {                                       // rows: the pixels half covered or more; levels: 0..3 each
+      const levels = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => (b[base + off + y * s + (x >> 2)] >> (6 - 2 * (x & 3))) & 3));
+      glyphs.push({ code: FIRST + i, adv, w, rows: levels.map((r) => r.reduce((v, l) => v * 2 + (l >= 2 ? 1 : 0), 0)), levels });
+      continue;
+    }
     for (let y = 0; y < h; y++) {
       let v = 0;
       for (let k = 0; k < s; k++) v = v * 256 + b[base + off + y * s + k];

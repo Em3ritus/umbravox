@@ -13,3 +13,7 @@ constexpr uint32_t kPass[B_TOUCHPAD + 1] = {0, 234, 173, 22, 190, 28, 132, 42, 1
 // 3 runs of 15 s: 696 frames, mean 14961 us, against cal-empty's 855 frames, mean 6515 us: 8445 us for 36864 seal pixels (runs
 // 985, 998, 1169; the RF around the board moves the seal's power, core and embers). Was 1032 (host bench). No pass term yet.
 constexpr uint16_t kWeightSeal = 1041;
+// EM3RITUS living parts (scan, frame, web, gauge, compass): meter units per 1000 pixels. Scan is from the Waveshare (ws-c5-35-v2 at f8b8744),
+// 2026-12-30, MESHDEMO 12: a whole repaint takes 32.5 ms (about 800, less kWeightBg), the dense 40 k px frames about 1260; 1000 lies between.
+// The others are Scan's scaled by their time on the host (0.45, 2.31, 2.70 and 2.91 ns a pixel to Scan's 3.61): not measured on the board.
+constexpr uint16_t kWeightEm3[5] = {1000, 125, 640, 750, 805};

@@ -246,7 +246,7 @@ print('pictures', sum(len(artfile(p)) for _, p in PICS), 'fonts', {n: (len(b_), 
 if len(sys.argv) > 3:
     import os
     T = sys.argv[3].rstrip('/') + '/'; os.makedirs(T + 'fonts', exist_ok=True); os.makedirs(T + 'art', exist_ok=True)
-    for n, b_ in (('label', FONTS[0][1]), ('small', FONTS[1][1]), ('body', FONTS[2][1]), ('title', FONTS[3][1]), ('num', FONTS[4][1])): open(T + f'fonts/{n}.fnt', 'wb').write(b_)
+    for n, b_ in (('label', FONTS[0][1]), ('small', FONTS[1][1]), ('body', FONTS[2][1]), ('title', FONTS[3][1])): open(T + f'fonts/{n}.fnt', 'wb').write(b_)
     full = Image.open(D + 'full-art.png').convert('RGB')
     def soft(im, l, t, r_, b_):
         w_, h_ = im.size; x = np.linspace(0, 1, w_)[None]; y = np.linspace(0, 1, h_)[:, None]; e = lambda v, n: np.clip(v / n, 0, 1) if n else np.ones_like(v); return e(x, l) * e(1 - x, r_) * e(y, t) * e(1 - y, b_)

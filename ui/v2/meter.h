@@ -80,6 +80,7 @@ inline uint32_t passes(const v2loop::Shape& sh, const v2theme::Theme& t, int scr
 inline uint16_t blockWeight(const v2theme::Block& b, const uint16_t* w1 = kWeight, const uint16_t* w2 = kWeightX2) {
     if (b.type == v2theme::B_ALERT) return 0;   // the alert block: charged by alertEstimate (below), not per frame
     if (b.type == v2theme::B_SEAL) return kWeightSeal;   // GRIMOIRE: the seal, one weight (no text scale), counted in Features::sealPx
+    if (b.type == v2theme::B_EM3) return kWeightEm3[b.part];   // EM3RITUS: a living part, counted in Features::em3Px
     return (b.scale >= 2 && !b.fit) ? w2[b.type] : w1[b.type];
 }
 
@@ -90,18 +91,18 @@ inline uint16_t blockWeight(const v2theme::Block& b, const uint16_t* w1 = kWeigh
 // composed area. `touch` is per block type the sum of the compose calls that touch a block of that type. Sums of frames are
 // plain additions; runFeatures averages them.
 struct Features {
-    double bgPx = 0, frames = 0, passes = 0, sealPx = 0;   // sealPx: B_SEAL block pixels, charged at kWeightSeal (no pass term: not fitted)
+    double bgPx = 0, frames = 0, passes = 0, sealPx = 0, em3Px[5] = {};   // sealPx: B_SEAL block pixels, charged at kWeightSeal (no pass term: not fitted)
     double px1[B_TOUCHPAD + 1] = {}, px2[B_TOUCHPAD + 1] = {}, touch[B_TOUCHPAD + 1] = {};
 };
 
 // Copies of the six weight tables (meter_weights.inc), so a fit or a test can give them other values.
 struct Weights {
-    uint16_t w1[B_TOUCHPAD + 1], w2[B_TOUCHPAD + 1], bg, frame, seal;
+    uint16_t w1[B_TOUCHPAD + 1], w2[B_TOUCHPAD + 1], bg, frame, seal, em3[5];
     uint32_t pass, kpass[B_TOUCHPAD + 1];
     static Weights current() {
         Weights w;
         for (int i = 0; i <= B_TOUCHPAD; ++i) { w.w1[i] = kWeight[i]; w.w2[i] = kWeightX2[i]; w.kpass[i] = kPass[i]; }
-        w.bg = kWeightBg; w.seal = kWeightSeal; w.frame = kWeightFrame; w.pass = kWeightPass;
+        w.bg = kWeightBg; w.seal = kWeightSeal; for (int i = 0; i < 5; ++i) w.em3[i] = kWeightEm3[i]; w.frame = kWeightFrame; w.pass = kWeightPass;
         return w;
     }
 };
@@ -122,6 +123,7 @@ inline void frameFeatures(const v2loop::Shape& sh, const v2theme::Theme& t, int 
             const v2theme::Block& b = t.blocks[sc.first + k];
             if (b.type == v2theme::B_ALERT) continue;   // the alert block (2.0 alerts): charged by alertEstimate, not in the scan frame
             if (b.type == v2theme::B_SEAL) { add.sealPx += (double)overlap(g, b.r); continue; }   // GRIMOIRE: the seal paints its whole square
+            if (b.type == v2theme::B_EM3) { add.em3Px[b.part] += (double)overlap(g, b.r); continue; }
             double* px = (b.scale >= 2 && !b.fit) ? add.px2 : add.px1;
             if (ink && textLike(b)) {
                 px[b.type] += (double)overlap(g, ink[k]);
@@ -139,6 +141,7 @@ inline void frameFeatures(const v2loop::Shape& sh, const v2theme::Theme& t, int 
 // The pixel part of the cost (everything but the pass term), thousandths of a meter unit.
 inline uint64_t dotPixel1000(const Features& f, const Weights& w) {
     double s = f.bgPx * w.bg + f.frames * w.frame * 1000.0 + f.sealPx * w.seal;
+    for (int i = 0; i < 5; ++i) s += f.em3Px[i] * w.em3[i];
     for (int i = 0; i <= B_TOUCHPAD; ++i) s += f.px1[i] * w.w1[i] + f.px2[i] * w.w2[i];
     return (uint64_t)(s + 0.5);
 }
@@ -242,6 +245,7 @@ inline bool walk(const v2theme::Theme& t, const v2theme::Theme& builtin, int scr
     if (assets) r->setAssets(assets);   // the device's runner draws the SD theme's pictures and fonts: the meter counts them
     r->go(screen);
     const int engine = t.wraps(screen);
+    if (v2sample::hasEm3(t)) { liveScene(*set, 0); r->settleEm3(v2sample::ctx(*set, engine), 5000); }   // the start-up plays once: not a screen's running cost
     struct Feed {
         v2run::Runner* r; v2sample::Set* set; uint8_t pal; int engine; const v2theme::Theme* t; int screen; int alertLevel; int k = 0; v2esc::Detector esc;
         std::vector<v2theme::Rect16> ink;   // per present: every block's ink rect (frame i = present i: a frame finishes in its pass)
@@ -301,6 +305,7 @@ inline Features runFeatures(const v2theme::Theme& t, const v2theme::Theme& built
     const double n = sum.frames;
     if (n <= 0) return sum;
     sum.bgPx /= n; sum.passes /= n; sum.sealPx /= n;
+    for (double& e : sum.em3Px) e /= n;
     for (int i = 0; i <= B_TOUCHPAD; ++i) { sum.px1[i] /= n; sum.px2[i] /= n; sum.touch[i] /= n; }
     sum.frames = 1;
     return sum;

@@ -4,6 +4,13 @@ Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier hist
 
 ## Unreleased
 
+### Added
+- **EM3RITUS, a theme like no other here** (2.0, Waveshare 3.5"; `docs/v2/examples/em3ritus` and the theme builder's gallery). The main screen is
+  a living picture: each of twelve nodes lights a window or a chip and draws one piece of the sigil, smoke climbs with activity, and new
+  finds run through the circuits. There is no button bar: touch the sigil and a halo of eight symbols opens. A HIGH alert draws the
+  sigil, which then burns gold. The idle animation is the halo, turning.
+- **For 2.0 themes:** the `em3` block, the `sigil` alert, smooth (two bits a pixel) fonts, a font for each list cell, and `tally`, `sigil` and `fade` in lists.
+
 ### Changed
 - **Fewer false ROGUE alerts.** Two networks with the same name now raise the card only when they are joined differently (open, a
   password, a login), as an open copy of a locked network is. Other differences, such as WPA2 against WPA3, are marked LOW.
