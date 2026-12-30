@@ -89,6 +89,30 @@ int main() {
         printf("awake, 12 nodes: %ld px a tick on average\n", n ? px / n : 0);
         expect(n && px / n < 60000, "a quiet tick repaints well under half the screen");
     }
+    {   // the colour tables are kept between strips: no field of the look may be missed (the same look drawn after a near one and after a far one)
+        Look base; base.nodes = 6; base.act = 2; base.sigil = 6; base.tip = 1; base.wave = 5; base.light = 29; for (int i = 0; i < 6; ++i) base.win[i] = 1;
+        Look far; far.nodes = 1; far.act = 4; far.rot = 90; far.smoke = 3;
+        uint8_t Look::* const f[] = {&Look::nodes, &Look::act, &Look::rot, &Look::light, &Look::smoke, &Look::wave, &Look::sigil, &Look::tip, &Look::pulse, &Look::hue};
+        bool same = true, moved = true;
+        for (int i = 0; i < 10 + NODES; ++i) {
+            Look v = base; uint8_t& b = i < 10 ? v.*f[i] : v.win[i - 10]; b = b ? b - 1 : 2;
+            full(PT_SCAN, far); const Fb want = full(PT_SCAN, v);
+            const Fb was = full(PT_SCAN, base), got = full(PT_SCAN, v);
+            if (got != want) { same = false; printf("  field %d is stale\n", i); } if (got == was) { moved = false; printf("  field %d draws nothing\n", i); }
+        }
+        expect(same, "kept tables: never stale"); expect(moved, "kept tables: every field shows");
+    }
+    {   // the halo and the smoke never move in the same frame
+        State m; uint32_t mt = 1000; nodes(12); for (int i = 0; i < 80; ++i) tick(m, mt);
+        int both = 0, smoke = 0; for (int i = 0; i < 300; ++i) { const Look a = m.look; tick(m, mt); smoke += a.smoke != m.look.smoke; both += a.smoke != m.look.smoke && a.rot != m.look.rot; }
+        expect(smoke > 5 && !both, "smoke and halo take turns");
+    }
+    {   // the pictures copied to other memory draw the same; no memory is no harm
+        Look l; l.nodes = 6; l.act = 3; l.rot = 40; const Fb a = full(PT_SCAN, l);
+        useRam([](size_t) -> void* { return nullptr; }); expect(full(PT_SCAN, l) == a, "useRam: no memory");
+        static std::vector<std::vector<uint8_t>> own; useRam([](size_t n) -> void* { own.emplace_back(n); return own.back().data(); });
+        expect(own.size() == 2 && full(PT_SCAN, l) == a, "useRam: the same picture");
+    }
     {   // strips
         State s; nodes(12); uint32_t t = 9000; for (int i = 0; i < 80; ++i) tick(s, t);
         expect(full(PT_SCAN, s.look, nullptr, 16) == full(PT_SCAN, s.look, nullptr, 320), "strips equal the whole frame");

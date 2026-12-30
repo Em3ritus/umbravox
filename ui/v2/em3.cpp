@@ -22,6 +22,9 @@ inline uint16_t rgbs(int r, int g, int b) { return rgb(sat(r), sat(g), sat(b)); 
 constexpr uint16_t GR = rgb(84, 226, 146), GD = rgb(214, 164, 84), DG = rgb(96, 74, 40), CR = rgb(238, 230, 207), MU = rgb(150, 143, 126),
                    HOT = rgb(130, 255, 180), DK = rgb(74, 62, 44), OR = rgb(255, 150, 50), PALE = rgb(255, 228, 160);
 
+// The two big pictures: the board copies them to its RAM, which is read about twice as fast as its flash (useRam).
+const uint8_t *gDaemon = kDaemon, *gHalo = kHalo;
+
 // ---- small drawing ----
 struct Fonts { fontpack::Font label, small, body, title, num, big; Fonts() {
     const char* w; fontpack::parse(kFLabel, sizeof kFLabel, label, &w); fontpack::parse(kFSmall, sizeof kFSmall, small, &w); fontpack::parse(kFBody, sizeof kFBody, body, &w);
@@ -108,7 +111,7 @@ void halo(S& s, int cx, int cy, int px, int rot, const uint16_t* t, bool ground 
             int32_t u, v, du, dv; at(p, x0, y, u, v, du, dv);
             for (int x = x0; x < x1; ++x, u += du, v += dv) {
                 const uint32_t a = (uint32_t)u >> 16, b = (uint32_t)v >> 16;
-                const uint8_t ix = a < 320 && b < 320 ? kHalo[b * 320 + a] : 0;
+                const uint8_t ix = a < 320 && b < 320 ? gHalo[b * 320 + a] : 0;
                 if (ix & 7) o[x] = t[ix]; else if (ground) o[x] = 0;
             }
         }
@@ -156,15 +159,30 @@ int haloLight(const Look& k, int a) {               // the sky ring's brightness
     const int base = 50 + k.act * 24 + (k.nodes ? 14 : 0) + (k.act ? ((a * 37 + 11) & 31) * k.act / 2 : 0);
     return (base + (k.nodes && d < 4 ? kSpot[d] : 0)) * (6 - k.hue) / 6;
 }
+// The colours of one look, kept between strips: working them out (0.3 ms on the board) cost more than drawing a small area.
+struct Tables {
+    uint8_t key[NODES + 9] = {}; bool ok = false;
+    uint16_t art[256], sky[256];
+    void want(const Look& k) {
+        uint8_t n[sizeof key] = {k.nodes, k.act, k.smoke, k.wave, k.sigil, k.tip, k.pulse, k.hue, k.light};
+        for (int i = 0; i < NODES; ++i) n[9 + i] = k.win[i];
+        if (ok && rot == k.rot && !memcmp(key, n, sizeof key)) return;
+        memcpy(key, n, sizeof key); rot = k.rot; ok = true;
+        daemonTable(k, art);
+        haloTable(sky, k.rot, [&](int a) { return haloLight(k, a); });
+    }
+    uint8_t rot = 0;
+};
 void daemon(S& s, const Look& k) {
-    uint16_t t[256], ht[256];
-    daemonTable(k, t);
+    if (s.lo >= DX + DW || s.hi <= DX || s.y0 >= DH) return;
+    static Tables tb;                                   // one task draws
+    tb.want(k);
+    const uint16_t *t = tb.art, *ht = tb.sky;
     const int y0 = std::max(0, s.y0), y1 = std::min(DH, s.y0 + s.h), x0 = std::max(DX, s.lo), x1 = std::min(DX + DW, s.hi);
     const bool sky = y0 < 100 && k.hue < 6;
-    if (sky) haloTable(ht, k.rot, [&](int a) { return haloLight(k, a); });
     const Spin p = spin(CX, HALO_Y, HALO_PX, k.rot);
     for (int y = y0; y < y1; ++y) {
-        const uint8_t* row = kDaemon + y * DW - DX;
+        const uint8_t* row = gDaemon + y * DW - DX;
         uint16_t* o = s.px + (y - s.y0) * s.stride - s.lo;
         if (!sky || y >= 100) { for (int x = x0; x < x1; ++x) { const uint8_t ix = row[x]; if (ix) o[x] = t[ix]; } continue; }
         int32_t u, v, du, dv; at(p, x0, y, u, v, du, dv);
@@ -172,7 +190,7 @@ void daemon(S& s, const Look& k) {
             const uint8_t ix = row[x];
             if (ix == P_SKY) {
                 const uint32_t a = (uint32_t)u >> 16, b = (uint32_t)v >> 16;
-                if (a < 320 && b < 320) o[x] = ht[kHalo[b * 320 + a]];
+                if (a < 320 && b < 320) o[x] = ht[gHalo[b * 320 + a]];
             } else if (ix) o[x] = t[ix];
         }
     }
@@ -297,7 +315,7 @@ struct Out {
     static Rect join(const Rect& a, const Rect& b) { const int x = std::min(a.x, b.x), y = std::min(a.y, b.y); return {x, y, std::max(a.x + a.w, b.x + b.w) - x, std::max(a.y + a.h, b.y + b.h) - y}; }
 };
 template <size_t N> bool diff(const char (&a)[N], const char (&b)[N]) { return strncmp(a, b, N) != 0; }
-constexpr Rect kAll{0, 0, W, H}, kHaloBox{110, 0, 260, 100}, kChest{198, 170, 85, 87};
+constexpr Rect kAll{0, 0, W, H}, kHaloBox{112, 0, 256, 87}, kChest{198, 170, 85, 87};
 Rect winBox(int n) { return {kNodeAt[n][0] - 19, kNodeAt[n][1] - 19, 39, 39}; }
 
 void copy(char* d, size_t n, const char* s) { snprintf(d, n, "%s", s); }
@@ -327,6 +345,11 @@ void stepMenu(State& s, uint32_t now) {
     k.pulse = kP[ph];
 }
 }  // namespace
+
+void useRam(void* (*alloc)(size_t)) {
+    if (gDaemon == kDaemon) if (void* m = alloc(sizeof kDaemon)) { memcpy(m, kDaemon, sizeof kDaemon); gDaemon = static_cast<const uint8_t*>(m); }
+    if (gHalo == kHalo) if (void* m = alloc(sizeof kHalo)) { memcpy(m, kHalo, sizeof kHalo); gHalo = static_cast<const uint8_t*>(m); }
+}
 
 // ---- state ----
 int slotFor(State& s, const uint8_t id[3], bool live) {
@@ -368,9 +391,11 @@ void stepScan(State& s, const scanr::ScanScene& sc, uint32_t now) {
     const bool still = alarm || s.menu;                    // behind the menu and the alert the daemon holds still
     if (!still) {
         s.rotAcc += dt * (nl ? 14u + k.act * 26u : 0u);
+        const uint8_t was = k.rot;
         if (s.rotAcc >= 20000) { k.rot = (uint8_t)(k.rot + s.rotAcc / 10000); s.rotAcc %= 10000; }   // two steps at once: half as many repaints
         s.smokeAcc += dt * (nl ? 2u + k.act : 0u);
-        if (s.smokeAcc >= 1300) { s.smokeAcc -= 1300; if (s.smokeAcc > 1300) s.smokeAcc = 0; k.smoke = (k.smoke + 1) & 7; }
+        if (s.smokeAcc >= 1300 && k.rot == was) {          // the halo and the smoke never move in one frame: each is a big repaint
+             s.smokeAcc -= 1300; if (s.smokeAcc > 1300) s.smokeAcc = 0; k.smoke = (k.smoke + 1) & 7; }
     }
     // the scan's channel leads a light along the ring, left to right
     int ch = 0; for (const char* p = sc.ch; *p; ++p) if (*p >= '0' && *p <= '9') ch = ch * 10 + *p - '0';
@@ -549,8 +574,8 @@ int changed(Part p, const Look& a, const Look& b, Rect* out, int cap) {
         if (a.nodes != b.nodes || a.hue != b.hue) o.add(Rect{DX, 0, DW, DH});
         else {
             if (a.rot != b.rot || a.light != b.light || a.act != b.act) o.add(kHaloBox);
-            if (a.smoke != b.smoke || a.act != b.act) { o.add(Rect{DX, 14, 122, 168}); o.add(Rect{274, 14, 122, 168}); }
-            if (a.wave != b.wave) { o.add(Rect{90, 146, 98, 91}); o.add(Rect{292, 146, 98, 91}); }
+            if (a.smoke != b.smoke || a.act != b.act) { o.add(Rect{85, 17, 113, 164}); o.add(Rect{279, 16, 116, 165}); }
+            if (a.wave != b.wave) { o.add(Rect{92, 148, 94, 88}); o.add(Rect{295, 148, 95, 88}); }
             if (a.sigil != b.sigil || a.tip != b.tip || a.pulse != b.pulse) o.add(kChest);
         }
         for (int i = 0; i < NODES; ++i) {

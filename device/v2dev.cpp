@@ -281,6 +281,7 @@ void boot() {
     if (sd_) live_->runner.setAssets(&live_->assets.view);
     engineadapter::setV2(&kHooks);
     ready_ = true;
+    if (haloIdle()) v2em3::useRam(psram);              // after ready_: haloIdle asks for it
 }
 
 int skipped() { return skipped_; }
@@ -316,7 +317,7 @@ bool haloIdle() {
     for (int i = 0; i < t.nBlocks; ++i) if (t.blocks[i].type == v2theme::B_EM3) return true;
     return false;
 }
-void idleHalo(Arduino_GFX* gfx, uint32_t now, bool enter) {
+void idleHalo(Arduino_TFT* gfx, uint32_t now, bool enter) {
     constexpr int X0 = 76, W = 328, ROWS = 16;             // the halo and its embers; the rest of the glass stays black
     Live& l = *live_;
     if (!l.idleBuf) l.idleBuf = static_cast<uint16_t*>(psram((size_t)W * ROWS * 2));

@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include "../ui/nav.h"
 namespace ui { struct State; }
-class Arduino_GFX;
+class Arduino_TFT;
 
 namespace v2dev {
 
@@ -21,7 +21,7 @@ bool tick(ui::Nav& nav, uint32_t now); // true when it changed nav.screen (the c
 int  listRows();                       // the runner's list's visible rows on a screen it draws (Codex, Echoes, Omens, Files, Domain), else 0
 int  mapRadius();                      // the map block's radius on a screen it draws (Domain; 65 for the built-in), else 0
 bool haloIdle();                       // the active theme has living parts (em3 blocks): the idle animation is its halo
-void idleHalo(Arduino_GFX* gfx, uint32_t now, bool enter);   // once per loop pass while idle: a few rows of the frame each time
+void idleHalo(Arduino_TFT* gfx, uint32_t now, bool enter);   // once per loop pass while idle: a few rows of the frame each time
 void meshDemo(int n);                  // console MESHDEMO n: n fake mesh nodes from the next fill (0: none; bench only)
 void fillMeshDemo(ui::State& s);       // after meshcore::fill: add them
 

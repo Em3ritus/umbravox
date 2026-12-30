@@ -57,6 +57,7 @@ struct State {
     Look look;                    // as last handed out for drawing
 };
 
+void useRam(void* (*alloc)(size_t));                               // once, before drawing: the big pictures into faster memory (kept; no memory: drawn from flash)
 int  slotFor(State& s, const uint8_t id[3], bool live);           // -1: twelve living nodes already hold the marks
 void stepScan(State& s, const scanr::ScanScene& sc, uint32_t now);  // once per tick; writes s.look
 void stepMesh(State& s, const mshr::MeshScene& m, uint32_t now);
