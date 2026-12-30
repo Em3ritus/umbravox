@@ -271,7 +271,17 @@ def seal_weight(path):
     return int(m.group(1)) if m else 0
 
 
-def render(w, wbg, today, notes=None, frame=0, wpass=0, kpass=None, wx2=None, seal=0):
+def em3_weights(path):
+    """kWeightEm3 (one per em3 part) of the file about to be replaced: not fitted here either; zeros when there is none."""
+    import re
+    try:
+        m = re.search(r"kWeightEm3\[5\] = \{([\d, ]+)\};", Path(path).read_text())
+    except OSError:
+        m = None
+    return [int(x) for x in m.group(1).split(",")] if m else [0] * 5
+
+
+def render(w, wbg, today, notes=None, frame=0, wpass=0, kpass=None, wx2=None, seal=0, em3=(0,) * 5):
     notes = notes or {"floored": [], "filled": [], "big": 0}
     extra = ""
     if notes.get("zeroed"):
@@ -301,7 +311,9 @@ def render(w, wbg, today, notes=None, frame=0, wpass=0, kpass=None, wx2=None, se
             "constexpr uint32_t kPass[B_TOUCHPAD + 1] = {%s};   // per block per compose call that touches its box: meter units; 0 until fitted\n"
             "// the seal block (GRIMOIRE) is not fitted here: sim/bench_v2_weights measures it; kept from the previous file\n"
             "constexpr uint16_t kWeightSeal = %d;\n"
-            % (today, unit, extra, ", ".join(str(x) for x in w), ", ".join(str(x) for x in (wx2 or w)), wbg, frame, wpass, ", ".join(str(x) for x in kpass) if kpass else "0", seal))
+            "// the em3 parts (EM3RITUS: scan, frame, web, gauge, compass) are not fitted here: from timed Scan frames; kept from the previous file\n"
+            "constexpr uint16_t kWeightEm3[5] = {%s};\n"
+            % (today, unit, extra, ", ".join(str(x) for x in w), ", ".join(str(x) for x in (wx2 or w)), wbg, frame, wpass, ", ".join(str(x) for x in kpass) if kpass else "0", seal, ", ".join(str(x) for x in em3)))
 
 
 def feature_row(f):
@@ -532,7 +544,7 @@ def main_e2e(a):
         print(line)
     wx2 = [0] + [w["w2_" + t] for t in TYPES]
     text = render([0] + [w["w1_" + t] for t in TYPES], w["bg"], datetime.date.today().isoformat(), {"floored": [], "filled": [], "big": 0, "zeroed": zeroed, "e2e": True, "kept": kept, "floored_zero": floored}, w["frame"], w["pass"],
-                  [0] + [w["kp_" + t] for t in TYPES], wx2, seal_weight(a.out))
+                  [0] + [w["kp_" + t] for t in TYPES], wx2, seal_weight(a.out), em3_weights(a.out))
     tmp = Path(a.out).with_name(Path(a.out).name + ".tmp")
     tmp.write_text(text)
     tmp.replace(a.out)
@@ -570,7 +582,7 @@ def main(argv):
     except (Refused, OSError, KeyError, IndexError, TypeError, ValueError, csv.Error) as e:
         print("refused: %s" % e, file=sys.stderr)
         return 2
-    text = render(w, wbg, datetime.date.today().isoformat(), notes, frame, wpass, None if notes["nopass"] else kpass, notes["wx2"], seal_weight(a.out))
+    text = render(w, wbg, datetime.date.today().isoformat(), notes, frame, wpass, None if notes["nopass"] else kpass, notes["wx2"], seal_weight(a.out), em3_weights(a.out))
     print("dropped %d partial-frame row(s) (drawn < %d%% of the panel)" % (dropped, MIN_COVER * 100))
     if notes["nof"]:
         print("no band rows: F = 0 (kWeightFrame 0; time the themes with the probe's band runs to measure it)")
