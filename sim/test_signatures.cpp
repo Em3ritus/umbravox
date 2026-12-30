@@ -85,6 +85,33 @@ int main() {
     h = matchBle(0, 0x058E);
     check("dropped Meta-Tech id -> nothing", h.threat == TH_NONE);
 
+    printf("home cameras: a card, not the whole screen:\n");
+    const uint8_t ringHi[6] = {0x34, 0x3E, 0xA4, 1, 2, 3}, ringMed[6] = {0xFC, 0x65, 0xDE, 1, 2, 3};
+    const uint8_t wyze[6]   = {0x2C, 0xAA, 0x8E, 1, 2, 3}, wyzeNet[6] = {0x7C, 0x78, 0xB2, 1, 2, 3};
+    const uint8_t hik[6]    = {0xC0, 0x56, 0xE3, 1, 2, 3}, verkada[6] = {0xE0, 0xA7, 0x00, 1, 2, 3};
+    const uint8_t ringAll[13][3] = {{0xAC,0x9F,0xC3},{0x18,0x7F,0x88},{0x34,0x3E,0xA4},{0x54,0xE0,0x19},{0x5C,0x47,0x5E},
+        {0x64,0x9A,0x63},{0x90,0x48,0x6C},{0x9C,0x76,0x13},{0xCC,0x3B,0xFB},{0xC4,0xDB,0xAD},{0x24,0x2B,0xD6},
+        {0x00,0xB4,0x63},{0x50,0xE4,0x67}};
+    h = matchWifi(ringHi, "Ring Setup 4a");
+    check("Ring doorbell in setup -> CAMERA MED",  h.threat == TH_CAMERA && h.conf == CONF_MED && !strcmp(h.why, "RING"));
+    bool all = true;
+    for (const auto& o : ringAll) { const uint8_t m[6] = {o[0], o[1], o[2], 1, 2, 3}; h = matchWifi(m, ""); all &= h.threat == TH_CAMERA && h.conf == CONF_MED; }
+    check("every Ring block is MED",               all);
+    h = matchWifi(ringMed, "");
+    check("Ring's shared Amazon block stays MED",  h.threat == TH_CAMERA && h.conf == CONF_MED);
+    h = matchWifi(wyze, "");
+    check("Wyze camera block -> CAMERA MED",       h.threat == TH_CAMERA && h.conf == CONF_MED);
+    h = matchWifi(wyzeNet, "MyOptimum 1a2b3c");
+    check("a Wyze router's home network -> LOW",   h.threat == TH_CAMERA && h.conf == CONF_LOW);
+    h = matchWifi(wyzeNet, "");
+    check("the same block, hidden -> LOW",         h.threat == TH_CAMERA && h.conf == CONF_LOW);
+    h = matchWifi(wyzeNet, "wzap3542");
+    check("a Wyze camera in setup -> MED",         h.threat == TH_CAMERA && h.conf == CONF_MED && !strcmp(h.why, "WYZE"));
+    h = matchWifi(hik, "");
+    check("Hikvision stays HIGH",                  h.threat == TH_CAMERA && h.conf == CONF_HIGH);
+    h = matchWifi(verkada, "");
+    check("Verkada stays HIGH",                    h.threat == TH_CAMERA && h.conf == CONF_HIGH);
+
     printf("ble names (Flock on locally-administered MACs):\n");
     h = matchBle(0, 0, "Penguin-1234567890");
     check("Penguin-serial -> FLOCK HIGH", h.threat == TH_FLOCK && h.conf == CONF_HIGH);

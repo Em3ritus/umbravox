@@ -4,6 +4,12 @@ Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier hist
 
 ## Unreleased
 
+### Changed
+- **Fewer false ROGUE alerts.** Two networks with the same name now raise the card only when they are joined differently (open, a
+  password, a login), as an open copy of a locked network is. Other differences, such as WPA2 against WPA3, are marked LOW.
+- **Ring and Wyze cameras no longer take over the screen.** They are MED, a card, like Blink. The Wyze block its home routers
+  share is LOW, unless the network carries a camera's setup name (`wzap`).
+
 ### Fixed
 - **Shared themes keep their palette (theme builder).** Share now sends any of the eleven built-in palettes to the gallery, and a
   gallery theme opens in the one it was made for. Before, any past the first four (GRIMOIRE's too) became UMBRAVOX.
