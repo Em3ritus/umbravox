@@ -18,6 +18,9 @@ demonstration data. These are not hardware photographs.
 
 <table>
 <tr>
+<td align="center" colspan="2"><img src="docs/theme-em3ritus.gif" alt="EM3RITUS theme: twelve nodes join one by one, lighting windows and drawing the sigil, then a HIGH alert burns the sigil gold inside the halo" width="480"><br><b>EM3RITUS</b><br>a living picture your nodes light up, and its own alert</td>
+</tr>
+<tr>
 <td align="center"><img src="docs/theme-grimoire.gif" alt="GRIMOIRE theme: the live seal on SCAN, then its alert spelling out DRONE on a spirit board" width="320"><br><b>GRIMOIRE</b><br>live seal and its own alert</td>
 <td align="center"><img src="docs/theme-cvlt.gif" alt="CVLT OF BAPH0MAU5 theme with its animated radar clip" width="320"><br><b>CVLT OF BAPH0MAU5</b><br>animated radar clip</td>
 </tr>
@@ -29,6 +32,12 @@ demonstration data. These are not hardware photographs.
 
 Waveshare 3.5-inch SCAN screen, rendered by the same shared drawing code the firmware uses, with synthetic
 demonstration data (not hardware photographs). COSMIC MUFFIN and CVLT OF BAPH0MAU5 play their clips as built in.
+
+**EM3RITUS** turns the main screen into one living picture. Each scanning node that connects lights its own window or chip and
+draws one more piece of the sigil; smoke climbs with nearby activity and new finds run through the circuits. There is no button
+bar: touch the sigil and a halo of eight symbols opens. On a HIGH alert the halo comes forward and the sigil draws itself, then
+burns gold. It is a 2.0 theme folder for the SD card ([`docs/v2/examples/em3ritus`](docs/v2/examples/em3ritus)) and needs the
+Waveshare 3.5-inch board and firmware v2.2.0 or newer (not released yet; until then, build it from `main`).
 
 **GRIMOIRE** replaces the radar with a seal that wakes when your scanning nodes connect: each node lights its own rune and
 embers rise with nearby activity. When an alert fires, the seal turns red, a pointer spells the threat letter by letter, and
