@@ -37,7 +37,7 @@ demonstration data (not hardware photographs). COSMIC MUFFIN and CVLT OF BAPH0MA
 draws one more piece of the sigil; smoke climbs with nearby activity and new finds run through the circuits. There is no button
 bar: touch the sigil and a halo of eight symbols opens. On a HIGH alert the halo comes forward and the sigil draws itself, then
 burns gold. It is a 2.0 theme folder for the SD card ([`docs/v2/examples/em3ritus`](docs/v2/examples/em3ritus)) and needs the
-Waveshare 3.5-inch board and firmware v2.2.0 or newer (not released yet; until then, build it from `main`).
+Waveshare 3.5-inch board and firmware v2.2.0 or newer.
 
 **GRIMOIRE** replaces the radar with a seal that wakes when your scanning nodes connect: each node lights its own rune and
 embers rise with nearby activity. When an alert fires, the seal turns red, a pointer spells the threat letter by letter, and
