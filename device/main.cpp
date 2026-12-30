@@ -2227,8 +2227,9 @@ void loop() {
             if (animStep.enter) {
                 // The canvas is smaller than the panel on the Waveshare (320x240 doubled, in a 480x320 panel):
                 // blank the whole glass, or the border keeps the last UI frame around the animation.
-                gfx->fillScreen(pal::VOID);
-                canvas.clear(pal::VOID);
+                const uint16_t ground = haloIdle ? 0 : pal::VOID;   // the halo stands on true black
+                gfx->fillScreen(ground);
+                canvas.clear(ground);
                 const ui::Rect all{0, 0, canvas.w, canvas.h};
                 blitRect(canvas.px, all);
             }
