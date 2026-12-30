@@ -30,6 +30,7 @@
 #include "nofixrow.h"
 #include "plotproj.h"
 #include "dedup.h"
+#include "ap_name.h"
 #include "twinbudget.h"
 #include "twinrule.h"
 #include <string.h>
@@ -339,11 +340,7 @@ void onPacket(void* buf, wifi_promiscuous_pkt_type_t type) {
     // Match before taking the lock -- the tables are const and the matcher
     // touches no shared state.
     char nameBuf[ui::AP_SSID_MAX];
-    int nb = 0;
-    for (; nb < ui::AP_SSID_MAX - 1 && nb < ssidLen && ssid; nb++) {
-        const char c = (char)ssid[nb];
-        nameBuf[nb] = (c >= 32 && c < 127) ? c : '.';
-    }
+    const int nb = ssid ? apname::shown(ssid, ssidLen, nameBuf, ui::AP_SSID_MAX - 1) : 0;
     nameBuf[nb] = 0;
     const ui::Hit sig = ui::matchWifi(bssid, nameBuf);
     // The beacon body starts after the 24-byte MAC header.

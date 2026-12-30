@@ -2,6 +2,13 @@
 
 Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier history is in git and the release notes.
 
+## Unreleased
+
+### Fixed
+- **Hidden networks found by nodes are no longer saved as "........".** They are stored without a name, as the handheld's own finds
+  are, and the real name is filled in when one is heard. The handheld also corrects what nodes on older firmware send; update the
+  nodes too, so a name they heard is not lost on the way. Coordinators keep a name they know when the network is next heard without it.
+
 ## v2.2.0 (2026-12-30)
 
 EM3RITUS, a theme with a living main screen, and fewer false alerts.

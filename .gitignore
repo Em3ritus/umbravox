@@ -232,6 +232,7 @@ sim/snd_check
 /sim/test_cosmic_clip
 /sim/test_mesh_timing_queue
 /sim/test_node_queue
+/sim/test_ap_name
 /sim/test_sigil_wire
 /sim/test_sigil_cluster
 /sim/test_sigil_node

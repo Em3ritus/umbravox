@@ -55,6 +55,7 @@ static unsigned consoleDwell=220;
 #include "meshcore.h"
 #include "collector.h"
 #include "mesh.h"
+#include "ap_name.h"
 #include "chanplan.h"
 #include "balance.h"
 #include "idlemode.h"
@@ -652,9 +653,7 @@ bool onFrame(const uint8_t* src, const uint8_t* data, int len) {
         char ssid[21];
         for (int k = 0; k < b->count && k < mesh::MAX_BATCH; k++) {
             const mesh::Rec& rc = b->recs[k];
-            const int n = rc.ssidLen > 20 ? 20 : rc.ssidLen;
-            for (int j = 0; j < n; j++) ssid[j] = rc.ssid[j];
-            ssid[n] = 0;
+            apname::relayed(rc.ssid, rc.ssidLen, ssid);
             cap::ingest(rc.bssid, rc.rssi, rc.chan,
                         rc.band ? ui::BAND_5 : ui::BAND_24, ssid, rc.ageMs,
                         (uint8_t)(b->clusterId + 1), rc.auth);

@@ -12,6 +12,7 @@
 #include <Preferences.h>
 #include <atomic>
 #include "mesh.h"
+#include "ap_name.h"
 #include "mesh_timing.h"
 #include "node_queue.h"
 #include "active_discovery.h"
@@ -103,15 +104,7 @@ void onPacket(void* buf, wifi_promiscuous_pkt_type_t type) {
     r.ssid[0] = 0;
     r.auth = ui::parseAuth(f + 24, ui::beaconBodyLen((int)p->rx_ctrl.sig_len));
     if (p->rx_ctrl.sig_len >= 38 && f[36] == 0) {
-        uint8_t n = f[37];
-        if (n > 20) n = 20;
-        if (36 + 2 + f[37] <= p->rx_ctrl.sig_len) {
-            for (uint8_t k = 0; k < n; k++) {
-                const char c = (char)f[38 + k];
-                r.ssid[k] = (c >= 32 && c < 127) ? c : '.';
-            }
-            r.ssidLen = n;
-        }
+        if (36 + 2 + f[37] <= p->rx_ctrl.sig_len) r.ssidLen = (uint8_t)apname::shown(f + 38, f[37], r.ssid, 20);
     }
     if(!nodequeue::put(queue_,qAt,qN,r,millis()))++dropped;
     if(qN>queuePeak)queuePeak=qN;

@@ -44,6 +44,7 @@
 // slot layout is never visible over the air.
 #pragma once
 #include <stdint.h>
+#include "ap_name.h"
 
 namespace dedup {
 
@@ -143,11 +144,7 @@ inline bool longProbe(const Hit& h) {
 // every hidden network of the same length was the same "SSID", and each one
 // with other security was flagged as the other's evil twin (2026-12-21
 // handheld log: ~40% of the ROGUE flags).
-inline bool nameIsAllDots(const char* name) {
-    if (!name || !name[0]) return false;
-    for (const char* c = name; *c; c++) if (*c != '.') return false;
-    return true;
-}
+inline bool nameIsAllDots(const char* name) { return apname::allDots(name); }
 
 // The evil-twin pass compares a newly seen AP with every other one, so it runs
 // only for an AP that was really inserted, with a name and security to compare.
