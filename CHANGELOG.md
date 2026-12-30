@@ -2,6 +2,12 @@
 
 Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier history is in git and the release notes.
 
+## Unreleased
+
+### Fixed
+- **Shared themes keep their palette (theme builder).** Share now sends any of the eleven built-in palettes to the gallery, and a
+  gallery theme opens in the one it was made for. Before, any past the first four (GRIMOIRE's too) became UMBRAVOX.
+
 ## v2.1.0 (2026-12-29)
 
 GRIMOIRE, Rune log import and GPS, and scans without GPS are kept.

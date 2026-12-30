@@ -11,8 +11,9 @@ export const V2_PATH_RE = /^(theme\.json|(screens|sets)\/[a-z0-9_]{1,15}\.json|a
 
 // The submission form with its fields filled. The keys are the field ids in the themes repository's
 // .github/ISSUE_TEMPLATE/submit-theme.yml. A page cannot attach the zip: the person drags it into the form.
-// The form's palette dropdown option texts, by the designer's palette number.
-export const PALETTE_OPTIONS = ['UMBRAVOX', 'BAPH0MAU5', 'COSMIC MUFFIN', 'SLICK'];
+// The form's palette dropdown option texts, by the designer's palette number: every built-in palette, in the device's order
+// (ui/palette.h ThemeId). The same list is in the themes repository's scripts/zipread.mjs.
+export const PALETTE_OPTIONS = ['UMBRAVOX', 'BAPH0MAU5', 'COSMIC MUFFIN', 'SLICK', 'EMBER', 'SKULD', 'GLACIER', 'OBSIDIAN', 'CYBER', 'ULTRAVIOLET', 'GRIMOIRE'];
 
 export function shareUrl(theme, basedOn = '', palette = null) {
   const name = String((theme && theme.name) || '');
@@ -32,7 +33,7 @@ export function renameWarning(name, galleryName) {
 }
 
 // The gallery index entry for a ?theme= link, checked before anything is fetched: the index is public input.
-// -> {ok:true, entry} (entry.palette an integer 0-3, else 0) or {ok:false, why}.
+// -> {ok:true, entry} (entry.palette a built-in palette's number, else 0) or {ok:false, why}.
 export function galleryEntry(index, folder) {
   if (!FOLDER_RE.test(String(folder))) return { ok: false, why: 'that is not a theme folder name' };
   const list = index && Array.isArray(index.themes) ? index.themes : null;

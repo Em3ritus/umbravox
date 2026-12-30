@@ -39,9 +39,10 @@ test('galleryEntry refuses 65 files and a list with no theme.json', () => {
   assert.equal(galleryEntry(idx({ ...good, files: ['screens/scan.json'] }), 'neon').ok, false);
 });
 
-test('galleryEntry: a palette outside 0-3 becomes 0', () => {
-  for (const p of [9, -1, 1.5, '2', undefined]) assert.equal(galleryEntry(idx({ ...good, palette: p }), 'neon').entry.palette, 0, String(p));
+test('galleryEntry: a palette that is not a built-in one becomes 0', () => {
+  for (const p of [11, -1, 1.5, '2', undefined]) assert.equal(galleryEntry(idx({ ...good, palette: p }), 'neon').entry.palette, 0, String(p));
   assert.equal(galleryEntry(idx({ ...good, palette: 3 }), 'neon').entry.palette, 3);
+  assert.equal(galleryEntry(idx({ ...good, palette: 10 }), 'neon').entry.palette, 10, 'GRIMOIRE');
 });
 
 const stub = (sizes, status = {}) => async (url) => {
@@ -143,4 +144,13 @@ test('fetchBuiltin also fetches the art, fonts and videos theme.json lists', asy
   const m = await fetchBuiltin('http://x/', fetchFn);
   assert.deepEqual([...m.keys()], ['theme.json', 'screens/scan.json', 'sets/bars.json', 'art/frame.art', 'fonts/carved.fnt', 'video/v.vid']);
   assert.deepEqual(seen, [...m.keys()]);
+});
+
+test('every palette in the 2.0 editor can be shared: the form offers as many as the device has, in its order', async () => {
+  const { createV2 } = await import('../v2/js/bridge.js');
+  const { loadModule } = await import('./_v2wasm.mjs');
+  const { PALETTE_OPTIONS } = await import('../js/share.js');
+  const have = createV2(await loadModule()).palettes();
+  assert.equal(PALETTE_OPTIONS.length, have.length);
+  have.forEach((n, i) => assert.ok(n.toUpperCase().includes(PALETTE_OPTIONS[i]), `${i}: ${n} / ${PALETTE_OPTIONS[i]}`));
 });
