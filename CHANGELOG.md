@@ -2,7 +2,7 @@
 
 Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier history is in git and the release notes.
 
-## v2.1.0 (unreleased)
+## v2.1.0 (2026-12-29)
 
 GRIMOIRE, Rune log import and GPS, and scans without GPS are kept.
 
