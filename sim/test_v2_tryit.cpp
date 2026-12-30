@@ -538,6 +538,42 @@ static void dismiss_plays_out() {
     expect(sameAsTap, "dismiss_plays_out: the out after dismiss equals the out after a tap on the alert");
 }
 
+// GRIMOIRE: a theme with a seal block is awake in the sample (its nodes are the header's count) and moves with the clock, as on
+// the board; only the seal's square changes. A theme without one stays still.
+static void try_seal_lives(const v2theme::Theme& g, const v2assets::Loaded& ga) {
+    const v2sample::Set s = v2sample::demoFor(g, pal::TH_GRIMOIRE);
+    expect(s.scan.sealNodes && s.scan.nSealNodes == s.scan.nodes, "try_seal: the sample lists as many seal nodes as its header counts");
+    expect(!v2sample::demoFor(B, pal::TH_UMBRAVOX).scan.sealNodes && v2sample::demoFor(B, pal::TH_UMBRAVOX).scan.nodes == 3, "try_seal: a theme without a seal keeps the plain sample");
+    const v2theme::Screen& sc = g.screens[g.start];
+    int k = -1;
+    for (int i = 0; i < sc.n; ++i) if (g.blocks[sc.first + i].type == v2theme::B_SEAL) k = i;
+    expect(k >= 0, "try_seal: GRIMOIRE's start screen has a seal block");
+    if (k < 0) return;
+    const v2theme::Rect16 r = g.blocks[sc.first + k].r;
+    const v2draw::Assets a = ga.view;
+    std::unique_ptr<Driver> d(new Driver());
+    d->begin(&g, &B, &a, pal::TH_GRIMOIRE);
+    d->step(60000, false, -1, -1);
+    std::vector<uint16_t> last(d->frame(), d->frame() + 480 * 320);
+    int moved = 0; bool outside = true;
+    for (int i = 1; i <= 20; ++i) {
+        d->step(60000 + i * 100, false, -1, -1);
+        const uint16_t* f = d->frame();
+        bool in = false;
+        for (int y = 0; y < 320; ++y) for (int x = 0; x < 480; ++x) if (f[y * 480 + x] != last[y * 480 + x]) { if (inside(r, x, y)) in = true; else outside = false; }
+        moved += in;
+        last.assign(f, f + 480 * 320);
+    }
+    expect(moved >= 19, "try_seal: the seal moves at 10 Hz (" + std::to_string(moved) + " of 20)");
+    expect(outside, "try_seal: nothing outside the seal's square changes");
+    std::unique_ptr<Driver> b(new Driver());
+    b->begin(&B, &B, nullptr, pal::TH_UMBRAVOX);
+    b->step(60000, false, -1, -1);
+    std::vector<uint16_t> still(b->frame(), b->frame() + 480 * 320);
+    b->step(63000, false, -1, -1);
+    expect(memcmp(still.data(), b->frame(), 480 * 320 * 2) == 0, "try_seal: the built-in Scan, with no seal, stays as it was");
+}
+
 int main(int, char** argv) {
     pal::setTheme(pal::TH_UMBRAVOX);
     std::vector<char> scratch(v2lim::MAX_SCREEN_FILE);
@@ -549,6 +585,15 @@ int main(int, char** argv) {
     const v2theme::Source src = v2frames::dirSource(dir);
     haveEx = v2theme::load(src, EX, scratch.data(), scratch.size(), why, sizeof why) && v2assets::load(src, EX, EXA, &malloc, &free, why, sizeof why);
     if (!haveEx) printf("  blocks-demo: %s\n", why);
+    {
+        static v2theme::Theme G; static v2assets::Loaded GA;
+        v2frames::Dir gDir{(slash == std::string::npos ? std::string(".") : self.substr(0, slash)) + "/../docs/v2/examples/grimoire"};
+        const v2theme::Source gs = v2frames::dirSource(gDir);
+        const bool ok = v2theme::load(gs, G, scratch.data(), scratch.size(), why, sizeof why) && v2assets::load(gs, G, GA, &malloc, &free, why, sizeof why);
+        expect(ok, "grimoire loads");
+        if (ok) try_seal_lives(G, GA);
+        v2assets::release(GA, &free);
+    }
     v2frames::Dir avDir{(slash == std::string::npos ? std::string(".") : self.substr(0, slash)) + "/../docs/v2/examples/alert-video"};
     const v2theme::Source avSrc = v2frames::dirSource(avDir);
     haveAV = v2theme::load(avSrc, AV, scratch.data(), scratch.size(), why, sizeof why) && v2assets::load(avSrc, AV, AVA, &malloc, &free, why, sizeof why);

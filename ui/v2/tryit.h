@@ -16,7 +16,7 @@
 //     a post-render hit is followed by one more pass on the same sample (the board's next loop pass), so a step that
 //     moved shows the new screen.
 //
-// The scene is v2sample::demo(palette) and never changes: no rows arrive, settings and radios are not touched. What the
+// The scene is v2sample::demoFor(theme, palette) and never changes (but for the clock under a seal block, sealClock): no rows arrive, settings and radios are not touched. What the
 // board would do beyond moving (log, pair, change a setting, write the theme choice) is reported as R_DEVICE with the hit
 // and a plain note (noteFor). v1Chrome is the board's alert fallback only (an alert on a Scan screen
 // with no alert block: v1's takeover, dismissed by a tap; 2.0 is Waveshare only, so no v1 layout pack) and the idle period is 0.
@@ -108,7 +108,7 @@ public:
     void begin(const v2theme::Theme* t, const v2theme::Theme* builtin, const v2draw::Assets* a, uint8_t palette) {
         t_ = t; builtin_ = builtin; a_ = a; palette_ = palette;
         pal::setTheme(palette);
-        set_.reset(new v2sample::Set(v2sample::demo(palette)));
+        set_.reset(new v2sample::Set(v2sample::demoFor(*t, palette)));
         r_.reset(new v2run::Runner());
         r_->begin(t, builtin);
         r_->setIdlePeriod(0);
@@ -166,6 +166,7 @@ public:
         const int screen0 = r_->screen();
         const uinav::Screen nav0 = nav_;
         moved_ = device_ = false;
+        sealClock(now);
         // touch.cpp's sampler: the touch-down count, then the press queue (sampled against the epoch it read first).
         if (down && !wasDown_) ++downs_;
         wasDown_ = down;
@@ -233,6 +234,26 @@ private:
         return false;
     }
     static constexpr uieng::Hit kNoHit{"", {0, 0, 0, 0}, uieng::Action::OrientToggle, 0, nullptr, ""};
+
+    // GRIMOIRE: a screen with a seal block gets the board's moving clock, so the seal turns, its embers rise and its runes flare
+    // (each node reports about every 3 s, one after another). The contacts keep their ages, and a theme without a seal keeps the
+    // still scene.
+    void sealClock(uint32_t now) {
+        const v2theme::Theme& t = r_->theme();
+        const v2theme::Screen& sc = t.screens[r_->screen()];
+        bool seal = false;
+        for (int i = 0; i < sc.n; ++i) seal |= t.blocks[sc.first + i].type == v2theme::B_SEAL;
+        if (!seal) return;
+        scanr::ScanScene& s = set_->scan;
+        const uint32_t clk = set_->now + now, by = clk - s.now;
+        if (s.blips != blips_) for (nblips_ = 0; nblips_ < s.nBlips && nblips_ < MAX_BLIPS; ++nblips_) blips_[nblips_] = s.blips[nblips_];
+        for (int i = 0; i < nblips_; ++i) blips_[i].lastSeen += by;
+        s.blips = blips_; s.nBlips = nblips_; s.now = clk;
+        for (int i = 0; i < v2sample::SEAL_NODES; ++i) {
+            sealNodes_[i] = scanr::SealNode{{0x10, 0x20, (uint8_t)(i + 1)}, true, (now + (uint32_t)i * 730u) / 1000u % 3u};
+        }
+        s.sealNodes = sealNodes_; s.nSealNodes = v2sample::SEAL_NODES;
+    }
 
     // device/v2dev.cpp Live::ctx(): the chrome, the current engine screen's scene only, omenOffset; the runner adds its own
     // picker and screen context (so a row tap's selection shows on Detail).
@@ -413,6 +434,10 @@ private:
     std::unique_ptr<v2run::Runner> r_;
     bool v1_ = false;   // the last present's v1-chrome fallback (an alert on a Scan screen with no alert block)
     std::unique_ptr<v2sample::Set> set_;
+    static constexpr int MAX_BLIPS = 16;
+    scanr::FieldBlip blips_[MAX_BLIPS] = {};           // sealClock's own copy of the sample's contacts and nodes
+    int nblips_ = 0;
+    scanr::SealNode sealNodes_[v2sample::SEAL_NODES] = {};
     v2esc::Detector esc_;
     inputevents::PressQueue q_;
     inputevents::PendingHit pending_;

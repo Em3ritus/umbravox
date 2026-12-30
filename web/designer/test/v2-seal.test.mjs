@@ -124,3 +124,21 @@ test('the default seal in place of the built-in radar meters GREEN; bigger squar
     assert.equal(v2.meter(s, 0).status, want, `side ${side + d}`);
   }
 });
+
+test('the preview shows GRIMOIRE with its seal awake, and a theme without a seal as before', async () => {
+  const { createV2 } = await import('../v2/js/bridge.js');
+  const { loadModule, walk } = await import('./_v2wasm.mjs');
+  const { ROOT } = await import('./_util.mjs');
+  const v2 = createV2(await loadModule());
+  const load = (dir) => v2.load(new Map(Object.entries(walk(ROOT + '/' + dir)).map(([p, d]) => [p, { bytes: new Uint8Array(d), size: d.length }])));
+  const shot = (i, pal) => Buffer.from(v2.render(i, pal).data);
+  const plain = load('ui/v2/builtin'), before = shot(plain.start, 0);
+  const g = load('docs/v2/examples/grimoire'), pic = v2.render(g.start, 10);
+  const [x0, y0, w, h] = JSON.parse(walk(ROOT + '/docs/v2/examples/grimoire')['screens/scan.json']).blocks.find((x) => x.type === 'seal').rect;
+  // The core glows red only while nodes are in range; the seeking seal is bone and ash.
+  let red = 0;
+  for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { const o = (y * pic.width + x) * 4; if (pic.data[o] > 150 && pic.data[o + 1] < 90 && pic.data[o + 2] < 90) red++; }
+  assert.ok(red > 100, `the seal glows (${red} red pixels)`);
+  const again = load('ui/v2/builtin');
+  assert.ok(shot(again.start, 0).equals(before), 'the built-in preview is unchanged after GRIMOIRE');
+});
