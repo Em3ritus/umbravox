@@ -159,7 +159,17 @@ int main() {
     }
     {   // the idle halo and the frames of the other parts
         auto idle = [&](uint32_t ms, int strip) { Fb fb(W * H); for (int y = 0; y < H; y += strip) { scanr::S q(&fb[(size_t)y * W], W, y, std::min(strip, H - y)); drawIdle(q, ms); } return fb; };
-        expect(idle(5000, 16) == idle(5000, 320), "idle: strips"); expect(idle(5000, 16) != idle(6000, 16), "idle: it moves"); shot_(idle(5000, 16), "idle");
+        expect(idle(5000, 16) == idle(5000, 320), "idle: strips"); expect(idle(5000, 16) != idle(6000, 16), "idle: it moves");
+        {   // smooth: at 15 frames a second every frame changes, by about as much as the others (no ticking)
+            long lo = 1L << 60, hi = 0; Fb was = idle(5000, 320);
+            for (int i = 1; i <= 45; ++i) {
+                const Fb is = idle(5000 + i * 66, 320); long d = 0;
+                for (int k = 0; k < W * H; ++k) d += std::abs((is[k] >> 5 & 63) - (was[k] >> 5 & 63));
+                lo = std::min(lo, d); hi = std::max(hi, d); was = is;
+            }
+            printf("idle halo: change a frame %ld to %ld\n", lo, hi);
+            expect(hi < lo * 2, "idle: the halo turns evenly");
+        } shot_(idle(5000, 16), "idle");
         State s; stepFrame(s, 100); setGauge(s, -58); expect(s.look.gauge > 6 && s.look.gauge < 14, "gauge: -58 is most of the way"); setGauge(s, -100); expect(s.look.gauge <= 1, "gauge: -100 is nothing");
         setGauge(s, -58); shot_(full(PT_GAUGE, s.look), "gauge"); shot_(full(PT_FRAME, s.look), "frame"); shot_(full(PT_COMPASS, s.look), "compass");
     }

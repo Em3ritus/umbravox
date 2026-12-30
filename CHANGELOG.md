@@ -2,7 +2,9 @@
 
 Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier history is in git and the release notes.
 
-## Unreleased
+## v2.2.0 (2026-12-30)
+
+EM3RITUS, a theme with a living main screen, and fewer false alerts.
 
 ### Added
 - **EM3RITUS, a theme like no other here** (2.0, Waveshare 3.5"; `docs/v2/examples/em3ritus` and the theme builder's gallery). The main screen is

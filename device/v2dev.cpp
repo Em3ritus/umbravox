@@ -323,7 +323,7 @@ void idleHalo(Arduino_TFT* gfx, uint32_t now, bool enter) {
     if (!l.idleBuf) l.idleBuf = static_cast<uint16_t*>(psram((size_t)W * ROWS * 2));
     if (!l.idleBuf) return;
     if (enter) { l.idleY = 0; l.idleMs = now; }
-    if (l.idleY == 0) { if (!enter && now - l.idleMs < 125) return; l.idleMs = now; }   // at most eight frames a second
+    if (l.idleY == 0) { if (!enter && now - l.idleMs < 66) return; l.idleMs = now; }   // at most fifteen frames a second
     for (int k = 0; k < 3 && l.idleY < v2lim::PANEL_H; ++k, l.idleY += ROWS) {
         scanr::S s(l.idleBuf, v2lim::PANEL_W, l.idleY, ROWS, X0, X0 + W);
         v2em3::drawIdle(s, l.idleMs);
