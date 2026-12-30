@@ -2,15 +2,41 @@
 
 Notable changes to the UMBRAVOX firmware, theme designer and tools. Earlier history is in git and the release notes.
 
-## Unreleased
+## v2.1.0 (unreleased)
+
+GRIMOIRE, Rune log import and GPS, and scans without GPS are kept.
 
 ### Added
-- **GRIMOIRE, a bundled palette** (the T-Display seal's: ground `#030203`, bone, ember, blood). It is the eleventh built-in, so
+- **GRIMOIRE, the flagship theme** (2.0, Waveshare 3.5"; `docs/v2/examples/grimoire` and the theme builder's gallery). Every screen
+  in the seal's look, a live seal in place of the radar on Scan, and its own alert, the seance. The full theme goes on the SD card.
+- **The GRIMOIRE palette, bundled on every board** (ground `#030203`, bone, ember, blood). It is the eleventh built-in, so
   SD palette packs' ids move up by one: a saved SD pack choice falls back once (to UMBRAVOX) and is picked again in Appearance.
 - **The seal block (2.0 themes).** A theme can place the Grimoire seal in a square (120 to 300 px) on the scan screen:
   `{"type": "seal", "rect": [...]}` with optional `when` and six `inks` (`ground bone ember blood ash violet`). One per
-  screen. Still while no node is in range; with nodes, a live seal repaints about every 66 ms. The speed meter counts it;
-  its weight is pending a refit on the board. See `docs/v2/format.md`.
+  screen. Still while no node is in range; with nodes, a live seal repaints about every 66 ms. The speed meter counts it
+  with a weight measured on the board. See `docs/v2/format.md`.
+- **The seance rite (2.0 alerts).** `"rite": "seance"`, with an optional `font`: the seal takes the alert's colour, a pointer spells
+  the threat, then candles light over the details.
+- **The theme builder shows a seal awake.** A theme with a seal is drawn with 12 sample nodes, and the seal moves in Try it.
+- **Logs to Rune.** The handheld sends its session logs, tracks and captures over the Rune link (`files`, `file get`, `file stop`).
+- **GPS to Rune.** The handheld reports its fix, or the receiver's state and satellites in view while there is none, as a Sigil
+  board does.
+- **Scans without GPS.** Sightings without a fix go to the session's `nofix.csv` with time anchors, so Rune can place them later.
+- **Coordinators in Rune's cluster list,** with the nodes behind each. A long list continues in further lines.
+- **XIAO node status light:** slow pulse, reports confirmed; quick flickers, not getting through; slow blink, not connected.
+  `led on|off` on the serial console. See `docs/XIAO-NODE.md`.
+- `perf.csv` ends with two new columns, `coords` and `coord_nodes`: live coordinators and the nodes they carry.
+
+### Changed
+- The alert takeover draws the same pixels for less work, and the seance repaints only what moved.
+- Timed SD saves wait up to 4 s for a new HIGH alert, so a save does not freeze its animation. Stops, rollovers and full buffers
+  still write at once.
+
+### Fixed
+- **Fewer false ROGUE alerts.** Hidden networks relayed by nodes are no longer compared as if they shared a name, and an all-zero or
+  group BSSID is dropped. Modelled on one drive's log: about 286 flags to about 84.
+- The handheld sweeps Wi-Fi again when a live coordinator has no nodes left, instead of holding its channel.
+- A coordinator or a pinned node is no longer timed out by a wrapped age.
 
 ## v2.0.1 (2026-12-11)
 

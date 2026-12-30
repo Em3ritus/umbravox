@@ -34,7 +34,7 @@ demonstration data (not hardware photographs). COSMIC MUFFIN and CVLT OF BAPH0MA
 embers rise with nearby activity. When an alert fires, the seal turns red, a pointer spells the threat letter by letter, and
 candles light over the details. Its colors are built in; the full theme is a 2.0 theme folder for the SD card
 ([`docs/v2/examples/grimoire`](docs/v2/examples/grimoire)) and a starting point in the 2.0 theme builder's gallery. It needs
-the Waveshare 3.5-inch board and firmware newer than v2.0.1.
+the Waveshare 3.5-inch board and firmware v2.1.0 or newer.
 
 Make your own in the [theme builder](https://em3ritus.github.io/umbravox/designer/), or read the
 [2.0 theme format](docs/v2/format.md).
