@@ -119,6 +119,9 @@ public:
     // The out frame the last present worked out (every strip of the frame draws this one): false when none.
     bool lingerPlay(alertfx::Play& out) const { if (!lingering()) return false; out = lingerPlay_; return true; }
     static constexpr int kSkipOut = 0xFF;   // the AlertSkipOut hit's block byte (never a block: MAX_BLOCKS_PER_SCREEN < 0xFF)
+    // EM3RITUS: the payload bytes of the touch areas an em3 block brings (no block is numbered this high).
+    static constexpr int kEm3Codes = 0xE0, kEm3Node = 0xE0, kEm3Item = 0xF0, kEm3Close = 0xFD, kEm3Open = 0xFE;
+    static_assert(v2lim::MAX_BLOCKS_PER_SCREEN <= kEm3Codes, "an em3 touch area's payload must not name a block");
     static_assert(v2lim::MAX_BLOCKS_PER_SCREEN < kSkipOut, "the skip target's payload must not name a block");
 
     // The router moved to engine screen s (the caller calls this only when it changed): true when the
@@ -246,6 +249,7 @@ public:
         // a block that turns off is marked here; blocks shown in both modes (the chrome) are not touched (v1 repaints its
         // body band only; the speed gate, Task 8, holds the flip to that).
         const v2theme::Screen& sc = theme_->screens[screen_];
+        if (!v1Chrome) stepEm3(d, now, down, x, y);
         for (int i = 0; i < sc.n && !v1Chrome; ++i) {
             const int bi = sc.first + i;
             const v2theme::Block& b = theme_->blocks[bi];
@@ -270,7 +274,11 @@ public:
                 n.sig = 1;
                 const artpack::Art* clip = b.art < v2lim::MAX_ART_FILES && assets_ ? assets_->art[b.art] : nullptr;   // as drawBlock's
                 const bool same = al && wasOn && !presentPending_ && havePrevAlert_ && scanpres::sameAlert(prevAlert_, *al);
-                if (b.rite == scanr::RITE_SEANCE) {   // GRIMOIRE: it says itself what moved since the frame before
+                if (b.rite == scanr::RITE_SIGIL && same && al->age >= prevAlert_.age) {   // EM3RITUS: likewise
+                    uieng::Rect rg[v2em3::MAX_RECTS];
+                    const int nr = v2em3::movedAlert(toRect(b.r), *al, (int)prevAlert_.age, rg, 4);
+                    for (int k = 0; k < nr; ++k) markRect(rg[k]);
+                } else if (b.rite == scanr::RITE_SEANCE) {   // GRIMOIRE: it says itself what moved since the frame before
                     if (same && al->age >= prevAlert_.age) {
                         uieng::Rect rg[v2seance::MAX_REGIONS];
                         const int nr = v2seance::moved(toRect(b.r), *al, prevAlert_.age, rg, v2seance::MAX_REGIONS);
@@ -285,6 +293,7 @@ public:
                 continue;
             }
             if (b.type == v2theme::B_SEAL) { presentSeal(i, b, d, now); continue; }
+            if (b.type == v2theme::B_EM3) { presentEm3(i, b); continue; }
             v2draw::BlockState n = st_[i];
             v2draw::stateOf(*theme_, screen_, bi, d, n);
             n.pressed = down && b.type == v2theme::B_BUTTON && x >= b.r.x && x < b.r.x + b.r.w && y >= b.r.y && y < b.r.y + b.r.h;
@@ -344,6 +353,19 @@ public:
     const v2draw::BlockState& state(int i) const { return st_[i]; }
     // GRIMOIRE: the seal's state (one per runner; fresh on every enter, theme load and palette change).
     const seal::State& sealState() const { return seal_; }
+    // EM3RITUS: the living parts' state (one per runner; kept from screen to screen: the nodes' marks are for good, and the
+    // device keeps them across restarts through em3Slots / setEm3Slots).
+    const v2em3::State& em3State() const { return em3_; }
+    // Previews only: the state as after nine quiet seconds of scene d, past the start-up, so a still picture shows the daemon awake.
+    void settleEm3(const v2data::Ctx& d, uint32_t now) {
+        for (uint32_t back = 136; back > 0; --back) {
+            if (d.sc.scan) v2em3::stepScan(em3_, *d.sc.scan, now - back * v2em3::TICK_MS);
+            else if (d.sc.mesh) v2em3::stepMesh(em3_, *d.sc.mesh, now - back * v2em3::TICK_MS);
+        }
+        em3_.firstAt = now - v2em3::INTRO_MS - v2em3::HINT_MS - 1;
+    }
+    void setEm3Slots(const v2em3::Slots& s) { em3_.slots = s; }
+    bool takeEm3Slots(v2em3::Slots& out) { if (!em3_.slotsChanged) return false; em3_.slotsChanged = false; out = em3_.slots; return true; }
 
     // In the fallback, after today's whole screen: only the ring; otherwise compose() (v2draw::over).
     void over(scanr::S& s, const v2data::Ctx& d, bool v1Chrome) const {
@@ -418,6 +440,7 @@ public:
             if (b.type == v2theme::B_ALERT && v2draw::shownUnder(*theme_, sc.first + i, modeBits_))
                 h.add("alert", uieng::Rect{b.r.x, b.r.y, b.r.w, b.r.h}, uieng::Action::AlertDismiss, 0, nullptr, "Dismiss the alert");
         }
+        if (em3Hits(h)) return;
         for (int i = sc.n - 1; i >= 0 && h.count < CAP; --i) {
             const v2theme::Block& b = theme_->blocks[sc.first + i];
             if (!b.tap.kind && !b.hold.kind) continue;
@@ -445,6 +468,7 @@ public:
             if (lingering()) { lingerEnd_ = toRect(theme_->blocks[theme_->screens[screen_].first + linger_.block].r); linger_ = Linger{}; force_ = true; }
             return false;
         }
+        if ((payload & 0xFF) >= kEm3Codes) return em3Tap(payload & 0xFF, out);
         return tap(payload & 0xFF, c, out);
     }
     // The touch sampler's hold fired on holdRect(): the screen's on_hold block, or today's bridge chip in the fallback.
@@ -550,6 +574,7 @@ private:
         listOff_ = listRaw_ = listTotal_ = 0;   // stage 4b: no offset correction carried to another screen
         fresh_ = true;
         entryShown_ = false;
+        v2em3::closeMenu(em3_); em3_.look.open = em3_.look.pop = 0; em3_.look.pick = -1;   // EM3RITUS: the menu belongs to its screen
         resetSeal();                                         // GRIMOIRE: no embers carried from another screen or theme
     }
     void resetSeal() { seal_ = seal::State{}; sealShown_ = seal::State{}; sealFeed_ = v2seal::Feed{}; sealTick_ = 0; }
@@ -569,6 +594,74 @@ private:
         if (n.sig != st_[i].sig || tick != sealTick_) { n.motion = seal_.seeking ? rot : rot ^ tick << 20; sealTick_ = tick; }
         if (n.sig != st_[i].sig || n.motion != st_[i].motion) { mark(b.r); n.at = clk; sealShown_ = seal_; }
         st_[i] = n;
+    }
+    // EM3RITUS: the screen's em3 part p, or -1.
+    int em3Block(int p) const {
+        const v2theme::Screen& sc = theme_->screens[screen_];
+        for (int i = 0; i < sc.n; ++i) { const v2theme::Block& b = theme_->blocks[sc.first + i]; if (b.type == v2theme::B_EM3 && b.part == p) return i; }
+        return -1;
+    }
+    bool em3Menu() const { return em3Block(v2em3::PT_SCAN) >= 0 || em3Block(v2em3::PT_FRAME) >= 0; }
+    // Once per present, before the blocks: at most once per tick, and never while a frame is being handed out (its strips all
+    // draw one Look), the state steps from the screen's scene; the blocks then mark what differs from the Look before.
+    void stepEm3(const v2data::Ctx& d, uint32_t now, bool down, int x, int y) {
+        em3Moved_ = false;
+        const v2theme::Screen& sc = theme_->screens[screen_];
+        bool any = false, first = false;
+        for (int i = 0; i < sc.n; ++i) if (theme_->blocks[sc.first + i].type == v2theme::B_EM3) { any = true; first |= !st_[i].em3; }
+        if (!any) return;
+        const uint32_t clk = d.sc.scan ? d.sc.scan->now : now, tick = clk / v2em3::TICK_MS;
+        em3Clk_ = clk;
+        if (em3_.menu) v2em3::touchMenu(em3_, down ? v2em3::itemAt(x, y) : -1);
+        if (d.sc.scan && d.sc.scan->alert.active && d.sc.scan->alert.conf == ui::CONF_HIGH) v2em3::closeMenu(em3_);
+        if (!first && (tick == em3Tick_ || presentPending_)) return;
+        em3Tick_ = tick; em3Moved_ = true; em3Was_ = em3_.look;
+        if (d.sc.scan) v2em3::stepScan(em3_, *d.sc.scan, clk);
+        else if (d.sc.mesh) v2em3::stepMesh(em3_, *d.sc.mesh, clk);
+        else v2em3::stepFrame(em3_, clk);
+        if (d.sc.detail) v2em3::setGauge(em3_, d.sc.detail->rssi);
+        uieng::Rect rg[v2em3::MAX_RECTS];
+        const int n = v2em3::changedMenu(em3Was_, em3_.look, rg, 3);
+        for (int k = 0; k < n; ++k) markRect(rg[k]);
+    }
+    void presentEm3(int i, const v2theme::Block& b) {
+        const bool first = !st_[i].em3;
+        st_[i].em3 = &em3_.look; st_[i].sig = 1;
+        if (first) { mark(b.r); return; }
+        if (!em3Moved_) return;
+        uieng::Rect rg[v2em3::MAX_RECTS];
+        const int n = v2em3::changed((v2em3::Part)b.part, em3Was_, em3_.look, rg, v2em3::MAX_RECTS);
+        for (int k = 0; k < n; ++k) markRect(rg[k]);
+    }
+    void em3Hit(uieng::HitList& h, const uieng::Rect& r, int code, const char* what) const { h.add("v2", r, uieng::Action::OrientToggle, payloadOf(code), nullptr, what); }
+    // The menu open: its symbols, the sigil and the rest of the screen, and nothing else (true). Closed: the sigil, the nodes.
+    bool em3Hits(uieng::HitList& h) const {
+        if (!em3Menu()) return false;
+        if (em3_.menu) {
+            for (int k = 0; k < v2em3::ITEMS; ++k) em3Hit(h, v2em3::itemRect(k), kEm3Item + k, "Open this screen");
+            em3Hit(h, uieng::Rect{180, 100, 120, 120}, kEm3Close, "Close the menu");
+            em3Hit(h, uieng::Rect{0, 0, v2lim::PANEL_W, v2lim::PANEL_H}, kEm3Close, "Close the menu");
+            return true;
+        }
+        em3Hit(h, v2em3::sigilRect(em3Block(v2em3::PT_SCAN) >= 0), kEm3Open, "Open the menu");
+        const int w = em3Block(v2em3::PT_WEB);
+        if (w >= 0 && v2draw::shownUnder(*theme_, theme_->screens[screen_].first + w, modeBits_))
+            for (int k = 0; k < v2em3::NODES; ++k) if (em3_.seen[k]) em3Hit(h, v2em3::nodeRect(k), kEm3Node + k, "Choose this node");
+        return false;
+    }
+    bool em3Tap(int code, uieng::Hit& out) {
+        force_ = true;
+        if (code == kEm3Open) { v2em3::openMenu(em3_, em3Clk_); return false; }
+        if (code == kEm3Close) { v2em3::closeMenu(em3_); return false; }
+        if (code >= kEm3Item && code < kEm3Item + v2em3::ITEMS && em3_.menu) {
+            const int to = theme_->screenFor(v2em3::itemScreen(code - kEm3Item));
+            v2em3::closeMenu(em3_);
+            if (to < 0 || to == screen_) return false;
+            push(screen_);
+            return moveTo(to, v2em3::itemRect(code - kEm3Item), out);
+        }
+        if (code >= kEm3Node && code < kEm3Node + v2em3::NODES) em3_.chosen = code - kEm3Node;
+        return false;
     }
     void mark(const v2theme::Rect16& r) { markRect(uieng::Rect{r.x, r.y, r.w, r.h}); }
     void markRect(const uieng::Rect& r) {
@@ -814,6 +907,10 @@ private:
     bool changed_ = false, lastV1_ = false;
     int lastTheme_ = -1;   // the chrome's palette id at the last present (stage 6b, plan decision 1)
     v2draw::BlockState st_[v2lim::MAX_BLOCKS_PER_SCREEN] = {};
+    v2em3::State em3_;                                      // EM3RITUS
+    v2em3::Look em3Was_;
+    uint32_t em3Tick_ = 0, em3Clk_ = 0;
+    bool em3Moved_ = false;
     seal::State seal_{};          // GRIMOIRE: the screen's seal block's state (stepped every present; one seal per screen),
     seal::State sealShown_{};     // the same as of its last repaint (what the block draws), its feed and its last tick
     v2seal::Feed sealFeed_{};

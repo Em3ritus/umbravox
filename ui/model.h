@@ -327,6 +327,9 @@ struct FileList {
 struct State {
     // counters
     uint16_t nets24 = 0, nets5 = 0, ble = 0;
+    // the Wi-Fi network found last (capture.cpp fill); findSeq: how many have been found, 0 none yet
+    char     findName[33] = {0};
+    uint8_t  findChan = 0; int8_t findRssi = 0; uint32_t findSeq = 0;
 
     // sweep / capture
     uint8_t  chan = 1;            // channel number as labelled, not an index

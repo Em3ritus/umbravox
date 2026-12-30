@@ -1,0 +1,26 @@
+{
+  "bg": "#000000",
+  "blocks": [
+    {"include": "frame"},
+    {"type": "text", "rect": [62, 17, 230, 26], "text": "THEMES", "font": "title.fnt", "ink": "#EEE6CF", "align": "left", "text_y": 0},
+    {"type": "value", "rect": [40, 66, 400, 16], "source": "themes.active", "font": "small.fnt", "ink": "#D6A454", "align": "center", "text_y": 0, "template": "now wearing {}"},
+    {"type": "value", "rect": [110, 112, 260, 28], "source": "themes.pick", "font": "title.fnt", "ink": "#EEE6CF", "align": "center", "text_y": 0, "tones": {"on": "#54E292"}},
+    {"type": "value", "rect": [40, 164, 400, 16], "source": "themes.status", "font": "small.fnt", "ink": "#968F7E", "align": "center", "text_y": 0, "tones": {"warn": "#FF9632"}},
+    {"type": "text", "rect": [34, 112, 56, 28], "text": "", "edge": "#D6A454", "bg": "#000000"},
+    {"type": "picture", "rect": [30, 122, 9, 9], "art": "gem.art"},
+    {"type": "picture", "rect": [85, 122, 9, 9], "art": "gem.art"},
+    {"type": "button", "rect": [34, 104, 56, 44], "label": "<", "on_tap": "theme.prev", "font": "body.fnt", "ink": "#EEE6CF", "text_y": 15, "pressed": {"ink": "#82FFB4"}, "disabled": {"ink": "#3A3222"}},
+    {"type": "text", "rect": [390, 112, 56, 28], "text": "", "edge": "#D6A454", "bg": "#000000"},
+    {"type": "picture", "rect": [386, 122, 9, 9], "art": "gem.art"},
+    {"type": "picture", "rect": [441, 122, 9, 9], "art": "gem.art"},
+    {"type": "button", "rect": [390, 104, 56, 44], "label": ">", "on_tap": "theme.next", "font": "body.fnt", "ink": "#EEE6CF", "text_y": 15, "pressed": {"ink": "#82FFB4"}, "disabled": {"ink": "#3A3222"}},
+    {"type": "text", "rect": [90, 212, 120, 28], "text": "", "edge": "#D6A454", "bg": "#000000"},
+    {"type": "picture", "rect": [86, 222, 9, 9], "art": "gem.art"},
+    {"type": "picture", "rect": [205, 222, 9, 9], "art": "gem.art"},
+    {"type": "button", "rect": [90, 204, 120, 44], "label": "USE", "on_tap": "theme.use", "font": "body.fnt", "ink": "#54E292", "text_y": 15, "pressed": {"ink": "#82FFB4"}, "disabled": {"ink": "#3A3222"}},
+    {"type": "text", "rect": [270, 212, 120, 28], "text": "", "edge": "#D6A454", "bg": "#000000"},
+    {"type": "picture", "rect": [266, 222, 9, 9], "art": "gem.art"},
+    {"type": "picture", "rect": [385, 222, 9, 9], "art": "gem.art"},
+    {"type": "button", "rect": [270, 204, 120, 44], "label": "BACK", "on_tap": "back", "font": "body.fnt", "ink": "#EEE6CF", "text_y": 15, "pressed": {"ink": "#82FFB4"}, "disabled": {"ink": "#3A3222"}}
+  ]
+}

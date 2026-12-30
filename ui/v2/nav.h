@@ -120,6 +120,9 @@ inline int target(const v2theme::Theme& t, int screen, const v2theme::Action& a)
     return -1;
 }
 
+// EM3RITUS: the halo menu's screens, clockwise from the top. An em3 scan or frame block opens the menu, so it leads to all of them.
+inline constexpr v2theme::ScreenKind kWheel[8] = {v2theme::C_SCAN, v2theme::C_CODEX, v2theme::C_DOMAIN, v2theme::C_MESH, v2theme::C_FILES,
+                                                  v2theme::C_ATTUNE, v2theme::C_ECHOES, v2theme::C_OMENS};
 // seen[i]: screen i is reachable from start through its blocks' actions (go, menu, filter, a row's open, ...). Only blocks'
 // actions lead anywhere (an engine Menu's six tile buttons, go:echoes ... go:aspect, are its only edges to those screens;
 // Detail's are the lists' open rows; sim/test_v2_nav reach_engine_menu, reach_go_and_open_only). Entries past nScreens: false.
@@ -136,6 +139,10 @@ inline void reachable(const v2theme::Theme& t, bool (&seen)[v2lim::MAX_SCREENS])
             const v2theme::Block& b = t.blocks[sc.first + i];
             visit(target(t, s, b.tap));
             visit(target(t, s, b.hold));
+            if (b.type == v2theme::B_EM3 && b.part <= 1) {   // PT_SCAN, PT_FRAME; the wheel is its menu, so a menu screen needs no way in of its own
+                for (const v2theme::ScreenKind k : kWheel) visit(t.screenFor(k));
+                visit(t.menu < t.nScreens ? t.menu : -1);
+            }
         }
     }
 }

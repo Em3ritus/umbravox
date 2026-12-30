@@ -1,0 +1,38 @@
+{
+  "format": 2,
+  "board": "waveshare35",
+  "name": "EM3RITUS",
+  "author": "Em3ritus",
+  "start": "scan",
+  "sets": [
+    "frame"
+  ],
+  "art": [
+    "horn.art",
+    "claws.art",
+    "circuit.art",
+    "mark.art",
+    "hood.art",
+    "gem.art"
+  ],
+  "fonts": [
+    "label.fnt",
+    "small.fnt",
+    "body.fnt",
+    "title.fnt"
+  ],
+  "screens": [
+    "scan",
+    "domain",
+    "codex",
+    "menu",
+    "mesh",
+    "omens",
+    "echoes",
+    "attune",
+    "aspect",
+    "detail",
+    "files",
+    "themes"
+  ]
+}

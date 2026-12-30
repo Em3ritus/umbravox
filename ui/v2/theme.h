@@ -55,7 +55,8 @@ enum BlockType : uint8_t { B_NONE,
                            B_CHART,                                             // stage 6a: Detail's chart (detail screen only)
                            B_TOUCHPAD,                                          // stage 6b: Aspect's touch-test pad (aspect screen only)
                            B_ALERT,                                             // 2.0 alerts: the alert takeover (scan screen only)
-                           B_SEAL };                                            // GRIMOIRE: the live seal (scan screen only)
+                           B_SEAL,                                              // GRIMOIRE: the live seal (scan screen only)
+                           B_EM3 };                                             // EM3RITUS: a living part (Block::part, a v2em3::Part)
 // An alert block's rite when the theme names none: today's choice (the Aspect theme and its alert style, scanr::riteFor).
 // Any other value is a scanr::Rite (ui/scan_alert.h; this header does not include it).
 constexpr uint8_t kRiteTheme = 0xFF;
@@ -140,15 +141,18 @@ struct Block {
     // 2.0 alerts: an alert block's rite (kRiteTheme, else a scanr::Rite value); its clip is art (the picture index, 0xFF none).
     uint8_t rite;
     uint8_t alertX;                                  // layer 2: its Theme::alertX slot, 0xFF none (any block but an alert with video/words)
+    uint8_t part;                                    // em3: its v2em3::Part
 };
 // One cell of a list's row template, placed relative to the row. field / when: an index into the list source's fields
 // (v2data::fieldName), 0xFF none. when: drawn only when that field reads non-empty / true (whenNot: empty / false).
 // skipFirst: not on the first visible row (dividers). text: scale or fit, wrap 1..2 lines (split by domr::nameBreak),
 // align; meter: lit ink, off. before (text only; a text field of the same source, 0xFF none): right-aligned to end gap
 // px (0..32, default 8) left of where that field's right-aligned text starts in the same rect (stage 4b, decision 6).
-enum CellKind : uint8_t { CK_TEXT, CK_BOX, CK_FRAME, CK_METER };
+// EM3RITUS: tally: a meter of six marks (bar, bar, dot) for a signal; sigil: the small sigil, burning as strong as the row's
+// confidence. font: the cell's Theme::fonts index (0xFF: the list's). fade: an Echoes name dims as it ages.
+enum CellKind : uint8_t { CK_TEXT, CK_BOX, CK_FRAME, CK_METER, CK_TALLY, CK_SIGIL };
 struct Cell { CellKind kind; uint8_t field, when; bool skipFirst; Rect16 r; uint8_t scale, fit, wrap; Align align; Color ink, off;
-              bool whenNot; uint8_t before, gap; };
+              bool whenNot; uint8_t before, gap, font; bool fade; };
 // blocks[first .. first+n). engine: C_N (a plain block screen), or the ScreenKind an engine screen stands for ("engine":
 // "scan" ... "files", kEngineList).
 struct Screen { char id[v2lim::MAX_ID + 1]; uint16_t first; uint8_t n; Color bg; uint8_t engine; };

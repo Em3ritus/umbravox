@@ -42,9 +42,9 @@ public:
     void local(const ui::LocalDiagnostics& d){sc_.local=d;}
     void page(int p){sc_.page=p;}
     void target(uint16_t dwell,uint8_t profile,bool active){sc_.targetDwell=dwell;sc_.targetProfile=profile;sc_.targetActive=active;}
-    bool addNode(const uint8_t id[3], uint32_t ageS, uint8_t lossPct, bool live, const ui::NodeDiagnostics& diag={}) {
+    bool addNode(const uint8_t id[3], uint32_t ageS, uint8_t lossPct, bool live, const ui::NodeDiagnostics& diag={}, uint32_t recs=0) {
         if (nr_ >= MAXROWS) return false;
-        rows_[nr_] = MeshNode{ {id[0], id[1], id[2]}, ageS, lossPct, live,diag };
+        rows_[nr_] = MeshNode{ {id[0], id[1], id[2]}, ageS, lossPct, live,diag,recs };
         nr_++; sc_.nRows = nr_; return true;
     }
     const MeshScene& scene() const { return sc_; }

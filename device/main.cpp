@@ -1717,10 +1717,18 @@ void loop() {
     const uint8_t dimPct = idlemode::dimPercent(set.bright);
     const uint8_t brightPwm = (uint8_t)((uint32_t)set.bright * 255 / 100);
     const uint8_t dimPwm    = (uint8_t)((uint32_t)dimPct * 255 / 100);
+#if defined(UMBRAVOX_V2)
+    // A theme with its own idle picture (the halo) keeps enough light to see it: two fifths of the chosen brightness.
+    const bool haloIdle = v2dev::haloIdle();
+    const uint8_t idlePwm = haloIdle && set.idleMode == ui::IDLE_ANIM && dimPwm < brightPwm * 2 / 5 ? (uint8_t)(brightPwm * 2 / 5) : dimPwm;
+#else
+    constexpr bool haloIdle = false;
+    const uint8_t idlePwm = dimPwm;
+#endif
     // The mode picks the dimmed level (OFF -> 0) and whether the dark panel
     // runs the animation; DIM reproduces the original numbers exactly.
     const idlemode::Plan ip = idlemode::plan(set.idleMode, dimmed, pwmNow,
-                                             brightPwm, dimPwm, idleS != 0);
+                                             brightPwm, idlePwm, idleS != 0);
     const uint8_t wantPwm = ip.pwm;
     if (!pwmInit) { pwmNow = wantPwm; pwmInit = true; }
     if (pwmNow != wantPwm) {
@@ -1734,7 +1742,7 @@ void loop() {
     // plan() judged the ramp with last pass's pwmNow; the ramp may have
     // arrived just now, so re-judge with the current value (as before).
     const idlemode::Plan ipNow = idlemode::plan(set.idleMode, dimmed, pwmNow,
-                                                brightPwm, dimPwm, idleS != 0);
+                                                brightPwm, idlePwm, idleS != 0);
     // The animation state machine runs every pass, dark or not, so every
     // exit (wake, mode change, timeout NEVER) is seen and forces a full
     // repaint -- the animation overwrote the canvas.
@@ -2224,7 +2232,10 @@ void loop() {
                 const ui::Rect all{0, 0, canvas.w, canvas.h};
                 blitRect(canvas.px, all);
             }
-            if (animStep.draw) {
+#if defined(UMBRAVOX_V2)
+            if (haloIdle) v2dev::idleHalo(gfx, millis(), animStep.enter);
+#endif
+            if (animStep.draw && !haloIdle) {
                 const idlemode::Dirty d = idlemode::drawFrame(canvas, animStep.frame, animStep.prev,
                                                               pal::VOID, pal::WITCH_HI,
                                                               canvas.h > canvas.w);

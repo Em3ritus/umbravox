@@ -14,7 +14,8 @@ namespace artpack { struct Art; }
 namespace v2listdraw {
 
 // bg over the block, its frame art (if any), then the rows (or the empty words).
-void list(scanr::S& s, const v2theme::Theme& t, const v2theme::Block& b, const v2data::Ctx& d, const artpack::Art* frame = nullptr);
+void list(scanr::S& s, const v2theme::Theme& t, const v2theme::Block& b, const v2data::Ctx& d, const artpack::Art* frame = nullptr,
+          const v2draw::Assets* a = nullptr);
 
 // A colour as draw.h's v2draw::colour, plus kind 4: the row's band colour (domr::bandColor(band)).
 uint16_t colour(const v2theme::Color& c, uint16_t fallback, uint8_t band);

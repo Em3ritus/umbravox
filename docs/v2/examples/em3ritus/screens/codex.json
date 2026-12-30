@@ -1,0 +1,16 @@
+{
+  "engine": "codex",
+  "bg": "#000000",
+  "blocks": [
+    {"type": "picture", "rect": [284, 56, 170, 233], "art": "horn.art"},
+    {"include": "frame"},
+    {"type": "text", "rect": [62, 17, 230, 26], "text": "CODEX", "font": "title.fnt", "ink": "#EEE6CF", "align": "left", "text_y": 0},
+    {"type": "value", "rect": [260, 24, 160, 14], "source": "codex.range", "font": "label.fnt", "ink": "#D6A454", "align": "right", "text_y": 0},
+    {"type": "value", "rect": [424, 24, 32, 14], "source": "codex.total", "font": "label.fnt", "ink": "#968F7E", "align": "left", "text_y": 0},
+    {"type": "button", "rect": [30, 54, 105, 44], "label": "2.4 GHZ", "on_tap": "filter:wifi", "font": "label.fnt", "ink": "#968F7E", "text_y": 14, "selected": {"ink": "#54E292"}, "pressed": {"ink": "#82FFB4"}, "underline": {"y": 30, "ink": "#54E292", "when": "selected"}},
+    {"type": "button", "rect": [135, 54, 105, 44], "label": "5 GHZ", "on_tap": "filter:wifi5", "font": "label.fnt", "ink": "#968F7E", "text_y": 14, "selected": {"ink": "#54E292"}, "pressed": {"ink": "#82FFB4"}, "underline": {"y": 30, "ink": "#54E292", "when": "selected"}},
+    {"type": "button", "rect": [240, 54, 105, 44], "label": "BLE", "on_tap": "filter:ble", "font": "label.fnt", "ink": "#968F7E", "text_y": 14, "selected": {"ink": "#54E292"}, "pressed": {"ink": "#82FFB4"}, "underline": {"y": 30, "ink": "#54E292", "when": "selected"}},
+    {"type": "button", "rect": [345, 54, 105, 44], "label": "LOCATED", "on_tap": "filter:located", "font": "label.fnt", "ink": "#968F7E", "text_y": 14, "selected": {"ink": "#54E292"}, "pressed": {"ink": "#82FFB4"}, "underline": {"y": 30, "ink": "#54E292", "when": "selected"}},
+    {"type": "list", "rect": [24, 98, 432, 176], "source": "codex.filtered", "row_h": 44, "on_tap": "open", "font": "body.fnt", "ink": "#968F7E", "scrollbar": {"x": -3, "w": 2, "track": "#3A3222", "thumb": "#D6A454"}, "rows": [{"kind": "box", "rect": [4, 0, 418, 1], "ink": "#4A3C22", "skip_first": true}, {"kind": "box", "rect": [0, 8, 2, 28], "ink": "#FF9632", "when": "threat"}, {"kind": "text", "rect": [8, 5, 270, 20], "field": "name", "font": "body.fnt", "ink": "#EEE6CF"}, {"kind": "text", "rect": [8, 5, 270, 20], "field": "hidden", "font": "body.fnt", "ink": "#968F7E"}, {"kind": "text", "rect": [8, 26, 90, 14], "field": "band", "font": "small.fnt", "ink": "#968F7E"}, {"kind": "text", "rect": [284, 16, 66, 14], "field": "chan", "font": "label.fnt", "ink": "#D6A454"}, {"kind": "tally", "rect": [372, 15, 36, 14], "field": "rssi", "ink": "#54E292", "off": "#3A3222"}]}
+  ]
+}

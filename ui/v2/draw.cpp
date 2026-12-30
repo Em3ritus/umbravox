@@ -758,6 +758,7 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
                             st.videoClock ? st.videoMs : d.sc.scan->alert.age, a.font);
             return;
         }
+        if (b.rite == scanr::RITE_SIGIL) { v2em3::drawAlert(s, urect(b.r), d.sc.scan->alert); return; }   // EM3RITUS: over the daemon
         if (b.rite == scanr::RITE_SEANCE) {   // GRIMOIRE: the seal answers, in the block's font
             scanr::FontScope fs(b.font < t.nFonts ? a.font[b.font] : nullptr, urect(b.r));
             v2seance::draw(s, urect(b.r), d.sc.scan->alert, scanr::alertEdge(d.sc.scan->alert.conf));
@@ -768,7 +769,14 @@ void drawBlock(S& s0, const Theme& t, int bi, const BlockState& st, const v2data
         return;
     }
     if (b.type == B_LIST) {
-        v2listdraw::list(s0, t, b, d, b.frame.art < v2lim::MAX_ART_FILES ? a.art[b.frame.art] : nullptr);
+        v2listdraw::list(s0, t, b, d, b.frame.art < v2lim::MAX_ART_FILES ? a.art[b.frame.art] : nullptr, &a);
+        return;
+    }
+    if (b.type == B_EM3) {   // EM3RITUS: a living part from the runner's Look (none: nothing drawn)
+        int kind = v2theme::C_N;   // whose symbol the frame's medallion carries
+        for (int i = 0; i < t.nScreens; ++i) if (bi >= t.screens[i].first && bi < t.screens[i].first + t.screens[i].n) kind = t.screens[i].engine;
+        S s = clipTo(s0, b.r);
+        if (st.em3 && s.h > 0 && s.hi > s.lo) v2em3::draw(s, (v2em3::Part)b.part, *st.em3, (uint8_t)kind);
         return;
     }
     if (b.type == B_SEAL) {   // GRIMOIRE: the seal from the runner's state (none: nothing drawn), its inks through today's palette

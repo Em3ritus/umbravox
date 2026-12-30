@@ -818,7 +818,14 @@ void fill(ui::State& s, uint32_t nowMs) {
     const uint32_t u24 = nUnique24, u5 = nUnique5;
     Blip snap[RECENT];
     for (int i = 0; i < RECENT; i++) snap[i] = recent_[i];
+    s.findSeq = nOrder;
+    if (nOrder) {
+        const Node& nd = table_[order_[nOrder - 1]];
+        for (int k = 0; k < 32; k++) s.findName[k] = nd.ssid[k];
+        s.findChan = nd.chan; s.findRssi = nd.rssi;
+    }
     portEXIT_CRITICAL(&mux);
+    s.findName[32] = 0;
 
     s.nets24 = (uint16_t)(u24 > 65535 ? 65535 : u24);
     s.nets5  = (uint16_t)(u5  > 65535 ? 65535 : u5);

@@ -1,0 +1,18 @@
+{
+  "engine": "menu",
+  "bg": "#000000",
+  "blocks": [
+    {"type": "picture", "rect": [145, 60, 190, 205], "art": "circuit.art"},
+    {"include": "frame"},
+    {"type": "text", "rect": [62, 17, 230, 26], "text": "MENU", "font": "title.fnt", "ink": "#EEE6CF", "align": "left", "text_y": 0},
+    {"type": "text", "rect": [40, 84, 400, 20], "text": "Touch the sigil for the halo", "font": "body.fnt", "ink": "#968F7E", "align": "center", "text_y": 0},
+    {"type": "text", "rect": [90, 150, 120, 28], "text": "", "edge": "#D6A454", "bg": "#000000"},
+    {"type": "picture", "rect": [86, 160, 9, 9], "art": "gem.art"},
+    {"type": "picture", "rect": [205, 160, 9, 9], "art": "gem.art"},
+    {"type": "button", "rect": [90, 142, 120, 44], "label": "DISPLAY", "on_tap": "go:aspect", "font": "body.fnt", "ink": "#EEE6CF", "text_y": 15, "pressed": {"ink": "#82FFB4"}, "disabled": {"ink": "#3A3222"}},
+    {"type": "text", "rect": [270, 150, 120, 28], "text": "", "edge": "#D6A454", "bg": "#000000"},
+    {"type": "picture", "rect": [266, 160, 9, 9], "art": "gem.art"},
+    {"type": "picture", "rect": [385, 160, 9, 9], "art": "gem.art"},
+    {"type": "button", "rect": [270, 142, 120, 44], "label": "THEMES", "on_tap": "go:themes", "font": "body.fnt", "ink": "#EEE6CF", "text_y": 15, "pressed": {"ink": "#82FFB4"}, "disabled": {"ink": "#3A3222"}}
+  ]
+}

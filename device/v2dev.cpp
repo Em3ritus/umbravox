@@ -2,6 +2,7 @@
 #if defined(UMBRAVOX_V2)
 #include "v2dev.h"
 #include <Arduino.h>
+#include <Arduino_GFX_Library.h>
 #include <Preferences.h>
 #include <esp_heap_caps.h>
 #include <new>
@@ -27,6 +28,7 @@ namespace {
 
 constexpr const char* NS = "aether";         // device/prefs.cpp's namespace
 constexpr const char* GUARD_KEY = "v2load";  // folder name while it loads
+constexpr const char* SLOTS_KEY = "em3slots";  // EM3RITUS: which node owns which mark
 constexpr const char* V2TXT = "/themes/v2.txt";
 constexpr uint32_t V2TXT_CAP = 64;
 
@@ -43,6 +45,8 @@ struct Live {
     bool v1Chrome = false, shownV1 = false;
     v2data::Ctx ctx() const { v2data::Ctx d; d.chrome = &chrome; d.sc = scenes; d.omenOffset = omenOffset; return d; }   // the runner adds its picker and context
     uint8_t lastNav = 0xFF;                  // nav.screen at the last tick (follow only on a change)
+    uint32_t slotsAt = 0; bool slotsDirty = false; v2em3::Slots slots{};   // EM3RITUS: the nodes' marks, waiting to be saved
+    uint16_t* idleBuf = nullptr; int idleY = 0; uint32_t idleMs = 0;       // the idle halo: its strip buffer, next row, frame clock
     int meshDemo = 0;                        // MESHDEMO n: fake nodes added to the Mesh fill (bench only; 0: none)
 };
 Live* live_ = nullptr;
@@ -272,6 +276,7 @@ void boot() {
     }
     snprintf(live_->configured, sizeof live_->configured, "%.31s", configured);
     live_->runner.begin(sd_ ? sd_ : builtin_, builtin_);
+    { Preferences p; v2em3::Slots s{}; if (p.begin(NS, true)) { if (p.getBytes(SLOTS_KEY, &s, sizeof s) == sizeof s) live_->runner.setEm3Slots(s); p.end(); } }
     live_->runner.setIdlePeriod(20);   // present() every pass cost Menu 0.4-0.7 ms, Detail 0.7-1.4 ms; idle passes now wait up to 20 ms
     if (sd_) live_->runner.setAssets(&live_->assets.view);
     engineadapter::setV2(&kHooks);
@@ -305,9 +310,39 @@ void fillMeshDemo(ui::State& s) {
 }
 bool rebootWanted() { return reboot_; }
 
+bool haloIdle() {
+    if (!ready_) return false;
+    const v2theme::Theme& t = live_->runner.theme();
+    for (int i = 0; i < t.nBlocks; ++i) if (t.blocks[i].type == v2theme::B_EM3) return true;
+    return false;
+}
+void idleHalo(Arduino_GFX* gfx, uint32_t now, bool enter) {
+    constexpr int X0 = 76, W = 328, ROWS = 16;             // the halo and its embers; the rest of the glass stays black
+    Live& l = *live_;
+    if (!l.idleBuf) l.idleBuf = static_cast<uint16_t*>(psram((size_t)W * ROWS * 2));
+    if (!l.idleBuf) return;
+    if (enter) { l.idleY = 0; l.idleMs = now; }
+    if (l.idleY == 0) { if (!enter && now - l.idleMs < 125) return; l.idleMs = now; }   // at most eight frames a second
+    for (int k = 0; k < 3 && l.idleY < v2lim::PANEL_H; ++k, l.idleY += ROWS) {
+        scanr::S s(l.idleBuf, v2lim::PANEL_W, l.idleY, ROWS, X0, X0 + W);
+        v2em3::drawIdle(s, l.idleMs);
+        gfx->startWrite();
+        gfx->writeAddrWindow(X0, l.idleY, W, ROWS);
+        gfx->writePixels(l.idleBuf, (uint32_t)W * ROWS);
+        gfx->endWrite();
+    }
+    if (l.idleY >= v2lim::PANEL_H) l.idleY = 0;
+}
+
 bool tick(ui::Nav& nav, uint32_t now) {
     if (!ready_) return false;
     v2run::Runner& r = live_->runner;
+    if (r.takeEm3Slots(live_->slots)) { live_->slotsDirty = true; live_->slotsAt = now; }
+    if (live_->slotsDirty && now - live_->slotsAt > 10000) {   // ten quiet seconds after the last new node: one write
+        Preferences p;
+        if (p.begin(NS, false)) { p.putBytes(SLOTS_KEY, &live_->slots, sizeof live_->slots); p.end(); }
+        live_->slotsDirty = false;
+    }
     if (!started_) {                          // first loop pass: the theme's start screen
         started_ = true;
         r.takeChanged();

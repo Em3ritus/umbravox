@@ -3,6 +3,7 @@
 // Order: the manifest is read and fully validated before any screen file is
 // read; screen files are read in manifest order into the one scratch buffer;
 // the whole-set rule (every engine screen exactly once) is checked last.
+#include "em3.h"
 #include "theme.h"
 #include "json.h"
 #include "data.h"
@@ -125,6 +126,8 @@ enum Key : uint64_t {
     K_RITE = 1ull << 42,
     // 2.0 alerts, layer 2
     K_VIDEO = 1ull << 43, K_IN = 1ull << 44, K_OUT = 1ull << 45, K_IN_MS = 1ull << 46, K_OUT_MS = 1ull << 47, K_WORDS = 1ull << 48,
+    // EM3RITUS
+    K_PART = 1ull << 49,
 };
 const char* const kKeys[] = {"type", "rect", "screen", "bg", "frame", "on_tap", "on_hold", "text", "ink", "font", "scale",
                              "fit", "align", "valign", "underline", "source", "template", "tones", "show", "art", "label",
@@ -132,32 +135,33 @@ const char* const kKeys[] = {"type", "rect", "screen", "bg", "frame", "on_tap", 
                              "row_h", "rows", "empty_y", "edge", "disabled", "text_x",
                              "when", "line_h", "lines", "empty_y2", "ink2", "scrollbar",
                              "inks", "clip", "rite",
-                             "video", "in", "out", "in_ms", "out_ms", "words"};
+                             "video", "in", "out", "in_ms", "out_ms", "words", "part"};
 constexpr int kNKeys = sizeof kKeys / sizeof kKeys[0];
 static_assert(kNKeys <= 64, "one bit per key");
 constexpr uint64_t COMMON = K_TYPE | K_RECT | K_BG | K_FRAME | K_ON_TAP | K_ON_HOLD | K_WHEN;
 constexpr uint64_t TEXTF = K_INK | K_FONT | K_SCALE | K_FIT | K_ALIGN | K_VALIGN | K_UNDERLINE | K_TEXT_Y | K_TEXT_X;
 const char* const kTypes[] = {nullptr, "text", "value", "picture", "button", "group",   // BlockType order (B_NONE: no name, never picked)
-                               "count", "badge", "channel", "radar", "spectrum", "list", "para", "map", "chart", "touchpad", "alert", "seal"};
+                               "count", "badge", "channel", "radar", "spectrum", "list", "para", "map", "chart", "touchpad", "alert", "seal", "em3"};
 constexpr int kNTypes = sizeof kTypes / sizeof kTypes[0];
 const uint64_t kAllowed[] = {0, COMMON | TEXTF | K_TEXT | K_EDGE,   // B_NONE: nothing
                              COMMON | TEXTF | K_SOURCE | K_TEMPLATE | K_TONES | K_SHOW | K_CLIP, COMMON | K_ART,
                              COMMON | TEXTF | K_LABEL | K_ICON | K_PRESSED | K_SELECTED | K_EDGE | K_DISABLED, COMMON | K_BLOCKS,
                              COMMON | K_SOURCE | K_LABEL | K_ACCENT, COMMON, COMMON, COMMON, COMMON,
-                             COMMON | K_SOURCE | K_INK | K_ROW_H | K_ROWS | K_EMPTY_Y | K_EMPTY_Y2 | K_INK2 | K_SCROLLBAR,
+                             COMMON | K_SOURCE | K_INK | K_FONT | K_ROW_H | K_ROWS | K_EMPTY_Y | K_EMPTY_Y2 | K_INK2 | K_SCROLLBAR,
                              K_TYPE | K_RECT | K_BG | K_FRAME | K_WHEN | K_SOURCE | K_INK | K_FONT | K_SCALE | K_FIT | K_TEXT_X | K_LINE_H | K_LINES | K_ALIGN,
                              K_TYPE | K_RECT | K_INKS,    // map (plan decision 9): its rect and its inks only
                              K_TYPE | K_RECT | K_WHEN | K_INKS,    // chart (stage 6a, plan decision 4): likewise, and a mode (Detail hides it on the clients page)
                              K_TYPE | K_RECT | K_WHEN | K_INKS,    // touchpad (stage 6b, plan Names): as the chart
                              K_TYPE | K_RECT | K_WHEN | K_RITE | K_CLIP | K_FONT |   // alert (2.0 alerts): no colour keys, no taps (the firmware dismisses); a font for the seance
                                  K_VIDEO | K_IN | K_OUT | K_IN_MS | K_OUT_MS | K_WORDS,   // ... layer 2: a video, its transitions, its words
-                             K_TYPE | K_RECT | K_WHEN | K_INKS};   // seal (GRIMOIRE): as the chart; no colour keys but its inks, no taps
-static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_SEAL + 1, "one key set per block type");
+                             K_TYPE | K_RECT | K_WHEN | K_INKS,    // seal (GRIMOIRE): as the chart; no colour keys but its inks, no taps
+                             K_TYPE | K_RECT | K_WHEN | K_PART};   // em3 (EM3RITUS): which part; it brings its own colours and touch areas
+static_assert(sizeof kAllowed / sizeof kAllowed[0] == kNTypes && kNTypes == B_EM3 + 1, "one key set per block type");
 // An alert's "rite" names, in scanr::Rite order (the Block holds the value; theme.h does not include scan_alert.h, ruling R1).
-const char* const kRites[] = {"supernova", "vortex", "comet", "lockon", "ward", "summon", "seance"};
+const char* const kRites[] = {"supernova", "vortex", "comet", "lockon", "ward", "summon", "seance", "sigil"};
 static_assert(scanr::RITE_SUPERNOVA == 0 && scanr::RITE_VORTEX == 1 && scanr::RITE_COMET == 2 && scanr::RITE_LOCKON == 3 &&
-              scanr::RITE_WARD == 4 && scanr::RITE_SUMMON == 5 && scanr::RITE_SEANCE == 6 && sizeof kRites / sizeof kRites[0] == 7, "kRites is scanr::Rite's order");
-static_assert(kRiteTheme > scanr::RITE_SEANCE, "kRiteTheme is no rite");
+              scanr::RITE_WARD == 4 && scanr::RITE_SUMMON == 5 && scanr::RITE_SEANCE == 6 && scanr::RITE_SIGIL == 7 && sizeof kRites / sizeof kRites[0] == 8, "kRites is scanr::Rite's order");
+static_assert(kRiteTheme > scanr::RITE_SIGIL, "kRiteTheme is no rite");
 static_assert(v2data::M_SCAN_ALERT_MED == v2data::M_SCAN_ALERT_LOW + 1 && v2data::M_SCAN_ALERT_HIGH == v2data::M_SCAN_ALERT_LOW + 2,
               "alert levels 0..2 are M_SCAN_ALERT_LOW + level");
 const char* const kAlertLevel[3] = {"LOW", "MED", "HIGH"};
@@ -252,6 +256,23 @@ bool engineBlock(Ctx& c, const Screen& sc, int i) {
     const v2data::Src src = (v2data::Src)b.source;
     const bool part = b.type >= B_COUNT && b.type <= B_SPECTRUM;
     if ((part || b.type == B_ALERT || b.type == B_SEAL) && sc.engine != C_SCAN) return say(c.why, c.whyCap, "%s: block %d: %s needs the scan screen", c.label, i, kTypes[b.type]);
+    if (b.type == B_EM3) {   // EM3RITUS: each part on its screen, at its own place; the daemon brings the frame
+        static const ScreenKind kNeeds[v2em3::PT_N] = {C_SCAN, C_N, C_MESH, C_DETAIL, C_DOMAIN};
+        const ScreenKind need = kNeeds[b.part];
+        if (need < C_N && sc.engine != need) return say(c.why, c.whyCap, "%s: block %d: em3 %s needs the %s screen", c.label, i, v2em3::kParts[b.part], kKinds[need]);
+        const uieng::Rect at = v2em3::partRect((v2em3::Part)b.part);
+        if (b.r.x != at.x || b.r.y != at.y || b.r.w != at.w || b.r.h != at.h)
+            return say(c.why, c.whyCap, "%s: block %d: em3 %s must be at %d, %d, %d x %d", c.label, i, v2em3::kParts[b.part], at.x, at.y, at.w, at.h);
+        for (int j = 0; j < i; ++j) {
+            const Block& a = c.out.blocks[sc.first + j];
+            if (a.type != B_EM3) continue;
+            if (a.part == b.part) return say(c.why, c.whyCap, "%s: more than one em3 %s", c.label, v2em3::kParts[b.part]);
+            if (a.part + b.part == v2em3::PT_SCAN + v2em3::PT_FRAME) return say(c.why, c.whyCap, "%s: block %d: em3 frame is part of em3 scan", c.label, i);
+        }
+    }
+    if (b.type == B_ALERT && b.rite == scanr::RITE_SIGIL && alertShownAt(c.out, sc.first + i, 2) &&
+        (b.r.x || b.r.y || b.r.w != v2lim::PANEL_W || b.r.h != v2lim::PANEL_H))
+        return say(c.why, c.whyCap, "%s: block %d: alert: the sigil rite at HIGH needs the whole screen", c.label, i);
     if (b.type == B_MAP && sc.engine != C_DOMAIN) return say(c.why, c.whyCap, "%s: block %d: map needs the domain screen", c.label, i);
     if (b.type == B_CHART && sc.engine != C_DETAIL) return say(c.why, c.whyCap, "%s: block %d: chart needs the detail screen", c.label, i);
     if (b.type == B_TOUCHPAD && sc.engine != C_ASPECT) return say(c.why, c.whyCap, "%s: block %d: touchpad needs the aspect screen", c.label, i);
@@ -493,7 +514,7 @@ bool readCells(Ctx& c, v2json::Reader& r, Block& b, int bi) {
         if (c.out.nCells >= v2lim::MAX_CELLS) return say(c.why, c.whyCap, "too many cells");
         Cell& cl = c.out.cells[c.out.nCells];
         memset(&cl, 0, sizeof cl);
-        cl.field = cl.when = cl.before = 0xFF; cl.scale = 1; cl.wrap = 1; cl.align = AL_LEFT; cl.gap = 8;
+        cl.field = cl.when = cl.before = cl.font = 0xFF; cl.scale = 1; cl.wrap = 1; cl.align = AL_LEFT; cl.gap = 8;
         cl.ink = Color{1, R_TEXT}; cl.off = Color{1, R_EDGE};
         c.cellField[k][0][0] = c.cellField[k][1][0] = c.cellField[k][2][0] = 0;
         c.cellRowColour[k] = 0;
@@ -502,9 +523,9 @@ bool readCells(Ctx& c, v2json::Reader& r, Block& b, int bi) {
         if (!r.objectBegin()) return say(c.why, c.whyCap, "%s: block %d: bad rows", c.label, bi);
         while (r.nextKey(key, sizeof key)) {
             if (!strcmp(key, "kind")) {
-                static const char* const v[] = {"text", "box", "frame", "meter"};
+                static const char* const v[] = {"text", "box", "frame", "meter", "tally", "sigil"};
                 uint8_t o;
-                if (!readChoice(c, r, bi, "kind", v, 4, o)) return false;
+                if (!readChoice(c, r, bi, "kind", v, 6, o)) return false;
                 cl.kind = (CellKind)o; sawKind = true;
             } else if (!strcmp(key, "rect")) {
                 if (!r.arrayBegin()) return say(c.why, c.whyCap, "%s: block %d: cell %d outside the row", c.label, bi, k);
@@ -518,6 +539,10 @@ bool readCells(Ctx& c, v2json::Reader& r, Block& b, int bi) {
                 const int w = key[0] == 'f' ? 0 : key[0] == 'w' ? 1 : 2;   // when may be negated ("!selected"), resolved in listRules
                 if (!r.str(c.cellField[k][w], sizeof c.cellField[k][0])) return say(c.why, c.whyCap, "%s: block %d: bad field", c.label, bi);
                 if (!c.cellField[k][w][0]) return say(c.why, c.whyCap, "%s: block %d: unknown field \"\"", c.label, bi);
+            } else if (!strcmp(key, "font")) {
+                if (!fontIndex(c, r, cl.font)) return false;
+            } else if (!strcmp(key, "fade")) {
+                if (!r.boolean(cl.fade)) return say(c.why, c.whyCap, "%s: block %d: bad fade", c.label, bi);
             } else if (!strcmp(key, "gap")) {
                 if (!readSmall(c, r, bi, "gap", 0, v2lim::MAX_CELL_GAP, cl.gap)) return false;
             } else if (!strcmp(key, "skip_first")) {
@@ -586,7 +611,7 @@ bool listRules(Ctx& c, Block& b, int bi, uint64_t seen) {
             if (w == 1 && name[0] == '!') { cl.whenNot = true; ++name; }
             if (!v2data::fieldFrom(src, name, *dst[w])) return say(c.why, c.whyCap, "%s: block %d: unknown field \"%s\"", c.label, bi, name);
         }
-        if ((cl.kind == CK_TEXT || cl.kind == CK_METER) && cl.field == 0xFF) return say(c.why, c.whyCap, "%s: block %d: cell %d: missing \"field\"", c.label, bi, k);
+        if ((cl.kind == CK_TEXT || cl.kind >= CK_METER) && cl.field == 0xFF) return say(c.why, c.whyCap, "%s: block %d: cell %d: missing \"field\"", c.label, bi, k);
         if (cl.before != 0xFF && (cl.kind != CK_TEXT || cl.before == cl.field || v2data::fieldIsFlag(src, cl.before)))
             return say(c.why, c.whyCap, "%s: block %d: cell %d: bad before", c.label, bi, k);
         for (int i = 0; i < 2; ++i)   // "band" / "conf": only on the source whose row colour it names (plan decision 4)
@@ -695,7 +720,8 @@ bool blockKey(Ctx& c, v2json::Reader& r, uint64_t k, Block& b, int bi, int& n, c
             return r.str(c.clipArt, sizeof c.clipArt) || jsonFail(c.why, c.whyCap, c.path, r);
         }
         return readSmall(c, r, bi, "clip", v2lim::MIN_CLIP, v2lim::MAX_CLIP, b.value.clip);
-    case K_RITE: return readChoice(c, r, bi, "rite", kRites, 7, b.rite);
+    case K_RITE: return readChoice(c, r, bi, "rite", kRites, 8, b.rite);
+    case K_PART: return readChoice(c, r, bi, "part", v2em3::kParts, v2em3::PT_N, b.part);
     case K_VIDEO: return r.str(c.video, sizeof c.video) || jsonFail(c.why, c.whyCap, c.path, r);   // parseBlock resolves it
     case K_IN: return readFx(c, r, bi, "in", c.fxIn);
     case K_OUT: return readFx(c, r, bi, "out", c.fxOut);
@@ -889,6 +915,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
     }
     if (!(seen & K_RECT)) return say(c.why, c.whyCap, "%s: block %d: bad rect", c.label, bi);
     if (b.type == B_TEXT && !(seen & K_TEXT)) return say(c.why, c.whyCap, "%s: block %d: missing \"text\"", c.label, bi);
+    if (b.type == B_EM3 && !(seen & K_PART)) return say(c.why, c.whyCap, "%s: block %d: missing \"part\"", c.label, bi);
     if (b.type == B_VALUE && !(seen & K_SOURCE)) return say(c.why, c.whyCap, "%s: block %d: missing \"source\"", c.label, bi);
     if (b.type == B_PICTURE && !(seen & K_ART)) return say(c.why, c.whyCap, "%s: block %d: missing \"art\"", c.label, bi);
     if ((seen & K_CLIP) && c.clipPic != (b.type == B_ALERT)) return say(c.why, c.whyCap, "%s: block %d: bad clip", c.label, bi);
@@ -920,6 +947,7 @@ bool parseBlock(Ctx& c, v2json::Reader& r, int& n, bool inGroup) {
             return say(c.why, c.whyCap, "%s: block %d: alert: when must be an alert mode", c.label, bi);
         int w = 0, h = 0;
         alertMinSize(w, h, b.mode == v2data::M_SCAN_ALERT || b.mode == v2data::M_SCAN_ALERT_HIGH);   // ruling R3: can it show at HIGH
+        if (b.rite == scanr::RITE_SIGIL) { w = v2em3::CARD_W; h = v2em3::CARD_H; }   // EM3RITUS: its own card
         if (b.r.w < w || b.r.h < h) return say(c.why, c.whyCap, "%s: block %d: alert: rect too small for the alert words (min %dx%d)", c.label, bi, w, h);
         if (seen & K_WORDS) {   // plan decision 3: all five lines, each inside the block (its own space), big enough for the 5x7
                                 // (a theme font's lines: v2assets, once the font is read), no two overlapping

@@ -1,0 +1,24 @@
+{
+  "engine": "domain",
+  "bg": "#000000",
+  "blocks": [
+    {"type": "map", "rect": [82, 112, 116, 116], "inks": {"panel": "#000000", "edge": "#000000", "grid": "#123A26", "ring": "#1C5C3C", "text": "#EEE6CF", "dim": "#000000"}},
+    {"type": "em3", "part": "compass", "rect": [22, 52, 236, 236]},
+    {"type": "text", "rect": [134, 114, 12, 12], "text": "N", "font": "label.fnt", "ink": "#D6A454", "align": "center", "text_y": 0},
+    {"include": "frame"},
+    {"type": "text", "rect": [62, 17, 230, 26], "text": "DOMAIN", "font": "title.fnt", "ink": "#EEE6CF", "align": "left", "text_y": 0},
+    {"type": "value", "rect": [300, 24, 152, 14], "source": "domain.header", "font": "label.fnt", "ink": "#D6A454", "align": "right", "text_y": 0},
+    {"type": "group", "rect": [300, 4, 156, 46], "on_tap": "filter:located", "blocks": []},
+    {"type": "list", "rect": [270, 60, 186, 156], "source": "domain.rows", "row_h": 52, "on_tap": "open", "rows": [{"kind": "box", "rect": [4, 0, 178, 1], "ink": "#4A3C22", "skip_first": true}, {"kind": "text", "rect": [6, 7, 176, 20], "field": "label", "font": "body.fnt", "ink": "#EEE6CF"}, {"kind": "text", "rect": [6, 29, 176, 14], "field": "stats", "font": "small.fnt", "ink": "#D6A454"}]},
+    {"type": "text", "rect": [270, 110, 186, 20], "text": "Nothing placed yet", "font": "body.fnt", "ink": "#968F7E", "align": "center", "text_y": 0, "when": "domain.empty"},
+    {"type": "text", "rect": [270, 132, 186, 16], "text": "waiting for a GPS fix", "font": "small.fnt", "ink": "#D6A454", "align": "center", "text_y": 0, "when": "domain.empty"},
+    {"type": "text", "rect": [290, 236, 66, 28], "text": "", "edge": "#D6A454", "bg": "#000000"},
+    {"type": "picture", "rect": [286, 246, 9, 9], "art": "gem.art"},
+    {"type": "picture", "rect": [351, 246, 9, 9], "art": "gem.art"},
+    {"type": "button", "rect": [290, 228, 66, 44], "label": "IN", "on_tap": "range:-", "font": "body.fnt", "ink": "#EEE6CF", "text_y": 15, "pressed": {"ink": "#82FFB4"}, "disabled": {"ink": "#3A3222"}},
+    {"type": "text", "rect": [380, 236, 66, 28], "text": "", "edge": "#D6A454", "bg": "#000000"},
+    {"type": "picture", "rect": [376, 246, 9, 9], "art": "gem.art"},
+    {"type": "picture", "rect": [441, 246, 9, 9], "art": "gem.art"},
+    {"type": "button", "rect": [380, 228, 66, 44], "label": "OUT", "on_tap": "range:+", "font": "body.fnt", "ink": "#EEE6CF", "text_y": 15, "pressed": {"ink": "#82FFB4"}, "disabled": {"ink": "#3A3222"}}
+  ]
+}

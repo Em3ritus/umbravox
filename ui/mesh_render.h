@@ -28,6 +28,7 @@ struct MeshNode {
     uint8_t  lossPct;    // reports that never arrived
     bool     live;
     ui::NodeDiagnostics diag{};
+    uint32_t recs = 0;   // sightings relayed
 };
 
 struct MeshScene {

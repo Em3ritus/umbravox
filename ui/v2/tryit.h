@@ -242,7 +242,7 @@ private:
         const v2theme::Theme& t = r_->theme();
         const v2theme::Screen& sc = t.screens[r_->screen()];
         bool seal = false;
-        for (int i = 0; i < sc.n; ++i) seal |= t.blocks[sc.first + i].type == v2theme::B_SEAL;
+        for (int i = 0; i < sc.n; ++i) seal |= t.blocks[sc.first + i].type == v2theme::B_SEAL || t.blocks[sc.first + i].type == v2theme::B_EM3;
         if (!seal) return;
         scanr::ScanScene& s = set_->scan;
         const uint32_t clk = set_->now + now, by = clk - s.now;

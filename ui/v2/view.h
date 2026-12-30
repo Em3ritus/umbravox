@@ -21,6 +21,7 @@ inline bool run(const v2theme::Theme& t, const v2theme::Theme& builtin, int scre
     r->begin(&t, &builtin);
     if (assets) r->setAssets(assets);   // as the device does for an SD theme (device/v2dev.cpp); the built-in has none
     r->go(screen);
+    r->settleEm3(v2sample::ctx(*steps[0].s, t.wraps(screen)), steps[0].now);   // EM3RITUS: a still picture is past the start-up
     // engineadapter's snapshot: an alert on Scan with no alert block of the screen's own is today's takeover (the v1-chrome
     // fallback: v1 draws the whole Scan, the runner only its ring over it).
     struct Feed {
